@@ -1,10 +1,11 @@
-//! The guard (116, 108): a shell line read as the commands it runs, each
-//! by its words, so `sluice submit`, `wt submit`, `wt merge` and `git
-//! push` are found wherever the line runs them, after `&&`, in a
-//! pipeline, a subshell or `bash -c`, behind variables and behind any
-//! command that runs another with its own arguments, and never in a word
-//! that only mentions them. `git merge` is never refused: a conflict's
-//! fix merges the base into the place's branch (112).
+//! The guard
+//! (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try): a
+//! shell line read as the commands it runs, each by its words, so `sluice
+//! submit`, `wt submit`, `wt merge` and `git push` are found wherever the
+//! line runs them, after `&&`, in a pipeline, a subshell or `bash -c`,
+//! behind variables and behind any command that runs another with its own
+//! arguments, and never in a word that only mentions them. `git merge` is
+//! never refused: a conflict's fix merges the base into the place's branch.
 
 /// The commands `line` runs, each as its words, quotes removed.
 pub fn commands(line: &str) -> Vec<Vec<String>> {
@@ -155,7 +156,7 @@ fn refused_act(words: &[String]) -> Option<String> {
 }
 
 /// The act flume refuses that `line` runs, the first if it runs several:
-/// `sluice submit`, `wt submit`, `wt merge` or `git push` (116).
+/// `sluice submit`, `wt submit`, `wt merge` or `git push`.
 pub fn refused(line: &str) -> Option<String> {
     commands(line).iter().find_map(|words| refused_act(words))
 }

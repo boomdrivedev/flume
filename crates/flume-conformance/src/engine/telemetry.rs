@@ -1,7 +1,8 @@
-//! A place reported as one trace of its stages and waits (216 to 220,
-//! S129; core.56): each place's held state names its trace and its own
-//! span at its launch, each start's span as its claim is written and each
-//! wait's as a settle first reads it; each span is handed on once, by the
+//! A place reported as one trace of its stages and waits
+//! (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths):
+//! each place's held state names its trace and its own span at its
+//! launch, each start's span as its claim is written and each wait's as a
+//! settle first reads it; each span is handed on once, by the
 //! write that records its end, with the times the held state keeps; a
 //! record goes at each change; every span and record names its place and
 //! none of its words; an agent is given its place's facts and its start's
@@ -287,8 +288,8 @@ fn stops_short(world: &World, id: &PlaceId, start: u32) -> Outcome {
     Ok(())
 }
 
-/// S129 run over the fakes: a fix of the intent `accounts`, its mark
-/// `FL-129`, whose agents are not kept open for an answer, so its retry
+/// The telemetry scenarios' run over the fakes: a fix of the intent
+/// `accounts`, its mark `FL-129`, whose agents are not kept open for an answer, so its retry
 /// starts afresh; begun at the launch's time, stopped short an hour on,
 /// retried forty minutes after, delivered, and landed fifty minutes after
 /// its submission. Its id and the times of each step.
@@ -314,7 +315,8 @@ fn s129(world: &World) -> Result<S129, String> {
         };
     })?;
     // Code's agent works the hour through, so its stage is never ended
-    // short for a quiet agent, and is quiet once it stops short (44).
+    // short for a quiet agent, and is quiet once it stops short
+    // (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
     let code = start_of(world, &id, 0)?.identity;
     world.terminal.set_state(&code, AgentState::Working);
     world.settle(&id);
@@ -887,12 +889,12 @@ fn a_command_nests_under_its_start(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The telemetry spec's "The host's places at a settle of every place" as
-/// modified: a watch's settle over two places waiting on their caller and
-/// one running sends the places standing, the two waiting among them, and
-/// each stream's agents running and room; a settle of one place and a
-/// settle naming no place and stating no bound send neither (220, 121,
-/// 208, 225).
+/// The host's places at a settle of every place: a watch's settle over two
+/// places waiting on their caller and one running sends the places
+/// standing, the two waiting among them, and each stream's agents running
+/// and room. A settle of one place, and a settle naming no place and
+/// stating no bound, send neither. These metrics name no place
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 fn the_hosts_places(_: &()) -> Outcome {
     let world = World::new();
     let one = fix_begun(&world, "one")?;

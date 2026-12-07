@@ -1,15 +1,14 @@
-# The host-module spec's settings (the change
-# flume-publishes-its-own-flake-and-module, design 5, 6 and 8), over
-# options.nix evaluated alone beside a system's `assertions`: every key
-# renders its file, only the keys flume reads are declared, an account's
-# `usage` not among them since flume refuses it (record 0062), an undeclared
-# key passes as written, two modules' tables merge into one file, and a
-# string shaped as a credential fails, naming its path and never its value.
-# A source of `sources` passes an undeclared key to its file as written,
-# and a token in it fails the same way, and a source's name flume would
-# refuse fails, naming its option and why (the change
-# flumes-module-writes-the-hosts-sources, design 1, 2 and 4).
-# A mistyped key's failure is read by its words in nix/tests/scripts.sh.
+# The module's settings, over options.nix evaluated alone beside a
+# system's `assertions`: every key renders its file, and only the keys
+# flume reads are declared. An account's `usage` is not among them, since
+# flume refuses it
+# (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+# An undeclared key passes as written, two modules' tables merge into one
+# file, and a string shaped as a credential fails, naming its path and
+# never its value. A source of `sources` passes an undeclared key to its
+# file as written, and a token in it fails the same way, and a source's
+# name flume would refuse fails, naming its option and why. A mistyped
+# key's failure is read by its words in nix/tests/scripts.sh.
 t:
 let
   inherit (t) lib;
@@ -62,8 +61,8 @@ let
   accountKeys = within poolKeys.accounts;
 
   # Each number's option, by its name, with the words of its range and
-  # `unset`, which its description holds (the host-module spec's "Each
-  # number says its unit, range and default"; 70, 143, 181, 185, 198, C.7).
+  # `unset`, which its description holds: each number's description says
+  # its unit, its range and what holds when it is unset.
   time = [
     "seconds"
     "minutes"

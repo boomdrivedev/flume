@@ -1,7 +1,8 @@
-# flume's binding for its own repository (105, C.2): its places are plain
-# git worktrees, its changes OpenSpec's, and its work lands through
-# sluice. It declares no kinds of its own, so a launch here runs flume's
-# own fix, chore and change.
+# flume's binding for its own repository
+# (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed): its places
+# are plain git worktrees, its changes OpenSpec's, and its work lands
+# through sluice. It declares no kinds of its own, so a launch here runs
+# flume's own fix, chore and change.
 [profiles]
 place = "git-worktree"
 change = "openspec"

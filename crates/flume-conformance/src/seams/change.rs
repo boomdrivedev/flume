@@ -1,4 +1,6 @@
-//! The change seam's scenarios (B.3, 86, 87).
+//! The change seam's scenarios: whether a change exists, is planned, has
+//! its tasks ticked and is archived, read at a revision, writing nothing
+//! (the-change-seam-reads-a-change-at-a-revision-and-writes-nothing).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;

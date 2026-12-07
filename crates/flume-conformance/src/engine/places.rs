@@ -1,9 +1,10 @@
-//! A place through its whole life (10, 13, 14, 34): its own branch, only
-//! its readiness, teardown and agents run in it, no branch moved by flume
-//! but its own, no question answered for its agent, and a place kept
-//! where it was made though the place seam now makes one elsewhere (3,
-//! 76; record 0027); and a base whose places open in two sessions given
-//! once for each of its workspaces (139; record 0031).
+//! A place through its whole life: its own branch, only its readiness,
+//! teardown and agents run in it, no branch moved by flume but its own,
+//! and no question answered for its agent
+//! (flume-runs-in-a-place-only-its-readiness-teardown-agents-and-commands).
+//! A place made where the place seam no longer makes one is kept where it
+//! stands. A base whose places open in two sessions is given in status's
+//! bases once for each of its workspaces.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};

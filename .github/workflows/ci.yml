@@ -1,16 +1,17 @@
 # flume on GitHub: the fast layer runs in the devenv shell a session uses,
 # on Linux and macOS, so CI and `sluice exec` hold a tree to the same rules
-# (core.22), and each push to main that git-cliff finds a new version in is
-# released (cliff.toml), one run at a time: its tag names a release commit
-# cut from the pushed one with the release's version written into the workspace and each
-# plugin's manifest (set-version.sh), and the release branch the
-# marketplace is read at is moved to it. The flake's package is built on
-# each runner's system (nix:build), which the gate's sandbox cannot run.
-# flume's own gate is sluice (.config/sluice.toml); this is the public
-# check. Each step that downloads from GitHub, the devenv shell's inputs,
-# the flake's, convco's nixpkgs and weir's crates, runs through
-# try-again.sh, which runs it again where GitHub turned a download away
-# for a moment and fails at once on any other failure.
+# (tools-at-their-pinned-versions), and each push to main that git-cliff
+# finds a new version in is released (cliff.toml), one run at a time: its
+# tag names a release commit cut from the pushed one with the release's
+# version written into the workspace and each plugin's manifest
+# (set-version.sh), and the release branch the marketplace is read at is
+# moved to it. The flake's package is built on each runner's system
+# (nix:build), which the gate's sandbox cannot run. flume's own gate is
+# sluice (.config/sluice.toml); this is the public check. Each step that
+# downloads from GitHub, the devenv shell's inputs, the flake's, convco's
+# nixpkgs and weir's crates, runs through try-again.sh, which runs it again
+# where GitHub turned a download away for a moment and fails at once on any
+# other failure.
 name: ci
 
 on:
@@ -87,11 +88,12 @@ jobs:
   # the newest tag by version, not from the newest main's history holds.
   # Merge commits are not checked, nor a commit `git revert` wrote, its
   # message starting `Revert "`, which the commit-msg hook takes too
-  # (devenv.nix) and git-cliff leaves out of a release (cliff.toml).
-  # convco is the hook's: the one of the nixpkgs devenv.lock pins, which
-  # the binary cache holds, so a session and CI hold a commit to one
-  # convco (core.22). The registry's nixpkgs floats, and its convco 0.7.2
-  # built from source on 2026-11-14 and failed, finding no libgit2 it takes.
+  # (devenv.nix) and git-cliff leaves out of a release (cliff.toml). convco
+  # is the hook's: the one of the nixpkgs devenv.lock pins, which the binary
+  # cache holds, so a session and CI hold a commit to one convco
+  # (tools-at-their-pinned-versions). The registry's nixpkgs floats, and its
+  # convco 0.7.2 built from source on 2026-11-14 and failed, finding no
+  # libgit2 it takes.
   conventional:
     runs-on: ubuntu-latest
     steps:
@@ -108,7 +110,7 @@ jobs:
   # the run holds as it starts; empty when it is already tagged
   # (next-version.sh). `--unreleased` starts the range at the newest tag,
   # which is off main's history. git-cliff is the nixpkgs devenv.lock pins,
-  # the one devenv.nix holds to its pin (core.22).
+  # the one devenv.nix holds to its pin (tools-at-their-pinned-versions).
   version:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

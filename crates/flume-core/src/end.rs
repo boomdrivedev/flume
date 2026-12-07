@@ -1,24 +1,31 @@
-//! Reading a begun stage's end (39 to 45, 109, 118): a stage that is not
-//! a conversation ends only at its deliverable, read at one head, once
-//! its agent is quiet; a quiet terminal, an ended turn or a closed one
-//! never ends it. An agent quiet past the stage's limit with nothing
-//! delivered is read stuck and ended short at once in flume's words,
-//! needing an answer, its agent kept open for it as an agent's own
-//! stop-short keeps it; one working past it is reported so, and one that
-//! stopped with nothing delivered is reported lost; flume ends none of
-//! their agents. A conversation is read only for lost. After a restart,
-//! an agent that did not survive reads lost, and one the terminal resumed
-//! is taken only when its own record is its start's (77), one that is not
-//! ended once quiet, but in a conversation's pane, where it is left, sent
-//! nothing, for a person (core.10); one whose record cannot be read is
-//! neither taken nor lost, and is not quiet (31, 93).
-//! An agent its own record shows stopped at its account's usage limit is
-//! ended once quiet and its stage started afresh, unless it delivered
-//! (146). A conversation whose kind hibernates it is read for its quiet
-//! as well, from flume's first reading of it quiet, asking nothing, with
-//! no own work and no message being handed to it, started again whenever
-//! it is read otherwise; once quiet its hibernate time, the settle
-//! hibernates it (44, 90, 91, 212).
+//! Reading a begun stage's end. A stage that is not a conversation ends
+//! only at its deliverable, read at one head, once its agent is quiet. A
+//! quiet terminal, an ended turn or a closed one never ends it
+//! (a-stage-ends-only-when-its-deliverable-exists-or-its-agent-stops-short).
+//! When its agent is quiet past the stage's limit with nothing delivered,
+//! the stage is read stuck and ended short at once in flume's words,
+//! needing an answer. Its agent is kept open for the answer, as an
+//! agent's own stop-short keeps it. A stage whose agent works past the
+//! limit is reported so. A stage whose agent stopped with nothing
+//! delivered is reported lost. flume ends none of their agents
+//! (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
+//! A conversation is read only for lost. After a restart, an agent that
+//! did not survive reads lost. An agent that the terminal resumed is
+//! taken only when its own record is its start's
+//! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+//! One that is not is ended once quiet, but in a conversation's pane it is
+//! left there, sent nothing, for a person. An agent whose record cannot
+//! be read is neither taken nor lost, and is not quiet
+//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). An agent
+//! whose own record shows it stopped at its account's usage limit is
+//! ended once quiet, and its stage started afresh, unless it delivered
+//! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+//! A conversation whose kind hibernates it is read for its quiet as well:
+//! quiet, asking nothing, with no own work and no message being handed to
+//! it. Its quiet counts from flume's first reading of it so, and starts
+//! again whenever it is read otherwise. Once it is quiet for its
+//! hibernate time, the settle hibernates it
+//! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 
 use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
@@ -28,9 +35,8 @@ use crate::{Engine, Step, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
 impl Engine {
-    /// Reads the begun stage at `at`, else the current one: a session of a
-    /// statechart kind's stage among them; true when it ended or was lost
-    /// (31, 175).
+    /// Reads the begun stage at `at`, else the current one, a session of a
+    /// statechart kind's stage among them. True when it ended or was lost.
     pub(crate) fn read_end(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -73,7 +79,8 @@ impl Engine {
         if gone {
             let stopped = reading.state == AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
-            // left there, sent nothing: a person may be at it (77; core.10).
+            // left there, sent nothing: a person may be at it
+            // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
             let left = !stopped && declared.conversation;
             let end = StageEnd {
                 left_in_pane: left,
@@ -112,7 +119,7 @@ impl Engine {
         self.with_start(id, &identity, |start, state| {
             // Since when a settle read the agent asking a person, so the
             // place's wait on a person opens and ends at the settles that
-            // read it (90, 217).
+            // read it (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
             match (asking, start.asking_since) {
                 (true, None) => start.asking_since = Some(now),
                 (false, Some(_)) => start.asking_since = None,
@@ -144,7 +151,7 @@ impl Engine {
                 if reading.state == AgentState::Working {
                     // From the latest of the stage's beginning, the last
                     // answer its agent took in its session, and the head's
-                    // last move (42, 118).
+                    // last move.
                     let from = start
                         .begun_at
                         .unwrap_or(start.started_at)
@@ -155,8 +162,9 @@ impl Engine {
             }
         });
         // A stage read stuck ends short in flume's words, so its place waits
-        // on its caller and does not hang; its agent is quiet, and is kept
-        // open for an answer as an agent's own stop-short is (44, 198).
+        // on its caller and does not hang. Its agent is quiet, and is kept
+        // open for an answer as an agent's own stop-short is
+        // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
         if self.end_idle(id, &start, now, limit) {
             return true;
         }
@@ -174,9 +182,9 @@ impl Engine {
     /// `now` and the start's `keep_open` where its terminal hands a running
     /// agent words, as an agent's own stop-short does. Its one end is the
     /// one notice its place's recipients are sent. It ends no agent, and
-    /// writes nothing where another settle moved the stage or read its
-    /// agent otherwise since; true when this write ended it (41, 42, 43,
-    /// 44, 198).
+    /// writes nothing when another settle moved the stage or read its
+    /// agent otherwise since. True when this write ended it
+    /// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
     fn end_idle(&self, id: &PlaceId, start: &StartHeld, now: Seconds, limit: Seconds) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -236,12 +244,14 @@ impl Engine {
     /// `hibernate_after`, hibernated for its idling, `0` hibernating it
     /// never so, nor a role's run while a batch handed to nothing is
     /// pending at its address, whose quiet starts again then. True when
-    /// it was hibernated (44, 54, 90, 91, 212, 214).
+    /// it was hibernated
+    /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     fn idle(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         let now = self.host.now();
         let handing = start.handing.is_some_and(|until| now < until);
         // A batch waiting to be handed to a role's run is no idling: its
-        // quiet starts again once it has taken it (212, 214).
+        // quiet starts again once it has taken it
+        // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
         let quiet = reading.quiet() && !handing && !self.batch_waits_on(id);
         let since = match (quiet, start.first_quiet) {
             (false, None) => return false,
@@ -264,8 +274,7 @@ impl Engine {
     }
 
     /// Whether the place is a role's run whose address holds a batch
-    /// handed to it by nothing, which waits to be handed to its session
-    /// (212, 214).
+    /// handed to it by nothing, which waits to be handed to its session.
     fn batch_waits_on(&self, id: &PlaceId) -> bool {
         self.store
             .read(id)
@@ -274,7 +283,7 @@ impl Engine {
     }
 
     /// A stuck stage's end carries what was read of its agent while it
-    /// stays stuck, and a stage that is stuck no more carries none (43).
+    /// stays stuck, and a stage that is stuck no more carries none.
     fn mark_stuck(&self, id: &PlaceId, start: &StartHeld) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -294,9 +303,11 @@ impl Engine {
         });
     }
 
-    /// The agent of a lost stage that is no agent of the stage's, a
-    /// session the terminal brought back with no word that it started
-    /// among them, ended once quiet (77, 31); true when it was ended.
+    /// Ends, once quiet, the agent of a lost stage that is no agent of the
+    /// stage's, a session the terminal brought back with no word that it
+    /// started among them
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). True
+    /// when it was ended.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         let identity = &start.identity;
         if reading.state != AgentState::Stopped {
@@ -314,10 +325,11 @@ impl Engine {
 
     /// The agent a conversation's lost stage left in its pane, one the
     /// terminal brought back that is no agent of the stage's: sent
-    /// nothing and never ended by flume, its start going not live once the
-    /// terminal reads it stopped, as when a person ends it; true when it
-    /// went not live (31, 77; core.10). Its caller's stop, drop or done
-    /// ends it as the place's agent (51, 52, 114).
+    /// nothing and never ended by flume. Its start goes not live once the
+    /// terminal reads it stopped, as when a person ends it. True when it
+    /// went not live
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// Its caller's stop, drop or done ends it as the place's agent.
     fn left_stopped(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         if reading.state != AgentState::Stopped {
             return false;
@@ -329,11 +341,13 @@ impl Engine {
     /// The stage under `identity` ended as `state`, with what it
     /// delivered and every line written of what it made since the stage
     /// started, read from its count before a delivery lets the count go,
-    /// its agent ended or lost (25, 40, 43, 45, 129); a repetition that
-    /// delivered its group with a task still unticked records no end,
-    /// and its stage repeats, its count kept so the stage's end carries
-    /// every repetition's lines in order (129, 140); false when it had
-    /// ended.
+    /// its agent ended or lost
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written). A
+    /// repetition that delivered its group with a task still unticked
+    /// records no end, and its stage repeats. Its count is kept, so the
+    /// stage's end carries every repetition's lines in order
+    /// (a-repeating-stage-works-one-task-group-at-a-time). False when it
+    /// had ended.
     pub(crate) fn ended(
         &self,
         id: &PlaceId,
@@ -349,7 +363,7 @@ impl Engine {
             };
             let stage = &mut held.stages[index];
             // A lost or hibernating stage has no agent to end, and ends at
-            // its caller's finish (45, 109, 212).
+            // its caller's finish (a-conversation-ends-only-on-its-callers-finish).
             let lost = matches!(stage.state, StageState::Lost | StageState::Hibernating);
             let Some(start) = stage.start.as_mut().filter(|start| start.live || lost) else {
                 return Step::Keep(false);
@@ -380,12 +394,12 @@ impl Engine {
             });
             // The stage's delivery, or its caller's finish, lets go of
             // its count, so its next start counts afresh; any other end
-            // keeps it (25).
+            // keeps it (a-deliverable-counts-only-when-made-since-its-stage-started).
             if matches!(state, StageState::Delivered | StageState::Finished) {
                 stage.counts = None;
             }
             // A statechart place is submitted once its run is over, never
-            // at a session's delivery (111, 176).
+            // at a session's delivery.
             if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
                 held.submission.due = true;
             }
@@ -394,8 +408,8 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// An end flume asked for that the agent did not take, reported as a
-    /// failure (31).
+    /// Reports, as a failure, an end flume asked for that the agent did not
+    /// take (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub(crate) fn failed_end(&self, id: &PlaceId, identity: &Identity, reason: &str) {
         let failure = format!("{identity} did not end when closed: {reason}");
         self.update(id, |held| {
@@ -410,8 +424,8 @@ impl Engine {
 /// How long the start's conversation may idle before it is hibernated:
 /// its settings' `hibernate_after` as resolved at its start, flume's own
 /// hour for a start written before it resolved one or one whose value no
-/// longer reads; none for `0`, which hibernates it never on its idling
-/// (32, 212).
+/// longer reads. None for `0`, which hibernates it never on its idling
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
     let after = start
         .settings
@@ -424,8 +438,8 @@ pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
 
 /// How a delivered start ends its stage: a repetition with a task of the
 /// change still unticked at the head it delivered at repeats, recording
-/// no end; any other start, the last repetition among them, delivers the
-/// stage (40, 43, 140).
+/// no end. Any other start, the last repetition among them, delivers the
+/// stage (a-repeating-stage-works-one-task-group-at-a-time).
 fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState {
     if repeats_on(held, index, facts) {
         StageState::Repeating

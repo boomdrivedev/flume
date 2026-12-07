@@ -1,14 +1,16 @@
 //! A program's own settings as the core takes them from one table of a
-//! layer (195; design 6, 7). Each key the program's agent profile
-//! reserves is left out of the table's named file unread, a nested key
-//! out of the table that holds it, its path kept in the file's
-//! `left_out`, and refused where the table's `settings` gives it. Then
-//! every string left, at any depth, is checked for a credential's shape
-//! before anything holds it, a refusal naming the key's path, the layer
-//! and the file and never the value (29; core.8, core.30). A table's
-//! `settings` are folded over its file key by key, each key taken whole
-//! (32). The check rests on shapes and is the same for every program:
-//! flume reads nothing else inside a value, no `~` and no `$VAR`.
+//! layer
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+//! Each key the program's agent profile reserves is left out of the
+//! table's named file unread, a nested key out of the table that holds
+//! it, its path kept in the file's `left_out`, and refused where the
+//! table's `settings` gives it. Then every string left, at any depth, is
+//! checked for a credential's shape before anything holds it, a refusal
+//! naming the key's path, the layer and the file and never the value
+//! (no-credential-in-the-repository). A table's `settings` are folded
+//! over its file key by key, each key taken whole. The check rests on
+//! shapes and is the same for every program: flume reads nothing else
+//! inside a value, no `~` and no `$VAR`.
 
 use crate::Engine;
 use flume_seams::{Kind, KindSettings, Layer, NamedFile, ProgramSettings, Reserved, Settings};
@@ -42,7 +44,7 @@ impl Table {
     }
 }
 
-/// The issuers' prefixes a token opens with (design 7).
+/// The issuers' prefixes a token opens with.
 const PREFIXES: [&str; 21] = [
     "sk-",
     "ghp_",
@@ -67,8 +69,8 @@ const PREFIXES: [&str; 21] = [
     "rk_live_",
 ];
 
-/// The endings of a key's name, in lower case with `_` and `-` taken
-/// out, whose value is a secret (design 7).
+/// The endings of a key's name, in lower case with `_` and `-` taken out,
+/// whose value is a secret.
 const SECRET_NAMES: [&str; 10] = [
     "token",
     "secret",
@@ -88,7 +90,7 @@ fn token(c: char) -> bool {
 }
 
 /// Each `$VAR` and `${VAR}` of `text`, with where it starts and ends, as
-/// an account's `env` reads one (29).
+/// an account's `env` reads one.
 fn variables(text: &str) -> Vec<(usize, usize)> {
     let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let first = |c: char| c.is_ascii_alphabetic() || c == '_';
@@ -112,7 +114,7 @@ fn variables(text: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// `text` with each variable it names put out of every run (design 7).
+/// `text` with each variable it names put out of every run.
 fn without_variables(text: &str) -> String {
     let mut out = String::new();
     let mut from = 0;
@@ -160,11 +162,11 @@ fn web_token_at(text: &str, at: usize) -> bool {
 }
 
 /// Whether `text`, the value of the key `name`, is shaped as a
-/// credential, as design 7 lists the shapes: a token's known prefix
-/// followed by sixteen or more of its characters, a private key's
-/// opening, a JSON web token, a run of 32 or more mixing upper case,
-/// lower case and digits apart from any variable it names, or the value
-/// of a key named as a secret's that names no variable.
+/// credential: a token's known prefix followed by sixteen or more of its
+/// characters, a private key's opening, a JSON web token, a run of 32 or
+/// more mixing upper case, lower case and digits apart from any variable
+/// it names, or the value of a key named as a secret's that names no
+/// variable.
 pub fn shaped_as_credential(name: &str, text: &str) -> bool {
     let prefixed = PREFIXES.iter().any(|prefix| {
         text.match_indices(prefix)
@@ -251,10 +253,10 @@ fn holds(keys: &BTreeMap<String, Value>, path: &str) -> bool {
 /// `entry`, `program`'s own settings as `table` gives them, with each key
 /// of `reserved` left out of its named file, unread, its path kept in the
 /// file's `left_out`; or why the table cannot be taken: a reserved key
-/// its `settings` give, naming the key, the program, the table, the
-/// layer and the key's owner, or a string shaped as a credential, naming
-/// its key's path, the layer and the file where it came from one, and
-/// never the value (29, 195; design 6, 7).
+/// its `settings` give, naming the key, the program, the table, the layer
+/// and the key's owner, or a string shaped as a credential, naming its
+/// key's path, the layer and the file where it came from one, and never
+/// the value.
 pub(crate) fn checked(
     program: &str,
     entry: &ProgramSettings,
@@ -304,7 +306,7 @@ pub(crate) struct Folded<'a> {
 }
 
 /// `entry`'s keys, its `settings` over its file key by key, each key
-/// taken whole (32, 195; design 2, 4).
+/// taken whole.
 pub(crate) fn fold(entry: &ProgramSettings) -> BTreeMap<&str, Folded<'_>> {
     let mut keys = BTreeMap::new();
     if let Some(file) = &entry.file {
@@ -326,7 +328,7 @@ pub(crate) fn fold(entry: &ProgramSettings) -> BTreeMap<&str, Folded<'_>> {
 
 impl Engine {
     /// The keys the agent profile binding `program` reserves, none where
-    /// no profile binds it (195; design 7).
+    /// no profile binds it.
     pub(crate) fn reserved_of(&self, program: &str) -> Vec<Reserved> {
         self.agent(program)
             .map(|agent| agent.reserved())
@@ -335,7 +337,7 @@ impl Engine {
 
     /// `settings` with every program's entry checked as `table`'s, each
     /// against its own profile's reserved keys, or why the table cannot
-    /// be taken (195; design 7).
+    /// be taken.
     pub(crate) fn own_checked(
         &self,
         settings: &Settings,
@@ -356,7 +358,7 @@ impl Engine {
     }
 
     /// A kind's table of `layer` checked, for every stage and each stage
-    /// it names (195).
+    /// it names.
     pub(crate) fn own_checked_kind(
         &self,
         settings: &KindSettings,
@@ -377,7 +379,7 @@ impl Engine {
     }
 
     /// `kind` with its declaration's own settings checked, its table for
-    /// every stage and each stage's own (158, 195).
+    /// every stage and each stage's own.
     pub(crate) fn own_checked_declaration(&self, kind: &Kind) -> Result<Kind, String> {
         let mut kind = kind.clone();
         kind.agents = self.own_checked_kind(&kind.agents, Layer::Kind)?;
@@ -437,10 +439,9 @@ mod tests {
     }
 
     /// The cases of the three tests below, one table that flume's module
-    /// holds its own port of the shapes to as well (the change
-    /// flume-publishes-its-own-flake-and-module, design 8): each a key's
-    /// `name`, its `text`, whether it is `shaped` as a credential, the
-    /// `test` that holds it, and, where the case needs one, `why`.
+    /// holds its own port of the shapes to as well: each a key's `name`,
+    /// its `text`, whether it is `shaped` as a credential, the `test`
+    /// that holds it, and, where the case needs one, `why`.
     const CASES: &str = include_str!("../tests/credential-shapes.json");
 
     /// Each case of the table that `test` holds, every one read by

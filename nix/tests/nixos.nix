@@ -1,11 +1,8 @@
-# The host-module spec on NixOS (the change
-# flume-publishes-its-own-flake-and-module, design 4, 5 and 9): the module
-# evaluated in a system of x86_64-linux whose normal users are alice, the
-# module's, and bob, its system profile and its user activation read, and
-# the module imported twice. The user activation runs the sources step
-# after the link, with each source of nix/tests/sources.nix and its file,
-# or with none (the change flumes-module-writes-the-hosts-sources, design
-# 7).
+# The module on NixOS: the module evaluated in a system of x86_64-linux
+# whose normal users are alice, the module's, and bob, its system profile
+# and its user activation read, and the module imported twice. The user
+# activation runs the sources step after the link, with each source of
+# nix/tests/sources.nix and its file, or with none.
 t:
 let
   inherit (t) lib;
@@ -53,7 +50,7 @@ let
     ++ builtins.attrNames systemd.timers
     ++ builtins.attrNames systemd.user.timers;
   says = evaluated: words: lib.hasInfix words (toString (t.failures evaluated));
-  # flume's resident's user unit (record 0082).
+  # flume's resident's user unit.
   unit = base.config.systemd.user.services.flume-host;
 in
 {

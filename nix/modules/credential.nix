@@ -1,8 +1,9 @@
-# flume's own shapes of a credential in Nix (the change
-# flume-publishes-its-own-flake-and-module, design 8): flume-core's
-# `shaped_as_credential` (crates/flume-core/src/own.rs), as core.50 applies
-# it, so a string of services.flume.settings shaped as one never reaches
-# the store, which every user reads. A string is shaped as a credential
+# flume's own shapes of a credential in Nix: flume-core's
+# `shaped_as_credential` (crates/flume-core/src/own.rs), which refuses a
+# program's own setting shaped as a credential
+# (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key),
+# so a string of services.flume.settings shaped as one never reaches the
+# store, which every user reads. A string is shaped as a credential
 # where it holds an issuer's prefix opening a run of sixteen or more of a
 # token's characters, a private key's opening, a JSON web token, or a run
 # of 32 or more mixing upper case, lower case and digits apart from any
@@ -70,7 +71,7 @@ let
   named = is "[A-Za-z0-9_]";
   opensName = is "[A-Za-z_]";
 
-  # A variable's name, as an account's `env` reads one (29).
+  # A variable's name, as an account's `env` reads one.
   isName = name: name != "" && opensName (substring 0 1 name) && lib.all named (characters name);
 
   shaped =

@@ -1,15 +1,19 @@
-//! The place profile over plain git worktree (C.1; design 9): the place
-//! seam's scenarios against it on scratch repositories, S9, S10, S16, a
+//! The place profile over plain git worktree: the place seam's scenarios
+//! against it on scratch repositories; a branch kept while it holds a
+//! change its base lacks, an untracked file and a failed teardown that
+//! each keep their place, and a readiness that fails at its toolchain; a
 //! repository that binds no merge queue, a make that runs no hook, every
 //! place under flume's own data directory, for the bare repository beside
-//! its worktrees as for a clone, a place an earlier flume made inside a
-//! clone's main worktree or beside a bare repository's worktrees read and
-//! removed where it stands (record 0027), a place readied at the revision
-//! its launch read through the resolver over a stand-in for sluice,
-//! nothing of a readiness kept in the place's git directory, nothing left
-//! at a removed place's location or in its empty group folder whatever
-//! git could not delete or a process wrote there, what a failed removal
-//! left taken at the next remove (record 0057 and its amendment), and a
+//! its worktrees as for a clone
+//! (a-place-is-a-git-worktree-under-flumes-own-data-directory), a place
+//! an earlier flume made inside a clone's main worktree or beside a bare
+//! repository's worktrees read and removed where it stands, a place
+//! readied at the revision its launch read through the resolver over a
+//! stand-in for sluice, nothing of a readiness kept in the place's git
+//! directory, nothing left at a removed place's location or in its empty
+//! group folder whatever git could not delete or a process wrote there,
+//! what a failed removal left taken at the next remove
+//! (the-place-seam-makes-and-removes-a-worktree-all-or-nothing), and a
 //! base place launched and tidied through the core with only its location
 //! asked of the profile. No sluice runs here: the pinned one equips a
 //! place in the tools layer.
@@ -169,7 +173,7 @@ impl Place for Bound {
 
 struct Harness {
     repository: Repository,
-    /// A second repository, for a standing role's checkouts (193).
+    /// A second repository, for a standing role's checkouts.
     second: Repository,
     seam: Bound,
 }
@@ -261,8 +265,9 @@ impl PlaceHarness for Harness {
             .collect();
     }
 
-    /// None here, where no sluice runs: whether to install is sluice's,
-    /// and the tools layer holds it under the pinned sluice (S89).
+    /// None here, where no sluice runs: whether to install is sluice's
+    /// (a-place-is-made-ready-only-by-its-merge-queues-equipping), and the
+    /// tools layer holds it under the pinned sluice.
     fn pinned(&self, _repository: &str) -> Option<Pinned> {
         None
     }
@@ -657,7 +662,7 @@ fn make_runs_no_hook() {
 }
 
 /// The directory `project` holding a bare clone of `origin`,
-/// `project.git`, beside its worktree `main` (design 9).
+/// `project.git`, beside its worktree `main`.
 fn bare_layout(origin: &Repository, scratch: &Scratch) -> PathBuf {
     let project = scratch.path("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -689,8 +694,8 @@ fn bare_layout(origin: &Repository, scratch: &Scratch) -> PathBuf {
 fn a_bare_repositorys_places_go_under_flumes_own_data_directory() {
     // The directory holds the bare repository beside its worktrees, and
     // its places go under flume's own data directory by the repository's
-    // id, as a clone's do, none in the directory itself (3, C.1, C.4;
-    // record 0027).
+    // id, as a clone's do, none in the directory itself
+    // (a-place-is-a-git-worktree-under-flumes-own-data-directory).
     let origin = Repository::new("layout");
     let scratch = Scratch::new("layout-bare");
     let project = bare_layout(&origin, &scratch);
@@ -764,7 +769,8 @@ fn a_bare_repositorys_places_go_under_flumes_own_data_directory() {
 fn a_working_trees_places_go_under_flumes_own_data_directory() {
     // A clone's directory is its main worktree, so its places go under
     // flume's own data directory by the repository's id, and the clone's
-    // own status shows none of them (3, C.1, C.4; record 0027).
+    // own status shows none of them
+    // (a-place-is-a-git-worktree-under-flumes-own-data-directory).
     let repository = Repository::new("layout-clone");
     let profile = profile(PlaceData::default(), &repository.scratch);
     let common = repository.dir.join(".git");
@@ -810,7 +816,7 @@ fn a_working_trees_places_go_under_flumes_own_data_directory() {
 #[test]
 fn a_place_made_inside_the_main_worktree_is_read_and_removed_where_it_stands() {
     // A place an earlier flume made at `<repository>/places/<kind>--<name>`
-    // of a clone is read and removed at that location (record 0027).
+    // of a clone is read and removed at that location.
     let repository = Repository::new("made-inside");
     let profile = profile(PlaceData::default(), &repository.scratch);
     let place = PlaceRef {
@@ -854,7 +860,7 @@ fn a_place_made_inside_the_main_worktree_is_read_and_removed_where_it_stands() {
 fn a_place_made_beside_a_bare_repositorys_worktrees_is_read_and_removed_where_it_stands() {
     // A place an earlier flume made at `<repository>/places/<kind>--<name>`
     // beside a bare repository's worktrees is read and removed at that
-    // location, never moved (record 0027).
+    // location, never moved.
     let origin = Repository::new("made-beside");
     let scratch = Scratch::new("made-beside-bare");
     let project = bare_layout(&origin, &scratch);
@@ -952,7 +958,7 @@ fn what_git_left_of_a_failed_removal_goes_at_the_next_remove() {
     // it may not write in: the remove is refused with git's words and
     // takes nothing more, and the next remove reads the place gone and
     // takes what stands and the empty group folder, running no teardown
-    // again (62, 74, 76; record 0057's amendment).
+    // again (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
     let repository = Repository::new("half-removed");
     let mark = repository.scratch.path("torn-down");
     let profile = profile(
@@ -1015,8 +1021,7 @@ fn what_a_process_wrote_at_a_gone_places_location_goes() {
     // A process that wrote into a place as its worktree went, a devenv
     // shell's `.devenv` and `.moon` among it, leaves a folder git holds no
     // worktree for: the place reads gone, and its remove takes the folder
-    // and the empty group folder, never what a link points at (62; record
-    // 0057).
+    // and the empty group folder, never what a link points at.
     let repository = Repository::new("gone-written");
     let profile = profile(PlaceData::default(), &repository.scratch);
     let place = made(&profile, &repository, "written");
@@ -1115,8 +1120,8 @@ fn only_a_folder_flume_made_goes_from_a_places_location() {
     // What stands at a place's location git holds no worktree for goes
     // only where the location is in a folder flume makes places in and
     // nothing there says it is another's; the place's own folder, whose
-    // worktree entry is gone, goes (62, 64; core.17, core.18; record
-    // 0057's amendment).
+    // worktree entry is gone, goes
+    // (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
     let stray = Repository::new("flumes-stray");
     let profile_of = |repository: &Repository| profile(PlaceData::default(), &repository.scratch);
     let elsewhere = stray.scratch.path("elsewhere/fix--stray");
@@ -1261,7 +1266,8 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     // branch: the profile gives its location under flume's own data
     // directory as any place's, and is asked nothing else, so nothing
     // stands there, git lists no worktree for it, and no hook, readiness
-    // or teardown runs (3, 66, 78, 202, C.1).
+    // or teardown runs
+    // (a-base-places-branch-is-the-merge-queues-to-make-and-close).
     let repository = Repository::new("base-place");
     let name = repository.name();
     let marks = repository.scratch.path("ran");
@@ -1378,7 +1384,7 @@ fn hooked(git_dir: &Path, ran: &Path) {
 /// A standing role's place of `repositories`, each `(location, folder)`,
 /// made by the profile at their heads under the location the profile
 /// gives the first's `desk--east-ops`: the location and the checkouts
-/// as the place seam is handed them (193, C.1).
+/// as the place seam is handed them.
 fn checkouts_made(profile: &GitWorktree, repositories: &[(&str, &str)]) -> (String, Vec<Checkout>) {
     let location = profile
         .location(repositories[0].0, "desk--east-ops")
@@ -1413,9 +1419,9 @@ fn checkout_ref(location: &str, checkout: &Checkout) -> PlaceRef {
     }
 }
 
-/// place-profile's "Checkouts of a bare repository and a clone": each a
-/// worktree of its repository, detached at its revision, and no hook of
-/// either repository ran (78, 193, C.1).
+/// Checkouts of a bare repository and a clone: each a worktree of its
+/// repository, detached at its revision, and no hook of either repository
+/// ran.
 #[test]
 fn checkouts_made_of_a_bare_repository_and_a_clone() {
     let clone = Repository::new("checkouts-made");
@@ -1469,8 +1475,8 @@ fn checkouts_made_of_a_bare_repository_and_a_clone() {
     );
 }
 
-/// place-profile's "A move git carries a change over": a change to a file
-/// the new head does not touch goes with the checkout (193, 213).
+/// A move that git carries a change over: a change to a file the new head
+/// does not touch goes with the checkout.
 #[test]
 fn checkouts_moved_carrying_a_change() {
     let repository = Repository::new("checkouts-carried");
@@ -1501,9 +1507,9 @@ fn checkouts_moved_carrying_a_change() {
     assert_eq!(profile.move_checkout(&gone, &tip), Moved::Gone);
 }
 
-/// place-profile's "Removed to the group folder": neither worktree is
-/// listed, and neither the location nor its `places/<id>` stands; no
-/// branch was removed (81, 193; core.5; record 0057).
+/// Checkouts removed to the group folder: neither worktree is listed,
+/// and neither the location nor its `places/<id>` stands; no branch was
+/// removed.
 #[test]
 fn checkouts_removed_to_the_group_folder() {
     let repository = Repository::new("checkouts-removed");

@@ -1,12 +1,12 @@
 //! The place profile over plain git worktree under the pinned sluice
-//! (C.1, C.6; design 9): a fresh clone of a moon repository whose
-//! `.prototools` pins a moon nothing installed, readied through the
-//! resolver's data and the profile by the pinned sluice's equip, which
-//! installs the pins, checks moon's version and runs its setup, each
-//! step named as sluice names it (S89); and the same clone with no pins,
-//! whose `moon --version` fails as deneb's place did. proto and moon are
-//! stand-ins of the test's own, and no moon of the host's is on the
-//! steps' path.
+//! (a-place-is-made-ready-only-by-its-merge-queues-equipping): a fresh
+//! clone of a moon repository whose `.prototools` pins a moon nothing
+//! installed, readied through the resolver's data and the profile by the
+//! pinned sluice's equip, which installs the pins, checks moon's version
+//! and runs its setup, each step named as sluice names it; and the same
+//! clone with no pins, whose `moon --version` fails as deneb's place did.
+//! proto and moon are stand-ins of the test's own, and no moon of the
+//! host's is on the steps' path.
 
 use super::walk::{unlink_user_scratch, user_scratch, USER_SCRATCH};
 use crate::common::*;
@@ -94,8 +94,9 @@ fn path_without_moon() -> String {
 /// revision through the resolver's data and the git worktree profile,
 /// its steps run under the pinned sluice with a state folder in the
 /// scratch home, a temporary folder in the scratch, as a host user's login
-/// gives its `TMPDIR`, and the test's own user scratch (core.51): the
-/// readiness, and the clone's common git directory. The pinned sluice's
+/// gives its `TMPDIR`, and the test's own user scratch
+/// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it):
+/// the readiness, and the clone's common git directory. The pinned sluice's
 /// equip starts each child with its output in unnamed temporary files,
 /// which with no `TMPDIR` go in `/tmp`, where the gate's sandbox refuses
 /// them and no child starts.

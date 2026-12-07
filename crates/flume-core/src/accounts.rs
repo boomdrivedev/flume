@@ -1,10 +1,11 @@
-//! A pool's accounts as the queue reads them under the room lock (144,
-//! 145): each account's agents of flume's running, the time it stays
-//! spent until where the host's own document records it spent, its
-//! reading as that document holds it, the windows its agent program last
-//! reported in a session flume started, and the threshold that reading
-//! holds it past, and the choice of an account at a start, the strategy
-//! over the usable accounts in order (184, 185, 211; core.32).
+//! A pool's accounts as the queue reads them under the room lock: each
+//! account's agents of flume's running, the time it stays spent until
+//! where the host's own document records it spent, its reading as that
+//! document holds it, the windows its agent program last reported in a
+//! session flume started, and the threshold that reading holds it past,
+//! and the choice of an account at a start, the strategy over the usable
+//! accounts in order
+//! (flume-chooses-an-account-at-each-start-under-the-room-lock).
 
 use crate::room::Queue;
 use crate::{Engine, Past, ReadingStatus, WindowStatus};
@@ -12,23 +13,25 @@ use flume_seams::*;
 use std::collections::BTreeMap;
 
 /// The whole percentage of a window past which an account takes no new
-/// start, where its pool states none (185, C.7).
+/// start, where its pool states none
+/// (an-account-past-its-threshold-takes-no-new-start).
 pub const THRESHOLD: u32 = 90;
 
 /// How long a reading is fresh from when flume took it, by the host's
-/// clock (184).
+/// clock.
 pub const FRESH: Seconds = 15 * 60;
 
 /// Why an account whose program's profile builds no windows, or that no
-/// profile binds, has no reading (171, 174, 184).
+/// profile binds, has no reading.
 pub const NO_WINDOWS: &str = "its program's profile gives no windows";
 
 /// Why an account of a program whose profile builds windows has no
-/// reading: no session flume started has reported them for it (184).
+/// reading: no session flume started has reported them for it
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 pub const NONE_REPORTED: &str = "no session flume started has reported its windows";
 
-/// A pool as the queue reads it: its strategy, its threshold, 90 where
-/// it states none, and its accounts in order (185).
+/// A pool as the queue reads it: its strategy, its threshold, 90 where it
+/// states none, and its accounts in order.
 #[derive(Clone, Debug)]
 pub(crate) struct PoolRoom {
     pub strategy: Strategy,
@@ -36,12 +39,11 @@ pub(crate) struct PoolRoom {
     pub accounts: Vec<AccountRoom>,
 }
 
-/// An account of a pool: as the configuration declares it, flume's
-/// agents running on it, the time it is spent until, none where it is
-/// not spent at the host's clock, the words in which flume read no reset
-/// where that time is the hour, and its reading, with the host's clock
-/// and its pool's threshold, 90 where the pool states none, the queue
-/// read it at (144, 146, 184, 185).
+/// An account of a pool: as the configuration declares it, flume's agents
+/// running on it, the time it is spent until, none where it is not spent
+/// at the host's clock, the words in which flume read no reset where that
+/// time is the hour, and its reading, with the host's clock and its
+/// pool's threshold, 90 where the pool states none, the queue read it at.
 #[derive(Clone, Debug)]
 pub(crate) struct AccountRoom {
     pub account: Account,
@@ -54,7 +56,7 @@ pub(crate) struct AccountRoom {
 }
 
 /// An account's reading as the queue reads it from the account's own
-/// document (184).
+/// document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reading {
     /// The document holds none, with why: [`NO_WINDOWS`] or
@@ -66,7 +68,7 @@ pub(crate) enum Reading {
 }
 
 /// The window's use now in hundredths of a percent: none where its reset
-/// has passed at `now`, its `used` otherwise (184).
+/// has passed at `now`, its `used` otherwise.
 pub(crate) fn used_now(window: &UsageWindow, now: Seconds) -> u32 {
     match window.resets_at {
         Some(resets_at) if resets_at <= now => 0,
@@ -74,23 +76,22 @@ pub(crate) fn used_now(window: &UsageWindow, now: Seconds) -> u32 {
     }
 }
 
-/// When flume took the reading, a time later than `now` read as `now`
-/// (184).
+/// When flume took the reading, a time later than `now` read as `now`.
 fn taken_at(reading: &AccountReading, now: Seconds) -> Seconds {
     reading.taken_at.min(now)
 }
 
 /// Whether the reading is fresh at `now`: less than [`FRESH`] past when
-/// flume took it (184).
+/// flume took it.
 pub(crate) fn fresh(reading: &AccountReading, now: Seconds) -> bool {
     now < taken_at(reading, now).saturating_add(FRESH)
 }
 
-/// Until when `window` of `reading` holds its account past `threshold`,
-/// a whole percentage, at `now`: where its use now is at the threshold or
+/// Until when `window` of `reading` holds its account past `threshold`, a
+/// whole percentage, at `now`: where its use now is at the threshold or
 /// past it, until its reset whatever the reading's age, and, where it
 /// names none, until the reading stops being fresh, while it is; none
-/// otherwise (185).
+/// otherwise (an-account-past-its-threshold-takes-no-new-start).
 pub(crate) fn holds_until(
     reading: &AccountReading,
     window: &UsageWindow,
@@ -108,7 +109,7 @@ pub(crate) fn holds_until(
 
 /// What holds the account whose reading is `reading` past `threshold` at
 /// `now`: of the windows that hold it, the one that holds it latest,
-/// equals in the reading's order; none where none holds it (185).
+/// equals in the reading's order; none where none holds it.
 pub(crate) fn past(reading: &AccountReading, threshold: u32, now: Seconds) -> Option<Past> {
     reading
         .windows
@@ -127,7 +128,7 @@ pub(crate) fn past(reading: &AccountReading, threshold: u32, now: Seconds) -> Op
 
 /// What the account whose reading is `reading` has left at `now`, in
 /// hundredths of a percent: 10000 less the most use now of its windows,
-/// for a fresh reading with a window; none otherwise (145, 184).
+/// for a fresh reading with a window; none otherwise.
 pub(crate) fn left(reading: &AccountReading, now: Seconds) -> Option<u32> {
     if !fresh(reading, now) {
         return None;
@@ -141,7 +142,7 @@ pub(crate) fn left(reading: &AccountReading, now: Seconds) -> Option<u32> {
 }
 
 impl AccountRoom {
-    /// What holds it past its threshold, none where nothing does (185).
+    /// What holds it past its threshold, none where nothing does.
     pub fn past(&self) -> Option<Past> {
         match &self.reading {
             Reading::Taken(reading) => past(reading, self.threshold, self.now),
@@ -151,8 +152,8 @@ impl AccountRoom {
 
     /// Its reading as status gives it: when flume took it, from which
     /// agent and session, whether it is fresh, and each window with
-    /// whether it holds the account past its threshold; or why it has none
-    /// (184, 185).
+    /// whether it holds the account past its threshold; or why it has
+    /// none.
     pub fn reading_status(&self) -> Option<ReadingStatus> {
         Some(match &self.reading {
             Reading::None(why) => ReadingStatus::Unread {
@@ -177,7 +178,7 @@ impl AccountRoom {
         })
     }
 
-    /// What it has left by a fresh reading, none where it has none (184).
+    /// What it has left by a fresh reading, none where it has none.
     pub fn left(&self) -> Option<u32> {
         match &self.reading {
             Reading::Taken(reading) => left(reading, self.now),
@@ -186,7 +187,7 @@ impl AccountRoom {
     }
 
     /// Why the account cannot take a start now, none where it can: spent,
-    /// past its threshold, or at its own bound (145, 146, 185).
+    /// past its threshold, or at its own bound.
     pub fn short(&self) -> Option<MoveWhy> {
         if self.spent_until.is_some() {
             return Some(MoveWhy::Spent);
@@ -201,8 +202,7 @@ impl AccountRoom {
     }
 
     /// Whether a start of `program` may take it: not spent, not past its
-    /// threshold, under its own bound, and running that program (144,
-    /// 145, 185).
+    /// threshold, under its own bound, and running that program.
     pub fn usable(&self, program: &str) -> bool {
         self.account.program == program && self.short().is_none()
     }
@@ -211,7 +211,7 @@ impl AccountRoom {
     /// start now, with why, `carried` as a stage's move after its agent
     /// stopped at the usage limit gives it, and, off an account past its
     /// threshold, the window that holds it and when that window stops
-    /// holding it; none where it can take a start (56, 145 to 147, 185).
+    /// holding it; none where it can take a start.
     pub fn move_off(
         &self,
         on: MoveOn,
@@ -240,7 +240,7 @@ impl AccountRoom {
 
     /// When it is back: the latest of the time it is spent until and the
     /// end of what holds it past its threshold, where it has either; none
-    /// where it is only full (145, 146, 185).
+    /// where it is only full.
     pub fn back(&self) -> Option<Seconds> {
         self.spent_until
             .into_iter()
@@ -253,11 +253,11 @@ impl AccountRoom {
 pub(crate) enum Usable {
     /// An account of the pool runs the program and may take it.
     Some,
-    /// No account of the pool runs the program (144).
+    /// No account of the pool runs the program.
     NoProgram,
     /// Every account of the pool that runs the program is spent, past its
-    /// threshold or full; the soonest time one is back, none where each is
-    /// only full (145, 146, 185).
+    /// threshold or full; the soonest time one is back, none where each
+    /// is only full.
     None(Option<Seconds>),
 }
 
@@ -270,7 +270,7 @@ impl PoolRoom {
     }
 
     /// Whether the pool holds an account that runs `program`, spent, full
-    /// or neither (145).
+    /// or neither.
     pub fn runs(&self, program: &str) -> bool {
         self.running_program(program).next().is_some()
     }
@@ -292,11 +292,11 @@ impl PoolRoom {
 
     /// The account the strategy chooses for a start of `program`: under
     /// fill-first the first usable in order; under least-busy the usable
-    /// one with fewest of flume's agents, equals in order; under most-left
-    /// the usable one with the most left by a fresh reading, then each with
-    /// no fresh reading, equals in either by fewest of flume's agents and
-    /// then in order, so that with no fresh reading anywhere it chooses as
-    /// least-busy does (145, 184).
+    /// one with fewest of flume's agents, equals in order; under
+    /// most-left the usable one with the most left by a fresh reading,
+    /// then each with no fresh reading, equals in either by fewest of
+    /// flume's agents and then in order, so that with no fresh reading
+    /// anywhere it chooses as least-busy does.
     pub fn strategy(&self, program: &str) -> Option<&AccountRoom> {
         let mut usable = self.accounts.iter().filter(|room| room.usable(program));
         match self.strategy {
@@ -332,26 +332,27 @@ impl PoolRoom {
 }
 
 /// The account a start takes, as the queue under the room lock finds its
-/// pool (144, 145).
+/// pool (flume-chooses-an-account-at-each-start-under-the-room-lock).
 pub(crate) enum Choice {
     /// Neither the stream nor the host names a pool: the agent runs under
-    /// no account (144).
+    /// no account
+    /// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     NoPool,
     /// The account chosen, and how.
     Chose { held: AccountHeld, account: Account },
-    /// No account of the pool is usable: the stage waits for room (145).
+    /// No account of the pool is usable: the stage waits for room.
     Wait,
     /// The pool named is not declared, naming it.
     Undeclared(String),
     /// The pool holds no account that runs the stage's program, in
-    /// [`no_account`]'s words: the stage is refused, since no room the pool
-    /// gives could start it (4, 32, 145).
+    /// [`no_account`]'s words: the stage is refused, since no room the
+    /// pool gives could start it.
     NoAccount(String),
 }
 
-/// Why a stage whose agent runs `program` cannot start on the pool `pool`,
-/// which holds no account of that program: the words a launch and a start
-/// refuse it in (4, 32, 145).
+/// Why a stage whose agent runs `program` cannot start on the pool
+/// `pool`, which holds no account of that program: the words a launch and
+/// a start refuse it in.
 pub(crate) fn no_account(stage: &str, pool: &str, program: &str) -> String {
     format!(
         "the stage {stage}'s agent runs {program}, and the pool {pool} holds no account of {program}, so no room it gives could start it (145)"
@@ -361,18 +362,19 @@ pub(crate) fn no_account(stage: &str, pool: &str, program: &str) -> String {
 impl Engine {
     /// The account a start of `place`'s stage `stage` whose agent runs
     /// `program` takes: the intent's affinity's for `program` while it is
-    /// usable, else the strategy's choice over its pool's usable accounts,
-    /// in order; and, where the strategy chose because the affinity's
-    /// account for `program` was spent, past its threshold or full, the
-    /// intent's move to it for `program`, off a threshold with the window
-    /// and its end, unless it is an account the affinity for `program`
-    /// once left. A program the affinity keeps no account for moves nothing, and
-    /// a pool that holds no account of `program` refuses the stage (4, 32,
-    /// 144, 145, 147; core.32). A start that carries a conversation lost
-    /// with its terminal or its host takes `conversation`, the account its
-    /// lost start ran under, first, where the pool declares it under the
-    /// same pool, of `program` and usable, moving no intent's affinity by
-    /// it (49, 145, 147, 179).
+    /// usable, else the strategy's choice over its pool's usable
+    /// accounts, in order; and, where the strategy chose because the
+    /// affinity's account for `program` was spent, past its threshold or
+    /// full, the intent's move to it for `program`, off a threshold with
+    /// the window and its end, unless it is an account the affinity for
+    /// `program` once left. A program the affinity keeps no account for
+    /// moves nothing, and a pool that holds no account of `program`
+    /// refuses the stage
+    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+    /// A start that carries a conversation lost with its terminal or its
+    /// host takes `conversation`, the account its lost start ran under,
+    /// first, where the pool declares it under the same pool, of
+    /// `program` and usable, moving no intent's affinity by it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn choose_account(
         &self,
@@ -446,8 +448,9 @@ impl Engine {
     /// The intent's affinity after a start of `place` whose agent runs
     /// `program` under `account`: written at the intent's first start
     /// with a pool, its account for `program` kept at the first start on
-    /// `program` and moved by `moved`, every other program's as it stands,
-    /// and no longer gone (147).
+    /// `program` and moved by `moved`, every other program's as it
+    /// stands, and no longer gone
+    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
     pub(crate) fn affinity_after(
         &self,
         place: &PlaceRecord,
@@ -492,8 +495,7 @@ impl Engine {
 impl Engine {
     /// Why the account `account` has no reading: its program's profile
     /// gives no windows, or no profile binds its program, else no session
-    /// flume started has reported them; nothing is asked of the program
-    /// (171, 174, 184; core.32).
+    /// flume started has reported them; nothing is asked of the program.
     pub(crate) fn no_reading(&self, account: &Account) -> String {
         match self.agent(&account.program) {
             Some(agent) if agent.reports_windows() == Offered::Offered => NONE_REPORTED.into(),
@@ -503,11 +505,11 @@ impl Engine {
 }
 
 impl Engine {
-    /// Refuses a launch's stage `stage` of a place in `stream` whose agent
-    /// runs `program` where the pool the host's configuration names for
-    /// the stream, as it stands now, declares no account of that program;
-    /// a stream with no pool, or with one the host does not declare, is
-    /// refused nothing here (4, 32, 145; core.8, core.30).
+    /// Refuses a launch's stage `stage` of a place in `stream` whose
+    /// agent runs `program` where the pool the host's configuration names
+    /// for the stream, as it stands now, declares no account of that
+    /// program; a stream with no pool, or with one the host does not
+    /// declare, is refused nothing here.
     pub(crate) fn pool_runs(
         &self,
         stream: &str,
@@ -535,9 +537,9 @@ impl Engine {
     /// The move of the stage at `index` from the account its last start
     /// ran under to `to`, in the same pool, where that account is spent,
     /// past its threshold or at its own bound now, off a threshold with
-    /// the window and its end, with whether its conversation went with it,
-    /// `carried`, where its agent stopped at its account's usage limit;
-    /// none otherwise (56, 145, 146, 179, 185).
+    /// the window and its end, with whether its conversation went with
+    /// it, `carried`, where its agent stopped at its account's usage
+    /// limit; none otherwise.
     pub(crate) fn stage_moved(
         &self,
         held: &HeldState,
@@ -564,11 +566,11 @@ impl Engine {
     }
 }
 
-/// How long an intent's affinity outlives its last place (147).
+/// How long an intent's affinity outlives its last place.
 pub const AFFINITY_KEPT: Seconds = 60 * 60;
 
 /// How often a write of an intent's affinity reads it again when its
-/// version moved under it (103).
+/// version moved under it.
 const TRIES: usize = 8;
 
 impl Engine {
@@ -580,12 +582,11 @@ impl Engine {
 
     /// The intent's affinity and the version it was read at, none where
     /// it has none; one whose last place went an hour ago or more is
-    /// removed by compare-and-set and read as none (147). A document
-    /// written before an intent kept an account per program reads as the
-    /// affinity for its account's program, as the host's configuration
-    /// declares that account now, and with its stream alone where it
-    /// declares it no more; it is written in the new shape at its next
-    /// change (147, 153).
+    /// removed by compare-and-set and read as none. A document written
+    /// before an intent kept an account per program reads as the affinity
+    /// for its account's program, as the host's configuration declares
+    /// that account now, and with its stream alone where it declares it
+    /// no more; it is written in the new shape at its next change.
     pub(crate) fn affinity(&self, intent: &IntentKey) -> Option<(u64, Affinity)> {
         let key = Self::intent_key(intent);
         let read = self.store.read_host(&key)?;
@@ -606,7 +607,7 @@ impl Engine {
     /// declares the account in its pool now: the account kept for that
     /// program unless one is kept for it already, and every intent move
     /// with no program given it; the account dropped where the pool no
-    /// longer declares it (147).
+    /// longer declares it.
     fn folded(&self, mut affinity: Affinity) -> Affinity {
         let (Some(pool), Some(account)) = (affinity.pool.take(), affinity.account.take()) else {
             return affinity;
@@ -637,9 +638,8 @@ impl Engine {
     }
 
     /// Writes the intent's affinity as `change` makes it of what stands,
-    /// none where none stands, by compare-and-set, reading it again
-    /// where its version moved; `change` keeping it as it is writes
-    /// nothing (103, 147).
+    /// none where none stands, by compare-and-set, reading it again where
+    /// its version moved; `change` keeping it as it is writes nothing.
     pub(crate) fn write_affinity(
         &self,
         intent: &IntentKey,
@@ -668,7 +668,7 @@ impl Engine {
     }
 
     /// Marks the intent's affinity gone at the host's clock where no
-    /// place of the intent but `leaving` still stands (147).
+    /// place of the intent but `leaving` still stands.
     pub(crate) fn intent_left(&self, intent: &IntentKey, leaving: &PlaceId) {
         let stands = self.store.read_every().iter().any(|read| {
             let held = &read.state;

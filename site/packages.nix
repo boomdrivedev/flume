@@ -1,9 +1,10 @@
 # The packages bun.lock locks, as bun's install cache holds them, for
 # site:install, which installs from them with no network in the gate's
-# sandbox (record 0059). Each package is fetched by the integrity the lock
-# gives it, as the devenv shell builds its inputs outside the sandbox, so a
-# lock that moves fetches what it names and no hash is kept here; a package
-# whose os or cpu leaves out the host's is left out, as bun leaves it out.
+# sandbox (flumes-site-installs-its-packages-with-no-network). Each package
+# is fetched by the integrity the lock gives it, as the devenv shell builds
+# its inputs outside the sandbox, so a lock that moves fetches what it names
+# and no hash is kept here; a package whose os or cpu leaves out the host's
+# is left out, as bun leaves it out.
 # The bun devenv.nix pins writes the cache itself, installing the lock from
 # the registry's packages served on the build's own loopback, so its cache
 # is laid out as that bun lays it out. A GitHub package, which bun fetches

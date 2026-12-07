@@ -1,5 +1,6 @@
-//! The engine's scenarios over the fakes, each named for its scenario of
-//! section 11 where it has one, and each citing its clauses as data.
+//! The engine's scenarios over the fakes, each named for the statement's
+//! scenario it plays where it has one, and each citing its clauses as
+//! data.
 
 pub mod account_pools;
 pub mod agent_effort;

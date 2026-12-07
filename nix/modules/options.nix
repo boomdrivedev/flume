@@ -1,27 +1,27 @@
-# services.flume, the options both modules share (the change
-# flume-publishes-its-own-flake-and-module, design 5, 6 and 8, as
-# Boomdrive's nix/modules/options.nix), given the flake's own `packages`:
+# services.flume, the options both modules share, as Boomdrive's
+# nix/modules/options.nix shares its own, given the flake's own `packages`:
 # flume's package, the flake's own for the host's system, and `settings`,
-# flume's managed file under the names the file gives each key (143, C.7;
-# record 0055). `settings` is free-form TOML (RFC 42) with the tables and
-# keys declared that C.7 types and flume reads at the module's revision;
-# a stream's `points` and `pace` and `host.terminal` are not, and pass as
-# written, and a label's `reserve` and `keep_free`, the words its table gave
-# before `owed` and `reserved`, pass undeclared for flume to refuse (181,
-# 182; record 0063). Each number's option says what it counts, its range
-# and what holds where it is unset (record 0063). Each declared key and table is null unless set and left out of
-# the file, so flume's own default holds; a key the module does not
-# declare passes to the file, and flume judges it. Each table of named
-# entries merges across modules. `sources` is the host's sources of kinds,
-# each the file `sources/<source>.toml` beside config.toml under the names
-# that file gives each key (191, C.7; the change
-# flumes-module-writes-the-hosts-sources, design 1): `kinds_dir`, required,
-# and `roles`, each an absolute path or one under `~`, and any other key
-# free-form, for flume to judge. A string shaped as a credential by
-# flume's own shapes, in `settings` or in a source, fails evaluation,
-# since the files are in the store, which every user reads (core.50;
-# design 4). A source's name flume would refuse or pass over fails
-# evaluation too, since it is the file's name (design 2).
+# flume's managed file, each key under the name the file gives it
+# (each-tools-module-writes-its-own-file-from-one-option-per-key).
+# `settings` is free-form TOML (RFC 42). It declares the tables and keys
+# of flume's file that have one type and that flume reads at the module's
+# revision. A stream's `points` and `pace` and `host.terminal` are not
+# declared, and pass as written. A label's `reserve` and `keep_free`, the
+# words its table gave before `owed` and `reserved`, pass undeclared for
+# flume to refuse. Each number's option says what it counts, its range and
+# what holds when it is unset. Each declared key and table is null unless
+# set and left out of the file, so flume's own default holds; a key the
+# module does not declare passes to the file, and flume judges it. Each
+# table of named entries merges across modules. `sources` is the host's
+# sources of kinds, each the file `sources/<source>.toml` beside
+# config.toml, each key under the name that file gives it
+# (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing):
+# `kinds_dir`, required, and `roles`, each an absolute path or one under
+# `~`, and any other key free-form, for flume to judge. A string shaped as
+# a credential by flume's own shapes, in `settings` or in a source, fails
+# evaluation, since the files are in the store, which every user reads. A
+# source's name that flume would refuse or pass over fails evaluation too,
+# since it is the file's name.
 { packages }:
 {
   config,
@@ -60,10 +60,10 @@ let
   unsigned = types.ints.unsigned;
   positive = types.ints.positive;
   # A span as flume reads `ends_expire`: `<n>`, `<n>s`, `<n>m` or `<n>h`,
-  # `<n>` from 1 (43, C.7).
+  # `<n>` from 1.
   span = types.strMatching "0*[1-9][0-9]*[smh]?";
   # A path on the host as a source's file names one: absolute, or under
-  # `~` (C.7).
+  # `~`.
   located = types.strMatching "/.*|~|~/.*";
   view = types.enum [
     "terminal"
@@ -72,7 +72,7 @@ let
   agents = unset toml "An agents table, free-form whole: flume reads and judges its keys at each start (32, 195 to 198). Its `keep_open` is how long an agent that stops short is kept open for an answer, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `0` keeping none; flume's one hour where every layer leaves it unset (198).";
   # A collector on the host's loopback, as flume reads one: `http://`,
   # `localhost`, an address of 127.0.0.0/8 or `[::1]`, a port, and at most
-  # a path (216, C.7).
+  # a path.
   collector = types.strMatching "http://(localhost|127[.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}|[[]::1[]]):[0-9]{1,5}(/[^?#@ ]*)?";
 
   stream = {
@@ -139,10 +139,10 @@ let
       lib.mapAttrsToList (name: credentials "services.flume.sources.${key name}" "") cfg.sources
     );
 
-  # Why flume takes no source of the name `name`, or null where it takes
-  # it: weir's name (weir C.4, `weir_kinds::check_name`), and none of the
-  # sources of flume's own kinds, the repository's and a launch's
-  # (`source_fault`; 154, 191).
+  # Why flume takes no source of the name `name`, or null when it takes
+  # it: a source's name is a name as weir reads one
+  # (`weir_kinds::check_name`), and none of the sources of flume's own
+  # kinds, the repository's and a launch's (`source_fault`).
   reserved = {
     flume = "flume's own kinds";
     repo = "the repository's kinds";

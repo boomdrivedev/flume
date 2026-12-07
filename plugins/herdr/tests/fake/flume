@@ -3,7 +3,7 @@
 # status.json; settle shows, as flume's herdr profile does at a settle
 # that changes a place's clues, each pane's title, agent and row the test
 # wrote in shows, one tab-separated line each, through herdr's
-# report-metadata (139, C.5).
+# report-metadata.
 printf '%s\n' "$*" >>"$FAKE/flume-calls"
 case $1 in
 status)

@@ -1,10 +1,9 @@
-//! Git's history and the host's facts, read for real (design 11;
-//! history-and-host spec): the history scenarios against git on scratch
-//! repositories, secrets that never repeat, a command's life, a file's
-//! write time, an account's reading from its file, the bound the
-//! configuration states, its two layers read by a command of its own and
-//! written by none, the sources of kinds it declares in `sources/`, each
-//! fault its source's own, and the room lock taken by two processes.
+//! Git's history and the host's facts, read for real: the history scenarios
+//! against git on scratch repositories, secrets that never repeat, a command's
+//! life, a file's write time, an account's reading from its file, the bound
+//! the configuration states, its two layers read by a command of its own and
+//! written by none, the sources of kinds it declares in `sources/`, each fault
+//! its source's own, and the room lock taken by two processes.
 
 mod common;
 
@@ -113,7 +112,7 @@ fn the_history_scenarios_pass_against_git() {
 /// origin's URL as the configuration holds it, where a host's
 /// `url.<base>.insteadOf` rewrites it to a bare remote on the host, so a
 /// repository's address turns on the origin its clone names and not on
-/// the host's rewriting rules (143, C.7).
+/// the host's rewriting rules.
 #[test]
 fn a_rewritten_origin_is_read_as_configured() {
     let repository = Repository::new("rewritten");
@@ -149,7 +148,8 @@ fn a_head_reads_none_for_a_branch_that_does_not_exist() {
 /// remote's own `HEAD` where the repository lacks it, so a second read
 /// answers as the first; the repository's own only where it has no
 /// remote; and a bare repository's `HEAD` naming a branch never made
-/// decides nothing (20, 132, C.7).
+/// decides nothing
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
 #[test]
 fn the_default_branch_is_the_remotes() {
     let origin = Repository::new("default-origin");
@@ -184,7 +184,7 @@ fn the_default_branch_is_the_remotes() {
 /// The repository's common git directory, from which its agents'
 /// identities take its id: its own `.git`, or the bare repository its
 /// worktrees share, the same from the repository and from a worktree of
-/// it (33, C.4).
+/// it.
 #[test]
 fn the_common_git_directory_names_the_repository() {
     let repository = Repository::new("common");
@@ -330,8 +330,8 @@ fn home() -> String {
 
 #[test]
 fn a_source_written_beside_and_renamed() {
-    // 159, 191, C.7: `.acme.toml.tmp` is no source; renamed to
-    // `acme.toml` it declares acme, its `~` the home.
+    // `.acme.toml.tmp` is no source; renamed to `acme.toml` it declares
+    // acme, its `~` the home.
     let scratch = Scratch::new("source-renamed");
     let (file, dir) = configuration(&scratch);
     let beside = dir.join(".acme.toml.tmp");
@@ -356,9 +356,8 @@ fn a_source_written_beside_and_renamed() {
 
 #[test]
 fn entries_that_are_no_source() {
-    // 191, C.7: `README`, `acme.toml~` and a directory `beta.toml/` beside
-    // `acme.toml`, which alone declares a source; a link to a file reads as
-    // the file.
+    // `README`, `acme.toml~` and a directory `beta.toml/` beside `acme.toml`,
+    // which alone declares a source; a link to a file reads as the file.
     let scratch = Scratch::new("no-source");
     let (file, dir) = configuration(&scratch);
     std::fs::write(dir.join("acme.toml"), "kinds_dir = \"/srv/kinds/acme\"\n").unwrap();
@@ -384,8 +383,8 @@ fn entries_that_are_no_source() {
 
 #[test]
 fn no_sources_directory() {
-    // 154, 191: a configuration directory holding no `sources/` declares
-    // no source, and its `config.toml` reads as before.
+    // A configuration directory holding no `sources/` declares no source,
+    // and its `config.toml` reads as before.
     let scratch = Scratch::new("no-sources");
     let file = scratch.path("config/flume/config.toml");
     assert_eq!(sources(&scratch, &file), BTreeMap::new());
@@ -398,13 +397,12 @@ fn no_sources_directory() {
 
 #[test]
 fn each_fault_is_its_sources_own() {
-    // 4, 154, 159, 191: a file that is not TOML, that gives no
-    // `kinds_dir`, one neither absolute nor under `~`, or a key flume
-    // does not know, or that takes the name of flume's own source, the
-    // repository's, a launch's or a name no identity allows, is its own
-    // source's fault, named, and fails neither the configuration nor
-    // another source; a `kinds_dir` that does not exist is no fault of
-    // the file's.
+    // A file that is not TOML, that gives no `kinds_dir`, one neither absolute
+    // nor under `~`, or a key flume does not know, or that takes the name of
+    // flume's own source, the repository's, a launch's or a name no identity
+    // allows, is its own source's fault, named, and fails neither the
+    // configuration nor another source; a `kinds_dir` that does not exist is
+    // no fault of the file's.
     let scratch = Scratch::new("source-faults");
     let (file, dir) = configuration(&scratch);
     std::fs::write(&file, "[host]\nagents = 3\n").unwrap();
@@ -481,8 +479,8 @@ fn each_fault_is_its_sources_own() {
 
 #[test]
 fn a_sources_directory_that_cannot_be_listed_fails_the_configuration() {
-    // C.7: `sources` that is no directory is the configuration's fault,
-    // as a `config.toml` that cannot be read is.
+    // `sources` that is no directory is the configuration's fault, as a
+    // `config.toml` that cannot be read is.
     let scratch = Scratch::new("sources-unlisted");
     let file = scratch.path("config/flume/config.toml");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -495,9 +493,10 @@ fn a_sources_directory_that_cannot_be_listed_fails_the_configuration() {
 
 #[test]
 fn the_local_layer_declares_no_source() {
-    // 159, 191, C.7; core.45: the sources are the managed layer's, read
-    // from `sources/` beside `config.toml` whether the local layer is
-    // taken or not, and a local file naming a source is not taken.
+    // The sources are the managed layer's, read from `sources/` beside
+    // `config.toml` whether the local layer is taken or not, and a local
+    // file naming a source is not taken
+    // (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     let scratch = Scratch::new("local-sources");
     let (managed, dir) = configuration(&scratch);
     let local = scratch.path("config/flume/config.local.toml");
@@ -526,7 +525,7 @@ fn the_local_layer_declares_no_source() {
 /// A scratch host declaring the streams `east` and `west` and each of
 /// `sources`, `(name, roles file's text)`, its roles file written beside
 /// its packages' directory; the host read as a command reads it, and the
-/// roles files' paths by source (143, 191, 193, C.7).
+/// roles files' paths by source.
 fn roles_host(
     scratch: &Scratch,
     sources: &[(&str, &str)],
@@ -571,12 +570,11 @@ fn bare_run(source: &str, kind: &str) -> RoleRun {
     }
 }
 
-/// role-waking, "A role configured", "A base and a brief" and "The run's
-/// intent and settings", as the host reads them: a source's `roles`
-/// names its file, under `~` read as the home, and each key of a run's
-/// entry is its run's, its kind its source's own written bare or under
-/// the source's name, its repository's `~` the home (7, 32, 132, 147,
-/// 193, C.7).
+/// A role configured, with its base, its brief, its run's intent and
+/// settings, as the host reads them: a source's `roles` names its file,
+/// under `~` read as the home, and each key of a run's entry is its
+/// run's, its kind its source's own written bare or under the source's
+/// name, its repository's `~` the home.
 #[test]
 fn a_sources_roles_name_each_run() {
     let scratch = Scratch::new("roles-run");
@@ -627,10 +625,10 @@ fn a_sources_roles_name_each_run() {
     assert!(host.roles().refused.is_empty(), "{:?}", host.roles());
 }
 
-/// role-waking, "Read as it stands": the source's program writes its
+/// A roles file is read as it stands: the source's program writes its
 /// roles file beside it and renames it over the first, and the next ask
 /// reads `east/ops` beside `east/planner`, nothing of flume's run between;
-/// no read writes the file (191, 193; core.16).
+/// no read writes the file.
 #[test]
 fn a_roles_file_read_as_it_stands() {
     let scratch = Scratch::new("roles-renamed");
@@ -657,11 +655,10 @@ fn a_roles_file_read_as_it_stands() {
     assert_eq!(as_it_stands(roles), before, "a read wrote the roles file");
 }
 
-/// role-waking, "A standing design agent" and "A standing door" as the
-/// host reads them, and "A carried address": a standing agent's entry
-/// gives no run and a run's no standing agent; a carried address of a
-/// stream the host does not declare is carried (132, 193, C.5, C.7;
-/// record 0039's amendment).
+/// A standing agent, a standing answerer and a carried address, as the
+/// host reads them: a standing agent's entry gives no run and a run's no
+/// standing agent; a carried address of a stream the host does not
+/// declare is carried.
 #[test]
 fn a_standing_agent_and_a_carried_address() {
     let scratch = Scratch::new("roles-standing");
@@ -709,12 +706,11 @@ fn a_standing_agent_and_a_carried_address() {
     );
 }
 
-/// role-waking, "An entry that names a stream", "A stream the host does
-/// not declare", "Another source's kind", "A standing agent beside a
-/// kind", "Points in a role's entry" and the other faults of an entry:
-/// each declares nothing for its address, named with why, and every other
-/// entry of the file is declared (4, 132, 143, 165, 191, 193, C.7;
-/// core.30).
+/// An entry at fault: one that names a stream, one on a stream the host
+/// does not declare, another source's kind, a standing agent beside a
+/// kind, points in a role's entry, and the other faults of an entry.
+/// Each declares nothing for its address, named with why, and every other
+/// entry of the file is declared.
 #[test]
 fn an_entry_at_fault_declares_nothing_for_its_address() {
     let scratch = Scratch::new("roles-faults");
@@ -807,9 +803,9 @@ fn an_entry_at_fault_declares_nothing_for_its_address() {
     assert!(roles.unread.is_empty());
 }
 
-/// role-waking, "A standing role's repositories and kinds", as the host
-/// reads them: each location under the home, the first its repository,
-/// and its kinds with their words, checked against no source (193, C.7).
+/// A standing role's repositories and kinds, as the host reads them: each
+/// location under the home, the first its repository, and its kinds with
+/// their words, checked against no source.
 #[test]
 fn a_standing_roles_entry_gives_its_repositories_and_kinds() {
     let scratch = Scratch::new("roles-standing-role");
@@ -855,10 +851,10 @@ fn a_standing_roles_entry_gives_its_repositories_and_kinds() {
     assert!(host.roles().refused.is_empty(), "{:?}", host.roles());
 }
 
-/// role-waking, "Two folders of one name", "A base beside repositories"
-/// and "Kinds for a standing agent", with the other faults of a standing
-/// role's entry: each declares nothing for its address, named with why,
-/// and every other entry of the file is declared (191, 193, C.7).
+/// A standing role's entry at fault: two folders of one name, a base
+/// beside repositories, kinds for a standing agent, and its other faults.
+/// Each declares nothing for its address, named with why, and every other
+/// entry of the file is declared.
 #[test]
 fn a_standing_roles_entry_at_fault_declares_nothing() {
     let scratch = Scratch::new("roles-standing-role-faults");
@@ -943,10 +939,9 @@ fn a_standing_roles_entry_at_fault_declares_nothing() {
     }
 }
 
-/// role-waking, "A roles file that is not TOML": acme's roles file
-/// declares no role and is named with why, and beta's `west/ops` is
-/// declared; a file that cannot be read, and one giving another key than
-/// `roles`, likewise (191, 193).
+/// A roles file that is not TOML: acme's roles file declares no role and
+/// is named with why, and beta's `west/ops` is declared; a file that
+/// cannot be read, and one giving another key than `roles`, likewise.
 #[test]
 fn a_roles_file_that_cannot_be_read_declares_no_role() {
     let scratch = Scratch::new("roles-unread");
@@ -999,8 +994,8 @@ fn a_roles_file_that_cannot_be_read_declares_no_role() {
         .is_err_and(|why| why.contains("no source")));
 }
 
-/// role-waking, "One address, two sources" and "Two addresses, one
-/// place": neither is declared, each named with both (3, 4, 132, 193).
+/// One address declared by two sources, and two addresses for one place:
+/// neither is declared, each named with both.
 #[test]
 fn what_two_entries_claim_is_neithers() {
     let scratch = Scratch::new("roles-claimed");
@@ -1037,8 +1032,10 @@ fn what_two_entries_claim_is_neithers() {
     assert_eq!(host.roles().refused.len(), 4, "{:?}", host.roles());
 }
 
-/// history-and-host, "Each stream's door", "No answerer" and "Two behind
-/// one stream" (143, 191, 193, C.7).
+/// Each stream's answerer: the role a source declares the answerer of its
+/// stream; none where no role is declared so; and both roles, contested,
+/// where two stand behind one stream
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 #[test]
 fn the_answerer_behind_each_stream() {
     let scratch = Scratch::new("roles-answerer");
@@ -1096,7 +1093,9 @@ fn the_answerer_behind_each_stream() {
     );
 }
 
-/// history-and-host, "The host's roles" (28, 41, 132, 193).
+/// The host's answering roles: each role that says what it answers, by
+/// its address, with its stream and its words; a role that says nothing
+/// of what it answers is not among them.
 #[test]
 fn the_roles_a_host_answers_with() {
     let scratch = Scratch::new("roles-answering");
@@ -1133,7 +1132,7 @@ fn the_roles_a_host_answers_with() {
 }
 
 /// A source's `roles` neither absolute nor under `~` is its file's fault,
-/// as its `kinds_dir` would be (191, 193, C.7).
+/// as its `kinds_dir` would be.
 #[test]
 fn a_sources_roles_path_at_fault() {
     let scratch = Scratch::new("roles-path");
@@ -1163,9 +1162,8 @@ fn a_sources_roles_path_at_fault() {
     }
 }
 
-/// role-waking, "The roles in the host's configuration": a `config.toml`
-/// giving `[roles]` is unreadable, naming it and that a source declares a
-/// role, as a command of its own reads it (193, C.7).
+/// A `config.toml` giving `[roles]` is unreadable, naming it and that a
+/// source declares a role, as a command of its own reads it.
 #[test]
 fn a_roles_table_in_the_hosts_configuration_is_unreadable() {
     let scratch = Scratch::new("roles-table");
@@ -1222,7 +1220,8 @@ fn as_it_stands(path: &Path) -> (String, std::time::SystemTime) {
 /// taken key by key, a kind's label among it, a pinned key passed over,
 /// an account's variables `<set>`, a local layer setting a pool not
 /// taken, and no local file; and neither file's content or write time
-/// changed by any read (32, 56, 180, C.7, S83; core.16, core.45).
+/// changed by any read
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 #[test]
 fn the_host_reads_both_layers_and_writes_neither() {
     let scratch = Scratch::new("layers");
@@ -1380,10 +1379,7 @@ fn the_room_lock_is_exclusive_between_processes() {
 /// The files the flake's module renders from `settings`, directly under
 /// `nix/tests/files`: each read whole by flume's own reader of the host's
 /// configuration, its named files read beside it in a scratch folder, and
-/// the folder `sources/` passed over, as a configuration directory's is
-/// (the host-module spec; the change
-/// flume-publishes-its-own-flake-and-module, design 7 and 11, and the
-/// change flumes-module-writes-the-hosts-sources, design 6).
+/// the folder `sources/` passed over, as a configuration directory's is.
 #[test]
 fn the_modules_files_read_whole() {
     let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/tests/files");
@@ -1597,7 +1593,7 @@ fn the_modules_files_read_whole() {
     );
 
     // `[telemetry]` as set, sending to the host's loopback with one
-    // attribute (216, C.7).
+    // attribute.
     assert_eq!(
         config.telemetry,
         Some(TelemetryTable {
@@ -1614,8 +1610,7 @@ fn the_modules_files_read_whole() {
 
 /// The sources the flake's module renders from `nix/tests/sources.nix`,
 /// under `nix/tests/files/sources`: each read whole by flume's own reader
-/// of the host's sources, `~` read as the home (the host-module spec; the
-/// change flumes-module-writes-the-hosts-sources, design 6).
+/// of the host's sources, `~` read as the home.
 #[test]
 fn the_modules_sources_read_whole() {
     let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/tests/files/sources");
@@ -1644,8 +1639,7 @@ fn the_modules_sources_read_whole() {
 /// flume's: from a worktree of a clone, a place's among them, it is the
 /// main worktree; from a bare repository's worktree, the folder beside
 /// the bare repository; and `--repository` names a folder, flume finding
-/// no clone by an address and making nothing (C.1, 143; record 0027,
-/// record 0055).
+/// no clone by an address and making nothing.
 #[test]
 fn a_command_finds_its_repository_from_any_worktree_and_no_clone_by_an_address() {
     use flume::commands::place::repository;

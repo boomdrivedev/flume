@@ -1,5 +1,6 @@
 //! No module outside a profile names a worktree tool, a change tool, an
-//! agent program, a terminal, a window program or a merge queue (core.1).
+//! agent program, a terminal, a window program or a merge queue
+//! (code-outside-a-profile-names-no-tool).
 
 use std::path::{Path, PathBuf};
 

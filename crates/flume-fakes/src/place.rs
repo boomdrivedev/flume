@@ -8,20 +8,20 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 /// flume's own data directory on the fake host, where every place goes
-/// (record 0027).
+/// (a-place-is-a-git-worktree-under-flumes-own-data-directory).
 const DATA: &str = "/host/data/flume";
 
 /// Where the fake place makes the place `place`, `<kind>--<name>`, of
 /// `repository`: under the fake host's data directory by an id of the
 /// repository's directory, so no place is in its repository's directory
-/// (3, 78; record 0027).
+/// (a-place-is-a-git-worktree-under-flumes-own-data-directory).
 pub fn place_location(repository: &str, place: &str) -> String {
     under(DATA, repository, place)
 }
 
 /// The place `place` of `repository` under flume's data directory `data`,
 /// by twelve hex digits of a digest of the repository's directory, as
-/// the place profile names a repository by its id (C.4).
+/// the place profile names a repository by its id.
 fn under(data: &str, repository: &str, place: &str) -> String {
     let mut digest = DefaultHasher::new();
     repository.hash(&mut digest);
@@ -33,7 +33,7 @@ fn under(data: &str, repository: &str, place: &str) -> String {
 /// repository's readiness, what each place holds and how its teardown
 /// goes; and a standing role's checkouts by location, each detached at a
 /// revision, what each holds that a move would overwrite, and the
-/// repositories whose checkout is refused (193).
+/// repositories whose checkout is refused.
 pub struct FakePlace {
     git: Arc<FakeGit>,
     state: Mutex<PlaceState>,
@@ -128,8 +128,9 @@ impl FakePlace {
     }
 
     /// Each place given a location in its repository's directory,
-    /// `<repository>/places/<place>`, as flume gave one before record
-    /// 0027, while `inside` holds.
+    /// `<repository>/places/<place>`, while `inside` holds, as flume gave
+    /// one before it made each place under its own data directory
+    /// (a-place-is-a-git-worktree-under-flumes-own-data-directory).
     pub fn locate_inside(&self, inside: bool) {
         lock(&self.state).inside = inside;
     }
@@ -353,7 +354,7 @@ impl Place for FakePlace {
                 .get(&checkout.repository)
                 .map(|reason| (checkout, reason))
         }) {
-            // All or nothing (83): no checkout is made.
+            // All or nothing: no checkout is made.
             return MakeOutcome::Refused {
                 reason: format!(
                     "the checkout of {} could not be made: {reason}",

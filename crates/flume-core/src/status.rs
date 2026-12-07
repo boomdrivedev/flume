@@ -1,12 +1,13 @@
-//! Status of one place or every place (56 to 62): every fact of a
-//! deliverable, a change or a submission read where it lives when asked,
-//! at one head per place; nothing written, sent or started (57, 58).
-//! The places are read side by side, each repository's merge queue once
-//! for all its places asked, and each live agent once for its place and
-//! its base's count (58, 139, C.6). A place's kind is named by its
-//! identity and where it came from as its launch read them, none for a
-//! place whose held state keeps neither, its `declared` then saying its
-//! source (19, 21).
+//! Status of one place or every place. Every fact of a deliverable, a
+//! change or a submission is read where it lives when asked, at one head
+//! per place, and nothing is written, sent or started
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing). The
+//! places are read side by side: each repository's merge queue once for
+//! all its places asked, and each live agent once for its place and its
+//! base's count. A place's kind is named by its identity and where it
+//! came from, as its launch read them. A place whose held state keeps
+//! neither gets none, and its `declared` then says its source
+//! (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
 
 use crate::base::{base_place, submission_open};
 use crate::held::waiting_now;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 
 /// The effort `start` passed, with its layer, and `variable`, the one its
 /// program reads over it, where its account's environment names it, by
-/// its name alone; none where no layer gave an effort (56, 197; core.30).
+/// its name alone; none where no layer gave an effort.
 fn effort_status(start: &StartHeld, variable: Option<&'static str>) -> Option<EffortStatus> {
     let word = start.settings.effort.as_ref()?;
     let given = start.from.get("effort")?;
@@ -49,7 +50,7 @@ fn effort_status(start: &StartHeld, variable: Option<&'static str>) -> Option<Ef
 }
 
 /// Whether status reads a place's facts where they live: not for a place
-/// being made, gone or tidied (56, 62).
+/// being made, gone or tidied.
 fn reads_facts(held: &HeldState) -> bool {
     !matches!(
         held.phase,
@@ -69,7 +70,7 @@ struct Ask {
 
 impl Engine {
     /// Status of the place, or of every place on the host; a place tidied
-    /// whose document stays for its pending ends among them (43, 62).
+    /// whose document stays for its pending ends among them.
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
         let held: Vec<HeldState> = match place {
             Some(id) => {
@@ -109,7 +110,7 @@ impl Engine {
 
     /// Each end expired for a recipient on the host, of every place and
     /// every tidied document, as `owing`, one read of the host's
-    /// deliveries, gives them (43, 56; weir 104, 106; core.15).
+    /// deliveries, gives them.
     pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
         let mut expired = vec![];
         for read in self.store.read_every() {
@@ -136,7 +137,7 @@ impl Engine {
     /// The submission of each of `held` that status reads, by its index:
     /// one that lands, whose facts are read and whose binding names a
     /// merge queue; each repository's merge queue asked once for all its
-    /// places, the repositories side by side (58, 99, C.6).
+    /// places, the repositories side by side.
     fn submissions(&self, held: &[HeldState]) -> BTreeMap<usize, ReadAcross> {
         let mut asks: Vec<Ask> = vec![];
         for (at, held) in held.iter().enumerate() {
@@ -221,7 +222,7 @@ impl Engine {
             .filter(|_| read_facts && !base)
             .map(|bound| self.facts(held, bound, with_start));
         // A base place's head is read where the merge queue says its
-        // branch lives, and nothing at its location (80, 126, 203).
+        // branch lives, and nothing at its location.
         let base_head = match bound.as_ref().and_then(|bound| bound.merge_queue.as_ref()) {
             Some(queue) if read_facts && base => {
                 match self.base_place_head(place, queue.as_ref()) {
@@ -249,7 +250,7 @@ impl Engine {
             None => None,
         };
         // A simple kind's place has one live agent at most; a statechart
-        // place's every live session has its own (30, 56).
+        // place's every live session has its own.
         let live = if held.chart.is_some() { usize::MAX } else { 1 };
         let agents: Vec<AgentStatus> = held
             .live_starts()
@@ -367,7 +368,7 @@ impl Engine {
                     cannot_read.push(format!("the merge queue's {}: {}", over.branch, over.words));
                 }
                 // The inbox is read only while the submission is open,
-                // so what it could not read is named only then (133).
+                // so what it could not read is named only then.
                 if crate::base::submission_open(held) {
                     if let Some(reason) = &held.submission.unread {
                         cannot_read.push(format!("the merge queue's inbox: {reason}"));
@@ -503,7 +504,7 @@ impl Engine {
 
     /// Each checkout of a standing role's place as its held state keeps
     /// it, read through the place seam `bound` gives at the ask, or why it
-    /// could not be; none for any other place (56, 80, 193; core.15).
+    /// could not be; none for any other place.
     fn checkouts_status(&self, place: &PlaceRecord, bound: Option<&Bound>) -> Vec<CheckoutStatus> {
         place
             .checkouts
@@ -537,8 +538,7 @@ impl Engine {
     /// holds, or why its file or its directory cannot be read; and its
     /// roles as `roles`, read once for the status, give them: its roles
     /// file, each address it declares, each entry that declares nothing,
-    /// with why, or why the file cannot be read (56, 159, 191, 193;
-    /// core.15).
+    /// with why, or why the file cannot be read.
     pub(crate) fn host_sources(&self, roles: &HostRoles) -> Vec<SourceStatus> {
         let kinds = self.resolver.kinds();
         self.host
@@ -598,8 +598,7 @@ impl Engine {
     }
 
     /// The task group of the place's current stage where it repeats, as
-    /// status gives it, read from the change at the branch's head (58,
-    /// 139, 142).
+    /// status gives it, read from the change at the branch's head.
     pub(crate) fn current_group(&self, held: &HeldState) -> Option<GroupStatus> {
         let index = held.current?;
         let place = &held.place;
@@ -625,8 +624,7 @@ impl Engine {
 /// for room, refused or between repetitions, the group its next
 /// repetition would take, the first holding a task unticked. None for a
 /// stage that does not repeat, has not reached its repetitions or has
-/// delivered, and for a repetition given no group (56, 58, 142;
-/// core.15).
+/// delivered, and for a repetition given no group.
 pub(crate) fn group_status(
     held: &HeldState,
     index: usize,
@@ -671,7 +669,7 @@ pub(crate) fn group_status(
 /// Each answer the current start of the stage at `index` took in its
 /// session, in the order it took them, each with the question it
 /// answered, as the ends `held` records give them; none for a stage with
-/// no start (42, 56, 198).
+/// no start.
 pub(crate) fn session_answers(held: &HeldState, index: usize) -> Vec<SessionAnswer> {
     let stage = &held.stages[index];
     let Some(start) = &stage.start else {
@@ -704,8 +702,7 @@ pub(crate) fn session_answers(held: &HeldState, index: usize) -> Vec<SessionAnsw
 /// The stage of a live place that waits for room while a process runs
 /// the conversation its start would carry, or flume could not read
 /// whether one does, with what the last settle's live read and since
-/// when, from its held state alone; none where no stage waits so (49, 56,
-/// 207).
+/// when, from its held state alone; none where no stage waits so.
 pub(crate) fn session_wait(held: &HeldState) -> Option<SessionWait> {
     if held.phase != Phase::Live {
         return None;
@@ -730,9 +727,10 @@ pub(crate) fn session_wait(held: &HeldState) -> Option<SessionWait> {
 /// them, and for an answer whether its agent is kept open for it and
 /// until when, or when and why it was let go and whether it is ended;
 /// none where it waits on nobody, its next step being flume's or an
-/// agent's, or the host's room (34, 35, 56, 70, 130, 198). A base place's
-/// is read from its submission and `on_branch`, the count of the live
-/// places on its branch (203).
+/// agent's, or the host's room
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+/// A base place's is read from its submission and `on_branch`, the count
+/// of the live places on its branch.
 pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<WaitingOn> {
     if held.phase != Phase::Live {
         return None;
@@ -759,7 +757,8 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     let submission = &held.submission;
     if let Some(words) = &submission.waiting {
         // A landing the forge refused: a retry of the kind's fix round, as
-        // a place past its bound waits (112, 130; core.58).
+        // a place past its bound waits
+        // (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
         if submission.landing_refused {
             return waits(
                 Act::Retry,
@@ -846,7 +845,7 @@ impl Engine {
     /// A statechart place's run as status gives it, read from its held
     /// state, whether each region's state is final read from its statechart
     /// through the kinds seam, named among what status could not read where
-    /// it cannot be; none for a simple kind's place (56, 175, 176).
+    /// it cannot be; none for a simple kind's place.
     fn chart_status(&self, held: &HeldState, cannot_read: &mut Vec<String>) -> Option<ChartStatus> {
         let chart = held.chart.as_ref()?;
         let statechart = held.place.kind.statechart.as_ref()?;
@@ -923,7 +922,7 @@ impl Engine {
 }
 
 /// The region at `path` of a statechart read back, through its states'
-/// own regions and the templates they run (176).
+/// own regions and the templates they run.
 fn region_def<'a>(charts: &'a Charts, path: &str) -> Option<&'a weir_engine::Region> {
     let parts: Vec<&str> = path.split('.').collect();
     let mut region = charts.chart.regions.get(*parts.first()?)?;
@@ -944,13 +943,12 @@ fn region_def<'a>(charts: &'a Charts, path: &str) -> Option<&'a weir_engine::Reg
     Some(region)
 }
 
-/// The move a statechart place waits on its caller for (42, 45, 47, 130,
-/// 175): its submission's, where it waits on a retry of it; else the
-/// first of its sessions, in the order recorded, of a stage that works,
-/// that waits on its caller, on hold by its own name or its stage's path,
-/// unready, asking, lost, never begun, refused or stopped; none where
-/// none does. A session that found work waits on no one: its stage's end
-/// is flume's to read.
+/// The move a statechart place waits on its caller for: its submission's,
+/// where it waits on a retry of it; else the first of its sessions, in
+/// the order recorded, of a stage that works, that waits on its caller,
+/// on hold by its own name or its stage's path, unready, asking, lost,
+/// never begun, refused or stopped; none where none does. A session that
+/// found work waits on no one: its stage's end is flume's to read.
 fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     let submission = &held.submission;
     if let Some(words) = &submission.waiting {
@@ -972,7 +970,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     }
     let chart = held.chart.as_ref()?;
     // A decision standing waits on its caller's answer until one is given;
-    // the next settle applies it (130, 176).
+    // the next settle applies it.
     if let Some(decision) = chart
         .decisions
         .iter()
@@ -992,8 +990,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             closed: None,
         });
     }
-    // A run over whose kind lands nothing waits on its caller's done (114,
-    // 130).
+    // A run over whose kind lands nothing waits on its caller's done.
     (chart.over && !held.place.kind.lands).then(|| WaitingOn {
         act: Act::Done,
         stage: None,
@@ -1016,8 +1013,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
 /// answer to the dialog its agent's program shows; an answer to its
 /// stop-short, but found work flume acts on; a retry where it is held,
 /// unready, lost, never begun, refused or stopped, or where a command
-/// stage's run failed and no stage took the failure on; none otherwise
-/// (34, 35, 42, 45, 47, 130, 198, 224).
+/// stage's run failed and no stage took the failure on; none otherwise.
 fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
     let stage = &held.stages[index];
     let on = |act, why, since, words| {
@@ -1084,14 +1080,14 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
         StageState::Stopped => retry(Waits::Stopped, None),
         // A command stage's failed run whose stage still works, its failure
         // taken by no stage, waits on a retry or a drop from the end's
-        // time, with the failure's words (224).
+        // time, with the failure's words
+        // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
         StageState::Failed => retry(
             Waits::Failed,
             stage.end.as_ref().and_then(|end| end.words.clone()),
         ),
         // A hibernating stage waits on no move of its caller's, and is
-        // never stalled: a resume, a message or its answer wakes it
-        // (130, 212, 213).
+        // never stalled: a resume, a message or its answer wakes it.
         StageState::Hibernating => None,
         _ => None,
     }
@@ -1105,7 +1101,8 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
 /// refused, with the merge queue's words where its last submission
 /// failed, conflicted, was withdrawn or refused, with a hold's words
 /// where its submission is held, and otherwise since the settle that
-/// read none live (47, 112, 130, 203; core.58).
+/// read none live
+/// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
     let submission = &held.submission;
     let waits = |why, since, words| {
@@ -1122,7 +1119,7 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
     if on_branch > 0 {
         return None;
     }
-    // While its take is open it waits on the merge queue (212).
+    // While its take is open it waits on the merge queue.
     if held.take.open() {
         return None;
     }

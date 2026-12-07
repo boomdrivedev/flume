@@ -1,12 +1,15 @@
 //! The host's process table and a program found on a `PATH`, read by any
 //! profile that asks what a process runs: the terminal's, for the program
 //! in a pane's foreground, or the one a nix wrapper of it runs in its
-//! place (32; record 0018), and the agent program's, for
-//! the program its hook runs under (161); and a program run to its end
-//! under a bound, as a window's profile runs the program that hands the
-//! display its window (189); and every process of the host's user, as
-//! the agent program's profile reads which of them runs a session (207). No tool is named here (core.1), and no
-//! profile calls another for it (core.2).
+//! place (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name);
+//! the agent program's, for the program its hook runs under
+//! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word);
+//! a program run to its end under a bound, as a window's profile runs the
+//! program that hands the display its window; and every process of the
+//! host's user, as the agent program's profile reads which of them runs a
+//! session. No tool is named here (code-outside-a-profile-names-no-tool),
+//! and no profile calls another for it
+//! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -22,10 +25,11 @@ pub enum Bounded {
 }
 
 /// `command` run to its end within `bound`, in a process group of its
-/// own, its input and output closed and its errors read: its exit, or,
-/// once the bound has passed, its group ended and nothing left waiting
-/// on it; the words it could not be run with where it could not (189;
-/// core.13).
+/// own, its input and output closed and its errors read. It answers the
+/// exit, or the words it could not be run with where it could not. Once
+/// the bound has passed, it ends the group, leaves nothing waiting on it
+/// and answers no exit
+/// (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
 pub fn run_bounded(mut command: Command, bound: Duration) -> Result<Bounded, String> {
     command
         .stdin(Stdio::null())
@@ -68,7 +72,7 @@ pub fn run_bounded(mut command: Command, bound: Duration) -> Result<Bounded, Str
 }
 
 /// The program `program` names, by its path: as named where it holds a
-/// `/`, else the first file of that name on `path`'s folders (32).
+/// `/`, else the first file of that name on `path`'s folders.
 pub fn program_path(program: &str, path: &str) -> Option<PathBuf> {
     if program.contains('/') {
         return Some(PathBuf::from(program));
@@ -93,7 +97,8 @@ const WRAPPER_MOST: u64 = 1 << 20;
 /// -a`, so the foreground runs the file beside it, under the name the
 /// settings give. None where `program` is no such wrapper: a program that
 /// runs one of any other name or folder in its place is not its wrapper,
-/// and what it runs is another program (32; record 0018).
+/// and what it runs is another program
+/// (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 pub fn wrapped(program: &Path) -> Vec<PathBuf> {
     let Ok(program) = program.canonicalize() else {
         return vec![];
@@ -197,7 +202,7 @@ pub fn executable(pid: u32) -> Option<PathBuf> {
 
 /// A process of the host as its process table gives it: its id, when it
 /// started by the host's clock in seconds since the epoch, and its
-/// arguments, as the process holds them now (207).
+/// arguments, as the process holds them now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub pid: u32,
@@ -210,7 +215,7 @@ pub struct Listed {
 /// refuses to run a setuid `ps`, as a merge queue's checks run under,
 /// lets it read; a process that ended while it was read left out, and
 /// one whose arguments cannot be read listed with none; none where the
-/// table cannot be listed (207).
+/// table cannot be listed.
 #[cfg(target_os = "macos")]
 pub fn listed() -> Option<Vec<Listed>> {
     // SAFETY: a null buffer of no length asks only for the count.
@@ -319,7 +324,7 @@ mod macos {
 /// Each process of the host this process may read, from `/proc`: its
 /// start from its `stat`'s clock ticks after the boot `/proc/stat` names,
 /// and its arguments from its `cmdline`; a process that ended while it was
-/// read left out; none where `/proc` cannot be listed (207).
+/// read left out; none where `/proc` cannot be listed.
 #[cfg(target_os = "linux")]
 pub fn listed() -> Option<Vec<Listed>> {
     let boot: u64 = std::fs::read_to_string("/proc/stat")
@@ -370,7 +375,7 @@ pub fn listed() -> Option<Vec<Listed>> {
 
 /// The processes of the host whose parent is `pid`, as the process table
 /// gives them, a terminal's own process among them where it starts the
-/// program under it (32, C.5); none where the table cannot be read.
+/// program under it; none where the table cannot be read.
 pub fn children(pid: u32) -> Vec<Listed> {
     listed()
         .unwrap_or_default()
@@ -434,10 +439,10 @@ mod tests {
 
     #[test]
     fn the_programs_a_nix_wrapper_runs_in_its_place_are_read_beside_it() {
-        // 32: makeWrapper's script as nixpkgs builds an agent program on
-        // Linux, `exec -a "$0"` and a `PATH` it leads among its lines;
-        // makeCWrapper's binary; a program wrapped twice; and a wrapper
-        // naming its program through a link to its folder.
+        // The wrappers read: makeWrapper's script as nixpkgs builds an agent
+        // program on Linux, `exec -a "$0"` and a `PATH` it leads among its
+        // lines; makeCWrapper's binary; a program wrapped twice; and a
+        // wrapper naming its program through a link to its folder.
         let scratch =
             std::env::temp_dir().join(format!("flume-process-wrapped-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);
@@ -512,9 +517,9 @@ mod tests {
 
     #[test]
     fn a_program_that_runs_another_in_its_place_is_no_wrapper() {
-        // 32: what a program runs from another folder, by another name, or
-        // that is not there, is not the program; nor is a file too large
-        // to be a wrapper read as one, as the program itself is.
+        // What a program runs from another folder, by another name, or that
+        // is not there, is not the program; nor is a file too large to be a
+        // wrapper read as one, as the program itself is.
         let scratch =
             std::env::temp_dir().join(format!("flume-process-unwrapped-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);

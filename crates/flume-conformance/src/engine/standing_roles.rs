@@ -1,9 +1,10 @@
-//! A standing role (193, 212 to 214; record 0069): a role whose kind's
-//! one stage is a conversation its kind hibernates, kept as one place of
-//! checkouts of the repositories its entry names, detached at each base's
-//! tip and moved there at each start, committing nothing; its prompt
-//! naming the kinds it launches its projects as, which report back to
-//! its address, whose deliveries resume it.
+//! A standing role: a role whose kind's one stage is a conversation its
+//! kind hibernates, kept as one place of checkouts of the repositories
+//! its entry names, detached at each base's tip and moved there at each
+//! start, committing nothing. Its prompt names the kinds it launches its
+//! projects as, which report back to its address, and those deliveries
+//! resume it
+//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 
 use super::role_waking::{addresses, fix_for, runs};
 use super::settling::deliver_fix;
@@ -109,7 +110,7 @@ pub const OPS: &str = "east/ops";
 
 /// `east/ops`'s entry as acme declares it: the kind `desk`, reading the
 /// world's repository and `/blueprints`, the first its repository, and
-/// naming no kinds (193).
+/// naming no kinds.
 pub fn ops_run() -> RoleRun {
     RoleRun {
         source: ACME.into(),
@@ -135,7 +136,7 @@ pub fn ops_id() -> PlaceId {
 }
 
 /// acme holds `kinds` and declares `run` for `east/ops`, the host
-/// declaring `east` (132, 193).
+/// declaring `east`.
 pub fn declares(world: &World, kinds: Vec<Kind>, run: RoleRun) {
     world.acme_holds(kinds);
     world.host.set_stream("east", Some(Stream::default()));
@@ -155,7 +156,7 @@ pub fn an_end_for_ops(world: &World, name: &str) -> Result<PlaceId, String> {
 
 /// `east/ops` not woken for an end that came for it: no run made, no
 /// checkout made, its wake refused naming the address and `named`, and
-/// status giving the address with why (4, 132, 193).
+/// status giving the address with why.
 fn not_woken(world: &World, named: &str) -> Outcome {
     world.blueprints();
     an_end_for_ops(world, "one")?;
@@ -236,7 +237,7 @@ fn one_repository_for_a_standing_roles_kind(_: &()) -> Outcome {
 
 /// acme declares `east/ops` a standing role of the kind `desk` over the
 /// world's repository and `/blueprints`, each on `main`, and an end
-/// comes for it: the place its settle woke (132, 193).
+/// comes for it: the place its settle woke.
 pub fn ops_woken(world: &World) -> Result<PlaceId, String> {
     world.blueprints();
     declares(world, vec![desk()], ops_run());
@@ -424,7 +425,7 @@ pub fn talk_of(start: u32) -> Identity {
 
 /// east/ops woken and its talk begun, its first start's word naming the
 /// session `s-1`, which the login environment's configuration home
-/// reaches (179, 193).
+/// reaches.
 pub fn ops_talking(world: &World) -> Result<PlaceId, String> {
     world.agent.set_session(&talk_of(1), "s-1");
     world.agent.carry_to(
@@ -443,7 +444,7 @@ pub fn ops_talking(world: &World) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// east/ops talking, then hibernated at its caller's word (193, 212).
+/// east/ops talking, then hibernated at its caller's word.
 pub fn ops_hibernated(world: &World) -> Result<PlaceId, String> {
     let id = ops_talking(world)?;
     taken(&world.engine().hibernate(&id, false))?;
@@ -555,7 +556,7 @@ pub const IN_THE_WAY: &str = "your local changes to design.md would be overwritt
 
 /// east/ops hibernated, `/blueprints`' `main` moved on, and the fake
 /// place told the blueprints checkout holds a change that move would
-/// overwrite, then the talk resumed: the place and the tip (193, 213).
+/// overwrite, then the talk resumed: the place and the tip.
 pub fn resumed_over_a_change(world: &World) -> Result<(PlaceId, Revision), String> {
     let id = ops_hibernated(world)?;
     world.host.advance(3600);
@@ -642,7 +643,7 @@ fn moved_at_the_next_start(_: &()) -> Outcome {
 }
 
 /// A message to `east/ops` `words`, as `flume message east/ops` sends
-/// it: its delivery's key (53, 214).
+/// it: its delivery's key.
 pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
     match world
         .engine()
@@ -654,7 +655,7 @@ pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
 }
 
 /// A message to `east/ops` `words` recorded at the address with no act's
-/// wake after it, as by an act whose wake never ran: its key (43, 214).
+/// wake after it, as by an act whose wake never ran: its key.
 pub fn recorded_for_ops(world: &World, words: &str) -> Result<String, String> {
     let key = flume_core::message::message_key(OPS, "0a1b2c3d");
     let at = flume_core::deliveries::time(world.host.now());
@@ -669,7 +670,7 @@ pub fn recorded_for_ops(world: &World, words: &str) -> Result<String, String> {
 }
 
 /// The hand-overs to `east/ops` of the delivery `key` the host's
-/// deliveries hold now (43).
+/// deliveries hold now.
 pub fn handovers_to_ops(world: &World, key: &str) -> usize {
     world.owing().deliveries.get(key).map_or(0, |delivery| {
         delivery
@@ -681,7 +682,7 @@ pub fn handovers_to_ops(world: &World, key: &str) -> usize {
 }
 
 /// `east/ops`' entry naming the kinds `fix` and `change` with their
-/// words (193).
+/// words.
 pub fn ops_with_kinds() -> RoleRun {
     RoleRun {
         kinds: BTreeMap::from([
@@ -700,7 +701,7 @@ fn the_kinds_in_the_first_prompt(_: &()) -> Outcome {
     world.blueprints();
     declares(&world, vec![desk()], ops_with_kinds());
     // A role a stop-short may name, which the prompt lists before the
-    // kinds (28, 41).
+    // kinds (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     world.host.set_stream("north", Some(Stream::default()));
     world.host.set_role(
         "north/design",
@@ -765,8 +766,7 @@ fn a_kind_the_entry_does_not_name(_: &()) -> Outcome {
 }
 
 /// A place of `kind` named `name` launched from the talk's place, its
-/// command naming no recipient and naming the talk's place, and begun
-/// (7, 132).
+/// command naming no recipient and naming the talk's place, and begun.
 fn launched_from_the_talk(world: &World, kind: &str, name: &str) -> Result<PlaceId, String> {
     world.host.set_recipient(None);
     let mut given = launch(kind, name, Some("the work"));
@@ -782,7 +782,7 @@ fn launched_from_the_talk(world: &World, kind: &str, name: &str) -> Result<Place
 }
 
 /// The talk hibernated at its caller's word, its last resume's batch
-/// first read received (212).
+/// first read received.
 fn talk_hibernates(world: &World, id: &PlaceId) -> Outcome {
     world.settle(id);
     taken(&world.engine().hibernate(id, false))?;
@@ -817,7 +817,8 @@ fn two_places_launched_and_the_role_asleep(_: &()) -> Outcome {
         "the places status gives under east/ops: {:?}",
         ops.reporting
     );
-    // The chore's question resumes the talk, its prompt (41, 213, 214).
+    // The chore's question resumes the talk as its prompt
+    // (a-resume-goes-on-with-the-hibernating-stages-own-session).
     let asked = "Which notes does the chore tidy?";
     super::open_sessions::stops_short(
         &world,
@@ -851,7 +852,8 @@ fn two_places_launched_and_the_role_asleep(_: &()) -> Outcome {
     talk_hibernates(&world, &id)?;
     // The host's room is held by the chore's agent while the fix
     // delivers, so the talk's resume waits for room until the chore
-    // delivers too, and takes both ends as one prompt (70, 214).
+    // delivers too, and takes both ends as one prompt
+    // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     world.host.set_bound(Some(1));
     world.commit("fix/f", &["fix.rs"]);
     world.settle(&fix);

@@ -1,29 +1,29 @@
-//! A place's ends and their notices (43, 95, core.11, core.25): each end
-//! the held state records is a delivery to each recipient the launch
-//! named, its notice one line naming the place, the end and how to read
-//! it, handed into the recipient's own session at its next wait with
-//! every other delivery pending for it, as `batch.rs` hands it (214). A
+//! A place's ends and their notices
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it):
+//! each end the held state records is a delivery to each recipient the
+//! launch named, its notice one line naming the place, the end and how to
+//! read it, handed into the recipient's own session at its next wait with
+//! every other delivery pending for it, as `batch.rs` hands it. A
 //! recipient the host's configuration gives a standing agent is reached
 //! in that agent alone, found by its name in its stream's terminal and
 //! session at each delivery, none or more than one of the name leaving
-//! the end pending with nothing claimed (132, 190, C.7; core.28). A
-//! recipient no pane holds is sent no notice, its ends pending until it
-//! collects them by the inbox or a wait; and no notice carries a drop's
-//! or a done's end, which stands pending for the place's recipients that
-//! are no role's address until each collects it (43, 52, 114; core.25).
-//! A notice an earlier flume claimed on the place is read as before, an
-//! answered one recorded once, and none is claimed there now (75). A
-//! place whose work is over and whose worktree is gone keeps its document
-//! alone, apart from a live place's, while an end of it stands pending,
-//! and it goes once every end is delivered or its caller drops it (3,
-//! 62).
+//! the end pending with nothing claimed. A recipient no pane holds is
+//! sent no notice, its ends pending until it collects them by the inbox
+//! or a wait; and no notice carries a drop's or a done's end, which
+//! stands pending for the place's recipients that are no role's address
+//! until each collects it. A notice an earlier flume claimed on the place
+//! is read as before, an answered one recorded once, and none is claimed
+//! there now. A place whose work is over and whose worktree is gone keeps
+//! its document alone, apart from a live place's, while an end of it
+//! stands pending, and it goes once every end is delivered or its caller
+//! drops it.
 
 use crate::answer::and_list;
 use crate::prompt::group_name;
 use crate::{Engine, Step};
 use flume_seams::*;
 
-/// How much of a brief's first line a notice gives (43; design 9).
+/// How much of a brief's first line a notice gives.
 pub const NOTICE_BRIEF: usize = 60;
 
 /// The end's delivery's message, one line every recipient shares: the
@@ -31,14 +31,13 @@ pub const NOTICE_BRIEF: usize = 60;
 /// ended, until when a stop-short's agent is kept open for its answer,
 /// the end's key, for a stage flume ended short for its quiet agent the
 /// one command that clears it ([`clear_command`]), and the command that
-/// reads it whole: `flume inbox`
-/// where the place, as `held` gives it when the end's delivery is
-/// recorded, waits on a move of its caller's, which gives the question
-/// and how to answer it, and `flume status <place>` otherwise. It is
-/// fixed when the delivery is recorded, and a notice is it with the way
-/// its recipient confirms it after it ([`notice_to`]). It names no fact
-/// to act on blindly, and no question's words, which are many lines (43,
-/// 198; weir 100; core.11, core.25; design 4, 9).
+/// reads it whole: `flume inbox` where the place, as `held` gives it when
+/// the end's delivery is recorded, waits on a move of its caller's, which
+/// gives the question and how to answer it, and `flume status <place>`
+/// otherwise. It is fixed when the delivery is recorded, and a notice is
+/// it with the way its recipient confirms it after it ([`notice_to`]). It
+/// names no fact to act on blindly, and no question's words, which are
+/// many lines.
 pub fn notice(held: &HeldState, of: &EndOf) -> String {
     let place = &held.place;
     let short = place.short();
@@ -52,7 +51,8 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         format!("flume status {short}")
     };
     // A stage flume ended short for its quiet agent names the one command
-    // that clears it (44).
+    // that clears it
+    // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
     let clear = match of {
         EndOf::Stage { stage, end, .. } if end.idle_since.is_some() => {
             format!("; clear: {}", clear_command(held, stage))
@@ -69,8 +69,7 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
 /// The one command that clears a stage flume ended short for its quiet
 /// agent: `flume retry <place>`, which ends that agent once quiet and
 /// starts the stage again with a fresh one, naming the stage with
-/// `--stage` in a statechart place, whose sessions stand side by side
-/// (44, 49, 175).
+/// `--stage` in a statechart place, whose sessions stand side by side.
 pub fn clear_command(held: &HeldState, stage: &str) -> String {
     let short = held.place.short();
     if held.chart.is_some() {
@@ -80,10 +79,10 @@ pub fn clear_command(held: &HeldState, stage: &str) -> String {
     }
 }
 
-/// The words a stage flume ended short for its quiet agent ends with,
-/// the question its place then waits on: that flume ended it, the agent
+/// The words a stage flume ended short for its quiet agent ends with, the
+/// question its place then waits on: that flume ended it, the agent
 /// `identity` quiet `limit` with nothing delivered and nothing said, and
-/// the one command that clears it ([`clear_command`]) (41, 42, 44).
+/// the one command that clears it ([`clear_command`]).
 pub fn idle_words(held: &HeldState, index: usize, identity: &Identity, limit: Seconds) -> String {
     let stage = &held.stages[index].name;
     format!(
@@ -109,11 +108,11 @@ fn span_words(span: Seconds) -> String {
 
 /// The one line of notice sent to `recipient`: the delivery's `message`
 /// as recorded and then `; confirm: ` with the command that confirms it
-/// as that recipient ([`confirm_command`]), since a caller's own name, its
-/// session's in a pane, is often not the name the end is owed under. A
-/// message an earlier flume recorded with the way to confirm already in
+/// as that recipient ([`confirm_command`]), since a caller's own name,
+/// its session's in a pane, is often not the name the end is owed under.
+/// A message an earlier flume recorded with the way to confirm already in
 /// it, `; confirm: flume confirm <key>`, is sent with that taken off and
-/// the recipient's put in its stead (43; weir 100, 102; core.11, core.25).
+/// the recipient's put in its stead.
 pub fn notice_to(message: &str, key: &str, recipient: &str) -> String {
     let message = message
         .strip_suffix(&format!("; confirm: flume confirm {key}"))
@@ -128,7 +127,7 @@ pub fn notice_to(message: &str, key: &str, recipient: &str) -> String {
 /// `flume confirm --recipient <recipient> <key>…`, the recipient's name
 /// quoted for a shell where it holds anything but letters, digits and
 /// `_@%+=:,./-`; the one way a notice, a wait, the inbox and status say
-/// how a recipient confirms (43; weir 102).
+/// how a recipient confirms.
 pub fn confirm_command(recipient: &str, keys: &[&str]) -> String {
     let plain = !recipient.is_empty()
         && recipient
@@ -160,7 +159,7 @@ fn cut(line: &str, at: usize) -> String {
 
 /// What ended, in the words a notice and the inbox give it: what ended,
 /// and for a stop-short whose agent was kept open for its answer when it
-/// was read, until when (43, 198).
+/// was read, until when.
 pub fn end_words(of: &EndOf) -> String {
     let what = what_ended(of);
     match of {
@@ -177,7 +176,7 @@ pub fn end_words(of: &EndOf) -> String {
 }
 
 /// What ended, in the words a notice gives it, a repetition's end naming
-/// its task group (43, 142).
+/// its task group.
 pub fn what_ended(of: &EndOf) -> String {
     match of {
         EndOf::Stage {
@@ -228,7 +227,7 @@ pub fn what_ended(of: &EndOf) -> String {
 
 /// A take's outcome in the words a notice gives it, one line: the take's
 /// number and how it ended, with the first line of the merge queue's
-/// words, which `flume status` gives whole (43, 212).
+/// words, which `flume status` gives whole.
 fn take_words(take: u32, verdict: &Verdict) -> String {
     let first = |words: &str| {
         words
@@ -252,11 +251,11 @@ fn take_words(take: u32, verdict: &Verdict) -> String {
 
 impl Engine {
     /// Records, at its time, the hand-over of each notice claimed on the
-    /// place whose hand-over the host's deliveries lack, its send answered
-    /// sent and its record never written, so it is sent no second time;
-    /// a claim still sending it leaves to its sender, which records it
-    /// once answered sent or takes it back; true where it recorded any
-    /// (43, 75; weir 103; design 5).
+    /// place whose hand-over the host's deliveries lack, its send
+    /// answered sent and its record never written, so it is sent no
+    /// second time; a claim still sending it leaves to its sender, which
+    /// records it once answered sent or takes it back; true where it
+    /// recorded any.
     pub(crate) fn record_claims(&self, held: &HeldState, owing: &Owing) -> bool {
         let mut recorded = false;
         for end in &held.ends {
@@ -298,14 +297,14 @@ impl Engine {
     }
 
     /// The document of a place whose worktree and branch are gone, kept
-    /// apart from a live place's under its id and the tidy's time while an
-    /// end of it stands pending, naming the recipients it waits on, or
-    /// while it records a member's move whose answer flume's store does not
-    /// yet hold, and holding no line of what its stages made; none kept
-    /// where nothing is pending and nothing recorded; or why it could not
-    /// be written, so the tidy keeps the place's own document and no
-    /// pending end and no record is left with none (43, 62, 129; weir I9;
-    /// flume-host-does-a-members-move-once-while-its-question-takes-it).
+    /// apart from a live place's under its id and the tidy's time while
+    /// an end of it stands pending, naming the recipients it waits on, or
+    /// while it records a member's move whose answer flume's store does
+    /// not yet hold, and holding no line of what its stages made; none
+    /// kept where nothing is pending and nothing recorded; or why it
+    /// could not be written, so the tidy keeps the place's own document
+    /// and no pending end and no record is left with none
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub(crate) fn keep_for_ends(
         &self,
         held: &HeldState,
@@ -328,7 +327,8 @@ impl Engine {
             pending_for: pending.clone(),
         };
         // The made lines go with the place's folder, so the document kept
-        // for its ends holds none of them (62, 129; core.23).
+        // for its ends holds none of them
+        // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
         for stage in &mut kept.stages {
             if let Some(start) = stage.start.as_mut() {
                 start.live = false;
@@ -354,9 +354,9 @@ impl Engine {
 
     /// A tidied place's document: removed once no end of it stands
     /// pending and it records no member's move, every record of its ends'
-    /// deliveries let go of then, and otherwise kept naming the recipients
-    /// it waits on; true when it changed something (43, 62; weir 107;
-    /// flume-host-does-a-members-move-once-while-its-question-takes-it).
+    /// deliveries let go of then, and otherwise kept naming the
+    /// recipients it waits on; true when it changed something
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub(crate) fn settle_tidied(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -382,7 +382,7 @@ impl Engine {
     /// The documents a place's name reads, as status and the inbox read
     /// them: its live document, else those kept for it once it was
     /// tidied, `<location>@<at>` naming one; none where no document
-    /// stands under the name (43, 62; core.14).
+    /// stands under the name.
     pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
         if let Some(read) = self.store.read(id) {
             return vec![read.state];
@@ -395,7 +395,7 @@ impl Engine {
     }
 
     /// The tidied documents of the place `id` names: the one under that
-    /// id, and those kept for the place at that location (43, 62).
+    /// id, and those kept for the place at that location.
     pub(crate) fn tidied_of(&self, id: &PlaceId) -> Vec<PlaceId> {
         self.store
             .read_every()

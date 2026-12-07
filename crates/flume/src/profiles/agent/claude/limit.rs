@@ -1,20 +1,20 @@
 //! A usage limit read from the words Claude Code 2.1.322 writes for one
-//! (151, 146, C.4): the failure's `error` is `rate_limit` and its words
-//! open as one of the usage-limit messages that release itself
-//! recognizes, its own list of their openings; the reset is the words'
-//! ` · resets <when> (<zone>)` part, or their ` · your <limit> resets
-//! <when> (<zone>)` part where the limit hit is a budget and the reset
-//! its plan limit's, wherever it falls among their ` · ` parts, `when` as
-//! that release's reset formatter writes it in en-US and `zone` the IANA
-//! name it resolved. The formatter writes a reset within a day as a time
-//! of day, `5pm`, and a later one as a date and a time joined by ` at `,
-//! `Nov 8 at 12am`, the year after the day where it is not the year of
-//! the formatter's clock, `Jan 3, 2027 at 9am`: its options are its
-//! program's, and the join is ICU 78's for en-US, the ICU the release
-//! carries in its Linux build and links as the system's on macOS
-//! (record 0045). Every fragment of the release this reading rests on is
-//! in [`fragments`], which a test of the check-tools layer finds byte for
-//! byte in the release the tree pins.
+//! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another):
+//! the failure's `error` is `rate_limit` and its words open as one of the
+//! usage-limit messages that release itself recognizes, its own list of
+//! their openings; the reset is the words' ` · resets <when> (<zone>)`
+//! part, or their ` · your <limit> resets <when> (<zone>)` part where the
+//! limit hit is a budget and the reset its plan limit's, wherever it falls
+//! among their ` · ` parts, `when` as that release's reset formatter writes
+//! it in en-US and `zone` the IANA name it resolved. The formatter writes a
+//! reset within a day as a time of day, `5pm`, and a later one as a date
+//! and a time joined by ` at `, `Nov 8 at 12am`, the year after the day
+//! where it is not the year of the formatter's clock, `Jan 3, 2027 at 9am`:
+//! its options are its program's, and the join is ICU 78's for en-US, the
+//! ICU the release carries in its Linux build and links as the system's on
+//! macOS. Every fragment of the release this reading rests on is in
+//! [`fragments`], which a test of the check-tools layer finds byte for byte
+//! in the release the tree pins.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone};
 use chrono_tz::Tz;
@@ -108,7 +108,7 @@ pub fn usage_limit(error: &str, words: &str) -> bool {
 /// The reset the words name by the host's clock, read in the zone they
 /// name from `at`, when the hook ran; none where they name none, name
 /// one in a form 2.1.322 does not write, or name a zone `chrono-tz` does
-/// not know (146).
+/// not know.
 pub fn reset(words: &str, at: u64) -> Option<u64> {
     let part = words.split(PART).find_map(|part| {
         part.strip_prefix(RESETS).or_else(|| {
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn a_date_joined_by_a_comma() {
-        // A form 2.1.322 does not write: no reset, so an hour (146).
+        // A form 2.1.322 does not write: no reset, so an hour.
         let words = hit("weekly limit", Some("Nov 2, 3:30pm (UTC)"), true);
         assert!(usage_limit(RATE_LIMIT, &words));
         assert_eq!(reset(&words, at("UTC", 2026, 10, 29, 9, 0)), None);

@@ -1,11 +1,12 @@
 //! What the terminal profiles read alike, kept once so no two of them
-//! drift apart: the folder-trust question read off a screen (34), the
-//! program a terminal runs checked over the host's process table (32),
-//! the label of the part that holds a repository's places on one base,
-//! the digest an identity's records are named by, a word quoted for a
-//! POSIX shell, and the JSON records a profile keeps in the host's
-//! state (core.16). It is no profile and names no tool (core.1); each
-//! profile calls it, and no profile calls another for it (core.2).
+//! drift apart: the folder-trust question read off a screen, the program
+//! a terminal runs checked over the host's process table, the label of
+//! the part that holds a repository's places on one base, the digest an
+//! identity's records are named by, a word quoted for a POSIX shell, and
+//! the JSON records a profile keeps in the host's state. It is no profile
+//! and names no tool (code-outside-a-profile-names-no-tool); each profile
+//! calls it, and no profile calls another for it
+//! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use crate::host::process::{executable, wrapped};
 use flume_seams::{FolderTrust, PlaceRef};
@@ -14,14 +15,13 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Whether `screen` shows the folder-trust question: its yes choice
-/// (34).
+/// Whether `screen` shows the folder-trust question: its yes choice.
 pub fn asks(screen: &str, trust: &FolderTrust) -> bool {
     screen.lines().any(|line| line.contains(&trust.question))
 }
 
 /// Whether the yes choice has the focus on `screen`, or none where the
-/// question is not shown (34).
+/// question is not shown.
 pub fn focused(screen: &str, trust: &FolderTrust) -> Option<bool> {
     screen
         .lines()
@@ -45,7 +45,7 @@ pub struct Running {
 /// by the file the host's process table says it runs or, for a program a
 /// script starts, the script's path among its arguments, a relative one
 /// read in its folder; otherwise what each ran, in words a refusal
-/// carries (32; record 0018).
+/// carries (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<String>> {
     let mut wanted = vec![program.canonicalize().unwrap_or_else(|_| program.into())];
     wanted.extend(wrapped(program));
@@ -85,8 +85,7 @@ pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<Str
 }
 
 /// The label of the part that holds the places of a repository on one
-/// base, `<repository> <base>`, the repository by its directory's name
-/// (107, C.5).
+/// base, `<repository> <base>`, the repository by its directory's name.
 pub fn base_label(place: &PlaceRef) -> String {
     let repository = Path::new(&place.repository).file_name().map_or_else(
         || place.repository.clone(),

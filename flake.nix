@@ -1,4 +1,4 @@
-# flume's own flake (record 0055): its package for each system it
+# flume's own flake: its package for each system it
 # releases, built from this tree, and services.flume, a module for
 # nix-darwin and NixOS that writes flume's whole managed file. A flake that
 # takes it, Boomdrive's among them, can make its nixpkgs and rust-overlay
@@ -39,8 +39,7 @@
       ];
 
       # One system's packages, made with the flake's own nixpkgs and
-      # rust-overlay (the change flume-publishes-its-own-flake-and-module,
-      # design 2).
+      # rust-overlay.
       packagesOf =
         system:
         let
@@ -61,7 +60,7 @@
 
       # A module of a platform, keyed so a configuration that imports it
       # twice, directly and through another flake's module, declares
-      # services.flume once (design 4).
+      # services.flume once.
       moduleOf = platform: file: {
         _file = file;
         key = "github:boomdrivedev/flume#${platform}Modules.flume";
@@ -72,7 +71,8 @@
       inherit packages;
 
       # services.flume, flume's managed file written whole from settings
-      # named as the file names them (record 0055).
+      # named as the file names them
+      # (each-tools-module-writes-its-own-file-from-one-option-per-key).
       darwinModules = rec {
         flume = moduleOf "darwin" ./nix/modules/darwin.nix;
         default = flume;

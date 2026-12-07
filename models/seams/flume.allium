@@ -1,7 +1,7 @@
 -- allium: 3
--- flume at its seams (flume 7, 43, 111-113, 117, 133, 225, 228). flume
--- reads sluice's records and writes Boom's change record; it names its
--- callers only as recipients of what it owes them.
+-- flume at its seams. flume reads sluice's records and writes Boom's
+-- change record; it names its callers only as recipients of what it owes
+-- them.
 
 -- What flume reads of sluice: the outcome sluice owes the place that
 -- submitted, until the place confirms it. sluice's own model states it;
@@ -15,7 +15,8 @@ external entity Outcome {
 
 entity Place {
     name: String
-    -- The one input its kind takes (228), by hash.
+    -- The one input its kind takes, by hash
+    -- (a-kind-declares-the-one-input-it-takes).
     input: intent | unit | failed_landing
     input_hash: String
     -- Who is owed the place's end: the runner, millpond, or a person.
@@ -36,7 +37,8 @@ entity Place {
 }
 
 -- What flume owes a place's recipient once its work is over, until the
--- recipient confirms it (43).
+-- recipient confirms it
+-- (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 entity End {
     place: Place
     recipient: String
@@ -63,7 +65,8 @@ rule ChangeWritten {
     ensures: RecordChange(change, place.input_hash, version)
 }
 
--- The kind's last stage delivers, and flume submits the place (117).
+-- The kind's last stage delivers, and flume submits the place
+-- (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
 rule PlaceSubmitted {
     when: StagesDeliver(place)
     requires: place.status = working
@@ -75,9 +78,10 @@ rule PlaceSubmitted {
             Submit(place.name, place.name, place.change_record, null)
 }
 
--- settle reads the outcome sluice owes the place (inbox, 133), acts on
--- it, and only then confirms it (225). sluice owes it to the place by
--- the name the place submitted under.
+-- settle reads the outcome sluice owes the place, from its inbox, acts
+-- on it, and only then confirms it
+-- (flume-confirms-an-outcome-only-once-it-acted-on-it). sluice owes it to
+-- the place by the name the place submitted under.
 rule SettleReadsLanding {
     when: Settle(place)
     let outcome = Outcome{submitter: place.name, status: owed}
@@ -88,7 +92,8 @@ rule SettleReadsLanding {
     ensures: Confirm(outcome)
 }
 
--- A failed or conflicting submission starts the fix round (131).
+-- A failed or conflicting submission starts the fix round
+-- (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
 rule SettleReadsFailure {
     when: Settle(place)
     let outcome = Outcome{submitter: place.name, status: owed}
@@ -99,7 +104,8 @@ rule SettleReadsFailure {
 }
 
 -- A landing the forge refused: the place waits on its caller with the
--- forge's words, its submission still open (112).
+-- forge's words, its submission still open
+-- (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
 rule SettleReadsHeld {
     when: Settle(place)
     let outcome = Outcome{submitter: place.name, status: owed}

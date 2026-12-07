@@ -1,14 +1,15 @@
-//! A statechart kind's step (74, 175, 176; core.42): each settle of a
-//! place under a statechart kind steps its sessions as a simple kind's
-//! current stage is stepped, then reads the place's branch's head once,
-//! serves every evidence the statechart and the stage template read at
-//! it, ticks the statechart once on the family's engine, and in one write
-//! by compare-and-set holds the next state with each effect the tick
-//! planned performed: `start_sessions` records its stage's entry and the
-//! entry's sessions, each held as a stage of the place, and each is
-//! started as any stage is. flume moves no region of its own: the engine
+//! A statechart kind's step. Each settle of a place under a statechart
+//! kind steps its sessions as a simple kind's current stage is stepped,
+//! then reads the place's branch's head once, serves every evidence the
+//! statechart and the stage template read at it, ticks the statechart
+//! once on the family's engine, and in one write by compare-and-set holds
+//! the next state with each effect the tick planned performed:
+//! `start_sessions` records its stage's entry and the entry's sessions,
+//! each held as a stage of the place, and each is started as any stage
+//! is. flume moves no region of its own: the engine
 //! decides every transition, and an effect whose proof the evidence
-//! holds is planned no more, so a settle repeated performs nothing twice.
+//! holds is planned no more, so a settle repeated performs nothing twice
+//! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
 use crate::start::Start;
 use crate::{atoms, Act, Answer, Engine, Step};
@@ -19,7 +20,7 @@ use toml::Value;
 impl Engine {
     /// The settle's step for a place of a statechart kind: a session's
     /// step where one moves, else the statechart's one tick of the settle,
-    /// which `ticked` says was taken; true when something changed (176).
+    /// which `ticked` says was taken; true when something changed.
     pub(crate) fn chart_step(&self, id: &PlaceId, held: &HeldState, ticked: &mut bool) -> bool {
         if (0..held.stages.len()).any(|index| self.step_session(id, held, index)) {
             return true;
@@ -34,16 +35,15 @@ impl Engine {
     /// Steps the session at `index` as a simple kind's current stage is
     /// stepped, by its index: its prompt delivered, its beginning read, its
     /// end read, and its stop-short's agent let go once quiet; a session
-    /// of a stage that no longer works ended once quiet instead (30, 31,
-    /// 175, 198). True when it changed something.
+    /// of a stage that no longer works ended once quiet instead. True when
+    /// it changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         if held.stages[index].session.is_some() && !works(held, index) {
             return self.end_left(id, held, index);
         }
         let at = Some(index);
         // A command stage's session is no agent: its run is read from its
-        // records, and one whose start flume's store refused starts again
-        // (223).
+        // records, and one whose start flume's store refused starts again.
         if held.stages[index]
             .session
             .as_ref()
@@ -60,8 +60,7 @@ impl Engine {
             };
         }
         match held.stages[index].state {
-            // A session waiting on readiness a retry has since passed starts
-            // (12, 49).
+            // A session waiting on readiness a retry has since passed starts.
             StageState::WaitingOnReadiness if held.readiness.failed().is_none() => {
                 !matches!(self.start_stage(id, index, None), Start::NoPlace)
             }
@@ -76,8 +75,8 @@ impl Engine {
     /// Ends the session at `index`, whose stage no longer works: its live
     /// agent once quiet or stopped, and a start not yet made never made,
     /// so nothing of it starts after its stage ended; its state reads
-    /// stopped where it had not ended, and stays as it ended otherwise
-    /// (31, 175; core.10). True when it changed something.
+    /// stopped where it had not ended, and stays as it ended otherwise.
+    /// True when it changed something.
     fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let unstarted = |state: StageState| {
             matches!(
@@ -110,7 +109,8 @@ impl Engine {
                 .unwrap_or(false);
         };
         // A command's run is no agent: it is ended at once, with no force
-        // and no quiet to wait for (223).
+        // and no quiet to wait for
+        // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 if self.agent_on(&start).state() != AgentState::Stopped {
@@ -159,10 +159,9 @@ impl Engine {
     /// served at it, the engine's tick run over the held state, and, where
     /// anything fired, the next state written by compare-and-set with
     /// `start_sessions` performed for each stage it was planned at, then
-    /// each session it recorded started (74, 75, 175, 176, 178); whether
-    /// the run is over held, a run turned over submitted or ended, and a
-    /// failure no transition takes left waiting on the caller (111, 112,
-    /// 114, 130). True when it wrote anything.
+    /// each session it recorded started; whether the run is over held, a
+    /// run turned over submitted or ended, and a failure no transition
+    /// takes left waiting on the caller. True when it wrote anything.
     fn tick_chart(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -226,7 +225,7 @@ impl Engine {
                 }
             };
         // The run is over once every top region holds a final state, as the
-        // tick leaves it (176).
+        // tick leaves it.
         let over = charts.chart.regions.iter().all(|(name, region)| {
             tick.next
                 .regions
@@ -236,7 +235,7 @@ impl Engine {
         });
         // A submission failed or conflicting that the tick takes nowhere
         // leaves the run over and the place waiting on its caller with the
-        // merge queue's words (112, 130).
+        // merge queue's words.
         let untaken = (over && held.submission.waiting.is_none() && !held.submission.due)
             .then(|| failure_words(&held.submission))
             .flatten();
@@ -245,7 +244,7 @@ impl Engine {
         }
         // Each stage `start_sessions` was planned at, by its path, with the
         // entry it records and the sessions of that entry: a command stage's
-        // one, its command's run (175, 178, 223).
+        // one, its command's run.
         let commands = crate::launch::command_paths(&charts.chart);
         let planned: Vec<(String, u32, Vec<ChartSession>)> = tick
             .fired
@@ -267,7 +266,7 @@ impl Engine {
             .collect();
         // Each stage the tick sent back, by its path, with the words of the
         // session that found work, and each command stage whose failure the
-        // tick took, with the failure's words (112, 131, 175, 224).
+        // tick took, with the failure's words.
         let sent_back: Vec<(String, Option<String>)> = tick
             .fired
             .iter()
@@ -291,14 +290,14 @@ impl Engine {
                 return Step::Keep(vec![]);
             }
             // A settle beside this one ticked first: its tick stands, and
-            // this one's is not taken (75).
+            // this one's is not taken.
             if held.chart.as_ref().is_none_or(|chart| chart.state != from) {
                 return Step::Keep(vec![]);
             }
             // A role's run is done at its run's end, with no caller's word,
             // its end committed before the write; where the store refuses
             // it, nothing of the tick is written, and the next settle ticks
-            // again (114, 132; core.28).
+            // again.
             let done = over
                 && held.chart.as_ref().is_some_and(|chart| !chart.over)
                 && !held.place.kind.lands
@@ -314,7 +313,7 @@ impl Engine {
             let turned = over && !chart.over;
             chart.over = over;
             if turned && held.place.kind.lands {
-                // Submitted once no session of it is live (111).
+                // Submitted once no session of it is live.
                 held.submission.due = true;
                 held.submission.waiting = None;
             } else if turned && held.role.is_some() {
@@ -342,7 +341,7 @@ impl Engine {
                 recorded.entry = *entry;
                 if sessions.is_empty() {
                     // A rule that matched no file ends its stage stopped at
-                    // the next tick, and status says so (56, 175).
+                    // the next tick, and status says so.
                     if let Some(ChartAgents::Rule { rule, pattern }) = held
                         .place
                         .kind
@@ -358,18 +357,18 @@ impl Engine {
                     }
                 }
                 // The words go to the first entry whose sessions run agents,
-                // never to a command's run, which takes no prompt (224).
+                // never to a command's run, which takes no prompt.
                 let agents = sessions.iter().any(|session| session.command.is_empty());
                 let words = agents.then(|| chart.words.take()).flatten();
                 for session in sessions {
                     // A hold naming the stage's path, or the session, holds
-                    // it until a retry names either (47, 175).
+                    // it until a retry names either.
                     let name = session.name();
                     let on_hold = held.holds.iter().any(|hold| {
                         matches!(&hold.on, HoldOn::Stage { stage } if *stage == *path || *stage == name)
                     });
                     // A place whose readiness failed starts no session, as a
-                    // simple kind's first stage waits on it (12, 175).
+                    // simple kind's first stage waits on it.
                     let unready =
                         held.readiness.failed().is_some() && !held.place.kind.starts_unready;
                     if !on_hold && !unready {
@@ -409,7 +408,7 @@ impl Engine {
     /// each agent it lists, with that agent's settings as its own, or, for
     /// `every-file`, one for each file of the place's branch at `head` its
     /// pattern matches, in path order, with the file held and no settings
-    /// of its own; each numbered from 1 in that order (175, 178, C.2).
+    /// of its own; each numbered from 1 in that order.
     fn sessions_of(
         &self,
         held: &HeldState,
@@ -452,8 +451,9 @@ impl Engine {
     /// A retry naming a statechart place's stage by its path: the hold on
     /// it ended, and each of its sessions it held, but those held by their
     /// own names, started; refused, naming its sessions, where no hold names
-    /// it (47, 49, 175). The member's move `made` the retry runs, claimed
-    /// before, is taken in the write that ends the hold.
+    /// it (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+    /// The member's move `made` the retry runs, claimed before, is taken in
+    /// the write that ends the hold.
     pub(crate) fn retry_chart_stage(
         &self,
         place: &PlaceId,
@@ -517,7 +517,7 @@ impl Engine {
     }
 
     /// A tick that could not be made, recorded once among the place's
-    /// failures (56).
+    /// failures.
     fn chart_failed(&self, id: &PlaceId, failure: String) {
         self.log(&failure);
         self.update(id, |held| {
@@ -531,7 +531,7 @@ impl Engine {
 
 /// The session `n` of the stage at `path` for its entry `entry`: its
 /// declaration the stage's prompt, its deliverables with `{{session}}` and
-/// `{{file}}` filled, and `settings` as its one agent (30, 33, 175, C.2).
+/// `{{file}}` filled, and `settings` as its one agent.
 fn session(
     path: &str,
     entry: u32,
@@ -594,8 +594,7 @@ fn session(
 /// prompt and no agent, and its words the command's, its program made
 /// absolute, a repository's joined to the place's location, and each
 /// `{{params}}` filled with the path of the place's own `params`, nothing
-/// else filled (223;
-/// a-launch-carries-parameters-that-flume-never-reads).
+/// else filled (a-launch-carries-parameters-that-flume-never-reads).
 fn command_session(
     path: &str,
     entry: u32,
@@ -648,8 +647,7 @@ fn command_session(
     session
 }
 
-/// Whether `name` is a stage of `held`'s statechart kind, by its path
-/// (175).
+/// Whether `name` is a stage of `held`'s statechart kind, by its path.
 pub(crate) fn is_chart_stage(held: &HeldState, name: &str) -> bool {
     held.place
         .kind
@@ -658,13 +656,13 @@ pub(crate) fn is_chart_stage(held: &HeldState, name: &str) -> bool {
         .is_some_and(|statechart| statechart.stages.contains_key(name))
 }
 
-/// The stage template's region under the stage at `path` (175).
+/// The stage template's region under the stage at `path`.
 pub(crate) fn template_region(path: &str) -> String {
     format!("{path}.{}", atoms::TEMPLATE_REGION)
 }
 
 /// The stage whose template region is `region`, by its path; none for any
-/// other region (175).
+/// other region.
 pub(crate) fn stage_of(region: &str) -> Option<String> {
     region
         .strip_suffix(&format!(".{}", atoms::TEMPLATE_REGION))
@@ -673,7 +671,7 @@ pub(crate) fn stage_of(region: &str) -> Option<String> {
 
 /// The entry of the stage at `path` its template's region now runs: one
 /// more than the instances the engine set aside under `<path>#`, so a
-/// settle repeated reads the same entry (74, 175; weir 97).
+/// settle repeated reads the same entry.
 pub(crate) fn entry_of(state: &weir_engine::ObjectState, path: &str) -> u32 {
     let prefix = format!("{path}#");
     let aside = state
@@ -686,7 +684,7 @@ pub(crate) fn entry_of(state: &weir_engine::ObjectState, path: &str) -> u32 {
 
 /// Whether the session at `index` belongs to a stage that works: its
 /// stage's template region live and `working`, at the entry it was
-/// recorded for (175, 176). A simple kind's stage always works.
+/// recorded for. A simple kind's stage always works.
 pub(crate) fn works(held: &HeldState, index: usize) -> bool {
     let (Some(session), Some(chart)) = (&held.stages[index].session, &held.chart) else {
         return true;
@@ -699,7 +697,7 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
 }
 
 /// A stage's end as `stage.end` reads it, with the words of the session
-/// that found work where one did (175, 178).
+/// that found work where one did.
 pub(crate) struct StageEnded {
     pub end: &'static str,
     pub words: Option<String>,
@@ -707,18 +705,19 @@ pub(crate) struct StageEnded {
 
 /// `stage.end` of each stage whose template region is live and working at
 /// the entry its sessions were recorded for, from those sessions' held
-/// states (31, 112, 131, 175; design 10): sent back where one ended short
-/// having found work and the stage was sent back fewer times than its
-/// bound, `send_backs` flume's own where it names none; else stopped where
-/// one found work, where its rule gave no session, or where too few of its
-/// sessions are left that were not stopped for its join; else passed
-/// where its join is met by sessions delivered; else none. A session that
-/// asks, is lost, stuck or never begun keeps its stage working. A command
-/// stage of `read`, the statechart as read back at the tick, reads from
-/// its one session: passed where it delivered, and failed where it failed,
-/// its state has a transition reading `{ final = "failed" }` and its
-/// failures taken are fewer than its bound; else none, so a failure no
-/// stage takes, and a stopped run, keep it working (224; design 7).
+/// states: sent back where one ended short having found work and the
+/// stage was sent back fewer times than its bound, `send_backs` flume's
+/// own where it names none; else stopped where one found work, where its
+/// rule gave no session, or where too few of its sessions are left that
+/// were not stopped for its join; else passed where its join is met by
+/// sessions delivered; else none. A session that asks, is lost, stuck or
+/// never begun keeps its stage working. A command stage of `read`, the
+/// statechart as read back at the tick, reads from its one session:
+/// passed where it delivered, and failed where it failed, its state has a
+/// transition reading `{ final = "failed" }` and its failures taken are
+/// fewer than its bound; else none, so a failure no stage takes, and a
+/// stopped run, keep it working
+/// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
 pub(crate) fn stage_ends(
     held: &HeldState,
     statechart: &KindStatechart,
@@ -821,7 +820,7 @@ pub(crate) fn state_at<'a>(
 
 /// Whether the state at `path` of `chart` has a transition whose guard
 /// reads its command's failure, `{ final = "failed" }` or its region's
-/// `{ final = "run.failed" }`, as the kind takes a failure on (224).
+/// `{ final = "run.failed" }`, as the kind takes a failure on.
 pub(crate) fn takes_failure(chart: &weir_engine::Statechart, path: &str) -> bool {
     fn reads(guard: &weir_engine::Guard) -> bool {
         match guard {
@@ -843,7 +842,7 @@ pub(crate) fn takes_failure(chart: &weir_engine::Statechart, path: &str) -> bool
     })
 }
 
-/// The tick's one snapshot of the place at `now` (176, 178): at each live
+/// The tick's one snapshot of the place at `now`: at each live
 /// region, `region.entered`, when it entered the state it holds; at each
 /// stage template's region, `stage.started`, whether the entry it runs is
 /// recorded, read true where the region is not live, so nothing is
@@ -896,7 +895,7 @@ fn snapshot_of(
     )]);
     let outcome = match &submission.verdict {
         // A submission due is one in flight: the outcome of the one before
-        // it is no longer the newest (111, 133).
+        // it is no longer the newest.
         _ if submission.due => Some("open"),
         Some(verdict) => Some(verdict_word(verdict)),
         None if submission.submits > 0 => Some("open"),
@@ -908,8 +907,7 @@ fn snapshot_of(
             Value::String(outcome.into()),
         );
     }
-    // One answer a tick, the oldest the engine has not applied (97, 176;
-    // design 12).
+    // One answer a tick, the oldest the engine has not applied.
     let responses = chart
         .answers
         .iter()
@@ -931,8 +929,7 @@ fn snapshot_of(
 }
 
 /// The merge queue's words of a failed or conflicting submission, as a
-/// statechart place's held state words them; none for any other outcome
-/// (112, 133).
+/// statechart place's held state words them; none for any other outcome.
 pub(crate) fn failure_words(submission: &SubmissionHeld) -> Option<String> {
     match submission.verdict.as_ref()? {
         Verdict::Failed { words } => Some(format!("the submission failed: {words}")),
@@ -944,7 +941,7 @@ pub(crate) fn failure_words(submission: &SubmissionHeld) -> Option<String> {
 }
 
 /// The decision standing at `region` of a statechart place, where one
-/// does (130, 176).
+/// does.
 pub(crate) fn decision_at<'a>(held: &'a HeldState, region: &str) -> Option<&'a DecisionHeld> {
     held.chart
         .as_ref()?
@@ -954,7 +951,7 @@ pub(crate) fn decision_at<'a>(held: &'a HeldState, region: &str) -> Option<&'a D
 }
 
 /// The answer given the decision at `region` that the engine has not yet
-/// applied, where one was (176).
+/// applied, where one was.
 pub(crate) fn unapplied<'a>(chart: &'a ChartHeld, region: &str) -> Option<&'a AnswerGiven> {
     chart
         .answers
@@ -962,7 +959,7 @@ pub(crate) fn unapplied<'a>(chart: &'a ChartHeld, region: &str) -> Option<&'a An
         .find(|answer| answer.region == region && !chart.state.applied.contains(&answer.id))
 }
 
-/// A verdict's word, as `place.submission` reads it (133, 178).
+/// A verdict's word, as `place.submission` reads it.
 pub(crate) fn verdict_word(verdict: &Verdict) -> &'static str {
     match verdict {
         Verdict::Landed { .. } => "landed",

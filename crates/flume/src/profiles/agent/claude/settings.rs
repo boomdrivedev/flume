@@ -1,6 +1,7 @@
-//! Claude Code's own settings (195, 196, C.4; design 6, 9): the keys of
-//! 2.1.322's settings another of flume's settings, the account or a
-//! person owns, each by its path with its owner, which the core refuses
+//! Claude Code's own settings
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key):
+//! the keys of 2.1.322's settings another of flume's settings, the
+//! account or a person owns, each by its path with its owner, which the core refuses
 //! where a table's `settings` gives one and leaves out of a named file;
 //! and the file the command lists the agent's resolved keys in, one JSON
 //! object at `own-settings.json` beside the start's record, which
@@ -23,15 +24,16 @@ pub const FLAG: &str = "--settings";
 /// The file's name, in the start's record's folder.
 pub const FILE: &str = "own-settings.json";
 
-/// The account's environment, which is an agent's whole environment (29,
-/// 144; core.30).
+/// The account's environment, which is an agent's whole environment
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
 const ACCOUNT: &str = "the account's `env`";
 
-/// The account's sign-in, which its configuration home holds (144).
+/// The account's sign-in, which its configuration home holds.
 const SIGN_IN: &str = "the account's sign-in";
 
 /// A person's acceptance of a warning before a mode that widens what an
-/// agent may do, which flume never gives (34; core.12).
+/// agent may do, which flume never gives
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 const PERSON: &str = "a person, who alone accepts the warning it records";
 
 /// Each key 2.1.322's settings hold that the profile reserves, by its
@@ -40,7 +42,7 @@ const PERSON: &str = "a person, who alone accepts the warning it records";
 /// account's environment, flume's model, effort and mode, the account's
 /// credential helpers and sign-in, the hooks of flume's plugin, which the
 /// start's ack, the guard and the stop check are read from, and the two
-/// acceptances of a person's (35, 144, 162, 172, 197; design 6).
+/// acceptances of a person's.
 const RESERVED: [(&str, &str, &str); 14] = [
     (
         "env",
@@ -115,7 +117,7 @@ const RESERVED: [(&str, &str, &str); 14] = [
 ];
 
 /// The keys the profile reserves, by their paths, each with its owner
-/// (195, 196, 197; design 6).
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 pub fn reserved() -> Vec<Reserved> {
     RESERVED
         .iter()
@@ -128,7 +130,7 @@ pub fn reserved() -> Vec<Reserved> {
 
 /// The file the start `identity` names in `folder` is given its resolved
 /// keys by: `<folder>/claude/<identity>/own-settings.json`, beside its
-/// record (128).
+/// record.
 pub fn file(folder: &str, identity: &Identity) -> PathBuf {
     Record::at(folder, identity).dir().join(FILE)
 }
@@ -150,7 +152,7 @@ pub fn text(own: &BTreeMap<String, Value>) -> String {
 /// and the `attribution` schema's commit and pull request texts, each
 /// saying an empty string hides attribution. `attribution` is no reserved
 /// key: its texts pin the docs' worked example, not a key the profile
-/// treats apart (design 9, 16).
+/// treats apart.
 pub fn fragments() -> Vec<(&'static str, String)> {
     let mut fragments = vec![
         (

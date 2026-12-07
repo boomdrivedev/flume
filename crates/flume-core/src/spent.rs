@@ -1,32 +1,34 @@
-//! A spent account (146, 151, 153; core.32): where a settle reads a live
-//! start's agent stopped at its account's usage limit, the account is
-//! recorded spent in the host's own documents until the reset the
-//! agent's record names, or for an hour, so no start of any flume process
-//! on the host takes it before then; once the agent is quiet it is ended
-//! and its stage started again with flume's own words, on another usable
-//! account of the pool or waiting for one, carrying the agent's
-//! conversation where its profile answers that the account chosen reaches
-//! it and afresh otherwise, counted toward no bound of the kind's and
-//! waiting on no caller (31, 112, 179). A start under no account is read
-//! as clause 43 reads it, and no other agent on the account is ended for
-//! it.
+//! A spent account. When a settle reads that a live start's agent stopped
+//! at its account's usage limit, flume records the account spent in the
+//! host's own documents. It stays spent until the reset that the agent's
+//! record names, or for an hour, so no start of any flume process on the
+//! host takes it before then
+//! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+//! Once the agent is quiet, flume ends it and starts its stage again with
+//! flume's own words, on another usable account of the pool or waiting
+//! for one (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+//! The new start carries the agent's conversation when its profile
+//! answers that the chosen account reaches it, and starts afresh
+//! otherwise. It counts toward no bound of the kind's and waits on no
+//! caller. The end of a start under no account is read as any other end
+//! is, and no other agent on the account is ended for it.
 
 use crate::reading::AgentReading;
 use crate::start::{StartReason, Starts};
 use crate::{Engine, Step};
 use flume_seams::*;
 
-/// How long an account stays spent where its agent's record names no
-/// reset (146).
+/// How long an account stays spent when its agent's record names no
+/// reset.
 pub const SPENT_FOR: Seconds = 60 * 60;
 
 /// How often a write of an account's document reads it again when its
-/// version moved under it (103).
+/// version moved under it.
 pub(crate) const TRIES: usize = 8;
 
-/// The account's document as `read` holds it: none read, or a document
-/// of another kind under its key, read as an empty one, no spent time and
-/// no reading (153).
+/// The account's document as `read` holds it. When none was read, or a
+/// document of another kind lies under its key, it reads as an empty one,
+/// with no spent time and no reading.
 pub(crate) fn account_document(read: Option<&HostVersioned>) -> AccountDocument {
     match read {
         Some(HostVersioned {
@@ -39,11 +41,11 @@ pub(crate) fn account_document(read: Option<&HostVersioned>) -> AccountDocument 
 
 impl Engine {
     /// Records the account `account` spent until `until`, or for an hour
-    /// from now where the words gave none its profile read, marked so
-    /// status gives the words (56), by compare-and-set: a later time
-    /// already recorded is kept, a pause standing with no reset read is
-    /// not lengthened by reading the same limit again, and the reading the
-    /// account's document holds is kept as it stood (146, 153, 185).
+    /// from now when its profile read no reset in the words. The record is
+    /// marked so that status gives the words. It writes by compare-and-set:
+    /// a later time already recorded is kept, a pause that stands with no
+    /// reset read is not lengthened by reading the same limit again, and
+    /// the reading that the account's document holds is kept as it stood.
     pub(crate) fn record_spent(&self, account: &AccountHeld, until: Option<Seconds>, words: &str) {
         let key = HostKey::Account {
             pool: account.pool.clone(),
@@ -81,8 +83,7 @@ impl Engine {
     }
 
     /// Whether the host's documents hold the account `account` spent now,
-    /// as a settle of any flume process on the host recorded it (146,
-    /// core.32).
+    /// as a settle of any flume process on the host recorded it.
     pub(crate) fn spent_now(&self, account: &AccountHeld) -> bool {
         let key = HostKey::Account {
             pool: account.pool.clone(),
@@ -93,15 +94,15 @@ impl Engine {
             .is_some_and(|spent| spent.until > self.host.now())
     }
 
-    /// The live start `start` of the stage at `index` read spent: its
-    /// account recorded spent, and, once its agent is quiet and the stage
-    /// has not delivered, the agent ended and the stage started again with
-    /// [`StartReason::Spent`]'s words, then the words `start` was given and
-    /// each answer it took in its session, which a start that carries its
-    /// conversation leaves out, its wait naming `start` so the next start
-    /// may carry its conversation; true when it was (42). A start under
-    /// no account, or whose agent's record shows no usage limit, is left
-    /// to the reading of its end (43, 146, 179).
+    /// Reads the live start `start` of the stage at `index` as spent, and
+    /// answers true when it was. It records the start's account spent.
+    /// Once the agent is quiet and the stage has not delivered, it ends the
+    /// agent and starts the stage again with [`StartReason::Spent`]'s
+    /// words, then the words `start` was given and each answer it took in
+    /// its session. A start that carries its conversation leaves those
+    /// out. The stage's wait names `start`, so the next start may carry
+    /// its conversation. A start under no account, or whose agent's record
+    /// shows no usage limit, is left to the reading of its end.
     pub(crate) fn read_spent(
         &self,
         id: &PlaceId,

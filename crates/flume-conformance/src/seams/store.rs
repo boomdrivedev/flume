@@ -1,4 +1,7 @@
-//! The store seam's scenarios (B.7, 102 to 104).
+//! The store seam's scenarios: a place's held state read with its
+//! version and written at it, all or nothing, held outside every
+//! repository's content and reached by every flume process on the host
+//! (flume-keeps-its-held-state-on-its-host-outside-every-repository).
 
 use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -20,7 +23,7 @@ pub trait StoreHarness {
     fn repository(&self) -> String;
 
     /// A line appended to `made.jsonl` in the place's own folder, as a
-    /// stage's run records what it made (129).
+    /// stage's run records what it made.
     fn record_made(&self, place: &PlaceId, line: &str);
 }
 
@@ -383,9 +386,9 @@ fn the_hosts_own_documents<H: StoreHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's "Two watches at once": the host's watch is
-/// one document for the host, written by compare-and-set as every host
-/// document is, none read on a host that holds none (73, 153, 208).
+/// Two watches at once: the host's watch is one document for the host,
+/// written by compare-and-set as every host document is, none read on a
+/// host that holds none.
 fn two_watches_at_once<H: StoreHarness>(harness: &H) -> Outcome {
     ensure!(
         harness.seam().read_host(&HostKey::Watch).is_none(),
@@ -436,7 +439,7 @@ fn two_watches_at_once<H: StoreHarness>(harness: &H) -> Outcome {
 }
 
 /// The host's deliveries document removed, so a scenario starts from
-/// none (C.7).
+/// none.
 fn no_deliveries(store: &dyn Store) -> Outcome {
     if let Some(read) = store.read_host(&HostKey::Deliveries) {
         written(store.write_host(&HostKey::Deliveries, Some(read.version), None))?;
@@ -447,7 +450,7 @@ fn no_deliveries(store: &dyn Store) -> Outcome {
 const DELIVERED: &str = "fix--deliveries/0a1b2c3d/stage/code/1/delivered";
 
 /// The delivery of a fix's code end to `ops` and `boomdrive`, as weir's
-/// `record` gives it (weir 100, 108).
+/// `record` gives it.
 fn a_delivery() -> Result<Vec<weir_delivery::Record>, String> {
     match weir_delivery::record(
         &[],
@@ -578,9 +581,8 @@ fn two_confirmations_at_once<H: StoreHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The claim of flume's each case of weir's pack begins over, as the
-/// deliveries spec's "weir's pack over a document with claims" gives it
-/// (75, C.7).
+/// The claim of flume's that each case of weir's pack begins over, so the
+/// pack runs over a deliveries document that holds claims.
 fn a_claim() -> DeliveryClaim {
     DeliveryClaim {
         key: "message/east/planner/0a1b2c3d".into(),
@@ -592,7 +594,7 @@ fn a_claim() -> DeliveryClaim {
 }
 
 /// The host's deliveries holding [`a_claim`] and no record, as each case
-/// of weir's pack begins (C.7; weir 113).
+/// of weir's pack begins.
 fn only_a_claim(store: &dyn Store) -> Outcome {
     no_deliveries(store)?;
     let document = HostDocument::Deliveries(Deliveries {
@@ -604,7 +606,7 @@ fn only_a_claim(store: &dyn Store) -> Outcome {
 }
 
 /// Whether the host's deliveries still hold [`a_claim`] alone, as a case
-/// of weir's pack found it (C.7; core.4).
+/// of weir's pack found it.
 fn the_claim_kept(store: &dyn Store) -> Outcome {
     let claims = deliveries::read_whole(store)?.claims;
     ensure_eq!(

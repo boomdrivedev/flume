@@ -1,15 +1,15 @@
 //! An agents table's `programs`, read alike from a declaration of kinds,
-//! from the host's configuration and from a launch's words (195, C.2,
-//! C.7; design 1, 2, 11): a table of programs by name, each entry
-//! flume's, giving `file`, the path of a settings file in the program's
-//! own words, `settings`, the program's own keys as written, or both,
-//! each value kept as JSON. A file is read through a function its caller
-//! gives, so a declaration's is read where its prompts are and a host's
-//! on the host, as JSON where its name ends `.json` and as TOML where it
-//! ends `.toml`, its top level a table. Nothing inside a value is read,
-//! and no value is checked for a credential here: that is the core's,
-//! once a program's reserved keys are out of its files (core.30,
-//! core.50).
+//! from the host's configuration and from a launch's words: a table of
+//! programs by name, each entry flume's, giving `file`, the path of a
+//! settings file in the program's own words, `settings`, the program's
+//! own keys as written, or both, each value kept as JSON
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+//! A file is read through a function its caller gives, so a declaration's
+//! is read where its prompts are and a host's on the host, as JSON where
+//! its name ends `.json` and as TOML where it ends `.toml`, its top level
+//! a table. Nothing inside a value is read, and no value is checked for a
+//! credential here. The core checks for a credential once a program's
+//! reserved keys are out of its files.
 
 use flume_seams::{NamedFile, ProgramSettings};
 use serde_json::{Map, Number, Value as Json};
@@ -80,7 +80,7 @@ pub fn read(
 /// The settings file at `written`, read by `file`: as JSON where its name
 /// ends `.json` and as TOML where it ends `.toml`, its top level a table
 /// whose keys are kept as read; or why it cannot be taken, naming the
-/// file (design 2).
+/// file.
 pub fn named_file(written: &str, file: Reader) -> Result<NamedFile, String> {
     let json_named = written.ends_with(".json");
     if !json_named && !written.ends_with(".toml") {
@@ -119,7 +119,7 @@ pub fn named_file(written: &str, file: Reader) -> Result<NamedFile, String> {
 
 /// `value`, at `at`, as JSON holds it, one for one; a date or time, which
 /// JSON cannot hold, and a float JSON has no number for, refused naming
-/// its key (design 1).
+/// its key.
 fn json(value: &Value, at: &str) -> Result<Json, String> {
     Ok(match value {
         Value::String(text) => Json::String(text.clone()),
@@ -369,8 +369,8 @@ mod tests {
 
     #[test]
     fn no_value_is_read_or_checked() {
-        // design 7: the credential check is the core's, after the reserved
-        // keys are out; the reader takes every value as written.
+        // The core checks for a credential once the reserved keys are out,
+        // so the reader takes every value as written.
         let token = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0");
         let read = programs(
             &format!(

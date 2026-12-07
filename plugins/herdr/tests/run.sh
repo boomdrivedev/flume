@@ -79,7 +79,7 @@ startup() {
 }
 
 # Every process running a script of the plugin's; none once the startup
-# is gone (core.13).
+# is gone.
 plugin_processes() {
   pgrep -f "$plugin/bin/"
 }

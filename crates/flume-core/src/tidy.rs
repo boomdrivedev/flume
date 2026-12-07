@@ -1,26 +1,30 @@
-//! The tidy (16, 62 to 68): a place whose work is over and whose agent
-//! has stopped is removed through its repository's teardown, kept when
-//! it holds work or its teardown fails; its branch goes only through
-//! remove-branch's judgement, named once when kept; nothing is removed
-//! while the merge queue cannot be read; what the terminal made for it
-//! is tidied, kept where what flume did not make holds it (137, 138);
-//! a place whose kind holds a conversation is kept while a process runs
-//! its last conversation start's session (207; core.18); a place read
-//! gone is removed all the same, so its location holds nothing of it
-//! (62; record 0057);
-//! its held state and folder go last, its document alone kept apart from
-//! a live place's while an end of it stands pending, or while it records
-//! a member's move whose answer flume's store does not yet hold (43, 62).
-//! A base
-//! place has no worktree to remove and no teardown to run: its branch is
-//! closed into its base by the merge queue, never by the place seam, and
-//! one the merge queue keeps is named once with its words (3, 64 to 67,
-//! 204, 206; core.18). A standing role's place is tidied by its
-//! checkouts: each read through the place seam, one that cannot be read
-//! or that holds anything keeping the place whole, named with its paths
-//! under the checkout's folder; otherwise every checkout and its location
-//! removed with no teardown, and no branch removed or kept for it (62,
-//! 65, 193; core.18).
+//! The tidy. A place whose work is over and whose agent has stopped is
+//! removed through its repository's teardown
+//! (flume-removes-a-place-through-its-repositorys-teardown). It is kept
+//! when it holds work or its teardown fails
+//! (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
+//! Its branch goes only through remove-branch's judgement, and is named
+//! once when kept (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+//! Nothing is removed while the merge queue cannot be read. What the
+//! terminal made for the place is tidied, and kept where what flume did
+//! not make holds it
+//! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+//! A place whose kind holds a conversation is kept while a process runs
+//! its last conversation start's session. A place read gone is removed
+//! all the same, so its location holds nothing of it. Its held state and
+//! folder go last. Its document alone is kept apart from a live place's
+//! while an end of it stands pending, or while it records a member's
+//! move whose answer flume's store does not yet hold
+//! (flume-keeps-only-the-live-state-of-its-places). A base place has no
+//! worktree to remove and no teardown to run. The merge queue closes its
+//! branch into its base, never the place seam, and a branch the merge
+//! queue keeps is named once with its words
+//! (a-base-places-branch-is-the-merge-queues-to-make-and-close). A
+//! standing role's place is tidied by its checkouts, each read through
+//! the place seam. A checkout that cannot be read, or that holds anything,
+//! keeps the place whole, named with its paths under the checkout's
+//! folder. Otherwise every checkout and its location are removed with no
+//! teardown, and no branch is removed or kept for it.
 
 use crate::base::base_place;
 use crate::start::Starts;
@@ -87,7 +91,7 @@ impl Engine {
             }
         };
         // A base place's fix writes how it ended onto its base place before
-        // anything of it is removed, so its end is never lost (203).
+        // anything of it is removed, so its end is never lost.
         if !self.fix_ended(&held, &over) {
             return false;
         }
@@ -134,7 +138,8 @@ impl Engine {
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
             // cannot read whether one does: a person may be at it, in a
-            // pane flume did not make among them (64, 207; core.18).
+            // pane flume did not make among them
+            // (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
             if let Some(start) = last_conversation(&held) {
                 let queue = self.queue();
                 if let Some(read) = self.live_session(id, &start.program, &start.identity, &queue) {
@@ -149,8 +154,7 @@ impl Engine {
                 }
             }
             // A standing role's place is tidied by its checkouts, each read
-            // through the place seam, and removed with no teardown (65,
-            // 193; core.18).
+            // through the place seam, and removed with no teardown.
             if place.standing_role() {
                 if let Some(why) = self.checkouts_kept(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
@@ -158,7 +162,7 @@ impl Engine {
             }
             // A place read gone, its worktree gone to its repository, is
             // still removed through the place seam, so nothing of it stands
-            // at its location (62; record 0057); a base place has none.
+            // at its location. A base place has none.
             match if base || place.standing_role() {
                 None
             } else {
@@ -187,7 +191,7 @@ impl Engine {
             });
         }
         // A standing role's place has no branch: none is removed or kept
-        // for it (193; core.5).
+        // for it.
         let removed = match (base, &bound.merge_queue) {
             _ if place.standing_role() => BranchRemoved::Gone,
             (true, Some(queue)) => {
@@ -220,7 +224,8 @@ impl Engine {
             BranchRemoved::Removed | BranchRemoved::Gone => {}
         }
         // Each terminal its agents opened in tidies what it made for the
-        // place, whatever the configuration names by now (137, 190).
+        // place, whatever the configuration names by now
+        // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
         let (terminals, unreached) = self.tidy_terminals(&held);
         let answers: Vec<(Option<String>, TerminalTidy)> = terminals
             .iter()
@@ -238,7 +243,7 @@ impl Engine {
         // whose answer the store does not yet hold, is removed only once
         // the document kept for them stands, so no pending end and no
         // record is left with no document to read it from; the next settle
-        // tidies it again (43, 62; weir I9;
+        // tidies it again (flume-keeps-only-the-live-state-of-its-places,
         // flume-host-does-a-members-move-once-while-its-question-takes-it).
         let kept = match read
             .as_ref()
@@ -253,7 +258,7 @@ impl Engine {
         };
         if self.remove_held(id) {
             // The tidy that keeps no document lets go of its ends'
-            // deliveries, every one delivered (62; weir 107).
+            // deliveries, every one delivered.
             if let (None, Some(read)) = (kept, &read) {
                 self.let_go_of(&read.state);
             }
@@ -278,7 +283,8 @@ impl Engine {
     /// ignored, or a lock, its paths given under its checkout's folder; or
     /// the seam's refusal to remove them, with its words. None where every
     /// checkout and what stands at the location were removed, with no
-    /// teardown and no branch (62, 65, 81, 193; core.18).
+    /// teardown and no branch
+    /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     pub(crate) fn checkouts_kept(&self, place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
         let mut held = Holds::default();
         for checkout in &place.checkouts {
@@ -309,7 +315,8 @@ impl Engine {
         }
     }
 
-    /// Keeps a place whose work is over, naming why (64 to 66, 68, 207).
+    /// Keeps a place whose work is over, naming why
+    /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
         self.update(id, |held| {
             if let Phase::Over { kept, .. } = &mut held.phase {
@@ -326,8 +333,7 @@ impl Engine {
 }
 
 /// The last start of the place's last stage declared a conversation that
-/// started, none where its kind holds no conversation or none started
-/// (64, 109, 207).
+/// started, none where its kind holds no conversation or none started.
 fn last_conversation(held: &HeldState) -> Option<&StartHeld> {
     held.stages
         .iter()

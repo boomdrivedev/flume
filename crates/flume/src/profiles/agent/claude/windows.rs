@@ -1,5 +1,6 @@
-//! The usage windows Claude Code reports (171, 184, 211, C.4): the
-//! engine hands its own sessions' plugins the windows each response
+//! The usage windows Claude Code reports
+//! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started):
+//! the engine hands its own sessions' plugins the windows each response
 //! reports, in its `session.measure` event, and flume's plugin module
 //! (`hooks/usage.ts`) passes each report whose `rateLimits` moved and
 //! holds a window to `flume hook usage` as `{"rateLimits": […]}`. The hook
@@ -26,7 +27,7 @@ pub const EVENT: &str = "usage";
 /// None where the input gives no list, an empty one, or a window in no
 /// such form: a report with a window left out could read an account under
 /// its threshold, and an empty one would replace a reading kept with
-/// nothing (184, 211, C.4; record 0062's amendment).
+/// nothing.
 pub fn report(input: &str) -> Option<Vec<UsageWindow>> {
     let input: Value = serde_json::from_str(input).ok()?;
     let given = input.get("rateLimits")?.as_array()?;
@@ -39,7 +40,7 @@ pub fn report(input: &str) -> Option<Vec<UsageWindow>> {
 /// The windows of a report, as [`report`] read them, kept beside the
 /// start's `record`, taken at `taken_at` by the host's clock, as `flume
 /// hook usage` keeps them: false where the file could not be written or a
-/// report taken later stands there (184, 211).
+/// report taken later stands there.
 pub fn keep(record: &Record, windows: Vec<UsageWindow>, taken_at: u64) -> bool {
     record
         .keep_windows(&KeptWindows { taken_at, windows })
@@ -50,7 +51,7 @@ pub fn keep(record: &Record, windows: Vec<UsageWindow>, taken_at: u64) -> bool {
 /// report `input` read, kept beside the start's record with the time the
 /// hook ran, `now`, and the core built by `build` asked to take it as the
 /// account's reading. A report in no form [`report`] reads keeps nothing
-/// and asks nothing; what it cannot do it leaves undone (184, 211, C.4).
+/// and asks nothing; what it cannot do it leaves undone.
 pub fn hook(
     input: &str,
     agent: &str,
@@ -98,7 +99,7 @@ fn window(given: &Value) -> Option<UsageWindow> {
 /// usage` kept them in its start's record in `folder`, with the session
 /// the start's started ack names; none yet where the record is readable
 /// and holds none; unknown where the folder does not stand or the file
-/// kept cannot be read (128, 211).
+/// kept cannot be read.
 pub fn windows(folder: &str, agent: &Identity) -> Windows {
     let record = Record::at(folder, agent);
     if !record.readable() {
@@ -123,8 +124,8 @@ mod tests {
     use super::*;
     use crate::profiles::agent::claude::record::Started;
 
-    /// The agent-profile spec's scenario "The engine's form read" (211,
-    /// C.4).
+    /// The engine's report is read in its own form: each window's use in
+    /// hundredths, a use past 100 read as 100, and its reset where given.
     #[test]
     fn the_engines_form_read() {
         let input = r#"{"rateLimits": [
@@ -174,7 +175,7 @@ mod tests {
     }
 
     /// Each window in no form the profile reads, and a report with no
-    /// list, keeps nothing (184, 211).
+    /// list, keeps nothing.
     #[test]
     fn a_window_in_no_such_form_is_no_report() {
         let good = r#"{"kind": "seven_day", "percentUsed": 18}"#;
@@ -229,7 +230,7 @@ mod tests {
     /// The windows kept beside the start's record and read back with the
     /// session its started ack names, a later report standing, none yet
     /// before any, and unknown in a folder that does not stand or where
-    /// the file cannot be read (128, 211).
+    /// the file cannot be read.
     #[test]
     fn the_windows_kept_and_read_back() {
         let dir = scratch();

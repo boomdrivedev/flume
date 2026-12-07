@@ -1,9 +1,9 @@
-//! The host's configuration in two layers as the core gives it (C.7;
-//! core.45): status gives every value with the layer it came from, an
-//! account's variables by name and `<set>`, whether the local layer was
-//! taken, and each local key passed over with its pin (56; core.30); and
-//! the next start finds room for the bound the host's configuration
-//! gives as it stands then (32, 70).
+//! The host's configuration in two layers as the core gives it
+//! (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it):
+//! status gives every value with the layer it came from, an account's
+//! variables by name and `<set>`, whether the local layer was taken, and
+//! each local key passed over with its pin; and the next start finds room
+//! for the bound the host's configuration gives as it stands then.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};

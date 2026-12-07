@@ -1,18 +1,17 @@
-//! Claude Code's carry (179, C.4; core.32): whether the account chosen for
-//! a stage's next start reaches the conversation of the start whose agent
-//! stopped at its account's usage limit. 2.1.322 keeps a session's
-//! transcript at `<home>/projects/<folder>/<session>.jsonl`, `<home>` its
-//! configuration home, `CLAUDE_CONFIG_DIR` or else `~/.claude`, and
-//! `--resume <session>` looks for the session under that home's
-//! `projects` alone and goes on in it under the same session. So the
-//! conversation is carried where the chosen account's
-//! `<home>/projects/<folder>/<file>` is the very file the stopped start's
-//! started ack named, by its device and inode with links followed:
-//! `<folder>` and `<file>` are the last two names of that path, so flume
-//! computes no name of Claude Code's. A host makes a conversation
+//! Claude Code's carry: whether the account chosen for a stage's next start
+//! reaches the conversation of the start whose agent stopped at its
+//! account's usage limit. 2.1.322 keeps a session's transcript at
+//! `<home>/projects/<folder>/<session>.jsonl`, `<home>` its configuration
+//! home, `CLAUDE_CONFIG_DIR` or else `~/.claude`, and `--resume <session>`
+//! looks for the session under that home's `projects` alone and goes on in
+//! it under the same session. So the conversation is carried where the
+//! chosen account's `<home>/projects/<folder>/<file>` is the very file the
+//! stopped start's started ack named, by its device and inode with links
+//! followed: `<folder>` and `<file>` are the last two names of that path,
+//! so flume computes no name of Claude Code's. A host makes a conversation
 //! reachable by sharing one `projects` folder between its accounts; flume
-//! writes, links and copies nothing in either home, and only reads
-//! whether the host did.
+//! writes, links and copies nothing in either home, and only reads whether
+//! the host did.
 
 use super::record::Record;
 use flume_seams::Carry;
@@ -50,7 +49,7 @@ pub fn home(env: &BTreeMap<String, String>, login: Option<&Path>) -> Option<Path
 /// whose environment is `env`, `login` the host user's home: yes with the
 /// session its started ack named where the account's home reaches that
 /// ack's transcript, and no otherwise, the words naming `CLAUDE_CONFIG_DIR`
-/// and no path (179; core.30).
+/// and no path.
 pub fn carry(record: &Record, env: &BTreeMap<String, String>, login: Option<&Path>) -> Carry {
     let no = |why: &str| Carry::No { why: why.into() };
     let Some(started) = record
@@ -82,7 +81,7 @@ pub fn carry(record: &Record, env: &BTreeMap<String, String>, login: Option<&Pat
 /// as the release's program holds it: `--resume`'s option and
 /// `--fork-session`'s, which a resumed session keeps its id without, the
 /// transcripts' folder under the configuration home, and the words it
-/// ends with where it finds no such session (C.4; core.22).
+/// ends with where it finds no such session.
 pub fn fragments() -> Vec<(&'static str, String)> {
     vec![
         (

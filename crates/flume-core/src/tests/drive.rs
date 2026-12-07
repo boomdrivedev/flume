@@ -411,8 +411,8 @@ fn a_run_id_is_a_uuid_version_7() {
 fn a_failed_end_is_committed_as_version_two() {
     // A command stage's run that failed ends `failed`, which version 2
     // alone holds: its end is `v2.StageEnded`, end 1 of its run, and a
-    // delivered end's is `v1.StageEnded` (224; drive-stores' "A failed
-    // run").
+    // delivered end's is `v1.StageEnded`
+    // (a-failed-command-run-ends-in-version-two-of-flumes-store).
     let mut document = held();
     document.trace = Some(a_trace(ONE));
     let run_id = run_id_of("secret-1", 1_764_494_400);

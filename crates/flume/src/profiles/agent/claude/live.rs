@@ -1,22 +1,22 @@
-//! Claude Code's live (207, C.4; core.10): whether a process of the host
-//! runs the conversation of a start, the session its started ack names.
-//! 2.1.322 names each session it runs in `<home>/sessions/<pid>.json`,
-//! `<home>` its configuration home, `CLAUDE_CONFIG_DIR` or else
-//! `~/.claude`: the process's `pid`, its `sessionId` and its `procStart`,
-//! when the process started as `ps -o lstart=` gives it under `LC_ALL=C`
-//! and `TZ=UTC`; it removes the record at its exit, and a record left by a
-//! process that was killed names a process that is gone, or an id the host
-//! gave another since. So a record counts only where the host runs a
-//! process with its `pid` started at its `procStart`, as 2.1.322 reads its
-//! own records, the start compared to the second, since the host's
-//! process table, which flume reads itself, gives it in seconds and `ps`
-//! as words of the second. A session resumed under a home no account
-//! declares has no record flume reads, so the host's processes are read
-//! once besides, and each `claude` whose arguments resume the session
-//! after `--resume` or `-r` counts, the program by the last name of its
-//! first argument or, where that is the program a `claude` nix wrapper
-//! runs, as [`wrapper`](super::wrapper) reads one. flume reads only: it
-//! ends, signals and sends nothing to a process it counts (core.10).
+//! Claude Code's live: whether a process of the host runs the conversation
+//! of a start, the session its started ack names. 2.1.322 names each
+//! session it runs in `<home>/sessions/<pid>.json`, `<home>` its
+//! configuration home, `CLAUDE_CONFIG_DIR` or else `~/.claude`: the
+//! process's `pid`, its `sessionId` and its `procStart`, when the process
+//! started as `ps -o lstart=` gives it under `LC_ALL=C` and `TZ=UTC`; it
+//! removes the record at its exit, and a record left by a process that was
+//! killed names a process that is gone, or an id the host gave another
+//! since. So a record counts only where the host runs a process with its
+//! `pid` started at its `procStart`, as 2.1.322 reads its own records, the
+//! start compared to the second, since the host's process table, which
+//! flume reads itself, gives it in seconds and `ps` as words of the second.
+//! A session resumed under a home no account declares has no record flume
+//! reads, so the host's processes are read once besides, and each `claude`
+//! whose arguments resume the session after `--resume` or `-r` counts, the
+//! program by the last name of its first argument or, where that is the
+//! program a `claude` nix wrapper runs, as [`wrapper`](super::wrapper)
+//! reads one. flume reads only: it ends, signals and sends nothing to a
+//! process it counts.
 
 use super::carry;
 use super::record::Record;
@@ -162,7 +162,7 @@ fn records(home: &Path, session: &str) -> Result<Vec<(u32, Option<String>)>, ()>
 /// arguments, under any home; none where the start named no session or
 /// none runs it; and unknown, naming `CLAUDE_CONFIG_DIR` or the host's
 /// processes and no path, where a home's records or the processes cannot
-/// be read (207; core.30).
+/// be read.
 pub fn live(
     record: &Record,
     envs: &[BTreeMap<String, String>],
@@ -228,7 +228,7 @@ pub fn processes() -> Option<Vec<Listed>> {
 /// fragment by its name as the release's program holds it: the folder
 /// under the configuration home, the record's fields as it writes them,
 /// the words of `procStart` it reads from `ps`, and `--resume`'s short
-/// form (207, C.4; core.22).
+/// form.
 pub fn fragments() -> Vec<(&'static str, String)> {
     vec![
         (

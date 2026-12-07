@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 /// repository and the merge queue whose data it is bound with. It holds
 /// the terminals and windows a test names, `fake` the engine's own and
 /// `fake-window` the fake window where a test names them so, each with a
-/// log of its own (105, 188, 190).
+/// log of its own (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub struct FakeResolver {
     kinds: Arc<FakeKinds>,
     state: Mutex<Profiles>,
@@ -24,7 +24,7 @@ struct Profiles {
     merge_queues: BTreeMap<String, Arc<dyn MergeQueue>>,
     agents: BTreeMap<String, Arc<dyn Agent>>,
     /// The terminal and window profiles by name, none until a test names
-    /// one (105, 188, 190).
+    /// one.
     terminals: BTreeMap<String, Arc<dyn Terminal>>,
     windows: BTreeMap<String, Arc<dyn Window>>,
 }
@@ -61,13 +61,13 @@ impl FakeResolver {
     }
 
     /// The terminal profile named `name` is `terminal` from now, a fake
-    /// or a profile a test puts in its place (105, 190).
+    /// or a profile a test puts in its place.
     pub fn with_terminal(&self, name: &str, terminal: Arc<dyn Terminal>) {
         lock(&self.state).terminals.insert(name.into(), terminal);
     }
 
     /// The window profile named `name` is `window` from now, a fake or a
-    /// profile a test puts in its place (105, 188).
+    /// profile a test puts in its place.
     pub fn with_window(&self, name: &str, window: Arc<dyn Window>) {
         lock(&self.state).windows.insert(name.into(), window);
     }

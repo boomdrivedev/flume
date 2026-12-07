@@ -1,16 +1,14 @@
-# The nix-darwin module, darwinModules.flume (the change
-# flume-publishes-its-own-flake-and-module, design 5, 9 and 10): flume in
-# the system profile, and its managed file, rendered from `settings` at
-# evaluation (design 7), linked at ~/.config/flume/config.toml for
-# nix-darwin's primary user, since nix-darwin activates as root; after it,
-# each source `sources` declares, rendered the same way, linked at
-# ~/.config/flume/sources/<source>.toml, and the module's link of a source
-# no longer declared removed (the change
-# flumes-module-writes-the-hosts-sources, design 5 and 7). Where it
+# The nix-darwin module, darwinModules.flume: flume in the system profile,
+# and its managed file, rendered from `settings` at evaluation, linked at
+# ~/.config/flume/config.toml for nix-darwin's primary user, since
+# nix-darwin activates as root; after it, each source `sources` declares,
+# rendered the same way, linked at ~/.config/flume/sources/<source>.toml,
+# and the module's link of a source no longer declared removed. When it
 # installs a package, it declares the launchd agent `flume-host`, which
 # runs that package's `flume host`, flume's resident, as the primary user,
-# started at load and again whenever it ends (record 0082; core.13); a
-# command reads the new files at once, and the resident at its next
+# started at load and again whenever it ends
+# (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue);
+# a command reads the new files at once, and the resident at its next
 # settle. The activation runs each step as the primary user under their
 # own home, as Boomdrive's does, and a step that fails says why and stops
 # nothing else.
@@ -27,8 +25,7 @@ let
   file = pkgs.writeText "flume-config.toml" (toml.text cfg.settings);
   # Each source the host declares, by the order of the sources' names, and
   # its file, rendered under its own option and named as the module's in
-  # the store (the change flumes-module-writes-the-hosts-sources, design 3
-  # and 5).
+  # the store.
   sourceFile =
     name:
     pkgs.writeText "flume-source-${name}.toml" (
@@ -71,10 +68,10 @@ in
 
     environment.systemPackages = lib.optional (cfg.package != null) cfg.package;
 
-    # flume's resident (record 0082): one `flume host` for the primary
-    # user, kept running. A terminal's server one of its starts brought up
-    # is the terminal's, and outlives it (core.13's details), so launchd
-    # leaves its process group standing when it ends.
+    # flume's resident: one `flume host` for the primary user, kept
+    # running. A terminal's server that one of its starts brought up is the
+    # terminal's, and outlives the resident, so launchd leaves its process
+    # group standing when it ends.
     launchd.user.agents.flume-host = lib.mkIf (cfg.package != null) {
       serviceConfig = {
         ProgramArguments = [

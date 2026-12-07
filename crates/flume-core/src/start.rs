@@ -1,11 +1,14 @@
-//! A stage's start (27 to 33): its settings resolved from their eight
-//! layers, or the stage refused naming the setting (32), a fresh identity
-//! and secret, its prompt filled or the stage refused naming the part,
-//! and one agent opened through the agent seam's command in its stream's
-//! terminal, never while another of the place's is live, and only under
-//! the host's bound (70, 190). Each file the command lists is written
-//! into the place's folder before the terminal opens the agent, and a
-//! start whose command lists one outside it is not opened (196).
+//! A stage's start. Its settings are resolved from their eight layers, or
+//! the stage is refused naming the setting
+//! (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
+//! It takes a fresh identity and secret. Its prompt is filled, or the
+//! stage is refused naming the part. One agent opens through the agent
+//! seam's command in its stream's terminal, never while another of the
+//! place's agents is live, and only under the host's bound
+//! (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+//! Each file that the command lists is written into the place's folder
+//! before the terminal opens the agent. A start whose command lists a
+//! file outside that folder is not opened.
 
 use crate::accounts::Choice;
 use crate::live::LiveRead;
@@ -23,13 +26,13 @@ use std::sync::Arc;
 /// A start written as live, its agent or its command still to open.
 pub(crate) enum Claim {
     Agent(Box<AgentClaim>),
-    /// A command stage's run, which is no agent (223).
+    /// A command stage's run, which is no agent.
     Run(Box<RunClaim>),
 }
 
 /// A command stage's run written as live, its script still to run: its
 /// identity and secret, the place, the command's words, the terminal of
-/// its stream and the session it runs in (223).
+/// its stream and the session it runs in.
 pub(crate) struct RunClaim {
     identity: Identity,
     secret: Secret,
@@ -48,34 +51,34 @@ pub(crate) struct AgentClaim {
     /// The settings the agent starts with.
     settings: Settings,
     /// The environment its account gives, each value read against the
-    /// login environment (29, 144).
+    /// login environment.
     env: BTreeMap<String, String>,
     agent: Arc<dyn Agent>,
-    /// The session name the agent carries: a role's run's address (132).
+    /// The session name the agent carries: a role's run's address.
     session: Option<String>,
     /// The terminal it opens in, its stream's as the host's
-    /// configuration stands now (190).
+    /// configuration stands now.
     terminal: Arc<dyn Terminal>,
-    /// The terminal's session the agent opens in, none where it opens
-    /// beside the pane its settings name (107, 143).
+    /// The terminal's session the agent opens in, none when it opens
+    /// beside the pane its settings name.
     opens_in: Option<SessionHeld>,
-    /// The account the start runs under (144, 145).
+    /// The account the start runs under.
     account: Option<AccountHeld>,
-    /// The value its agent profile passes for its mode, none where no
-    /// layer gives one (162, 169).
+    /// The value its agent profile passes for its mode, none when no
+    /// layer gives one.
     mode: Option<String>,
     /// The session it resumes, carrying the conversation of the stage's
     /// start whose agent stopped at its account's usage limit, or whose
-    /// conversation was reported lost (49, 146, 179).
+    /// conversation was reported lost.
     resume: Option<String>,
     /// Its program's own settings as the layers resolved them, which its
-    /// profile takes, none where they give none (195, 196).
+    /// profile takes, none when they give none.
     own: BTreeMap<String, serde_json::Value>,
 }
 
 impl Claim {
-    /// The account the start runs under, none where it has no pool, and
-    /// none for a command's run, which takes no account (144, 223).
+    /// The account the start runs under, none when it has no pool, and
+    /// none for a command's run, which takes no account.
     pub(crate) fn account(&self) -> Option<&AccountHeld> {
         match self {
             Claim::Agent(claim) => claim.account.as_ref(),
@@ -90,16 +93,16 @@ pub(crate) enum Start {
     Opened(Identity),
     /// The terminal read the start held at a question its program asks
     /// before it starts, which flume does not answer: the start waits on
-    /// a person with the question's words (34, 35).
+    /// a person with the question's words.
     Held(Identity),
     /// The terminal read the start's program not come up: never begun at
-    /// once (35).
+    /// once.
     NeverBegun(Identity),
-    /// The host has no room, or stages waiting rank ahead of it (70).
+    /// The host has no room, or stages waiting rank ahead of it.
     WaitingForRoom,
-    /// The prompt asks for a part with nothing to fill it (27).
+    /// The prompt asks for a part with nothing to fill it.
     Refused(PromptPart),
-    /// Another agent of the place's is live (30).
+    /// Another agent of the place's is live.
     AgentLive,
     /// The terminal refused to open the agent.
     NotOpened(String),
@@ -109,43 +112,39 @@ pub(crate) enum Start {
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
     /// The stage's settings name a program no agent profile answers for,
-    /// or a variable the host user's login environment lacks (27, 32,
-    /// 105).
+    /// or a variable the host user's login environment lacks.
     Unresolved(String),
     NoPlace,
 }
 
 /// Why flume starts a stage afresh on its own, with words of its own in
-/// its prompt where it asks for `{{words}}`, counted toward no bound of
-/// the kind's and waiting on no caller (112).
+/// its prompt when it asks for `{{words}}`. Such a start counts toward no
+/// bound of the kind's and waits on no caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StartReason {
-    /// The stage's earlier agent stopped at its account's usage limit
-    /// (146).
+    /// The stage's earlier agent stopped at its account's usage limit.
     Spent,
     /// The stage's earlier agent began without the settings its start
-    /// recorded (161).
+    /// recorded.
     Unsettled,
     /// The stage's earlier agent stopped at its account's usage limit, and
     /// this start resumes its conversation: its prompt is these words and
-    /// the way to stop short alone (28, 146, 179).
+    /// the way to stop short alone.
     Carried,
     /// The stage, a conversation, was reported lost and its caller
     /// retried it, and this start resumes its conversation: its prompt is
-    /// these words, the retry's words and the way to stop short (28, 49,
-    /// 179).
+    /// these words, the retry's words and the way to stop short.
     Resumed,
     /// The stage, a conversation, was reported lost and its caller
     /// retried it, and its conversation could not be carried: these words
-    /// stand before the retry's in the stage's prompt (27, 49, 179).
+    /// stand before the retry's in the stage's prompt.
     Lost,
     /// The stage's agent hibernated and a resume could not carry its
     /// conversation: these words stand before the resume's in the stage's
-    /// prompt (27, 213, S127).
+    /// prompt.
     Hibernated,
     /// The stage's agent hibernated and its caller resumed it with no
-    /// words: these are the resume's words, before the way to stop short
-    /// (28, 213).
+    /// words: these are the resume's words, before the way to stop short.
     Woken,
 }
 
@@ -167,14 +166,13 @@ impl StartReason {
 impl StartReason {
     /// flume's words for the fresh start after `start`, then the words
     /// `start` was given and each answer it took in its session, so none
-    /// is lost with its agent (42, 146, 161).
+    /// is lost with its agent.
     pub(crate) fn after(self, held: &HeldState, start: &StartHeld) -> String {
         then_words(self.words(), told(held, start).as_deref())
     }
 }
 
-/// `first`, then `words` where there are any, joined by a blank line (27,
-/// 28, 49).
+/// `first`, then `words` when there are any, joined by a blank line.
 fn then_words(first: String, words: Option<&str>) -> String {
     match words {
         Some(words) => format!("{first}\n\n{words}"),
@@ -182,16 +180,16 @@ fn then_words(first: String, words: Option<&str>) -> String {
     }
 }
 
-/// Why a start after a spent agent carries no conversation where its
-/// agent profile offers no carry (171, 179).
+/// Why a start after a spent agent carries no conversation when its
+/// agent profile offers no carry.
 pub(crate) const CARRIES_NONE: &str = "its agent profile carries no conversation";
 
 /// Whether the start after `after`, the stage's start whose agent stopped
 /// at its account's usage limit or whose conversation was reported lost,
 /// carries that agent's conversation, as `carry`, its profile's answer
 /// for the account chosen, says; or why not: the profile's words, or the
-/// wait's where it may not carry, or that no account was chosen to carry
-/// it to (49, 146, 179).
+/// wait's when it may not carry, or that no account was chosen to carry
+/// it to.
 fn conversation(after: &CarryFrom, carry: Option<&Carry>) -> Conversation {
     let why = match carry {
         Some(Carry::Yes { .. }) => None,
@@ -220,7 +218,7 @@ fn conversation(after: &CarryFrom, carry: Option<&Carry>) -> Conversation {
 /// carries the count of the stage's last start where that start was given
 /// the same group, by number and title, and counts from itself otherwise;
 /// every other start, a repetition given no group among them, carries the
-/// stage's count. Nothing asks why the stage starts (25, 140).
+/// stage's count. Nothing asks why the stage starts.
 fn carried_count(
     stage: &mut StageHeld,
     group: Option<&GroupHeld>,
@@ -245,12 +243,12 @@ fn carried_count(
 }
 
 /// Whether two repetitions were given the same group, by its number and
-/// its title, as a group is read at the head (140).
+/// its title, as a group is read at the head.
 fn same_group(one: &GroupHeld, other: &GroupHeld) -> bool {
     one.number == other.number && one.title == other.title
 }
 
-/// What readiness came to, as a prompt's `{{unready}}` gives it (12).
+/// What readiness came to, as a prompt's `{{unready}}` gives it.
 fn unready(readiness: &Readiness) -> String {
     match readiness.failed() {
         Some(step) => format!(
@@ -264,7 +262,7 @@ fn unready(readiness: &Readiness) -> String {
 
 impl Engine {
     /// A report's path: under the place's own folder for `{{state}}`, or
-    /// inside the place (24, 123).
+    /// inside the place.
     pub(crate) fn report_path(&self, place: &PlaceRecord, path: &str) -> String {
         match path.strip_prefix("{{state}}") {
             Some(rest) => format!("{}{rest}", self.store.folder(&place.id)),
@@ -273,7 +271,7 @@ impl Engine {
     }
 
     /// A repository's id: of its common git directory, or of its
-    /// location where git cannot say (33, 147, C.4).
+    /// location when git cannot say.
     pub(crate) fn repository_id_of(&self, repository: &str) -> String {
         let common = self
             .history
@@ -286,7 +284,7 @@ impl Engine {
     /// its id: a fresh run numbered one past the stage's last start in the
     /// held document, from 1. A run that flume's store took while its
     /// start's write did not land is numbered again so, and committed again
-    /// as a repeat (33, C.4; a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    /// as a repeat (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     pub(crate) fn next_identity(&self, held: &HeldState, index: usize) -> Identity {
         let last = held.stages[index].start.as_ref().map_or(0, |start| start.n);
         Identity {
@@ -300,8 +298,8 @@ impl Engine {
 
     /// The roles a stop-short of the place may name, read from the host's
     /// sources as they stand now: every role they declare with words of
-    /// what it answers, but the place's own where it is a role's run, its
-    /// stream's first (28, 41, 132, 193).
+    /// what it answers, but the place's own when it is a role's run, its
+    /// stream's first.
     pub(crate) fn may_name(&self, held: &HeldState) -> Vec<AnsweringRole> {
         may_name(
             self.host.answering(),
@@ -313,7 +311,7 @@ impl Engine {
     /// The kinds a role's place's entry names its projects' kinds by,
     /// each with its words, as the host's sources' roles give them now,
     /// as `may_name` reads the roles; none for a place of no role's, or
-    /// whose address no source gives a run (28, 193).
+    /// whose address no source gives a run.
     pub(crate) fn kinds_named(&self, held: &HeldState) -> BTreeMap<String, String> {
         let Some(address) = held.role.as_deref() else {
             return BTreeMap::new();
@@ -325,20 +323,22 @@ impl Engine {
     }
 
     /// The stage's prompt filled for `identity`'s start, or the first
-    /// part it asks for with nothing to fill it (27). The way to stop
-    /// short is in every prompt (28), as `agent`, the profile of the
-    /// stage's program, gives it, saying it is the agent's one way to ask;
-    /// and a first stage started in a place that could not be made ready
-    /// carries the step and its words (12). A repeating stage fills
-    /// `{{group}}` with `group`, the start's, which none fills where the
-    /// change could not be read, and `{{notes}}` with its notes' path; a
-    /// stage that does not repeat fills neither (27, 141). The roles in
-    /// `listed`, which a stop-short may name, come last, after every part
-    /// the stage's repetitions share, and after them the kinds `kinds` a
-    /// role's entry names (28, 41, 193; core.31). A role's run's
-    /// start's `batch`, every delivery pending at its address, comes after
-    /// the kind's template and before the way to stop short (214; design
-    /// 9).
+    /// part it asks for with nothing to fill it
+    /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank). The way to
+    /// stop short is in every prompt, as `agent`, the profile of the
+    /// stage's program, gives it, saying it is the agent's one way to ask
+    /// (each-prompt-gives-its-agent-the-one-way-to-stop-short). A first
+    /// stage started in a place that could not be made ready carries the
+    /// step and its words. A repeating stage fills `{{group}}` with
+    /// `group`, the start's, which is none when the change could not be
+    /// read, and `{{notes}}` with its notes' path. A stage that does not
+    /// repeat fills neither. The roles in `listed`, which a stop-short may
+    /// name, come last, after every part the stage's repetitions share,
+    /// and after them the kinds `kinds` that a role's entry names
+    /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
+    /// A role's run's start's `batch`, every delivery pending at its
+    /// address, comes after the kind's template and before the way to
+    /// stop short.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -411,8 +411,8 @@ impl Engine {
 
     /// The task group a start of the stage at `index` takes at `head`,
     /// for a repeating stage: the first of the change's groups holding a
-    /// task unticked there, or none where every task is ticked or the
-    /// change holds none (140). None for a stage that does not repeat,
+    /// task unticked there, or none when every task is ticked or the
+    /// change holds none. None for a stage that does not repeat,
     /// and for a change that cannot be read at `head`, which gives a
     /// repetition nothing to work from.
     pub(crate) fn group_at(
@@ -442,11 +442,12 @@ impl Engine {
     }
 
     /// Starts the stage at `index` with one fresh agent and `words` in
-    /// its prompt, admitted under the host's room lock: the start is
+    /// its prompt, admitted under the host's room lock. The start is
     /// written to held state as live while there is room and no stage
-    /// waiting ranks ahead of it, so two acts at once open one agent and
-    /// two settles at once never start past the bound (30, 70, 75), and
-    /// the agent is opened once the lock is released; otherwise the stage
+    /// waiting ranks ahead of it. So two acts at once open one agent, and
+    /// two settles at once never start past the bound
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    /// The agent is opened once the lock is released. Otherwise the stage
     /// waits for room with its words.
     pub(crate) fn start_stage(&self, id: &PlaceId, index: usize, words: Option<String>) -> Start {
         let claimed = {
@@ -460,30 +461,31 @@ impl Engine {
         }
     }
 
-    /// Claims the stage's start in held state: refused naming the part
-    /// its prompt cannot fill, left waiting for room where `admit` says
-    /// so, its wait to carry a conversation kept, or written as live;
-    /// called under the room lock. A start after its stage's agent stopped
-    /// at its account's usage limit, or after its caller's retry of a
-    /// conversation reported lost, resumes that agent's conversation where
-    /// the stage's profile answers that the account chosen reaches it, its
-    /// prompt flume's words, a lost one's retry's words, and the way to
-    /// stop short, and its record naming the session; and starts afresh
-    /// otherwise, saying why. Such a start, and a lost conversation's
-    /// fresh start, waits for room while the profile's live reads a
-    /// process running the conversation, or cannot read whether one does,
-    /// or while the agent the terminal brought back in the lost start's
-    /// pane stands (28, 30, 49, 146, 179, 207). A resume of a hibernated
-    /// start is read as a lost conversation's retry is: the account its
-    /// agent ran under first while it is usable, the profile asked, the
-    /// wait held while a process runs the conversation; where it carries,
-    /// the start is that start's resume, its identity the start's number
-    /// with the next resume's, the stage's starts kept, and what the start
-    /// was given and took over taken over with the resume appended, its
-    /// prompt the resume's words then the way to stop short; where it does
-    /// not, the next start, the stage's prompt with flume's words before
-    /// the resume's (28, 30, 49, 70, 145, 179, 207, 213; core.10,
-    /// core.32).
+    /// Claims the stage's start in held state, called under the room lock.
+    /// The start is refused naming the part its prompt cannot fill, left
+    /// waiting for room when `admit` says so with its wait to carry a
+    /// conversation kept, or written as live. A start after its stage's
+    /// agent stopped at its account's usage limit, or after its caller's
+    /// retry of a conversation reported lost, resumes that agent's
+    /// conversation when the stage's profile answers that the chosen
+    /// account reaches it. Its prompt is then flume's words, a lost one's
+    /// retry's words, and the way to stop short, and its record names the
+    /// session. Otherwise it starts afresh, saying why. Such a start, and a
+    /// lost conversation's fresh start, waits for room while the profile's
+    /// live reads a process running the conversation, or cannot read
+    /// whether one does, or while the agent that the terminal brought back
+    /// in the lost start's pane stands
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// A resume of a hibernated start is read as a lost conversation's
+    /// retry is: the account its agent ran under comes first while it is
+    /// usable, the profile is asked, and the wait holds while a process
+    /// runs the conversation. When it carries, the start is that start's
+    /// resume. Its identity is the start's number with the next resume's,
+    /// the stage's starts are kept, and what the start was given and took
+    /// is taken over with the resume appended. Its prompt is the resume's
+    /// words, then the way to stop short. When it does not carry, it is the
+    /// next start, with the stage's prompt and flume's words before the
+    /// resume's (a-resume-goes-on-with-the-hibernating-stages-own-session).
     pub(crate) fn claim(
         &self,
         id: &PlaceId,
@@ -495,7 +497,7 @@ impl Engine {
             return Err(Start::NoPlace);
         };
         // A command stage's session is no agent's: its run takes a path of
-        // its own (223).
+        // its own.
         if read.state.stages[index]
             .session
             .as_ref()
@@ -507,11 +509,10 @@ impl Engine {
         let queue = admit.queue();
         // A stream whose labels are at fault, or whose multiplexer names a
         // terminal profile the resolver does not carry, starts no stage:
-        // its words refuse the start before its settings are resolved (4,
-        // 181, 182, 190). Where the settings name no pane and no session,
-        // the stream's word for the stage's kind or the stage, read once
-        // they are resolved, refuses it where that word is at fault (4,
-        // 107, 199).
+        // its words refuse the start before its settings are resolved.
+        // When the settings name no pane and no session, the stream's word
+        // for the stage's kind or the stage is read once they are
+        // resolved, and refuses the start when that word is at fault.
         let resolution = match (
             queue.stream(&place.stream.name).fault,
             self.stream_terminal(&place.stream.name),
@@ -543,8 +544,7 @@ impl Engine {
         // A stage waiting after its agent stopped at its account's usage
         // limit, or after its caller's retry of a conversation reported
         // lost: its profile is asked, under the room lock once an account
-        // is chosen, whether that account reaches the agent's conversation
-        // (49, 145, 146, 179).
+        // is chosen, whether that account reaches the agent's conversation.
         let after = read.state.stages[index]
             .room
             .as_ref()
@@ -553,12 +553,12 @@ impl Engine {
             .as_ref()
             .is_some_and(|after| after.cause == CarryCause::Lost);
         // A resume of a hibernated start, read as a lost conversation's
-        // retry is (213; core.10).
+        // retry is.
         let hibernated = after
             .as_ref()
             .is_some_and(|after| after.cause == CarryCause::Hibernated);
         // The lost or hibernated start, while it is the stage's last: the
-        // account it ran under holds its conversation (145, 179, 213).
+        // account it ran under holds its conversation.
         let lost_start = read.state.stages[index]
             .start
             .as_ref()
@@ -594,7 +594,7 @@ impl Engine {
         let env = env.unwrap_or_default();
         // A lost conversation's start under no pool asks the profile of
         // the login environment's, an empty one; a spent agent always ran
-        // under an account (146, 179).
+        // under an account.
         let carry = match (&after, &chosen, &resolution) {
             (Some(after), Choice::Chose { .. }, Ok((resolution, _, _))) if after.carry => Some(
                 resolution
@@ -623,8 +623,7 @@ impl Engine {
         // fresh start, opens only while no process runs that conversation:
         // live is asked of every home the host declares for the program,
         // and the stage waits while one runs it or live cannot read whether
-        // one does, flume adopting, ending and sending nothing to it (30,
-        // 49, 207; core.10).
+        // one does. flume adopts, ends and sends nothing to such a process.
         let ask = matches!(
             (&after, &chosen, &resolution),
             (Some(_), Choice::Chose { .. } | Choice::NoPool, Ok(_))
@@ -652,7 +651,7 @@ impl Engine {
             words.clone()
         };
         // The hibernated start a carried resume resumes: its identity's
-        // next resume, and what it was given and took over (213).
+        // next resume, and what it was given and took over.
         let resumes = lost_start
             .as_ref()
             .filter(|_| hibernated && resume.is_some())
@@ -664,16 +663,15 @@ impl Engine {
         let made_from = self.store.made(id).len();
         let label = self.label_of(place);
         // The roles a stop-short may name, read once for the start before
-        // its claim, so a claim written again reads no file again (28, 41,
-        // 193).
+        // its claim, so a claim written again reads no file again.
         let listed = self.may_name(&read.state);
         let kinds = self.kinds_named(&read.state);
         // A role's run's start whose prompt is filled carries its
         // address's batch, claimed under the start's identity before the
-        // start is written, and let go of where the start is not made
-        // with it (214; design 9).
+        // start is written, and let go of when the start is not made
+        // with it.
         // A resume by a delivery claims the batch under the resume's own
-        // identity, its prompt the batch's words (213, 214; design 7).
+        // identity, its prompt the batch's words.
         let batched = match (&read.state.role, &resume, &resolution, &resumes) {
             (Some(address), None, Ok(_), _) => {
                 self.claim_for_start(address, &self.next_identity(&read.state, index))
@@ -735,8 +733,8 @@ impl Engine {
                 }
             }
             // A simple kind's place has one agent at a time; a statechart
-            // kind's runs one per session, never two of the same (30;
-            // core.10).
+            // kind's runs one per session, never two of the same
+            // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
             let live = if held.place.kind.is_statechart() {
                 held.live_starts().any(|(at, _)| at == index)
             } else {
@@ -774,9 +772,9 @@ impl Engine {
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
             // conversation's fresh start is given flume's words before the
-            // retry's as its words (27, 28, 49, 146). A lost carried
-            // start keeps the retry's words, so a fresh start after it
-            // that did not begin is given them again (S79).
+            // retry's as its words. A lost carried start keeps the retry's
+            // words, so a fresh start after it that did not begin is given
+            // them again.
             let stream = &held.place.stream.name;
             let way = |first: String| {
                 let way = format!("{first}\n\n{}", way_to_stop_short(agent, &identity));
@@ -793,7 +791,7 @@ impl Engine {
                 // A resume of a hibernated start is sent the resume's words,
                 // a resume by a delivery its batch's, else flume's for a
                 // bare resume, and the way to stop short, and keeps the
-                // words its start was given (28, 213, 214).
+                // words its start was given.
                 Some(_) if hibernated => {
                     let resumed = batched
                         .as_ref()
@@ -937,14 +935,12 @@ impl Engine {
                 )
             };
             // A resume takes over its start's number, its head and lines,
-            // its group and its answers, and appends itself to its resumes
-            // (48, 129, 140, 213).
+            // its group and its answers, and appends itself to its resumes.
             let (n, start_head, made_from, answered, group, resumed) = match &resumes {
                 Some(from) => {
                     let mut resumed = from.resumes.clone();
                     // A bare resume's words are flume's own, and none are
-                    // kept of it, so no fresh start after it repeats them
-                    // (213).
+                    // kept of it, so no fresh start after it repeats them.
                     resumed.push(ResumeHeld {
                         at: now,
                         by: resumed_by,
@@ -977,7 +973,8 @@ impl Engine {
             };
             let stage = &mut held.stages[index];
             // A resume goes on with its start, so its deliverable counts
-            // from where that start's counted (25, 129, 213).
+            // from where that start's counted
+            // (a-deliverable-counts-only-when-made-since-its-stage-started).
             let counts = match &resumes {
                 Some(from) => Some(from.counted()),
                 None => carried_count(
@@ -1009,7 +1006,7 @@ impl Engine {
                 program,
                 settings: resolution.resolved.settings.clone(),
                 // Names only: the values reach the agent's command and
-                // nothing kept (32, 56).
+                // nothing keeps them.
                 from: flume_seams::unvalued_from(&from),
                 account: account.clone(),
                 start_record,
@@ -1090,15 +1087,16 @@ impl Engine {
         claimed
     }
 
-    /// Claims a command stage's run (223; design 4): no settings resolved,
-    /// no account chosen and no room asked, since a run is no agent and
-    /// counts against no bound; no prompt filled; the next identity and a
-    /// fresh secret; a start's record naming the command's program, no
-    /// account and the digests of `FLUME_AGENT`, `FLUME_PLACE` and
-    /// `FLUME_STAGE`; its `StageStarted` committed before the start is
-    /// written, the start marked a command's. A stream whose multiplexer
-    /// names a terminal profile the resolver does not carry refuses it, as
-    /// it refuses an agent's start (190).
+    /// Claims a command stage's run
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+    /// It resolves no settings, chooses no account and asks no room, since
+    /// a run is no agent and counts against no bound. It fills no prompt.
+    /// It takes the next identity and a fresh secret, and a start's record
+    /// that names the command's program, no account, and the digests of
+    /// `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`. It commits its
+    /// `StageStarted` before the start is written, and marks the start a
+    /// command's. A stream whose multiplexer names a terminal profile the
+    /// resolver does not carry refuses it, as it refuses an agent's start.
     fn claim_run(
         &self,
         id: &PlaceId,
@@ -1279,17 +1277,17 @@ impl Engine {
         })
     }
 
-    /// Opens the agent of a claimed start, out of the room lock, a
-    /// standing role's checkouts first moved to their bases' tips (193,
-    /// 213); an open the terminal refuses ends the start, freeing its room
-    /// (70). Once
-    /// the open answers, the start is no longer opening, and an agent that
-    /// came up is sent its prompt at once where it said it started and
-    /// waits, its receipt read by the settles that follow, so the command
-    /// that opened it, a launch, a retry or a settle, moves it on with no
-    /// wait on the agent (6, 37, 38, 46). A start held at its program's
+    /// Opens the agent of a claimed start, out of the room lock. A standing
+    /// role's checkouts are first moved to their bases' tips. An open that
+    /// the terminal refuses ends the start, which frees its room. Once the
+    /// open answers, the start is no longer opening. An agent that came up
+    /// is sent its prompt at once when it said it started and waits, and
+    /// the settles that follow read its receipt
+    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    /// So the command that opened it, a launch, a retry or a settle, moves
+    /// it on with no wait on the agent. A start held at its program's
     /// question stays starting, the question's words kept with it, and
-    /// waits on a person (34, 35).
+    /// waits on a person.
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
         let claim = match claim {
             Claim::Run(run) => return self.open_run(id, *run),
@@ -1391,12 +1389,12 @@ impl Engine {
         }
     }
 
-    /// Runs a claimed command's run (223; design 4, 5): its script written
-    /// as the command's one file in the place's own folder, readable by the
-    /// host's user alone, and the stream's terminal asked to run `/bin/sh`
+    /// Runs a claimed command's run. It writes the run's script as the
+    /// command's one file in the place's own folder, readable by the
+    /// host's user alone. It asks the stream's terminal to run `/bin/sh`
     /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
     /// `FLUME_PLACE` and `FLUME_STAGE`, with no prompt and no kind, and
-    /// nothing built through the agent seam. A terminal that refuses the
+    /// builds nothing through the agent seam. A terminal that refuses the
     /// run, or a run that never comes up, fails it with the terminal's
     /// words, since the command stopped with no exit recorded.
     fn open_run(&self, id: &PlaceId, run: RunClaim) -> Start {
@@ -1478,7 +1476,7 @@ impl Engine {
     /// The command's run under `identity` failed with `words`, as its start
     /// stopped with no exit recorded: its session reads failed, its end
     /// carrying the words and its output's path, and the words kept with
-    /// the place (223, 224).
+    /// the place.
     pub(crate) fn run_failed(&self, id: &PlaceId, identity: &Identity, words: &str) {
         let output = format!(
             "{}/{}",
@@ -1507,7 +1505,7 @@ impl Engine {
     }
 
     /// The start under `identity` ended never begun, its room freed, and
-    /// `failure` kept with the place (35, 70).
+    /// `failure` kept with the place.
     fn not_opened(&self, id: &PlaceId, identity: &Identity, failure: String) {
         self.update(id, |held| {
             if let Some(index) = held.index_of(identity) {
@@ -1525,8 +1523,7 @@ impl Engine {
     /// Writes each file `command` lists into the place's own `folder`
     /// through the store, written beside and renamed over, readable by
     /// the host's user alone; or, writing nothing, why not: a file
-    /// outside the folder, named, or the store's words (196; core.16,
-    /// core.17).
+    /// outside the folder, named, or the store's words.
     fn write_files(
         &self,
         id: &PlaceId,
@@ -1546,7 +1543,7 @@ impl Engine {
 
     /// Changes the start under `identity`, if it is still the stage's,
     /// and writes `end` as its stage's end in the same write, so the end
-    /// is recorded whole with what was read of it (43).
+    /// is recorded whole with what was read of it.
     pub(crate) fn end_start(
         &self,
         id: &PlaceId,
@@ -1588,7 +1585,7 @@ impl Engine {
 }
 
 /// Whether `path` is a file under `folder`, by its components, none of
-/// them `..` (196).
+/// them `..`.
 fn under(folder: &str, path: &str) -> bool {
     let path = std::path::Path::new(path);
     path.starts_with(folder)
@@ -1600,7 +1597,7 @@ fn under(folder: &str, path: &str) -> bool {
 
 /// How `command` passed its program's own settings: each of its
 /// arguments naming a file it lists, with the argument before it; none
-/// where it names none (195, 196; design 12).
+/// when it names none.
 fn passed(command: &AgentCommand) -> Option<String> {
     let words: Vec<String> = command
         .args
@@ -1623,7 +1620,7 @@ pub(crate) trait Starts {
     fn live_start(&self) -> Option<(usize, &StartHeld)>;
     /// Every live start of the place, by its stage's index, in order: one
     /// at most for a simple kind's place, one per session for a statechart
-    /// kind's (30; core.10).
+    /// kind's (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
     fn live_starts(&self) -> impl Iterator<Item = (usize, &StartHeld)>;
 }
 

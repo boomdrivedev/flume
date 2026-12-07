@@ -1,15 +1,14 @@
 //! The fix and change walkthroughs of the check-tools layer with the
 //! pinned Claude Code under herdr in place of the stand-in, a code stage
-//! waiting on its suite with its pane quiet (39, S3), a fix begun in
-//! the mode its host gives (162, S66), the fix launched at the effort
-//! `low` (197, S103), a fix whose code agent stops at
-//! its account's usage limit going on in its own conversation under the
-//! pool's other account (S78), a fix whose code agent's pane holds the
-//! place's line under its prompt (56, 60, C.4), a fix whose host's own
-//! settings for the program reach its code agent's session (195, S100,
-//! S102), and a standing role's session, words typed into its input and
-//! not submitted, taking two messages for its address through flume's
-//! plugin's deliver part, its input left as typed (54, 214, 215, C.4).
+//! waiting on its suite with its pane quiet, a fix begun in the mode its
+//! host gives, the fix launched at the effort `low`, a fix whose code
+//! agent stops at its account's usage limit going on in its own
+//! conversation under the pool's other account, a fix whose code agent's
+//! pane holds the place's line under its prompt, a fix whose host's own
+//! settings for the program reach its code agent's session, and a standing
+//! role's session, words typed into its input and not submitted, taking
+//! two messages for its address through flume's plugin's deliver part, its
+//! input left as typed.
 //! Each brief asks for what the stand-in's script acted; the kinds' own
 //! prompts say the rest.
 
@@ -40,11 +39,12 @@ fn workspace(live: &Live) -> String {
 
 #[test]
 fn a_fix_lands_under_herdr_with_claude_code() {
-    // S1: the agent commits; flume submits the place, sluice lands it on
-    // the remote, and flume tidies the place, its branch, and its tab and
-    // workspace in herdr. S103, 197, C.4: the launch gives
-    // `--agent effort=low`, which the start passes as `--effort low`; its
-    // started ack is taken, status naming `low` from `launch`, passed and
+    // The agent commits; flume submits the place, sluice lands it on the
+    // remote, and flume tidies the place, its branch, and its tab and
+    // workspace in herdr. The launch gives `--agent effort=low`, which the
+    // start passes as `--effort low`
+    // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
+    // Its started ack is taken, status naming `low` from `launch`, passed and
     // not read back.
     let live = Live::new("live-fix");
     let launched = live.walk.flume(&[
@@ -108,7 +108,7 @@ fn a_fix_lands_under_herdr_with_claude_code() {
 
 #[test]
 fn a_change_runs_construct_code_and_verify_under_herdr_with_claude_code() {
-    // S2: construct writes the change, code ticks its tasks, and verify
+    // Construct writes the change, code ticks its tasks, and verify
     // commits its report and archives the change; the place lands with
     // the report in the archive.
     let live = Live::new("live-change");
@@ -158,10 +158,11 @@ fn a_change_runs_construct_code_and_verify_under_herdr_with_claude_code() {
 
 #[test]
 fn s3_a_code_stage_waiting_on_its_suite_is_not_ended_while_its_pane_is_quiet() {
-    // 39, S3: the agent starts a two-minute suite in the background and
-    // ends its turn; its pane is quiet with no deliverable, and no settle
-    // ends the stage, sends the agent back or reports it stuck. Once the
-    // suite passes the agent commits, and the place lands.
+    // The agent starts a two-minute suite in the background and ends its
+    // turn. Its pane is quiet with no deliverable, and no settle ends the
+    // stage, sends the agent back or reports it stuck
+    // (a-stage-ends-only-when-its-deliverable-exists-or-its-agent-stops-short).
+    // Once the suite passes the agent commits, and the place lands.
     let live = Live::new("live-quiet");
     let place = live.walk.launch(
         "fix",
@@ -202,16 +203,18 @@ fn s3_a_code_stage_waiting_on_its_suite_is_not_ended_while_its_pane_is_quiet() {
 
 #[test]
 fn s66_a_fix_begins_in_the_mode_its_host_gives_over_the_repositorys_own() {
-    // S66, 161, 162, 169, C.4: the host's `[kinds.fix.agents]` gives
-    // `ask`, which the start passes as `--permission-mode manual` over the
-    // repository's own `defaultMode` of `acceptEdits`. The session begins
-    // in `default`, the pinned release's word for `manual`, only where the
-    // flag reached it. The started ack is taken on the program and the
-    // variables, and the UserPromptSubmit hook takes the start's first
-    // prompt only once the `permission_mode` it reads back is the mode
-    // recorded: code begins at its first start, nothing unsettled. Every
-    // tool the fix uses is allowed, so the agent asks nothing in `ask`,
-    // and the place lands.
+    // The host's `[kinds.fix.agents]` gives `ask`, which the start passes as
+    // `--permission-mode manual` over the repository's own `defaultMode` of
+    // `acceptEdits`
+    // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes). The
+    // session begins in `default`, the pinned release's word for `manual`,
+    // only when the flag reached it. The started ack is taken on the program
+    // and the variables
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word),
+    // and the UserPromptSubmit hook takes the start's first prompt only once
+    // the `permission_mode` it reads back is the mode recorded: code begins
+    // at its first start, nothing unsettled. Every tool the fix uses is
+    // allowed, so the agent asks nothing in `ask`, and the place lands.
     let live = Live::with_fix_agents("live-mode", "mode = \"ask\"\n");
     let launched = live.walk.flume(&[
         "launch",
@@ -310,29 +313,30 @@ fn stepping(path: &str) -> Option<String> {
 
 #[test]
 fn s78_a_spent_agents_conversation_goes_on_under_the_pools_other_account() {
-    // S78, 146, 161, 179, C.4: on a fill-first pool of two accounts signed
-    // in by the test account's token, each with a scratch configuration
-    // home, the second's `projects` a link to the first's, the fix's code
-    // agent starts under the first and, in its first turn, waits a minute
-    // in one foreground call on the repository's `step.sh`, since the
-    // pinned release refuses a bare `sleep` there. No test account reaches
-    // its limit on demand, so the test ends that turn while the call runs
-    // as a usage limit ends one: it runs the plugin's StopFailure hook for
-    // that start with the input 2.1.322 builds for a session limit, and
-    // interrupts the turn, which runs no Stop hook, as a turn the API
-    // failed runs none. Once the agent is quiet flume ends it and starts
-    // code under the second account, resuming the first's session: the
-    // carried agent says it started in that session, its prompt is flume's
-    // carry words alone, status gives the conversation carried and the
-    // move with it, and the agent goes on in the first's transcript from
+    // On a fill-first pool of two accounts signed in by the test account's
+    // token, each with a scratch configuration home, the second's `projects`
+    // a link to the first's, the fix's code agent starts under the first and,
+    // in its first turn, waits a minute in one foreground call on the
+    // repository's `step.sh`, since the pinned release refuses a bare `sleep`
+    // there. No test account reaches its limit on demand, so the test ends
+    // that turn while the call runs as a usage limit ends one: it runs the
+    // plugin's StopFailure hook for that start with the input 2.1.322 builds
+    // for a session limit, and interrupts the turn, which runs no Stop hook,
+    // as a turn the API failed runs none. Once the agent is quiet flume ends
+    // it and starts code under the second account, resuming the first's
+    // session: the carried agent says it started in that session, its prompt
+    // is flume's carry words alone, status gives the conversation carried and
+    // the move with it, and the agent goes on in the first's transcript from
     // what the brief asked, which its prompt does not hold, and the place
-    // lands.
+    // lands
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     let live = Live::sharing_projects("live-carry");
     let place = live.walk.launch("fix", "one", &["--brief", STEP_FIRST]);
-    // Settled until code has begun, its prompt received: the launch sends
-    // the prompt only where the agent said it started by the time herdr
-    // read it ready, and a settle that read no started ack leaves it to
-    // the next, which no watch makes here (35, 38, 119).
+    // Settled until code has begun, its prompt received: the launch sends the
+    // prompt only where the agent said it started by the time herdr read it
+    // ready, and a settle that read no started ack leaves it to the next,
+    // which no watch makes here
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let status = live.until(&place, "its code stage begun", 5, |status| {
         status["agent"]["started"] == "yes" && stage(status, "code")["state"] == "begun"
     });
@@ -470,13 +474,13 @@ fn under_the_prompt(screen: &str) -> Vec<&str> {
 
 #[test]
 fn a_fix_agents_pane_holds_its_place_line_under_the_prompt() {
-    // Design 4, 5; 56, 60, C.4: the fix's code agent, in its first turn,
-    // waits a minute in one foreground call on the repository's
-    // `step.sh`. While it works, its pane, read by herdr as the screen
-    // shows it, holds the place's line beneath the prompt's input, pinned
-    // there by flume's plugin's module from `flume hook status-line`,
-    // which the module runs at the session's start, after each tool call
-    // and every ten seconds. Then the agent commits and the place lands.
+    // The fix's code agent, in its first turn, waits a minute in one
+    // foreground call on the repository's `step.sh`. While it works, its
+    // pane, read by herdr as the screen shows it, holds the place's line
+    // beneath the prompt's input, pinned there by flume's plugin's module
+    // from `flume hook status-line`, which the module runs at the session's
+    // start, after each tool call and every ten seconds. Then the agent
+    // commits and the place lands.
     let live = Live::new("live-line");
     let place = live.walk.launch("fix", "one", &["--brief", STEP_FIRST]);
     live.until(&place, "its code stage begun", 5, |status| {
@@ -521,19 +525,19 @@ fn a_fix_agents_pane_holds_its_place_line_under_the_prompt() {
 
 #[test]
 fn a_hosts_own_settings_reach_its_fix_agents_session_and_commit() {
-    // Design 15, 16; S100, S102, 195, C.4: the host names, for every
-    // agent, a settings file of the kind a host's launcher gives its
-    // people, whose `tui` is `fullscreen` and whose SessionStart hook
-    // writes what the session gives it into a scratch file, and gives
-    // Claude Code's attribution with no text and no session link for the
-    // walkthrough's repository, as for a fork whose upstream refuses a
-    // tagline. The launch names each key with its layer, the file's with
-    // the file, and the start passes flume's own file, never the host's.
-    // The fix's code agent, in its first turn, waits a minute on the
-    // repository's `step.sh`, so its start is read while it works: its
-    // started ack, written by flume's plugin's SessionStart hook, was
-    // taken, and the host's hook ran in the same session, which only the
-    // file's keys reaching the release by `--settings` could make it do.
+    // The host names, for every agent, a settings file of the kind a host's
+    // launcher gives its people, whose `tui` is `fullscreen` and whose
+    // SessionStart hook writes what the session gives it into a scratch file,
+    // and gives Claude Code's attribution with no text and no session link
+    // for the walkthrough's repository, as for a fork whose upstream refuses
+    // a tagline. The launch names each key with its layer, the file's with
+    // the file, and the start passes flume's own file, never the host's. The
+    // fix's code agent, in its first turn, waits a minute on the repository's
+    // `step.sh`, so its start is read while it works: its started ack,
+    // written by flume's plugin's SessionStart hook, was taken, and the
+    // host's hook ran in the same session, which only the file's keys
+    // reaching the release by `--settings` could make it do
+    // (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
     // The commit the agent made carries no `Co-Authored-By` trailer, which
     // the release's own words ask for where no attribution says otherwise,
     // and the place lands.
@@ -705,16 +709,16 @@ fn prompt_row(screen: &str) -> Option<&str> {
 
 #[test]
 fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_left_as_typed() {
-    // 54, 193, 214, 215, C.4; record 0069: the standing role `w/ops`,
-    // whose kind's one stage is a conversation that hibernates, is woken,
-    // and its talk's Claude Code session reads its inbox and waits. Words
-    // are typed into its input and not submitted. Two messages for `w/ops`
-    // then reach the session through flume's plugin's deliver part, its
-    // hooks module running `flume hook deliver` while the session waits
-    // and submitting what it prints by `$.prompt.submit`, as the person's
-    // words: flume types nothing into the pane, each message is recorded
-    // handed to `w/ops` by `message`, and the session answers each. The
-    // words typed are in no turn, and the session's input holds them as
+    // The standing role `w/ops`, whose kind's one stage is a conversation
+    // that hibernates, is woken, and its talk's Claude Code session reads its
+    // inbox and waits. Words are typed into its input and not submitted. Two
+    // messages for `w/ops` then reach the session through flume's plugin's
+    // deliver part, its hooks module running `flume hook deliver` while the
+    // session waits and submitting what it prints by `$.prompt.submit`, as
+    // the person's words: flume types nothing into the pane, each message is
+    // recorded handed to `w/ops` by `message`, and the session answers each
+    // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
+    // The words typed are in no turn, and the session's input holds them as
     // typed once it answered.
     let live = Live::with_host("live-deliver", |walk| {
         desk_source(walk);

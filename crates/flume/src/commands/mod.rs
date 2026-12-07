@@ -1,8 +1,9 @@
-//! flume's commands (section 9; design 16; command-line spec): each
-//! builds the core for itself, asks it one act, and prints its answer for
-//! a person or as its JSON with `--json`, exiting 1 on a refusal (60, 61).
-//! No command computes a stage's end, a status, a submission or a tidy of
-//! its own (core.14), and none names a tool (core.1).
+//! flume's commands. Each builds the core for itself, asks it one act, and
+//! prints its answer for a person or as its JSON with `--json`, exiting 1
+//! on a refusal. No command computes a stage's end, a status, a submission
+//! or a tidy of its own
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields),
+//! and none names a tool (code-outside-a-profile-names-no-tool).
 
 pub mod launch;
 pub mod mcp;
@@ -19,14 +20,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-/// The variable an agent flume started is named in (33, C.4).
+/// The variable an agent flume started is named in
+/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub const AGENT: &str = "FLUME_AGENT";
 
-/// The variable an agent's start's secret is in (41, C.4).
+/// The variable an agent's start's secret is in
+/// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 pub const SECRET: &str = "FLUME_SECRET";
 
 /// The variable an agent flume started names its place in, by which a
-/// command run in a role's run finds the role it serves (132, C.4).
+/// command run in a role's run finds the role it serves
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 pub const PLACE: &str = "FLUME_PLACE";
 
 #[derive(Debug, Parser)]
@@ -36,7 +40,7 @@ pub const PLACE: &str = "FLUME_PLACE";
     about = "One launch carried into one worktree of its own and worked through its kind's stages."
 )]
 struct Cli {
-    /// Print the answer as its JSON (61).
+    /// Print the answer as its JSON.
     #[arg(long, global = true)]
     json: bool,
     /// The repository, where it is not the one the command runs in.
@@ -83,14 +87,13 @@ enum HostCommand {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Make one place and start, hold or queue its first stage (2 to 8).
+    /// Make one place and start, hold or queue its first stage.
     Launch(Box<LaunchArgs>),
-    /// Every fact of a place, or of every place, and of the host (56 to 58).
+    /// Every fact of a place, or of every place, and of the host.
     Status {
         /// A location, or `<kind>--<name>` in the repository.
         place: Option<String>,
-        /// Each place's one line alone, reading only what a line holds
-        /// (57, 60).
+        /// Each place's one line alone, reading only what a line holds.
         #[arg(long)]
         line: bool,
         /// Beside the places, the repository's binding as it holds its
@@ -104,19 +107,18 @@ enum Command {
     /// A line for each place on the host and each stream it declares,
     /// reading only what flume keeps, a place that landed or was dropped
     /// left out unless `--all` is given; `flume status <place>` gives a
-    /// place's every fact. Needs no repository and settles nothing (57,
-    /// 200).
+    /// place's every fact. Needs no repository and settles nothing.
     List {
         /// Every place, those that landed or were dropped among them.
         #[arg(long)]
         all: bool,
     },
-    /// The exact prompt a stage would be sent at its next start (29).
+    /// The exact prompt a stage would be sent at its next start.
     Prompt { place: String, stage: String },
     /// Message a place's agent or a role's address: a place's agent is
     /// handed the words as a prompt once it waits; a role's address,
     /// `<stream>/<role>`, keeps them as a delivery its session takes at its
-    /// next wait (53 to 55, 214).
+    /// next wait.
     #[command(alias = "tell")]
     Message {
         /// A role's address, `<stream>/<role>`; else a place, by its
@@ -131,7 +133,7 @@ enum Command {
         /// status give it, its agent kept open for its answer: taken only
         /// while the place waits on that stop-short and only once, and
         /// otherwise refused naming the answer it took or the move the
-        /// place waits on now (42, 53, 198).
+        /// place waits on now.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
     },
@@ -139,7 +141,7 @@ enum Command {
     /// the answer is taken only while that decision stands and no answer
     /// given it is waiting to be applied, and the place's next settle
     /// applies it once; refused naming the region where no decision stands
-    /// there, or naming the answer taken, who gave it and when (130, 176).
+    /// there, or naming the answer taken, who gave it and when.
     Answer {
         place: String,
         /// The region whose state carries the decision, by its path, as
@@ -148,30 +150,30 @@ enum Command {
         /// The answer, one the decision takes.
         answer: String,
     },
-    /// End the place's agent and nothing else (51).
+    /// End the place's agent and nothing else.
     Stop(Forced),
-    /// End a conversation, which then counts as delivered (109).
+    /// End a conversation, which then counts as delivered.
     Finish(Forced),
-    /// Give up the place's work (52).
+    /// Give up the place's work.
     Drop(Forced),
-    /// Declare complete the work of a place whose kind does not land (114).
+    /// Declare complete the work of a place whose kind does not land.
     Done(Forced),
     /// Hibernate the place's current stage, whose kind hibernates it: its
     /// agent ended once quiet, or working with `--force`, and its session
-    /// kept, its room and its account freed (31, 212).
+    /// kept, its room and its account freed.
     Hibernate(Forced),
     /// Resume the place's hibernating stage in its own session, with
     /// flume's words that it resumes; a message or its answer resumes it
-    /// with theirs (213).
+    /// with theirs.
     Resume { place: String },
     /// The base place takes its base in through the merge queue, which
     /// merges the base into its branch with the base place's checks and no
     /// agent; only a conflict or a failure launches its fix. Refused for a
     /// place that is no base place, while its submission is open or its
     /// fix is live, and once its work is over; asked while a take is open,
-    /// it answers that take (212).
+    /// it answers that take.
     Take { place: String },
-    /// Start a stage again, or submit the place again (49, 50).
+    /// Start a stage again, or submit the place again.
     Retry {
         place: String,
         /// The stage to start again; the current one where none is named.
@@ -184,14 +186,14 @@ enum Command {
         #[arg(long)]
         words: Option<String>,
         /// End an agent that is not quiet; never one whose stage started
-        /// or began under it, which `flume stop` ends first (35, 50).
+        /// or began under it, which `flume stop` ends first.
         #[arg(long)]
         force: bool,
         /// The key of the stop-short the words answer, as the inbox and
         /// status give it: taken only while the place waits on that
         /// stop-short and only once, with words and naming its stage, and
         /// otherwise refused, before any agent is ended, naming the answer
-        /// it took or the move the place waits on now (42, 49).
+        /// it took or the move the place waits on now.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
     },
@@ -200,7 +202,7 @@ enum Command {
     /// `--waiting`, hold the move the place waits on its caller for, with
     /// words saying who makes it and how, which a later hold on the move
     /// replaces and which ends once the place waits on another move or
-    /// none (47, 49, 130).
+    /// none.
     Hold {
         place: String,
         /// The stage held: one not started since the current stage began.
@@ -215,30 +217,29 @@ enum Command {
         submission: bool,
         /// Hold the move the place waits on its caller for: while the
         /// hold holds, the place is not stalled, so its stall reaches no
-        /// one (130, 193).
+        /// one.
         #[arg(long)]
         waiting: bool,
         /// How long a hold on the waiting move holds, as `<n>`, `<n>s`,
         /// `<n>m` or `<n>h`: once it passes, the hold lapses and the place
         /// stalls at once; with none, it holds until the move is made. A
-        /// hold on a stage or the submission takes none (130).
+        /// hold on a stage or the submission takes none.
         #[arg(long = "for", value_name = "TIME")]
         bound: Option<String>,
         /// What the hold waits for, or who makes the move and how, the
         /// caller's to make good.
         words: String,
     },
-    /// Remove what is over (63 to 68).
+    /// Remove what is over.
     Tidy { place: Option<String> },
-    /// Move a place, or every place, on (46, 119 to 121); with `--every`,
-    /// the places where something is pending, as a caller's watch over the
-    /// host (208, 225).
+    /// Move a place, or every place, on; with `--every`, the places where
+    /// something is pending, as a caller's watch over the host.
     Settle {
         place: Option<String>,
         /// Read the place's agent until it is quiet, for up to 60 seconds,
         /// first, as its own quiet starts the settle: a conversation whose
         /// kind hibernates it has its quiet started again, since a turn
-        /// ended (121, 212).
+        /// ended.
         #[arg(long)]
         on_quiet: bool,
         /// Settle the places where something is pending as a watch over
@@ -270,7 +271,7 @@ enum Command {
     },
     /// From an agent flume started: its stage cannot deliver without an
     /// answer, or found work, its end going to the place's recipients, or
-    /// to the role `--to` names alone (41, 43, 132, C.4).
+    /// to the role `--to` names alone.
     Needs {
         /// The stage found work a stage before its own must do again.
         #[arg(long)]
@@ -279,12 +280,12 @@ enum Command {
         /// role alone, `<role>`, is the place's own stream's, and an
         /// address, `<stream>/<role>`, any stream's. The end goes to that
         /// role alone, in place of the place's recipients; a name the
-        /// prompt did not list is refused, naming those it did (41, 132).
+        /// prompt did not list is refused, naming those it did.
         #[arg(long, value_name = "ROLE OR ADDRESS")]
         to: Option<String>,
         words: String,
     },
-    /// Set the place's priority (70).
+    /// Set the place's priority.
     Priority {
         place: String,
         #[arg(allow_negative_numbers = true)]
@@ -295,22 +296,21 @@ enum Command {
     /// elsewhere. `status-line` reads no input and prints the place's
     /// line, `deliver` reads none and prints what the agent takes at its
     /// wait, and `usage` keeps the usage windows on its input as its
-    /// account's reading. It always exits 0 (184, 211, 215, C.4).
+    /// account's reading. It always exits 0.
     Hook {
         /// One of the plugin's hooks; any other does nothing.
         event: String,
     },
-    /// From an agent flume started: it started, or it received a prompt
-    /// (35, 89, 135).
+    /// From an agent flume started: it started, or it received a prompt.
     Ack {
         #[command(subcommand)]
         ack: Ack,
     },
     /// Wait on a place's stage or submission as a recipient: an end
     /// pending for it is answered and handed to it, one it confirmed is
-    /// read, and otherwise the host's state is followed until one comes
-    /// (43). A hand-over delivers nothing until its recipient confirms it,
-    /// and a confirm delivers each delivery up to the key's: with
+    /// read, and otherwise the host's state is followed until one comes.
+    /// A hand-over delivers nothing until its recipient confirms it, and a
+    /// confirm delivers each delivery up to the key's: with
     /// `--confirm` the end is confirmed as it is answered, unless a
     /// delivery owed to the recipient before it was not given, and
     /// otherwise it stays pending until `flume confirm` names its key or a
@@ -348,7 +348,7 @@ enum Command {
     },
     /// Collect every end pending for a recipient, of every place on the
     /// host, and every message pending at it, each handed to it; an inbox
-    /// naming a place collects that place's ends alone (43, 62, 214). A
+    /// naming a place collects that place's ends alone. A
     /// hand-over delivers nothing until its recipient confirms it: an end
     /// the inbox gives stays owed until its recipient confirms it or a
     /// later delivery, as a message does, and is given again by the next
@@ -386,8 +386,8 @@ enum Command {
     /// the inbox and a session's start hand an end or a message over, and
     /// a hand-over delivers nothing until its recipient confirms it by its
     /// key, which `flume inbox`, `flume wait`, `flume status` and the
-    /// notice give as its delivery's, a message's beginning `message/`
-    /// (43, 214). A confirm delivers each delivery up to the key's, moving
+    /// notice give as its delivery's, a message's beginning `message/`.
+    /// A confirm delivers each delivery up to the key's, moving
     /// the recipient's position to it. A key at or before the position
     /// writes nothing and says where the position stands; a key no
     /// delivery is under, or one that is another recipient's, is refused
@@ -413,7 +413,7 @@ enum Command {
     /// that agent lives, what was found of it and the ends pending for
     /// it. An address carried to another host, declared by no source or
     /// by two, or whose stream the host does not declare is refused,
-    /// saying why (132, 143, 193).
+    /// saying why.
     Wake {
         /// The role's address, `<stream>/<role>`.
         address: String,
@@ -425,7 +425,7 @@ enum Command {
     /// stream's own session, and by the session's name for one the stream
     /// names for a kind or a stage; or the multiplexer's own app; or the
     /// line to run where no terminal app opens a window. Needs no
-    /// repository; each asking opens a window of its own (186, 199).
+    /// repository; each asking opens a window of its own.
     Open {
         /// A session's name: a stream's own, the one the stream's
         /// `session` names, else the stream's name, or one a stream names
@@ -441,10 +441,10 @@ enum Command {
     /// (reads-go-through-the-resident).
     Store,
     /// flume's status over MCP on standard input and output, one tool,
-    /// `status`, settling nothing (57, 60).
+    /// `status`, settling nothing.
     Mcp,
     /// Relay the place's live agent's terminal for a program that carries
-    /// a person's screen and keys, in JSON lines both ways (221, 222).
+    /// a person's screen and keys, in JSON lines both ways.
     ///
     /// It writes what the terminal shows of the agent to standard output
     /// as it changes, one JSON line each, {"screen": "<what it shows>"},
@@ -466,7 +466,7 @@ enum Command {
         place: String,
     },
     /// The kinds a lock records, by which a kind from outside flume and
-    /// the repository runs (155, C.2).
+    /// the repository runs.
     Kinds {
         #[command(subcommand)]
         kinds: KindsCommand,
@@ -478,7 +478,7 @@ enum KindsCommand {
     /// Record each kind, named whole as `<source>/<name>@<version>`, at
     /// its content's hash: in `.config/flume.lock` of the working copy the
     /// command runs in, which its caller commits, or in the host's lock
-    /// with `--host`. It fetches nothing and commits nothing (155, C.2).
+    /// with `--host`. It fetches nothing and commits nothing.
     Lock {
         /// Write the host's lock, beside its configuration.
         #[arg(long)]
@@ -499,7 +499,7 @@ enum KindsCommand {
 #[derive(Debug, Subcommand)]
 enum Ack {
     /// The agent started under the identity and secret its environment
-    /// names, in a session with a transcript (135).
+    /// names, in a session with a transcript.
     Started {
         #[arg(long)]
         session: String,
@@ -513,13 +513,13 @@ enum Ack {
         plugin_version: String,
     },
     /// The agent received a prompt, by the digest of its text, paste tags
-    /// taken off and whitespace collapsed (89).
+    /// taken off and whitespace collapsed.
     Received {
         #[arg(long)]
         digest: String,
         /// The mode the session runs in, as its program names it,
         /// compared at the start's first prompt where its start recorded a
-        /// mode (161, 162).
+        /// mode.
         #[arg(long)]
         mode: Option<String>,
     },
@@ -528,7 +528,7 @@ enum Ack {
     /// record, records its word in the run's folder, and, where they agree,
     /// becomes the command with `FLUME_AGENT` and `FLUME_SECRET` unset;
     /// otherwise it runs nothing and exits 125, its word naming each
-    /// variable that differed by name alone (223).
+    /// variable that differed by name alone.
     Launched {
         /// The command's program and then its arguments, after `--`.
         #[arg(last = true, required = true, value_name = "PROGRAM")]
@@ -537,7 +537,7 @@ enum Ack {
     /// A command stage's run's exit, which its run script tells once its
     /// command ended: recorded in the run's folder with the start's
     /// secret, then flume host is asked to settle the place, as an agent's
-    /// quiet asks it (223).
+    /// quiet asks it.
     Exited {
         /// The command's exit status.
         #[arg(allow_hyphen_values = true)]
@@ -546,7 +546,8 @@ enum Ack {
 }
 
 /// The exit of a launcher that runs nothing: its start differed from its
-/// record, or could not be read (223).
+/// record, or could not be read
+/// (a-commands-run-script-keeps-its-output-and-tells-its-exit).
 pub const LAUNCH_REFUSED: u8 = 125;
 
 #[derive(Debug, Args)]
@@ -562,7 +563,7 @@ struct LaunchArgs {
     /// The kind, as the launch's declaration, the repository's or flume's
     /// own names it, `<name>` or `<name>@<version>`, or by its source,
     /// `<source>/<name>` or `<source>/<name>@<version>`; read whole by
-    /// the core (19, 154).
+    /// the core.
     #[arg(long)]
     kind: String,
     #[arg(long)]
@@ -579,13 +580,13 @@ struct LaunchArgs {
     /// it in the place's own folder as `params`, and reads, rewrites and
     /// runs no word of it. A command stage's `{{params}}` is that file's
     /// path. A file that cannot be read, or is not UTF-8 text, refuses the
-    /// launch before anything is made (223).
+    /// launch before anything is made.
     #[arg(long, value_name = "FILE")]
     params_file: Option<PathBuf>,
-    /// A declaration of kinds the launch carries (19).
+    /// A declaration of kinds the launch carries.
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
-    /// A stage on hold, with its words (47, 130).
+    /// A stage on hold, with its words.
     #[arg(long, value_name = "STAGE=WORDS")]
     hold: Vec<String>,
     #[arg(long)]
@@ -601,7 +602,7 @@ struct LaunchArgs {
     /// stream, the role a source of the host declares to stand behind it;
     /// a launch none of them gives, or one in the pane of an agent
     /// standing for several addresses, is refused. Every stall reaches the
-    /// answerer behind the place's stream too (7, 43, 62, 130, 132, 193).
+    /// answerer behind the place's stream too.
     #[arg(long, value_name = "SESSION OR ADDRESS")]
     recipient: Vec<String>,
     #[arg(long)]
@@ -610,10 +611,10 @@ struct LaunchArgs {
     priority: Option<i64>,
     /// How long the place may wait on its caller under no hold's words
     /// before it is stalled, as `<n>`, `<n>s`, `<n>m` or `<n>h`; five
-    /// minutes where none is given (130).
+    /// minutes where none is given.
     #[arg(long, value_name = "TIME")]
     stall_after: Option<String>,
-    /// One setting of every stage's agent, or of one stage's (32): the
+    /// One setting of every stage's agent, or of one stage's: the
     /// field one of program, model, effort, instructions, beside, session,
     /// mode, keep_open and hibernate_after, `effort` its program's own word
     /// for how hard its model works, `session` the terminal's session its
@@ -623,16 +624,16 @@ struct LaunchArgs {
     /// `hibernate_after` how long a conversation whose kind hibernates it
     /// may idle before it hibernates, each as `<n>`, `<n>s`, `<n>m` or
     /// `<n>h`, one time for every program, an hour where no layer gives
-    /// one (107, 162, 169, 197, 198, 212).
+    /// one.
     #[arg(long, value_name = "[STAGE.]FIELD=VALUE")]
     agent: Vec<String>,
     /// The stream the place runs in, one the host's configuration
     /// declares; the one it names for the repository or the kind, else
-    /// `default`, where none is named (143).
+    /// `default`, where none is named.
     #[arg(long)]
     stream: Option<String>,
     /// The intent the place serves, by its name; the repository and base
-    /// where none is named (147).
+    /// where none is named.
     #[arg(long)]
     intent: Option<String>,
     /// The drive whose store holds the place, by its id: the place takes
@@ -654,7 +655,8 @@ pub struct Outcome {
 impl Outcome {
     /// Prints the words, then sends what the command's telemetry holds,
     /// within its bound, and gives the exit status: the answer is never
-    /// held for a signal (216; core.13).
+    /// held for a signal
+    /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     pub fn exit(self) -> ExitCode {
         use std::io::Write;
         if self.usage {
@@ -670,7 +672,7 @@ impl Outcome {
 }
 
 /// The environment a command reads, a variable's value by its name: the
-/// process's own for flume's binary (7, 41, 132).
+/// process's own for flume's binary.
 pub type Env<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 /// The process's environment, which flume's binary gives each command.
@@ -684,8 +686,7 @@ pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync
 
 /// Runs the command `args` give, the core built by `build` once it is
 /// needed, each build after `reach` answers, as [`run_built`] runs it
-/// over flume host's socket (design 16), `flume host` building the
-/// profiles' own.
+/// over flume host's socket, `flume host` building the profiles' own.
 pub fn run<I, T>(
     args: I,
     env: &Env<'_>,
@@ -703,7 +704,7 @@ where
 /// `flume host` reaches the host's `flume host` on its socket before it
 /// builds the core, once it needs it, and is refused before it acts where
 /// none answers; `flume host` takes `build` as it is, since it is flume
-/// host (design 16; each-command-of-flume-asks-flume-host).
+/// host (each-command-of-flume-asks-flume-host).
 pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &Build) -> Outcome
 where
     I: IntoIterator<Item = T>,
@@ -1197,7 +1198,7 @@ fn act(
                 }
             };
             // Held until the lock is written, so two writers on the host
-            // never lose each other's entry (74, 155; design 6).
+            // never lose each other's entry.
             let _writing = crate::host::writing_kinds_lock()?;
             build()?.lock_kinds(&KindsLock {
                 of,
@@ -1222,8 +1223,8 @@ fn act(
 /// names none: `$FLUME_RECIPIENT`, the address of the role's run
 /// `$FLUME_PLACE` names, the address the standing agent the command runs
 /// in holds, or the terminal's session; the core's refusal, where the
-/// agent stands for several addresses, is the command's (7, 132;
-/// core.28).
+/// agent stands for several addresses, is the command's
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<String, String> {
     if let Some(named) = named {
         return Ok(named.clone());
@@ -1241,7 +1242,7 @@ fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<
 /// it, the recipient the command acts as where it names none, recorded on
 /// the stop-short it answers; none where no recipient is read or the
 /// reading is refused, so a retry or a message is never refused for its
-/// giver (42, 49, 132).
+/// giver.
 fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
     Answering {
         key,
@@ -1251,7 +1252,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
 }
 
 /// The key `--answers` gives, read from its token alone, refused naming
-/// the forms a key takes before the core is asked anything (42, 49).
+/// the forms a key takes before the core is asked anything.
 fn key_of(answers: &Option<String>) -> Result<Option<EndKey>, String> {
     answers.as_deref().map(str::parse::<EndKey>).transpose()
 }
@@ -1267,13 +1268,14 @@ fn build_for(
     Ok(act(&build()?, &place, forced.force))
 }
 
-/// flume's launcher (223; design 5): the start `FLUME_AGENT` and
-/// `FLUME_SECRET` name compared with this process's environment through
-/// the core, once flume host is reached, the program the command names
-/// among it; where the start matched, this process becomes the command,
-/// `FLUME_AGENT` and `FLUME_SECRET` unset, so no process of flume's runs
-/// it and it cannot speak as its start. Otherwise nothing runs, and the
-/// launcher exits [`LAUNCH_REFUSED`] with its words.
+/// flume's launcher: the start `FLUME_AGENT` and `FLUME_SECRET` name
+/// compared with this process's environment through the core, once flume
+/// host is reached, the program the command names among it; where the
+/// start matched, this process becomes the command, `FLUME_AGENT` and
+/// `FLUME_SECRET` unset, so no process of flume's runs it and it cannot
+/// speak as its start (a-commands-run-script-keeps-its-output-and-tells-its-exit).
+/// Otherwise nothing runs, and the launcher exits [`LAUNCH_REFUSED`] with
+/// its words.
 fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
     let refused = |reason: String| Outcome {
         text: format!("refused: {reason}"),
@@ -1324,7 +1326,7 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
 
 /// A command's run's exit, recorded through the core with the start's
 /// secret, then flume host asked to settle the place it is of, as an
-/// agent's quiet asks it (223; no-terminal-settles-a-place).
+/// agent's quiet asks it (no-terminal-settles-a-place).
 fn ack_exited(code: i32, build: &dyn Fn() -> Result<Engine, String>) -> Result<String, String> {
     let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
         return Err(format!(
@@ -1340,7 +1342,8 @@ fn ack_exited(code: i32, build: &dyn Fn() -> Result<Engine, String>) -> Result<S
 }
 
 /// What an agent's environment gives in `name`, or the refusal saying the
-/// command runs only in an agent flume started (41).
+/// command runs only in an agent flume started
+/// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
     env(name).filter(|value| !value.is_empty()).ok_or_else(|| {
         format!("flume needs runs only in an agent flume started, and {name} is not set")
@@ -1441,7 +1444,7 @@ fn launch_at(
 
 /// Reads the place's current agent, as status gives it, until it is
 /// quiet or `within` has passed: neither working nor asking, nor waiting
-/// on own work (121). A place with no agent is read once.
+/// on own work. A place with no agent is read once.
 fn until_quiet(core: &Engine, place: &PlaceId, within: Duration) {
     let began = Instant::now();
     while !quiet(core, place) && began.elapsed() < within {
@@ -1451,7 +1454,7 @@ fn until_quiet(core: &Engine, place: &PlaceId, within: Duration) {
 
 /// Whether the place's current agent, as status gives it, is quiet:
 /// neither working nor asking, nor waiting on own work; a place with no
-/// agent, or one status does not give, is quiet (121).
+/// agent, or one status does not give, is quiet.
 pub fn quiet(core: &Engine, place: &PlaceId) -> bool {
     match core.status(Some(place)) {
         Answer::Status { places, .. } => places
@@ -1506,8 +1509,9 @@ mod tests {
 
     #[test]
     fn a_watch_beside_a_place_or_with_no_bound_builds_nothing() {
-        // 208: refused before the core is built, so nothing is settled
-        // and no watch is recorded.
+        // A watch beside a place, and a watch whose bound is 0 or no time,
+        // are refused before the core is built, so nothing is settled and
+        // no watch is recorded.
         for words in [
             ["flume", "settle", "fix--one", "--every", "2m"].as_slice(),
             ["flume", "settle", "--every", "0"].as_slice(),
@@ -1527,8 +1531,8 @@ mod tests {
 
     #[test]
     fn a_resident_with_no_bound_runs_nothing() {
-        // Record 0082: refused before the resident takes its lock or
-        // builds the core.
+        // A bound of 0, or one that is no time, is refused before the
+        // resident takes its lock or builds the core.
         for words in [
             ["flume", "host", "--every", "0"].as_slice(),
             ["flume", "host", "--every", "soon"].as_slice(),
@@ -1672,9 +1676,9 @@ mod tests {
 
     #[test]
     fn needs_outside_an_agent_builds_nothing() {
-        // 41, C.4: with no FLUME_AGENT, or FLUME_AGENT and no FLUME_SECRET,
-        // needs is refused naming the variable, and nothing is asked of
-        // the core.
+        // With no FLUME_AGENT, or FLUME_AGENT and no FLUME_SECRET, needs is
+        // refused naming the variable, and nothing is asked of the core
+        // (an-agent-stops-short-only-through-flume-with-its-starts-secret).
         for (env, named) in [(None, AGENT), (Some("flume:x:fix--one:code:1"), SECRET)] {
             let outcome = run(
                 ["flume", "needs", "--found", "more work", "--json"],

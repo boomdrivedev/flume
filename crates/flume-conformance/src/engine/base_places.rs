@@ -1,11 +1,12 @@
-//! Base places (9, 10, 18, 202 to 206): a place whose kind lands and has
-//! no stages, a branch the merge queue opens and closes and the state
-//! flume holds, with no worktree, whose branch other places are cut from
-//! and land on, at any depth; submitted by name on its caller's retry
-//! once none of them is live, its outcome read from the merge queue's
-//! record of its branch, and tidied by the merge queue's close. The kind
-//! is the repository's own, `train`, and nothing of the core reads its
-//! name or a depth to tell it.
+//! Base places: a place whose kind lands and has no stages, a branch the
+//! merge queue opens and closes and the state flume holds, with no
+//! worktree, whose branch other places are cut from and land on, at any
+//! depth (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
+//! It is submitted by name on its caller's retry once none of them is
+//! live (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
+//! its outcome read from the merge queue's record of its branch, and
+//! tidied by the merge queue's close. The kind is the repository's own,
+//! `train`, and nothing of the core reads its name or a depth to tell it.
 
 use super::settling::{archive, write_change};
 use super::world::*;
@@ -325,7 +326,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 }
 
 /// The repository's kind that lands with no stages, so its places are
-/// base places, naming no kind for its fixes (203).
+/// base places, naming no kind for its fixes.
 fn train() -> Kind {
     kind("train", true, vec![])
 }
@@ -354,7 +355,7 @@ fn mend() -> Kind {
 }
 
 /// `train` naming `fix` the kind of its fixes, with `limit` its bound
-/// where one is given (23).
+/// where one is given.
 fn train_naming(fix: &str, limit: Option<u32>) -> Kind {
     Kind {
         fix: Some(fix.into()),
@@ -373,7 +374,7 @@ fn spring_launch() -> Launch {
 
 /// The base place `train--spring` on `main`, its kind naming `mend` the
 /// kind of its fixes with `limit` its bound, the repository declaring
-/// both; its recipient `ops` a session that asks nothing (23, 203).
+/// both; its recipient `ops` a session that asks nothing.
 pub(crate) fn spring_mended(world: &World, limit: Option<u32>) -> Result<PlaceId, String> {
     world.terminal.add_session("ops", AgentState::Waiting);
     world
@@ -713,13 +714,13 @@ fn on_a_branch_no_place_holds(_: &()) -> Outcome {
 
 /// The notice a base place's end is sent to its recipient as, with its
 /// key, pointing at status where the place waits on no move of its
-/// caller's as it is sent (43; design 9).
+/// caller's as it is sent.
 fn notice(name: &str, what: &str, key: &str) -> String {
     format!("flume: train--{name} {what} [{key}]; read: flume status train--{name}")
 }
 
 /// The notice of an end sent while the place waits on its caller, which
-/// points at the inbox (43, 130; design 9).
+/// points at the inbox.
 fn notice_waiting(name: &str, what: &str, key: &str) -> String {
     format!("flume: train--{name} {what} [{key}]; read: flume inbox")
 }
@@ -774,7 +775,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
         archive(&world, name);
     }
     // Each watch's settle steps the branch's queue once, so the second
-    // change, submitted after the first's round, lands at the next (125).
+    // change, submitted after the first's round, lands at the next.
     watch();
     watch();
     for name in ["one", "two"] {
@@ -1485,11 +1486,11 @@ fn forecast_while_it_waits_on_its_caller(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "A base place at each watch": a base place whose
-/// kind names a fix waits on its caller with no place on its branch, and a
-/// caller keeping watch settles twice; each settle forecasts the base
-/// place's branch against its base through the fake merge queue (203,
-/// 225).
+/// A base place at each watch: a base place whose kind names a fix waits
+/// on its caller with no place on its branch, and a caller keeping watch
+/// settles twice. Each settle forecasts the base place's branch against
+/// its base through the fake merge queue
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 fn a_base_place_at_each_watch(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
@@ -1550,7 +1551,7 @@ pub(crate) fn mend_fix(number: u32) -> PlaceId {
 
 /// The merge queue's words for a conflict of `train/spring` on
 /// `README.md` with `with`, at main's revision `onto`, in the lines a
-/// conflicting submission's words carry (112, 210).
+/// conflicting submission's words carry.
 fn conflict_words(with: &str, onto: &Revision) -> String {
     format!(
         "would conflict: README.md with {with}\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: {onto}."
@@ -2212,7 +2213,8 @@ fn a_declaration_changed_after_the_launch(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The caller's ask that `place` take its base in (212).
+/// The caller's ask that `place` take its base in
+/// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
 fn take(world: &World, place: &PlaceId) -> flume_core::Answer {
     world.engine().take_base(place)
 }

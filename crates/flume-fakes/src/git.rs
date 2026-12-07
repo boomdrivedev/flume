@@ -15,10 +15,12 @@ struct GitState {
     next: u64,
     commits: BTreeMap<Revision, Node>,
     branches: BTreeMap<(String, String), Revision>,
-    /// Commits whose change their base holds by another commit (67).
+    /// Commits whose change their base holds by another commit
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
     applied: BTreeSet<Revision>,
     /// A branch's head moved once a number of further reads of it are
-    /// made: a commit landing while the core reads (25).
+    /// made: a commit landing while the core reads
+    /// (a-deliverable-counts-only-when-made-since-its-stage-started).
     moves: BTreeMap<(String, String), (usize, Revision)>,
     /// Each repository's default branch: the branch it was first made
     /// with, unless set.
@@ -27,7 +29,7 @@ struct GitState {
     /// fetch of it fails; a repository named here by none has no origin.
     origins: BTreeMap<String, Result<BTreeMap<String, Revision>, String>>,
     /// Each repository's `remote.origin.url` as its configuration would
-    /// hold it; a repository named here by none has none (143, C.7).
+    /// hold it; a repository named here by none has none.
     origin_urls: BTreeMap<String, String>,
 }
 
@@ -132,7 +134,7 @@ impl FakeGit {
         lock(&self.state).origin_urls.remove(repository);
     }
 
-    /// The repository's `remote.origin.url`, as it was last set (143).
+    /// The repository's `remote.origin.url`, as it was last set.
     pub fn origin_url(&self, repository: &str) -> Option<String> {
         lock(&self.state).origin_urls.get(repository).cloned()
     }
@@ -144,7 +146,7 @@ impl FakeGit {
             .insert(repository.into(), Err(reason.into()));
     }
 
-    /// `branch` as the repository's `origin` holds it (9, C.1).
+    /// `branch` as the repository's `origin` holds it.
     pub fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
         match lock(&self.state).origins.get(repository) {
             None => OriginBranch::NoOrigin,
@@ -186,7 +188,8 @@ impl FakeGit {
     }
 
     /// The base holds `commit`'s change by a commit of its own, as a
-    /// change applied by hand or squashed in (67).
+    /// change applied by hand or squashed in
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
     pub fn apply(&self, commit: &Revision) {
         lock(&self.state).applied.insert(commit.clone());
     }
@@ -239,7 +242,7 @@ impl FakeGit {
         revision.0.trim_start_matches('c').parse().unwrap_or(0)
     }
 
-    /// The commits of `branch` whose change `base` lacks (67).
+    /// The commits of `branch` whose change `base` lacks.
     pub fn lacking(&self, repository: &str, branch: &str, base: &str) -> Vec<Revision> {
         let state = lock(&self.state);
         let key = |name: &str| (repository.to_string(), name.to_string());
@@ -306,7 +309,7 @@ impl FakeGit {
     }
 
     /// Each path a commit `revision` reaches touched, in path order, as a
-    /// revision's files (178).
+    /// revision's files (each-atom-is-bound-to-one-operation-of-one-seam).
     fn files(&self, revision: &Revision) -> Vec<String> {
         let state = lock(&self.state);
         let files: BTreeSet<String> = Self::reachable(&state, revision)

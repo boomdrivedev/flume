@@ -1,26 +1,27 @@
-//! The store profile over the host's state directory (C.7; design 10).
+//! The store profile over the host's state directory.
 //! Each place's held state is one document,
 //! `$XDG_STATE_HOME/flume/places/<flat>.json`, its version inside it,
 //! without the facts flume's store holds of the place's launch and end,
 //! each read back with a blank in their place
-//! (each-event-of-a-place-holds-its-own-facts), and
-//! the place's own folder `<flat>/` beside it, the location flattened to
-//! one file name (102, 128). A write takes `<flat>.lock`, reads the
-//! version, and writes a temporary file renamed over the document, or
-//! refuses where the version moved; a new place's first write creates
-//! the document by a link that fails where one exists (75, 103); a write
-//! of none removes the document and the folder (62), and with it the
-//! lines of `made.jsonl` a stage's run wrote there (129). The host's own
-//! documents lie beside the places, an account's spent time at
-//! `accounts/<pool>/<account>.json`, an intent's affinity at
+//! (each-event-of-a-place-holds-its-own-facts), and the place's own
+//! folder `<flat>/` beside it, the location flattened to one file name. A
+//! write takes `<flat>.lock`, reads the version, and writes a temporary
+//! file renamed over the document, or refuses when the version moved; a
+//! new place's first write creates the document by a link that fails when
+//! one exists (flume-host-decides-each-places-events-in-turn). A write of
+//! none removes the document and the folder, and with it the lines of
+//! `made.jsonl` a stage's run wrote there
+//! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+//! The host's own documents lie beside the places, an account's spent
+//! time at `accounts/<pool>/<account>.json`, an intent's affinity at
 //! `intents/<digest>.json`, the host's watch at `watch.json` and the
 //! host's deliveries, weir's records as its JSON spells them, at
 //! `deliveries.json`, each written whole the same way under its own lock,
-//! readable by the host's user alone (43, 153, 208, C.7; weir 112). A
-//! file an agent's command lists is written into the place's folder
-//! whole, beside and renamed over, readable by the host's user alone, and
-//! goes with the folder (196). Nothing is written
-//! into a repository (104, core.16).
+//! readable by the host's user alone. A file an agent's command lists is
+//! written into the place's folder whole, beside and renamed over,
+//! readable by the host's user alone, and goes with the folder. Nothing is
+//! written into a repository
+//! (flume-keeps-its-held-state-on-its-host-outside-every-repository).
 
 use flume_seams::{
     read_document, HeldDocument, HeldRead, HeldState, HostDocument, HostKey, HostVersioned,
@@ -44,7 +45,7 @@ pub struct StateDir {
 static TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 impl StateDir {
-    /// The host's store, `$XDG_STATE_HOME/flume` (C.7).
+    /// The host's store, `$XDG_STATE_HOME/flume`.
     pub fn of_host() -> Result<StateDir, String> {
         crate::host::config::flume_state().map(StateDir::at)
     }
@@ -261,7 +262,7 @@ fn lock_at(path: &Path) -> std::io::Result<File> {
 
 /// A temporary file in `directory` holding `document`, readable and
 /// writable by the host's user alone, since a launch's settings hold
-/// their environment's values (32).
+/// their environment's values.
 fn temporary_at(
     directory: &Path,
     name: &str,
@@ -377,7 +378,7 @@ impl Store for StateDir {
 
     /// The text of a file under the place's folder, none where it is
     /// absent, is no text, or lies outside the folder: a path through
-    /// `..`, or one a link leads out of, reads none (223).
+    /// `..`, or one a link leads out of, reads none.
     fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
         let folder = self.folder_path(place);
         let file = Path::new(path);
@@ -411,7 +412,7 @@ impl Store for StateDir {
 }
 
 /// A host's document read for its version alone, its document passed
-/// over unbuilt (153).
+/// over unbuilt.
 #[derive(serde::Deserialize)]
 struct VersionOnly {
     version: u64,
@@ -420,7 +421,7 @@ struct VersionOnly {
 /// The version of the host's document at `path`, read from the bytes it
 /// opens with, since this store writes a document's version as its first
 /// field; the document read whole for its version where it opens
-/// otherwise; none where there is none (153).
+/// otherwise; none where there is none.
 fn version_at(path: &Path) -> Option<u64> {
     let mut head = [0u8; 128];
     let read = File::open(path).ok()?.read(&mut head).ok()?;

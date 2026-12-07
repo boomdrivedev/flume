@@ -2,15 +2,16 @@
 # shellcheck disable=SC1091,SC2154,SC2016 # common.sh, sourced, sets state; jq programs.
 # The popup: every place in flight, drawn from `flume status --json`,
 # read once when a person opens it and again after each key that runs a
-# flume command, never on a timer (56, 60, 122): each place its number
-# and its line, the status line's words, with its location beneath (S14),
-# and the keys that act on one: open focuses its tab, message, stop and
-# retry each run one flume command, the words or the force asked for
-# first (53, 56, 60, 107; core.14). No key sends to, opens or closes an
-# agent's pane. Each key acts at once, as sluice's popup's do: the
-# arrows, j and k or a number choose a place, o, m, s or r act on it, q
-# or Escape closes; only words are read as a line. A second with no key
-# redraws from the answer last read.
+# flume command, never on a timer (no-terminal-settles-a-place): each
+# place its number and its line, the status line's words, with its
+# location beneath, and the keys that act on one: open focuses its tab,
+# message, stop and retry each run one flume command, the words or the
+# force asked for first
+# (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+# No key sends to, opens or closes an agent's pane. Each key acts at once,
+# as sluice's popup's do: the arrows, j and k or a number choose a place, o,
+# m, s or r act on it, q or Escape closes; only words are read as a line. A
+# second with no key redraws from the answer last read.
 set -u
 . "$(dirname "$0")/../lib/common.sh"
 

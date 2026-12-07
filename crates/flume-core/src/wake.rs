@@ -1,44 +1,48 @@
-//! Role addresses and the wake (3, 7, 132, 143, 193, S38, S99; design 1,
-//! 2; core.28). A role's address is `<stream>/<role>`, each part a word
-//! of letters, digits, `.`, `_` and `-`: the role a source of the host
-//! declares, in the roles file its declaration names, for a stream the
-//! host declares; any other recipient's name is a session's. What a
-//! source declares for an address is read as its roles file stands at
-//! each wake: a run, a standing agent, or the address carried to another
-//! host. A run is a place of its source's own kind, launched as the
-//! identity `<source>/<kind>` and resolved and locked as a launch's kind
-//! is, its version the locks', carrying no declaration of its own (154,
-//! 155; core.34); in its repository, on its base (the repository's
-//! default branch where it names none), named by its entry's `name`,
-//! else `<stream>-<role>`, so two streams' runs of one role are two
-//! places; in its address's stream, at its priority, serving its entry's
-//! intent, its agents given its entry's settings as a launch's; with its
-//! brief where it gives one, the address as its role and as its agents'
-//! session name, and no recipient of its own; so at most one run of an
-//! address stands at once (3). A run an earlier flume named by the role
-//! alone is found by its role. A settle that finds an end pending for an
-//! address with no run standing launches the run inside that settle, and
-//! `flume wake <address>` does the same for another tool's carrier; a
-//! wake of an address whose run is live or waiting makes nothing and says
-//! so, and a launch refused because another settle's run of the address
-//! now stands is that run, answered as waiting (75). An address no source
-//! declares, two declare, whose stream the host does not declare or whose
-//! entry is at fault is woken by nothing, and its wake's refusal and
-//! status say why. An address a source declares carried wakes nothing on
-//! this host, its ends kept pending for the tool that carries them. flume
-//! decides nothing of what a run does (69, 70, 72). An address a source
-//! gives a standing agent wakes no run, whatever its terminal finds and
-//! whatever run of an earlier entry stands: a settle passes over it,
-//! recording nothing, its ends delivered into that agent, and a carrier's
-//! wake settles as any act does, launches nothing and answers that the
-//! agent holds it, with where it lives and its pending ends; which agent
-//! holds an address is its source's entry's at each delivery and each
-//! wake (132; core.13, core.28; record 0039's amendment). A role's run
-//! that stalls with its own stream's answerer standing behind it, so its
-//! stall reaches no one, is named under the host's addresses (130, 193).
-//! A run whose entry gives `repositories` is a standing role's, its
-//! checkouts read before anything is made and its place made of them, as
-//! `standing_role.rs` says (193; design 2, 5).
+//! Role addresses and the wake. A role's address is `<stream>/<role>`,
+//! each part a word of letters, digits, `.`, `_` and `-`. It names the
+//! role that a source of the host declares, in the roles file its
+//! declaration names, for a stream that the host declares. Any other
+//! recipient's name is a session's
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+//! What a source declares for an address is read as its roles file
+//! stands at each wake: a run, a standing agent, or the address carried
+//! to another host. A run is a place of its source's own kind, launched
+//! as the identity `<source>/<kind>`, and resolved and locked as a
+//! launch's kind is. Its version is the locks', and it carries no
+//! declaration of its own (nothing-from-outside-runs-unlocked). It runs
+//! in its repository, on its base (the repository's default branch when
+//! it names none), named by its entry's `name`, else `<stream>-<role>`,
+//! so two streams' runs of one role are two places. It runs in its
+//! address's stream, at its priority, serving its entry's intent, and
+//! its agents take its entry's settings as a launch's do. It takes its
+//! brief when the entry gives one, the address as its role and as its
+//! agents' session name, and no recipient of its own. So at most one run
+//! of an address stands at once
+//! (one-live-place-for-each-repository-kind-and-name). A run that an
+//! earlier flume named by the role alone is found by its role. A settle
+//! that finds an end pending for an address with no run standing
+//! launches the run inside that settle, and `flume wake <address>` does
+//! the same for another tool's carrier. A wake of an address whose run is
+//! live or waiting makes nothing and says so. A launch refused because
+//! another settle's run of the address now stands is that run, answered
+//! as waiting. An address that no source declares, that two declare,
+//! whose stream the host does not declare, or whose entry is at fault, is
+//! woken by nothing, and its wake's refusal and status say why. An
+//! address that a source declares carried wakes nothing on this host, and
+//! its ends are kept pending for the tool that carries them. flume
+//! decides nothing of what a run does. An address that a source gives a
+//! standing agent wakes no run, whatever its terminal finds and whatever
+//! run of an earlier entry stands. A settle passes over it and records
+//! nothing, and its ends are delivered into that agent. A carrier's wake
+//! settles as any act does, launches nothing, and answers that the agent
+//! holds it, with where it lives and its pending ends. Which agent holds
+//! an address is its source's entry's at each delivery and each wake. A
+//! role's run that stalls, with its own stream's answerer standing behind
+//! it so that its stall reaches no one, is named under the host's
+//! addresses (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
+//! A run whose entry gives `repositories` is a standing role's: its
+//! checkouts are read before anything is made, and its place is made of
+//! them, as `standing_role.rs` says.
 
 use crate::message::{is_message_key, sent};
 use crate::standing::Standing;
@@ -55,7 +59,7 @@ impl Engine {
     /// none stands, and otherwise the run that stands, nothing made; and,
     /// for an address its source gives a standing agent, nothing
     /// launched, answered held with where the agent lives and the ends
-    /// pending for it (132; core.28).
+    /// pending for it.
     pub fn wake(&self, address: &str) -> Answer {
         if !is_address(address) {
             return Answer::refused(format!(
@@ -88,7 +92,7 @@ impl Engine {
 
     /// The wake both the settle and a carrier call, over the roles the
     /// sources declare as `roles` read them: the address's run that
-    /// stands, or its run launched, or why none was (132, 193; design 2).
+    /// stands, or its run launched, or why none was.
     pub(crate) fn wake_address(
         &self,
         address: &str,
@@ -113,7 +117,7 @@ impl Engine {
         };
         if let Some(held) = self.run_of(address, &run) {
             // A run whose stage hibernates is resumed by a batch pending
-            // at its address, and nothing is launched (213, 214).
+            // at its address, and nothing is launched.
             let held = match self.resume_by_delivery(address) {
                 Some(id) => self.store.read(&id).map_or(held, |read| read.state),
                 None => held,
@@ -121,7 +125,7 @@ impl Engine {
             return Ok((standing(&held), held));
         }
         // A standing role's checkouts are read before anything is made,
-        // each at its repository's default branch (193; design 5).
+        // each at its repository's default branch.
         let checkouts = match run.repositories.as_slice() {
             [] => None,
             repositories => Some(self.checkouts_of(address, repositories)?),
@@ -165,8 +169,8 @@ impl Engine {
     /// earlier run aside: the place serving it, read first, so a run an
     /// earlier flume named by the role alone is found; else a place of no
     /// role's of the repository, kind and name its run would be made as,
-    /// the kind's name as the kinds seam reads the role's `kind` (154),
-    /// wherever it was made (3, 132, 193).
+    /// the kind's name as the kinds seam reads the role's `kind`, wherever
+    /// it was made.
     fn run_of(&self, address: &str, run: &RoleRun) -> Option<HeldState> {
         let standing: Vec<HeldState> = self
             .every_held()
@@ -193,13 +197,13 @@ impl Engine {
         })
     }
 
-    /// The settle's wake step (design 2): each role's address an end of
-    /// the place stands pending for, and that nothing has handed it to, is
-    /// woken, and why one was not is kept
-    /// on the place for status, gone once it is woken; an address its
-    /// source gives a standing agent or declares carried, the roles read
-    /// once, is passed over, nothing launched and nothing kept (43, 132,
-    /// 193; core.28).
+    /// The settle's wake step. Each role's address that an end of the
+    /// place stands pending for, and that nothing has handed it to, is
+    /// woken. Why one was not woken is kept on the place for status, and
+    /// goes once it is woken. An address that its source gives a standing
+    /// agent or declares carried, the roles read once, is passed over:
+    /// nothing is launched and nothing is kept
+    /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     pub(crate) fn wake_roles(&self, id: &PlaceId) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -211,8 +215,7 @@ impl Engine {
         // A drop's or a done's end stands pending for no role's address, so
         // it wakes no role; and an end anything handed to an address, a
         // notice, a wait or a run's inbox, wakes no run for it again, so a
-        // run that never confirms wakes no run after it (43, 52, 114, 132,
-        // S122; core.28).
+        // run that never confirms wakes no run after it.
         let owing = self.owing();
         let mut addresses: Vec<String> = vec![];
         for end in &held.ends {
@@ -256,8 +259,7 @@ impl Engine {
     /// run a source declares for it, its run standing and why it was not
     /// woken; for a standing address, where its agent lives, each
     /// terminal and part asked once; for a carried one, its entry; and,
-    /// where no source declares anything for it, why (56, 132, 190, 193;
-    /// core.15, core.28).
+    /// where no source declares anything for it, why.
     pub(crate) fn addresses(&self, roles: &HostRoles, owing: &Owing) -> Vec<AddressStatus> {
         let every = self.every_held();
         let mut by = pending_addresses(&every, owing);
@@ -271,8 +273,7 @@ impl Engine {
                 .or_insert_with(|| AddressStatus::of(address))
                 .messages = messages;
         }
-        // Each role's address a place whose work is not over reports to
-        // (7, 214).
+        // Each role's address a place whose work is not over reports to.
         for held in every
             .iter()
             .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
@@ -288,7 +289,7 @@ impl Engine {
                 .or_insert_with(|| AddressStatus::of(address));
         }
         // Each address whose standing role's place stands, with since when
-        // its stage hibernates (56, 193, 212).
+        // its stage hibernates.
         for held in every
             .iter()
             .filter(|held| !matches!(held.phase, Phase::Tidied { .. }))
@@ -357,8 +358,7 @@ impl Engine {
 }
 
 /// Each role's address an end of `every` stands pending for, with those
-/// ends and why the last settle did not wake it, by the address (43,
-/// 132).
+/// ends and why the last settle did not wake it, by the address.
 fn pending_addresses(every: &[HeldState], owing: &Owing) -> BTreeMap<String, AddressStatus> {
     let mut by: BTreeMap<String, AddressStatus> = BTreeMap::new();
     for held in every {
@@ -386,7 +386,7 @@ fn pending_addresses(every: &[HeldState], owing: &Owing) -> BTreeMap<String, Add
 
 /// Each message pending at a role's address, by the address, in the order
 /// recorded: who sent it, when, its words' first line, each hand-over
-/// and whether it is expired (43, 214).
+/// and whether it is expired.
 fn pending_messages(owing: &Owing) -> BTreeMap<String, Vec<PendingMessage>> {
     let mut by: BTreeMap<String, Vec<PendingMessage>> = BTreeMap::new();
     for delivery in owing.in_order() {
@@ -417,7 +417,7 @@ fn pending_messages(owing: &Owing) -> BTreeMap<String, Vec<PendingMessage>> {
 
 /// Each role's run of `every` that stands, by its address, whose newest
 /// stall reached no recipient, its run being its own stream's answerer
-/// or no role standing behind its stream, with that stall (130, 193).
+/// or no role standing behind its stream, with that stall.
 fn unheard_stalls(every: &[HeldState]) -> Vec<(String, PendingEnd)> {
     every
         .iter()
@@ -467,8 +467,7 @@ impl AddressStatus {
 }
 
 /// The name a role's run is made under: its entry's `name`, else
-/// `<stream>-<role>`, so two streams' runs of one role are two places (3,
-/// 132, 193).
+/// `<stream>-<role>`, so two streams' runs of one role are two places.
 fn run_name(address: &str, run: &RoleRun) -> String {
     run.name
         .clone()
@@ -477,14 +476,14 @@ fn run_name(address: &str, run: &RoleRun) -> String {
 
 /// The kind a role's run is launched as: its source's own, by the
 /// identity `<source>/<kind>`, resolved and locked as a launch's kind is,
-/// its version the locks' (154, 155, 193; core.34).
+/// its version the locks' (nothing-from-outside-runs-unlocked).
 fn role_kind(run: &RoleRun) -> String {
     format!("{}/{}", run.source, run.kind)
 }
 
 /// A standing run as a wake answers it: live while its agent is, and
 /// otherwise waiting, for room, on its caller, or for its launch to
-/// finish (132).
+/// finish.
 fn standing(held: &HeldState) -> Woke {
     if held.phase == Phase::Live && held.live_start().is_some() {
         Woke::Live

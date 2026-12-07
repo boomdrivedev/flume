@@ -28,7 +28,7 @@ fn settings() -> Settings {
 
 /// Own settings for two programs: one's keys given inline over a named
 /// file whose `env` and nested `permissions.default` its profile
-/// reserved and left out, the other's given inline alone (195).
+/// reserved and left out, the other's given inline alone.
 fn own_programs() -> BTreeMap<String, ProgramSettings> {
     BTreeMap::from([
         (
@@ -63,7 +63,7 @@ fn own_programs() -> BTreeMap<String, ProgramSettings> {
 }
 
 /// A repository's settings for every kind run in it: what its agents'
-/// commits and pull requests say of who made them (195).
+/// commits and pull requests say of who made them.
 fn every_kind() -> Settings {
     Settings {
         programs: BTreeMap::from([(
@@ -81,7 +81,7 @@ fn every_kind() -> Settings {
 }
 
 /// A mode as a table of programs: an own value under one program's name
-/// and one of flume's four under another's (169).
+/// and one of flume's four under another's.
 fn programs() -> ModeSetting {
     ModeSetting::Programs(BTreeMap::from([
         ("agent".into(), "careful".into()),
@@ -123,7 +123,7 @@ fn kind() -> Kind {
 }
 
 /// A statechart kind: its stages empty, one stage listing its entries and
-/// one naming a rule, its text as the kinds profile spelled it (175).
+/// one naming a rule, its text as the kinds profile spelled it.
 fn statechart_kind() -> Kind {
     Kind {
         name: "persona".into(),
@@ -222,8 +222,7 @@ fn hash() -> String {
     format!("sha256:{}", "ab".repeat(32))
 }
 
-/// A kind of the host's source `acme`, locked in the host's lock (19, 21,
-/// 155, 191).
+/// A kind of the host's source `acme`, locked in the host's lock.
 fn kind_from() -> KindFrom {
     KindFrom {
         identity: kind_identity(),
@@ -608,8 +607,7 @@ fn held() -> HeldState {
 }
 
 /// A start's record: the program, the account, two digests, no value,
-/// the mode its profile passed and the session it resumes (161, 162,
-/// 179).
+/// the mode its profile passed and the session it resumes.
 fn start_record() -> StartRecord {
     StartRecord {
         program: "agent".into(),
@@ -625,7 +623,7 @@ fn start_record() -> StartRecord {
 
 /// An agent begun without one variable, with another value of a second,
 /// under another program, in another conversation than its start resumes
-/// and in another mode than its start asked (161, 162, 179).
+/// and in another mode than its start asked.
 fn unsettled() -> Unsettled {
     Unsettled {
         missing: vec!["AGENT_HOME".into()],
@@ -817,8 +815,7 @@ fn a_launch() {
     // (a-places-drive-is-the-one-its-launch-names).
     let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
     assert!(json.get("drive").is_none(), "{json}");
-    // A role's run's launch reports to its address, written `role-run`
-    // (7, 214).
+    // A role's run's launch reports to its address, written `role-run`.
     round_trips(RecipientsFrom::RoleRun);
     assert_eq!(
         serde_json::to_value(RecipientsFrom::RoleRun).unwrap(),
@@ -830,7 +827,7 @@ fn a_launch() {
 fn a_statechart_kind() {
     // A statechart kind with a stage of entries and a stage of a rule reads
     // back as written; a kind written before reads with no statechart, and
-    // writes none (21, 175, 177).
+    // writes none.
     round_trips(statechart_kind());
     assert!(statechart_kind().is_statechart());
     let json = serde_json::to_value(kind()).expect("a kind as JSON");
@@ -847,7 +844,7 @@ fn a_statechart_places_held_state() {
     // A statechart place's held state, its engine state, an answer, a
     // stage's entry and two sessions held as its stages, reads back as
     // written; a held state written before reads with no chart and no
-    // session, and writes none (21, 103, 176, 177).
+    // session, and writes none.
     let mut chart = held();
     chart.place.kind = statechart_kind();
     let session = |n: u32, file: &str| {
@@ -1216,7 +1213,7 @@ fn a_held_state() {
     round_trips(held());
     // The address the launch read from its clone's origin reads back; a
     // document written before flume kept one reads with none, and writes
-    // none (8, 143, C.7).
+    // none.
     let json = serde_json::to_value(held()).expect("held state as JSON");
     assert_eq!(json["place"]["address"], "acme/acme");
     assert_eq!(
@@ -1403,7 +1400,7 @@ fn the_documents_form_holds_no_launch_or_end() {
 }
 
 /// A document gives the token its place's launch took, as kept and read
-/// back, and none where its place holds none (43, C.7; weir 101).
+/// back, and none when its place holds none.
 #[test]
 fn a_document_gives_the_token_its_place_holds() {
     let mut state = held();
@@ -1497,7 +1494,7 @@ fn the_documents_form_holds_no_run_or_its_end() {
 fn a_held_state_with_a_stream_an_account_and_a_record() {
     // A place in a stream with where it came from, an intent, and a start
     // under an account with its start's record, which holds each
-    // variable's digest by its name and no value (143 to 147, 161).
+    // variable's digest by its name and no value.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -1515,7 +1512,7 @@ fn a_held_state_with_where_its_recipients_came_from() {
     // Each of the five a launch takes its recipients from reads back
     // unchanged, the answerer with its source and the standing agent
     // with its name and source; a state written before reads with none,
-    // and writes none (7, 132, 193).
+    // and writes none.
     for from in [
         RecipientsFrom::Launch,
         RecipientsFrom::Environment,
@@ -1565,10 +1562,9 @@ fn a_held_state_with_where_its_recipients_came_from() {
 
 #[test]
 fn a_held_state_with_a_caller_reads_without_it() {
-    // The seam-contracts spec's "State written with a caller": held state
-    // whose place holds a `caller`, as an earlier build of the bolt wrote
-    // it, reads with the field ignored and is written back without it, and
-    // a launch writes none (61, 75; record 0060).
+    // Held state whose place holds a `caller`, as an earlier build of the
+    // bolt wrote it, reads with the field ignored and is written back
+    // without it, and a launch writes none.
     let state = held();
     let mut written = serde_json::to_value(&state).expect("held state as JSON");
     written["place"]
@@ -1599,7 +1595,7 @@ fn without_modes(value: &mut serde_json::Value) {
 fn a_held_state_with_a_mode() {
     // The launch gives code a table of programs, the kind gives every
     // stage `edits`, and the start records the value passed and began in
-    // another (161, 162, 169).
+    // another.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -1657,7 +1653,7 @@ fn a_held_state_with_an_effort() {
     // The launch gives verify the effort `max` and the kind gives every
     // stage `high`, each its program's own word as written; the same
     // state written before the effort reads with none, and writes none
-    // back (32, 197).
+    // back.
     let mut state = held();
     state.place.settings.insert(
         "verify".into(),
@@ -1695,7 +1691,7 @@ fn a_held_state_with_an_effort() {
 #[test]
 fn a_bare_word_of_a_programs_own() {
     // A program's own value goes under its program's name, never bare,
-    // wherever a mode is read (169).
+    // wherever a mode is read.
     let refused = serde_json::from_str::<ModeSetting>(r#""auto""#)
         .expect_err("a bare word of a program's own");
     let words = refused.to_string();
@@ -1774,7 +1770,7 @@ fn a_mode_as_its_layer_wrote_it() {
 fn an_agents_entry_of_a_mode() {
     // One of the four is every program's; a table's entry is its
     // program's alone, one of the four or an own value, and a program it
-    // names no entry for has none (169).
+    // names no entry for has none.
     let full = ModeSetting::Flume(Mode::Full);
     assert_eq!(full.entry("agent"), Some(ModeEntry::Flume(Mode::Full)));
     assert_eq!(full.entry("other"), Some(ModeEntry::Flume(Mode::Full)));
@@ -1823,7 +1819,7 @@ fn a_start_begun_in_another_mode_in_words() {
 #[test]
 fn a_start_begun_in_another_conversation_in_words() {
     // The words say another conversation and name no session, which the
-    // start's record holds and status never gives (56, 161, 179).
+    // start's record holds and status never gives.
     let session = start_record().session.expect("a session");
     let other = Unsettled {
         session: true,
@@ -1848,7 +1844,7 @@ fn a_start_begun_in_another_conversation_in_words() {
 fn a_held_state_with_a_carried_start() {
     // A stage waits after a spent agent, its start carries a conversation
     // with its record's session, its move says carried, and the place
-    // lists a start carried that did not begin (146, 161, 179).
+    // lists a start carried that did not begin.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -1901,7 +1897,7 @@ fn a_held_state_with_a_carried_start() {
 fn a_held_state_written_before_carried_starts() {
     // The same state written before this change reads with no wait after
     // a spent agent, no conversation, no session, no move carried and no
-    // start carried that did not begin, and writes none back (146).
+    // start carried that did not begin, and writes none back.
     let mut before = serde_json::to_value(held()).expect("held state as JSON");
     let stage = &mut before["stages"][0];
     stage["room"].as_object_mut().unwrap().remove("carry");
@@ -1944,7 +1940,7 @@ fn a_held_state_written_before_carried_starts() {
 /// read it run by process 4242, and its start 2 carries that conversation
 /// under work-2, the account start 1 ran under, chosen from its
 /// conversation; its end before says flume left the agent the terminal
-/// brought back in its pane (43, 49, 145, 179, 207).
+/// brought back in its pane.
 fn talk() -> HeldState {
     let mut state = held();
     let talk = Identity {
@@ -1995,8 +1991,7 @@ fn talk() -> HeldState {
 
 /// A held state whose talk, a conversation its kind hibernates, ran
 /// under work-2, hibernated idle at 900, was resumed once by a message
-/// at 1000 carrying its conversation, and hibernated again at 2000 (212,
-/// 213).
+/// at 1000 carrying its conversation, and hibernated again at 2000.
 fn hibernated_talk() -> HeldState {
     let mut state = held();
     state.place.kind.stages[0].name = "talk".into();
@@ -2052,7 +2047,8 @@ fn hibernated_talk() -> HeldState {
     state
 }
 
-/// seam-contracts' "A hibernated start round-trips" (61, 212, 213).
+/// A hibernated start reads back as written: its hibernation, and its
+/// resume by a message carrying its conversation.
 #[test]
 fn a_hibernation_held_and_resumed() {
     let state = hibernated_talk();
@@ -2074,10 +2070,10 @@ fn a_hibernation_held_and_resumed() {
     assert!(!StageState::Hibernating.running());
 }
 
-/// seam-contracts' "Each round-trips": a conversation carried from a
-/// hibernated start, an agent kept open closed by its hibernation, the
-/// acts `hibernate` and `resume`, a start marked handing, and settings
-/// giving `hibernate_after` (54, 61, 198, 212, 213).
+/// Each reads back as written: a conversation carried from a hibernated
+/// start, an agent kept open closed by its hibernation, the acts
+/// `hibernate` and `resume`, a start marked handing, and settings giving
+/// `hibernate_after`.
 #[test]
 fn a_hibernations_types_round_trip() {
     round_trips(Conversation {
@@ -2138,9 +2134,9 @@ fn a_hibernations_types_round_trip() {
     });
 }
 
-/// seam-contracts' "A held state written before": its stages hibernate
-/// none and its starts hold no hibernation, no resume and no handing
-/// mark, and none is written back (74).
+/// A held state written before hibernation: its stages hibernate none,
+/// its starts hold no hibernation, no resume and no handing mark, and
+/// none is written back.
 #[test]
 fn a_hibernation_absent_from_a_state_written_before() {
     let mut before = serde_json::to_value(held()).expect("held state as JSON");
@@ -2171,8 +2167,7 @@ fn a_hibernation_absent_from_a_state_written_before() {
 
 /// A standing role's place: its talk hibernated then resumed by a batch
 /// at its address, two checkouts, `blueprints`'s last move not made, its
-/// branch empty and its own repository its first checkout's (193, 213,
-/// 214).
+/// branch empty and its own repository its first checkout's.
 fn standing_role_talk() -> HeldState {
     let mut state = hibernated_talk();
     state.role = Some("east/ops".into());
@@ -2211,9 +2206,8 @@ fn standing_role_talk() -> HeldState {
     state
 }
 
-/// seam-contracts' "Round-trip": a held state with two checkouts, one
-/// with a move not made, and a start resumed by `delivery` (56, 193,
-/// 213, 214).
+/// A held state with two checkouts, one with a move not made, and a
+/// start resumed by `delivery`, reads back as written.
 #[test]
 fn checkouts_held_round_trip() {
     let state = standing_role_talk();
@@ -2257,9 +2251,8 @@ fn checkouts_held_round_trip() {
     );
 }
 
-/// seam-contracts' "A held state written before": it reads with no
-/// checkouts, its place no standing role's, and none is written back
-/// (74).
+/// A held state written before checkouts reads with none, its place no
+/// standing role's, and none is written back.
 #[test]
 fn checkouts_held_none_in_a_state_written_before() {
     let before = serde_json::to_value(held()).expect("held state as JSON");
@@ -2270,8 +2263,8 @@ fn checkouts_held_none_in_a_state_written_before() {
     assert_eq!(serde_json::to_value(&read).unwrap(), before);
 }
 
-/// The seam-contracts spec's scenario "A lost conversation's wait and
-/// conversation" (49, 179).
+/// A lost conversation's wait, and the start that carries its
+/// conversation, read back as written.
 #[test]
 fn a_lost_conversations_wait_and_conversation() {
     let state = talk();
@@ -2285,7 +2278,7 @@ fn a_lost_conversations_wait_and_conversation() {
         serde_json::json!({"from": 1, "cause": "lost", "carried": true})
     );
     // A spent start's wait and conversation write no cause, so what a
-    // reader of either wrote before stands (core.14).
+    // reader of either wrote before stands.
     let spent = serde_json::to_value(held()).expect("held state as JSON");
     assert!(spent["stages"][0]["room"]["carry"].get("cause").is_none());
     assert!(spent["stages"][0]["start"]["conversation"]
@@ -2325,8 +2318,8 @@ fn a_lost_conversations_wait_and_conversation() {
     );
 }
 
-/// The seam-contracts spec's scenario "An account from the conversation
-/// and an agent left" (43, 145).
+/// An account chosen from the conversation, and an end that left an
+/// agent in its pane, read back as written.
 #[test]
 fn an_account_from_the_conversation_and_an_agent_left() {
     let state = talk();
@@ -2349,10 +2342,10 @@ fn an_account_from_the_conversation_and_an_agent_left() {
     assert!(!read.stages[0].end.as_ref().expect("an end").left_in_pane);
 }
 
-/// The stage-runs spec's scenario "An idle agent's stage ends short with
-/// one notice": the end of a stage flume ended short for its quiet agent
-/// keeps since when its agent was quiet, and an end written before, or
-/// any other end, writes none and reads none (44).
+/// The end of a stage flume ended short for its quiet agent keeps since
+/// when its agent was quiet, and an end written before, or any other end,
+/// writes none and reads none
+/// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
 #[test]
 fn an_end_flume_ended_short_keeps_since_when_its_agent_was_quiet() {
     let idle = StageEnd {
@@ -2374,8 +2367,9 @@ fn an_end_flume_ended_short_keeps_since_when_its_agent_was_quiet() {
     assert_eq!(read.idle_since, None);
 }
 
-/// The seam-contracts spec's scenario "A wait on a live session" (49, 64,
-/// 207).
+/// A stage's wait on a session a process runs reads back as written, and
+/// so do a wait on sessions that could not be read, a place kept while its
+/// session runs, and a wait written before.
 #[test]
 fn a_wait_on_a_live_session() {
     let state = talk();
@@ -2387,7 +2381,7 @@ fn a_wait_on_a_live_session() {
     );
     assert!(json["stages"][0]["room"].get("live_unread").is_none());
     // A wait on a session live could not read, naming a variable and no
-    // path (core.30).
+    // path.
     let unread = RoomWait {
         order: 5,
         words: None,
@@ -2439,7 +2433,7 @@ fn a_held_state_with_a_session_and_a_label() {
     // A held state whose kind declares a label, whose launch's settings
     // name a session, and whose live start holds its session and label,
     // reads back unchanged; one written before reads with no label and no
-    // session, and writes none back (107, 180).
+    // session, and writes none back.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -2507,7 +2501,7 @@ fn a_held_state_with_own_settings() {
     // by a named file whose `env` its profile left out, and whose start
     // took a key from the host's table for its stream, reads back
     // unchanged, holding `env` by name alone; one written before reads
-    // with none, and writes none back (195).
+    // with none, and writes none back.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -2563,7 +2557,7 @@ fn a_held_state_with_own_settings() {
 fn a_held_state_with_a_repositorys_settings_for_every_kind() {
     // A kinds read and a held state whose repository gave its agents'
     // attribution for every kind read back unchanged; each written before
-    // reads with none (21, 32, 195, C.2).
+    // reads with none.
     let read = KindsRead::Read {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
@@ -2652,7 +2646,7 @@ fn a_starts_session_from_its_streams_word_for_its_stage() {
     // `stream-stage`, and a stream naming `work-design` for research and
     // `work-review` for release's review, each read back unchanged; a
     // stream written before reads with no session for any kind or stage,
-    // and writes none back (199).
+    // and writes none back.
     let mut state = held();
     state.stages[0].start.as_mut().expect("a start").session = Some(SessionHeld {
         name: Some("work-review".into()),
@@ -2705,8 +2699,7 @@ fn a_starts_session_from_its_streams_word_for_its_stage() {
     let written = serde_json::to_string(&before).unwrap();
     assert!(!written.contains("kinds"), "{written} gives no kinds");
 
-    // A table's other keys are kept, by the kind's table and the stage's
-    // (199, C.7).
+    // A table's other keys are kept, by the kind's table and the stage's.
     round_trips(KindSessions {
         session: Some("work-plan".into()),
         stages: BTreeMap::from([(
@@ -2725,8 +2718,7 @@ fn a_starts_session_from_its_streams_word_for_its_stage() {
     );
 
     // Status gives each session a stream names, with its kinds and
-    // stages and each one's layer, and each fault of its tables (56, 199,
-    // C.7).
+    // stages and each one's layer, and each fault of its tables.
     let named = NamedSession {
         name: "work-design".into(),
         kinds: vec![NamedFor {
@@ -2911,15 +2903,13 @@ impl Agent for Bare {
 
 #[test]
 fn a_profile_that_names_no_deliver_offers_none() {
-    // The seam-contracts spec's "A profile that names no deliver" (171,
-    // 215): an agent profile that says nothing of it offers none.
+    // An agent profile that says nothing of deliver offers none.
     assert_eq!(Bare.deliver(), Offered::NotOffered);
 }
 
 #[test]
 fn a_start_with_messages_waiting_round_trips() {
-    // The seam-contracts spec's "The fake agent's deliver" (75, 215): a
-    // start holding one message taken and one waiting reads back equal;
+    // A start holding one message taken and one waiting reads back equal;
     // a start written before reads with no message waiting.
     let mut state = held();
     let start = state.stages[0].start.as_mut().expect("the fixture's start");
@@ -2964,8 +2954,7 @@ fn a_start_with_messages_waiting_round_trips() {
 #[test]
 fn a_profile_that_maps_no_mode() {
     // A profile that keeps the seam's defaults refuses every entry, one
-    // of the four or its program's own, naming it, and reads no mode back
-    // (169, 170).
+    // of the four or its program's own, naming it, and reads no mode back.
     let words = Bare
         .mode(&ModeEntry::Flume(Mode::Edits))
         .expect_err("a profile that maps no mode mapped edits");
@@ -2980,7 +2969,7 @@ fn a_profile_that_maps_no_mode() {
 #[test]
 fn a_profile_that_names_no_way_to_give_an_effort() {
     // A profile that keeps the seam's defaults refuses every effort,
-    // naming it, and names no variable read over it (170, 197).
+    // naming it, and names no variable read over it.
     let words = Bare
         .effort("high")
         .expect_err("a profile that names no way to give an effort took high");
@@ -2993,15 +2982,14 @@ fn a_profile_that_names_no_way_to_give_an_effort() {
 fn a_profile_that_names_no_home() {
     // A profile that keeps the seam's defaults names no variable whose
     // value is an account's configuration home, so its accounts give
-    // none (56, C.4).
+    // none.
     assert_eq!(Bare.home_variable(), None);
 }
 
 #[test]
 fn a_profile_that_passes_no_own_settings() {
     // A profile that keeps the seam's defaults reserves no key, refuses
-    // its program's keys, saying it passes none, and takes an empty entry
-    // (170, 195, 196).
+    // its program's keys, saying it passes none, and takes an empty entry.
     assert_eq!(Bare.reserved(), vec![]);
     let given = BTreeMap::from([("line".to_string(), serde_json::json!("a"))]);
     let words = Bare
@@ -3017,7 +3005,7 @@ fn a_profile_that_passes_no_own_settings() {
 #[test]
 fn a_profile_that_carries_no_conversation() {
     // A profile that keeps the seam's default offers no carry, for any
-    // start and account (179).
+    // start and account.
     let env = BTreeMap::from([("AGENT_HOME".to_string(), "/scratch/work-2".to_string())]);
     assert_eq!(Bare.carry("/folder", &identity(), &env), Carry::NotOffered);
     assert_eq!(
@@ -3026,8 +3014,9 @@ fn a_profile_that_carries_no_conversation() {
     );
 }
 
-/// The seam-contracts spec's scenario "A profile that reads no running
-/// session" (207).
+/// A profile that keeps the seam's default reads no running session, and
+/// answers unknown naming why; each answer of a live reading reads back as
+/// written.
 #[test]
 fn a_profile_that_reads_no_running_session() {
     let env = BTreeMap::from([("AGENT_HOME".to_string(), "/scratch/work-2".to_string())]);
@@ -3060,7 +3049,7 @@ fn a_profile_that_reads_no_running_session() {
 #[test]
 fn settings_under_others_take_the_mode_whole() {
     // A table over a table is taken whole, never merged; a mode under
-    // settings that give none stands (32, 169).
+    // settings that give none stands.
     let under = Settings {
         mode: Some(programs()),
         ..Settings::default()
@@ -3080,8 +3069,7 @@ fn settings_under_others_take_the_mode_whole() {
 #[test]
 fn settings_under_others_take_the_effort_whole() {
     // The effort is taken whole, as the model is: the more specific
-    // settings' where they give one, and the less specific's otherwise
-    // (32, 197).
+    // settings' when they give one, and the less specific's otherwise.
     let under = Settings {
         effort: Some("high".into()),
         ..Settings::default()
@@ -3104,8 +3092,7 @@ fn settings_under_others_take_the_effort_whole() {
 #[test]
 fn settings_under_others_take_own_settings_whole() {
     // Own settings over own settings are taken whole, the more specific
-    // table's where it gives any; their fold key by key is the core's
-    // (195).
+    // table's when it gives any; their fold key by key is the core's.
     let under = Settings {
         programs: own_programs(),
         ..Settings::default()
@@ -3139,7 +3126,7 @@ fn an_end_and_its_deliveries() {
 /// agent kept open for it until an hour after, under a start whose
 /// settings gave `keep_open` as `1h`, and let go by `by`, ended at
 /// `ended_at`, or left in its pane where `left_in_pane`; the place waits
-/// on a retry of code, its move carrying the close (130, 198).
+/// on a retry of code, its move carrying the close.
 fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldState {
     let mut state = held();
     let closed = SessionClosed {
@@ -3177,9 +3164,8 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
 
 #[test]
 fn an_agent_let_go() {
-    // The seam-contracts spec's "An agent let go": an agent let go by its
-    // account spent and ended reads back equal, each field as written
-    // (75, 146, 198).
+    // An agent let go by its account spent and ended reads back equal,
+    // each field as written.
     let state = let_go(ClosedBy::AccountSpent, Some(3010), false);
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3194,7 +3180,7 @@ fn an_agent_let_go() {
     assert_eq!(json["waiting"]["closed"]["by"], "account_spent");
     assert!(json["waiting"].get("open_until").is_none());
     // A conversation's agent lost while kept open, a bare agent the
-    // terminal brought back left in its pane, not yet ended (77).
+    // terminal brought back left in its pane, not yet ended.
     let left = let_go(ClosedBy::AgentEnded, None, true);
     round_trips(left.clone());
     let json = serde_json::to_value(&left).expect("held state as JSON");
@@ -3225,7 +3211,7 @@ fn an_agent_let_go() {
 
 /// Code's start 2 stopped short twice in its session, each stop-short
 /// answered there: the first by a retry, the second by a tell, the start
-/// having taken both (42, 43, 53).
+/// having taken both.
 fn two_answers() -> HeldState {
     let mut state = held();
     let stop_short = |answered, words: &str, answer: AnswerHeld| EndHeld {
@@ -3290,10 +3276,10 @@ fn two_answers() -> HeldState {
 
 #[test]
 fn an_answer_being_taken() {
-    // The seam-contracts spec's "A claim read back": a stop-short's end
-    // claimed by an answer being handed to its session:
-    // who gives it, the key it named, when and until when, each read back
-    // as written, and an end written before reading as unclaimed (42, 75).
+    // A stop-short's end claimed by an answer being handed to its
+    // session: who gives it, the key it named, when and until when, each
+    // read back as written, and an end written before reading as
+    // unclaimed.
     let mut state = two_answers();
     state.ends[1].answer = None;
     state.ends[1].claim = Some(AnswerClaim {
@@ -3324,8 +3310,8 @@ fn an_answer_being_taken() {
 
 #[test]
 fn two_answers_in_one_session() {
-    // The seam-contracts spec's "Two answers": each field reads back as
-    // written, and the two ends key apart (43, 75).
+    // Two answers: each field reads back as written, and the two ends key
+    // apart.
     let state = two_answers();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3358,9 +3344,8 @@ fn two_answers_in_one_session() {
 
 #[test]
 fn an_answer_by_tell_reads_as_a_message() {
-    // The seam-contracts spec's "An answer by tell": an end whose
-    // answer's act was written `tell`, before `message` replaced it,
-    // reads as `message` and is written back `message` (53).
+    // An end whose answer's act was written `tell`, before `message`
+    // replaced it, reads as `message` and is written back `message`.
     let state = two_answers();
     let mut json = serde_json::to_value(&state).expect("held state as JSON");
     json["ends"][1]["answer"]["act"] = serde_json::json!("tell");
@@ -3379,9 +3364,9 @@ fn an_answer_by_tell_reads_as_a_message() {
 
 #[test]
 fn an_answer_with_who_gave_it_and_its_key() {
-    // 42: who gave an answer, as the answering command's recipient named
-    // it, and the key it named, each read back as written; an answer
-    // written before either reads with neither.
+    // Who gave an answer, as the answering command's recipient named it,
+    // and the key it named, each read back as written; an answer written
+    // before either reads with neither.
     let answer = AnswerHeld {
         words: "the queue".into(),
         act: Act::Retry,
@@ -3406,7 +3391,7 @@ fn an_answer_with_who_gave_it_and_its_key() {
 #[test]
 fn an_ends_key_with_and_without_answers() {
     // A stage's end keys as it did with no answers taken, and names the
-    // count where there are some (43).
+    // count when there are some.
     let end = |state, quiet_from, answered| EndOf::Stage {
         stage: "code".into(),
         start: 2,
@@ -3439,9 +3424,8 @@ fn an_ends_key_with_and_without_answers() {
 
 #[test]
 fn every_ends_key_round_trips() {
-    // 42, 43, 198: each end's key as callers see it, made from the parts
-    // of the held key, read back from its token and written to JSON as
-    // that token.
+    // Each end's key as callers see it, made from the parts of the held
+    // key, read back from its token and written to JSON as that token.
     let stage = |state, quiet_from, answered| EndOf::Stage {
         stage: "construct".into(),
         start: 1,
@@ -3555,10 +3539,9 @@ fn every_ends_key_round_trips() {
     ] {
         round_trips(stage(state, None, 3).end_key());
     }
-    // The seam-contracts spec's "A drop round-trips": the end of a drop is
-    // written as its over, keys `over/dropped` as held state records it,
-    // and is owed to the place's recipients that are no role's address,
-    // carried by no notice (43, 52, 61, 75).
+    // The end of a drop is written as its over, keys `over/dropped` as
+    // held state records it, and is owed to the place's recipients that
+    // are no role's address, carried by no notice.
     let dropped = EndOf::Over {
         over: Over::Dropped,
     };
@@ -3589,8 +3572,8 @@ fn every_ends_key_round_trips() {
 
 #[test]
 fn a_key_in_another_form_is_refused() {
-    // 42, 43: any other form refused, naming the forms, the held key's
-    // among them.
+    // Any other form is refused, naming the forms, the held key's among
+    // them.
     for given in [
         "construct",
         "stage/construct/1",
@@ -3624,7 +3607,7 @@ fn a_key_in_another_form_is_refused() {
 #[test]
 fn a_key_of_a_session_reads_back() {
     // A statechart session's stage holds `/`, so its key is read from its
-    // end, and reads back as written, alone and in a document (175).
+    // end, and reads back as written, alone and in a document.
     for (given, stage, start, answered) in [
         ("stage/main.work#1/1/1/ended-short", "main.work#1/1", 1, 0),
         ("stage/main.work#1/2/3/ended-short/2", "main.work#1/2", 3, 2),
@@ -3652,9 +3635,9 @@ fn a_key_of_a_session_reads_back() {
 
 #[test]
 fn state_written_before_an_agent_kept_open() {
-    // The seam-contracts spec's "State written before": no agent kept
-    // open, no close, no answers and no `keep_open`, each end keying as
-    // it did, and none of them written back (75).
+    // A state written before: no agent kept open, no close, no answers
+    // and no `keep_open`, each end keying as it did, and none of them
+    // written back.
     let before = serde_json::to_value(held()).expect("held state as JSON");
     for field in ["open_until", "closed"] {
         assert!(before["stages"][0]["end"].get(field).is_none(), "{field}");
@@ -3701,7 +3684,7 @@ fn state_written_before_an_agent_kept_open() {
 #[test]
 fn settings_under_others_take_keep_open_whole() {
     // `keep_open` taken whole from the settings over, else kept, beside
-    // the model (32, 198).
+    // the model.
     let under = Settings {
         keep_open: Some("1h".into()),
         ..settings()
@@ -3760,7 +3743,7 @@ fn a_wake_not_made_and_the_submission_before_the_launch() {
 #[test]
 fn a_role_run_as_its_source_declares_it() {
     // A run's entry with every key, and with none it may leave out; its
-    // stream is its address's, so it holds none (132, 193, C.7).
+    // stream is its address's, so it holds none.
     let run = RoleRun {
         source: "acme".into(),
         repository: "/r".into(),
@@ -3816,7 +3799,7 @@ fn a_role_run_as_its_source_declares_it() {
 fn a_standing_roles_entry_round_trips() {
     // A standing role's entry gives its repositories, the first its
     // repository, and the kinds its session launches its projects as; an
-    // entry written before reads neither (193, C.7).
+    // entry written before reads neither.
     let run = RoleRun {
         source: "acme".into(),
         repository: "/code/flume".into(),
@@ -3855,8 +3838,7 @@ fn a_standing_roles_entry_round_trips() {
 #[test]
 fn what_a_source_declares_for_an_address() {
     // A run, a standing agent and a carried address, an entry that
-    // declares nothing, and a roles file not read, as the host gives them
-    // (132, 191, 193, C.7).
+    // declares nothing, and a roles file not read, as the host gives them.
     let standing = StandingAgent {
         source: "acme".into(),
         agent: "east-design".into(),
@@ -3972,11 +3954,11 @@ fn what_a_source_declares_for_an_address() {
 
 #[test]
 fn a_standing_address_round_trips() {
-    // The seam-contracts spec's "A standing address round-trips", for
-    // the seams' types: a standing entry with and without its session,
-    // its words and its standing behind its stream, a part's agents read,
-    // two of one name among them, and not read, and a session from the
-    // entry's own `session` (56, 132, 193, C.5, C.7; core.14).
+    // A standing address reads back as written, for the seams' types: a
+    // standing entry with and without its session, its words and its
+    // standing behind its stream, a part's agents read, two of one name
+    // among them, and not read, and a session from the entry's own
+    // `session`.
     let entry = StandingAgent {
         source: "acme".into(),
         agent: "madswan-planner".into(),
@@ -4127,7 +4109,8 @@ fn streams_and_pools_as_the_configuration_names_them() {
     }
 }
 
-/// The seam-contracts spec's scenario "A pool and a reading" (184, 185).
+/// A pool with its strategy and threshold, and an account's reading with
+/// its usage windows, read back as written in the host's form.
 #[test]
 fn a_pool_and_a_reading() {
     let pool = Pool {
@@ -4197,8 +4180,8 @@ fn a_pool_and_a_reading() {
     assert!(unstated.get("threshold").is_none());
 }
 
-/// The seam-contracts spec's scenario "A move past a threshold" (147,
-/// 185).
+/// A move off an account past its threshold names the window that held it
+/// and when that window resets; a move written before reads with neither.
 #[test]
 fn a_move_past_a_threshold() {
     let moved = AccountMove {
@@ -4277,12 +4260,11 @@ fn an_ends_key_and_its_pending_recipients() {
 
 #[test]
 fn whom_each_end_is_pending_for() {
-    // The seam-contracts spec's "Whom each end is pending for": code's end
-    // and the landing stand pending for every recipient, the drop for the
-    // recipients that are no role's address alone, and the drop is the one
-    // end no notice carries; once `boomdrive` confirms the drop, numbered
-    // after the others, its position passes every end of the place (43,
-    // 132; record 0060).
+    // Whom each end is pending for: code's end and the landing stand
+    // pending for every recipient, the drop for the recipients that are
+    // no role's address alone, and the drop is the one end no notice
+    // carries. Once `boomdrive` confirms the drop, numbered after the
+    // others, its position passes every end of the place.
     let end = |of| EndHeld {
         of,
         read_at: 100,
@@ -4338,13 +4320,12 @@ fn whom_each_end_is_pending_for() {
         by: DeliveredBy::Inbox,
     });
     assert!(dropped.pending(&place, &none).is_empty());
-    // The seam-contracts delta's "The drop confirmed": its deliveries
-    // recorded in the host's feed, code's, the landing's and the drop's in
-    // that order, and `boomdrive` confirming the drop's, numbered after
-    // the others, each end stands pending for each reader whose position
-    // does not reach it, as weir's `pending` reads the positions (weir
-    // 102;
-    // a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    // The drop confirmed: its deliveries recorded in the host's feed,
+    // code's, the landing's and the drop's in that order, and `boomdrive`
+    // confirming the drop's, numbered after the others. Each end stands
+    // pending for each reader whose position does not reach it, as weir's
+    // `pending` reads the positions
+    // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     let mut place = place.clone();
     place.token = Some("0a1b2c3d".into());
     let keys: Vec<String> = state
@@ -4422,7 +4403,7 @@ fn whom_each_end_is_pending_for() {
         vec!["east/planner".to_string()]
     );
     // A drop of a place whose recipients are all roles' addresses stands
-    // pending for no one (43, 62).
+    // pending for no one.
     let mut roles_alone = state.place.clone();
     roles_alone.recipients = vec!["east/planner".to_string()];
     assert!(state.ends[2].pending(&roles_alone, &none).is_empty());
@@ -4430,8 +4411,8 @@ fn whom_each_end_is_pending_for() {
 
 #[test]
 fn a_stop_shorts_end_goes_to_the_role_it_named_alone() {
-    // 41, 43, 132: a stop-short that named a role stands pending for its
-    // address alone, never for the place's recipients.
+    // A stop-short that named a role stands pending for its address
+    // alone, never for the place's recipients.
     let mut end = ends().remove(0);
     if let EndOf::Stage { end, .. } = &mut end.of {
         end.addressee = Some("west/ops".into());
@@ -4447,10 +4428,9 @@ fn a_stop_shorts_end_goes_to_the_role_it_named_alone() {
 
 #[test]
 fn a_stalls_answerer_beside_the_places_recipients() {
-    // 41, 130, 132, 193: a stall's recipients are the place's, then the
-    // role its stop-short named, of whichever stream, then the answerer,
-    // each named once; and a stall an earlier flume wrote names neither,
-    // nor that it read them.
+    // A stall's recipients are the place's, then the role its stop-short
+    // named, of whichever stream, then the answerer, each named once; and
+    // a stall an earlier flume wrote names neither, nor that it read them.
     let stall = ends().pop().expect("the stall");
     let recipients = vec!["operator".to_string()];
     assert_eq!(
@@ -4557,7 +4537,7 @@ fn the_hosts_own_documents_and_their_keys() {
 }
 
 /// An affinity holding an account for `agent` and one for `other`, and
-/// an intent's move for `agent` (147).
+/// an intent's move for `agent`.
 fn two_programs() -> Affinity {
     Affinity {
         stream: "work".into(),
@@ -4642,11 +4622,10 @@ fn an_affinity_written_before() {
 
 #[test]
 fn the_hosts_watch() {
-    // The seam-contracts spec's round trips: the host's watch, its key
-    // and its document read back as written, the command running its
-    // settle and when that settle ended among it, and a host's state
-    // written before, which holds no watch, reading unchanged (73, 153,
-    // 208).
+    // The host's watch, its key and its document read back as written,
+    // the command running its settle and when that settle ended among it,
+    // and a host's state written before, which holds no watch, reads
+    // unchanged.
     round_trips(HostKey::Watch);
     assert_eq!(
         serde_json::to_value(HostKey::Watch).unwrap(),
@@ -4673,7 +4652,7 @@ fn the_hosts_watch() {
     let died = |_: &str| false;
     // A watch whose settle runs, its command living, is kept at any time
     // after it began, and lapses at no time; once that command dies with
-    // no end, it lapses twice its bound after it began (208).
+    // no end, it lapses twice its bound after it began.
     assert!(running.kept(47_400 + 240, lives));
     assert!(running.kept(47_400 + 86_400, lives));
     assert_eq!(running.lapses(lives), None);
@@ -4681,7 +4660,7 @@ fn the_hosts_watch() {
     assert!(!running.kept(47_400 + 240, died));
     assert_eq!(running.lapses(died), Some(47_640));
     // A watch whose settle ended is kept until twice its bound after the
-    // end, whether or not its command lives (208).
+    // end, whether or not its command lives.
     for alive in [lives, died] {
         assert!(ended.kept(47_460 + 239, alive));
         assert!(!ended.kept(47_460 + 240, alive));
@@ -4692,7 +4671,7 @@ fn the_hosts_watch() {
     assert_eq!(written["ended"], 47_460);
     // A watch written before names no command and no end: it reads as it
     // did, kept until twice its bound after it began, and is written back
-    // with neither (208).
+    // with neither.
     let before: Watched = serde_json::from_value(serde_json::json!({
         "began": 47_400,
         "bound": 120,
@@ -4796,7 +4775,7 @@ fn a_kind_with_its_stages() {
 
 /// A kind whose conversation hibernates, settings giving its hibernate
 /// time `20m` taken whole as `keep_open` is, and a stage's JSON written
-/// before read as hibernating nothing (212, C.2, C.7; core.4).
+/// before read as hibernating nothing.
 #[test]
 fn a_stage_that_hibernates_and_its_hibernate_time() {
     let talk = Stage {
@@ -4859,7 +4838,7 @@ fn a_held_state_with_where_its_kind_came_from() {
     // A held state whose kind came from the host's source acme, with its
     // file, its kind's directory, its hash and the host's lock, reads back
     // as written; one written before a launch kept where its kind came
-    // from reads with none, and writes none back (19, 21; core.14).
+    // from reads with none, and writes none back.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -4888,7 +4867,7 @@ fn a_held_state_with_where_its_kind_came_from() {
 #[test]
 fn a_kinds_identity_name_package_source_and_lock() {
     // Each type the kinds seam passes for a name, a package, a source's
-    // listing and a lock (154 to 157, 160, 192).
+    // listing and a lock.
     round_trips(kind_identity());
     assert_eq!(kind_identity().to_string(), "acme/review@2");
     round_trips(KindNamed {
@@ -4949,7 +4928,7 @@ fn a_kinds_identity_name_package_source_and_lock() {
 #[test]
 fn where_a_kind_came_from() {
     // A host's source's, the repository's at the base's revision and a
-    // launch's, each with only the fields that apply (19, 21, 56).
+    // launch's, each with only the fields that apply.
     round_trips(kind_from());
     let repository = KindFrom {
         identity: KindIdentity {
@@ -4997,7 +4976,7 @@ fn where_a_kind_came_from() {
 
 #[test]
 fn a_source_the_host_declares() {
-    // A source's file read, its kinds_dir, or its fault (159, 191, C.7).
+    // A source's file read, its kinds_dir, or its fault.
     round_trips(HostSource {
         file: "/config/flume/sources/acme.toml".into(),
         read: HostSourceRead::Read {
@@ -5053,7 +5032,7 @@ impl Kinds for BareKinds {
 #[test]
 fn the_bare_kinds_reads_no_statechart() {
     // A kinds profile that keeps the seam's default reads no statechart
-    // kind, and refuses it naming the kind (84, core.2).
+    // kind, and refuses it naming the kind.
     let Some(statechart) = statechart_kind().statechart else {
         panic!("the statechart kind has no statechart");
     };
@@ -5066,8 +5045,8 @@ fn the_bare_kinds_reads_no_statechart() {
 #[test]
 fn a_kinds_profile_that_reads_no_name_source_package_or_lock() {
     // A profile that keeps the seam's defaults answers that it reads none
-    // of them and writes no lock, naming what it was asked where it was
-    // given a name (154, 160, 192).
+    // of them and writes no lock, naming what it was asked when it was
+    // given a name.
     let words = BareKinds
         .read_named("acme/review@2")
         .expect_err("a bare profile read a name");
@@ -5207,7 +5186,7 @@ fn an_identity_a_secret_and_a_stop_short() {
         ..StageEnd::default()
     });
     // A stop-short naming a role keeps its address whole; one written
-    // before names none, and writes none (41, 132).
+    // before names none, and writes none.
     round_trips(StageEnd {
         words: Some("which queue is deployed?".into()),
         needs: Some(StopKind::NeedsAnswer),
@@ -5231,10 +5210,9 @@ fn an_identity_a_secret_and_a_stop_short() {
     assert_eq!(before.screen, None);
 }
 
-/// seam-contracts' "A resume's identity round-trips" and "An identity
-/// written before": the second resume of talk's first start, as JSON
-/// and as flume spells it, and an identity's JSON with no resume read
-/// as a start's (33, 74, 213).
+/// A resume's identity reads back: the second resume of talk's first
+/// start, as JSON and as flume spells it. An identity's JSON written
+/// before resumes, with no resume, reads as a start's.
 #[test]
 fn an_identity_names_its_resume() {
     let resumed = Identity {
@@ -5448,8 +5426,7 @@ fn a_held_submission_and_its_outcome() {
     // A submission whose landing the forge refused, its outcome, the
     // place's wait on it and a held state waiting on it read back
     // unchanged; the held submission is not one a round moves, and a
-    // held state written before `landing_refused` reads it false (99,
-    // 112, 133; core.58).
+    // held state written before `landing_refused` reads it false.
     let state = SubmissionState::Held {
         words: "push declined: the push holds what looks like a secret".into(),
     };
@@ -5681,7 +5658,7 @@ fn where_the_base_lives() {
 #[test]
 fn a_place_held_before_it_said_where_its_base_was_read() {
     // A place launched before flume said where it read the base reads
-    // with none, and writes none back (56, C.1).
+    // with none, and writes none back.
     let mut json = serde_json::to_value(held()).expect("held state as JSON");
     json["place"]
         .as_object_mut()
@@ -6031,11 +6008,11 @@ fn the_terminal_seams_answers() {
 
 #[test]
 fn a_view_a_window_and_a_stream() {
-    // The seam-contracts spec's view, window and stream's terminal: a
-    // command needing a variable, attach's and show's answers, each view,
-    // a stream's display from each source, a stream with its four keys
-    // and a start with its terminal read back unchanged, and a stream and
-    // a start written before reading with none (143, 187, 188, 190).
+    // The view, the window and a stream's terminal: a command needing a
+    // variable, attach's and show's answers, each view, a stream's display
+    // from each source, a stream with its four keys and a start with its
+    // terminal read back unchanged, and a stream and a start written
+    // before read with none.
     let command = ViewCommand {
         program: "/bin/terminal".into(),
         arguments: vec!["session".into(), "attach".into(), "work".into()],
@@ -6130,7 +6107,7 @@ fn a_view_a_window_and_a_stream() {
     }
 
     // A start holds the terminal its agent opened in; one written before
-    // reads with none, the host's, and writes none back (56, 190).
+    // reads with none, the host's, and writes none back.
     let state = held();
     let json = serde_json::to_value(&state).expect("held state as JSON");
     assert_eq!(
@@ -6156,8 +6133,8 @@ fn a_view_a_window_and_a_stream() {
 
 #[test]
 fn each_answer_of_runs() {
-    // The seam-contracts spec's runs: each of its four answers, with its
-    // name or its reason, written and read back unchanged (61, 201).
+    // The terminal's runs: each of its four answers, with its name or its
+    // reason, written and read back unchanged.
     for (runs, spelled) in [
         (SessionRuns::Runs { name: "w".into() }, "runs"),
         (SessionRuns::NotRunning { name: "w".into() }, "not_running"),
@@ -6208,7 +6185,7 @@ fn the_historys_answers() {
 #[test]
 fn a_forecast_clear_in_conflict_or_unread() {
     // A forecast is the merge queue's, a branch's head against its base
-    // behind every entry submitted (210).
+    // behind every entry submitted.
     round_trips(Forecast::Clear {
         head: Revision::new("aaa111"),
         onto: Revision::new("c0ffee"),
@@ -6235,7 +6212,7 @@ fn a_forecast_clear_in_conflict_or_unread() {
 #[test]
 fn a_kind_that_names_its_fix() {
     // A kind that lands with no stages names the kind its fixes run as
-    // and its bound (23, 203).
+    // and its bound.
     round_trips(Kind {
         stages: vec![],
         lands: true,
@@ -6254,7 +6231,7 @@ fn a_kind_that_names_its_fix() {
 
 /// A base place whose kind names `repo/mend@1` its fix kind, its newest
 /// forecast in conflict, and its four fixes: one landed, one dropped, one
-/// refused and one live (203).
+/// refused and one live.
 fn base_with_fixes() -> HeldState {
     let mut held = held();
     let mend = KindIdentity {
@@ -6352,7 +6329,7 @@ fn a_base_place_with_its_fix_kind_forecast_and_fixes() {
 #[test]
 fn a_fix_of_its_base_place_with_its_recipients() {
     // A fix holds its base place, its number and its cause, and its
-    // recipients are its base place's (43, 203).
+    // recipients are its base place's.
     let mut held = held();
     held.place.fix_of = Some(FixOf {
         place: PlaceId::new("/data/flume/places/train--spring"),
@@ -6385,7 +6362,7 @@ fn a_fix_of_its_base_place_with_its_recipients() {
 #[test]
 fn a_held_state_written_before_base_places_fixes() {
     // A held state written before this change reads with no fix kind, no
-    // forecast, no fixes and no base place, and writes none back (21, 61).
+    // forecast, no fixes and no base place, and writes none back.
     let before = serde_json::to_value(held()).expect("held state as JSON");
     for field in ["forecast", "fixes"] {
         assert!(before.get(field).is_none(), "{field} written: {before}");
@@ -6412,10 +6389,9 @@ fn a_held_state_written_before_base_places_fixes() {
 
 #[test]
 fn a_take_its_fixes_and_its_end_round_trip() {
-    // The seam-contracts spec's "Round trips": a held state with an open
-    // take, one with a landed take, a fix of each take cause and an end of
-    // a take each read back as written, and a held state written before
-    // this change reads as holding no take (61, 203, 212).
+    // A held state with an open take, one with a landed take, a fix of
+    // each take cause and an end of a take each read back as written, and
+    // a held state written before this change reads as holding no take.
     let mut open = base_with_fixes();
     open.take = TakeHeld {
         takes: 1,
@@ -6546,8 +6522,8 @@ fn a_take_its_fixes_and_its_end_round_trip() {
 /// One record of each of weir's four formats, as weir's calls give them:
 /// a delivery to `operator` and `planner`, the first of the host's feed,
 /// and `operator`'s hand-over confirmed on receipt, its position moved to
-/// the delivery's number and its name made known (weir 100, 103, 106;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// the delivery's number and its name made known
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn delivery_records() -> Vec<DeliveryRecord> {
     let key = "fix--a-thing/0a1b2c3d/stage/code/1/delivered";
     let weir_delivery::Recorded::Add(mut records) = weir_delivery::record(
@@ -6578,12 +6554,11 @@ fn delivery_records() -> Vec<DeliveryRecord> {
 
 #[test]
 fn a_deliveries_document_round_trips() {
-    // The deliveries spec's "A delivery, a hand-over and a confirmation
-    // round-trip": its key, and a document holding a delivery, a
-    // hand-over, a confirm and a known name, read back as written, in
-    // order, each naming its format, the delivery with its number, each
-    // spelled as weir's `json::write` spells it (43, C.7; weir C.8;
-    // core.4).
+    // A delivery, a hand-over and a confirmation read back: its key, and a
+    // document holding a delivery, a hand-over, a confirm and a known
+    // name, read back as written, in order, each naming its format, the
+    // delivery with its number, each spelled as weir's `json::write`
+    // spells it (weir-delivery-alone-spells-a-deliverys-records).
     round_trips(HostKey::Deliveries);
     assert_eq!(
         serde_json::to_value(HostKey::Deliveries).unwrap(),
@@ -6633,10 +6608,9 @@ fn a_deliveries_document_round_trips() {
 
 #[test]
 fn a_deliveries_document_with_a_claim_round_trips() {
-    // The deliveries spec's "A claim round-trips": a document holding two
-    // records and a claim still sending reads back equal, the claim
-    // spelled as no weir record; a document written before, with no
-    // claims, reads with none (75, C.7; core.4).
+    // A document holding two records and a claim still sending reads back
+    // equal, the claim spelled as no weir record; a document written
+    // before, with no claims, reads with none.
     let records: Vec<DeliveryRecord> = delivery_records().into_iter().take(2).collect();
     let claim = DeliveryClaim {
         key: "message/east/planner/0a1b2c3d".into(),
@@ -6685,9 +6659,8 @@ fn a_deliveries_document_with_a_claim_round_trips() {
 
 #[test]
 fn a_delivery_record_weir_refuses_is_refused() {
-    // The seam-contracts spec's "A record weir refuses": a delivery naming
-    // no reader is refused naming weir's field, `readers`, in weir's words
-    // (weir 100).
+    // A delivery naming no reader is refused naming weir's field,
+    // `readers`, in weir's words.
     let read = serde_json::from_value::<HostVersioned>(serde_json::json!({
         "version": 1,
         "document": {
@@ -6711,9 +6684,8 @@ fn a_delivery_record_weir_refuses_is_refused() {
 
 #[test]
 fn a_token_and_a_notice_claim_round_trip() {
-    // The seam-contracts spec's round trips: a place's record with a token,
-    // an end with a notice claimed, and a hand-over by a session's start,
-    // each read back as written (43, 75, C.7; C.4).
+    // A place's record with a token, an end with a notice claimed, and a
+    // hand-over by a session's start, each read back as written.
     let mut state = held();
     state.place.token = Some("0a1b2c3d".into());
     let mut end = ends().remove(0);
@@ -6737,7 +6709,7 @@ fn a_token_and_a_notice_claim_round_trip() {
     let json = serde_json::to_value(&state).unwrap();
     assert_eq!(json["place"]["token"], "0a1b2c3d");
     // A claim answered sent is written as one written before reads, and
-    // one still sending says so (43, 75).
+    // one still sending says so.
     assert_eq!(
         json["ends"][0]["noticing"],
         serde_json::json!([
@@ -6754,10 +6726,9 @@ fn a_token_and_a_notice_claim_round_trip() {
 
 #[test]
 fn held_state_written_before_reads_its_old_deliveries() {
-    // The seam-contracts spec's "State written before": a held state
-    // written before this change, an end holding deliveries by notice and
-    // by the inbox, reads with no token and no claim, and its deliveries
-    // read and write back as they were (61, 75).
+    // A held state written before this change, an end holding deliveries
+    // by notice and by the inbox, reads with no token and no claim, and
+    // its deliveries read and write back as they were.
     let mut state = held();
     state.ends = ends();
     let before = serde_json::to_value(&state).expect("held state as JSON");
@@ -6784,7 +6755,7 @@ fn held_state_written_before_reads_its_old_deliveries() {
 }
 
 /// The agent seam's windows, each variant written and read back
-/// unchanged, a report with no session leaving `session` out (211).
+/// unchanged, a report with no session leaving `session` out.
 #[test]
 fn the_windows_an_agent_reported() {
     let reported = Windows::Reported {
@@ -6816,11 +6787,10 @@ fn the_windows_an_agent_reported() {
     round_trips(Windows::Unknown);
 }
 
-/// The seam-contracts spec's scenario "An account's document" (153,
-/// C.7): one holding a spent time and a reading reads back unchanged, the
-/// spent keys at its top and the reading under `reading`; one an earlier
-/// release wrote reads spent with no reading; and one holding a reading
-/// alone reads with no spent time.
+/// An account's document: one holding a spent time and a reading reads
+/// back unchanged, the spent keys at its top and the reading under
+/// `reading`; one an earlier release wrote reads spent with no reading;
+/// and one holding a reading alone reads with no spent time.
 #[test]
 fn an_accounts_document() {
     let reading = AccountReading {
@@ -6890,9 +6860,8 @@ fn an_accounts_document() {
     round_trips(empty);
 }
 
-/// The seam-contracts scenario "Input read and written back": a person's
-/// input as a relay's caller writes it, read as `Typed` and written back
-/// as it was; and a relay's read beside it (222).
+/// A person's input as a relay's caller writes it, read as `Typed` and
+/// written back as it was; and a relay's read beside it.
 #[test]
 fn a_persons_typed_input() {
     for written in [r#"{"text":"yes"}"#, r#"{"keys":["ctrl+c","enter"]}"#] {
@@ -6927,7 +6896,7 @@ fn a_persons_typed_input() {
 fn a_held_state_with_its_trace_and_waits() {
     // A place's trace, its start's span, its start read asking a person
     // since a time and two open waits are written and read back the same,
-    // each wait's whom and move in its own words (217).
+    // each wait's whom and move in its own words.
     let mut held = held();
     held.trace = Some(TraceHeld {
         trace: "0af7651916cd43dd8448eb211c80319c".into(),
@@ -6992,8 +6961,7 @@ fn a_held_state_with_its_trace_and_waits() {
 #[test]
 fn a_held_state_written_before_its_trace() {
     // A held state written before this change reads with no trace, no
-    // start's span, no asking and no wait, and writes none back (217;
-    // core.16).
+    // start's span, no asking and no wait, and writes none back.
     let before = serde_json::to_value(held()).expect("held state as JSON");
     for field in ["trace", "waits"] {
         assert!(before.get(field).is_none(), "{field} written: {before}");

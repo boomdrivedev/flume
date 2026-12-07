@@ -1,33 +1,35 @@
-//! A base place's fixes (23, 112, 203, S120; core.53): where a base
-//! place's kind names the kind its fixes run as, a forecast in conflict
-//! with its base itself, or a failed or conflicting submission of it,
-//! launches a place of that kind on its branch inside the settle that
-//! reads it, with no caller's word (1, I6). The fix is written onto the
-//! base place by compare-and-set before it is launched, by its number,
-//! name, place, cause and when, so a settle that finds one written with
-//! no place standing for it launches it, and a launch refused because the
-//! fix's place now stands takes that place as the fix (17, 74, 75). Each
-//! forecast, by its head and base's revision, and each submission is acted
-//! on once; while a fix is live none is forecast or launched; every fix,
-//! a refused launch among them, counts toward its kind's bound, flume's
-//! default for a stage's where it gives none, past which the base place
-//! waits on its caller with what was found (130). A fix is its base
-//! place's: on its branch, of the identity its launch resolved, named
+//! A base place's fixes. When a base place's kind names the kind its
+//! fixes run as, a forecast of its branch in conflict with its base, or a
+//! failed or conflicting submission of it, launches a place of that kind
+//! on its branch. The launch runs inside the settle that reads it, with no
+//! caller's word
+//! (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+//! The fix is written onto the base place by compare-and-set before it
+//! is launched: its number, name, place, cause and when. So a settle that
+//! finds one written with no place standing for it launches it. A launch
+//! refused because the fix's place now stands takes that place as the
+//! fix (every-act-of-flume-is-safe-to-repeat). Each forecast, by its head
+//! and base's revision, and each submission is acted on once. While a fix
+//! is live, nothing is forecast or launched. Every fix, a refused launch
+//! among them, counts toward its kind's bound, which is flume's default
+//! for a stage's when the kind gives none. Past the bound, the base place
+//! waits on its caller with what was found. A fix is its base place's: it
+//! runs on its branch, of the identity its launch resolved, named
 //! `<base place's name>-<n>`, in its stream, at its priority, serving the
-//! intent its launch named, delivering to its recipients, its brief one
-//! line saying what it is for over the merge queue's words whole (43, 70,
-//! 143, 147, 202; core.36). How it ended is written onto its base place
-//! by its own settle before it is tidied, so a fix's end is never lost
-//! and every fix written live whose place does not stand is one not yet
-//! launched (63, 75). flume decides nothing of what a fix does: its kind
-//! decides, and the merge queue's words (I6).
+//! intent its launch named, and delivering to its recipients. Its brief
+//! is one line saying what it is for, over the merge queue's words whole.
+//! The fix's own settle writes how it ended onto its base place before it
+//! is tidied. So a fix's end is never lost, and every fix written live
+//! whose place does not stand is one not yet launched. flume decides
+//! nothing of what a fix does: its kind decides, and the merge queue's
+//! words.
 
 use crate::launch::and_list;
 use crate::{Engine, Step};
 use flume_seams::*;
 
 /// What launches a base place's fix: its cause, what was found as the
-/// base place's wait gives it, and the fix's brief (112, 203).
+/// base place's wait gives it, and the fix's brief.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Found {
     pub cause: FixCause,
@@ -40,7 +42,7 @@ pub(crate) struct Found {
 
 impl Found {
     /// A forecast of `place`'s branch in conflict with its base on
-    /// `files` at `onto`, the head `head` (203, 210).
+    /// `files` at `onto`, the head `head`.
     pub(crate) fn forecast(
         place: &PlaceRecord,
         head: &Revision,
@@ -60,7 +62,7 @@ impl Found {
 
     /// The failed or conflicting submission `submission` of `place`, as
     /// its verdict gives it, a conflict at the base's revision `onto`
-    /// where it is known; none for any other verdict (112, 203).
+    /// where it is known; none for any other verdict.
     pub(crate) fn submission(
         place: &PlaceRecord,
         submission: &str,
@@ -90,7 +92,7 @@ impl Found {
     /// or failed, `submission` by the merge queue's id, as its verdict
     /// gives it, at the base's revision `onto` where it is known: the
     /// revision the merge queue tested against for a conflict, else the
-    /// one the take took; none for any other verdict (112, 203, 212).
+    /// one the take took; none for any other verdict.
     pub(crate) fn take(
         place: &PlaceRecord,
         take: u32,
@@ -122,7 +124,7 @@ impl Found {
     /// held state for a fix written and never launched: the forecast it
     /// holds where it is that cause's, else the submission's verdict, or
     /// the take's for a take's cause; the merge queue's words none where
-    /// none of them holds them now (17, 74, 212).
+    /// none of them holds them now.
     fn again(held: &HeldState, cause: &FixCause) -> Found {
         let place = &held.place;
         match cause {
@@ -193,7 +195,7 @@ impl Found {
 }
 
 /// A fix's brief: the line saying what it is for, a blank line, and the
-/// merge queue's words whole, unrewritten (112; core.36).
+/// merge queue's words whole, unrewritten.
 fn brief(line: &str, words: &str) -> String {
     if words.trim().is_empty() {
         return line.to_string();
@@ -210,7 +212,7 @@ fn files_named(files: &[String]) -> String {
 }
 
 /// The first line of a forecast conflict's fix: take the base's revision
-/// in by a merge, before anything else (112, 203).
+/// in by a merge, before anything else.
 pub(crate) fn forecast_line(place: &PlaceRecord, onto: &Revision, files: &[String]) -> String {
     format!(
         "Take {} at {onto} into {}, which the merge queue forecast to conflict with it on {}: merge that revision in and commit it, resolving the files contested, before anything else.",
@@ -221,7 +223,7 @@ pub(crate) fn forecast_line(place: &PlaceRecord, onto: &Revision, files: &[Strin
 }
 
 /// The first line of a conflicting submission's fix, at the base's
-/// revision the merge queue tested against where it is known (112, 203).
+/// revision the merge queue tested against where it is known.
 pub(crate) fn conflicted_line(
     place: &PlaceRecord,
     onto: Option<&Revision>,
@@ -236,7 +238,7 @@ pub(crate) fn conflicted_line(
     )
 }
 
-/// The first line of a failed submission's fix (112, 203).
+/// The first line of a failed submission's fix.
 pub(crate) fn failed_line(place: &PlaceRecord) -> String {
     format!(
         "Make {} pass the checks of {} that failed on its submission.",
@@ -246,7 +248,7 @@ pub(crate) fn failed_line(place: &PlaceRecord) -> String {
 
 /// The first line of the fix of a take in conflict: merge the base's
 /// revision the merge queue tested against into the branch and commit
-/// it, resolving the files contested, before anything else (112, 212).
+/// it, resolving the files contested, before anything else.
 pub(crate) fn take_conflicted_line(
     place: &PlaceRecord,
     onto: Option<&Revision>,
@@ -263,7 +265,7 @@ pub(crate) fn take_conflicted_line(
 
 /// The first line of the fix of a failed take: merge the base in and
 /// make the branch pass the checks that failed when the merge queue took
-/// it in (112, 212).
+/// it in.
 pub(crate) fn take_failed_line(place: &PlaceRecord, onto: Option<&Revision>) -> String {
     let at = onto.map(|onto| format!(" at {onto}")).unwrap_or_default();
     format!(
@@ -274,7 +276,7 @@ pub(crate) fn take_failed_line(place: &PlaceRecord, onto: Option<&Revision>) -> 
 }
 
 /// A fix's cause as a few words name it, in a base place's wait and the
-/// person's form of status (56, 203, 212).
+/// person's form of status.
 pub fn cause_words(cause: &FixCause) -> &'static str {
     match cause {
         FixCause::Forecast { .. } => "a forecast conflict",
@@ -292,8 +294,8 @@ pub fn cause_words(cause: &FixCause) -> &'static str {
 /// waits on its caller with what was found and the bound spent; and
 /// otherwise the fix written live, its number the next from 1, named
 /// `<name>-<n>`, at the place `place_of` gives that name, with its cause
-/// and `now`, the base place's wait cleared. The fix's number to launch
-/// (23, 130, 203; core.17).
+/// and `now`, the base place's wait cleared. Gives the fix's number to
+/// launch.
 pub(crate) fn decide(
     held: &mut HeldState,
     found: &Found,
@@ -335,7 +337,7 @@ impl Engine {
     /// Where a fix of the base place `held` named `name` is made, as its
     /// place profile gives the location of `<kind>--<name>`, the kind its
     /// fixes run as; the place's short name where none can be found, whose
-    /// launch is then refused naming why (3, 9, C.1).
+    /// launch is then refused naming why.
     pub(crate) fn fix_place_of(&self, held: &HeldState) -> impl Fn(&str) -> PlaceId {
         let repository = held.place.repository.clone();
         let kind = held
@@ -355,7 +357,7 @@ impl Engine {
     }
 
     /// The place standing as the base place `base`'s fix `number`, by the
-    /// base place and number it holds, a tidied document aside (3, 203).
+    /// base place and number it holds, a tidied document aside.
     pub(crate) fn fix_standing(&self, base: &PlaceId, number: u32) -> Option<PlaceId> {
         self.store
             .read_every()
@@ -381,8 +383,7 @@ impl Engine {
     /// holds of its cause where none is given. A launch refused because
     /// the fix's place now stands takes that place as the fix; any other
     /// refusal is held on the fix with its words, counting toward the
-    /// bound, and the base place waits on its caller with them (3, 4, 43,
-    /// 70, 143, 147, 203; core.28).
+    /// bound, and the base place waits on its caller with them.
     pub(crate) fn launch_fix(&self, base: &PlaceId, number: u32, found: Option<&Found>) {
         let Some(read) = self.store.read(base) else {
             return;
@@ -453,8 +454,7 @@ impl Engine {
     /// A fix written live onto the base place `id` whose place does not
     /// stand, launched now, so a command that died between the two loses
     /// nothing; true where a fix of the base place's is written live,
-    /// standing or not, so nothing is forecast or launched beside it (17,
-    /// 74, 203).
+    /// standing or not, so nothing is forecast or launched beside it.
     pub(crate) fn live_fix(&self, id: &PlaceId, held: &HeldState) -> bool {
         let Some(fix) = held.fixes.iter().find(|fix| fix.ended == FixEnded::Live) else {
             return false;
@@ -470,7 +470,7 @@ impl Engine {
     /// dropped, the base place then waiting on its caller with words
     /// naming the fix; a base place whose document is gone takes nothing.
     /// True once written or nothing is to be written, so the fix is tidied
-    /// only after (63, 75, 130, 203).
+    /// only after.
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
         let Some(of) = &held.place.fix_of else {
             return true;
@@ -581,10 +581,10 @@ mod tests {
 
     #[test]
     fn a_conflicting_takes_fix_takes_the_base_in() {
-        // base-places "The brief of a conflicting take's fix": its first
-        // line asks the fix to merge main at c0ffee into train/spring and
-        // commit it, resolving README.md, before anything else, over the
-        // merge queue's words whole (112, 212).
+        // The brief of a conflicting take's fix: its first line asks the
+        // fix to merge main at c0ffee into train/spring and commit it,
+        // resolving README.md, before anything else, over the merge
+        // queue's words whole.
         let verdict = Verdict::Conflict {
             files: vec!["README.md".into()],
             words: "[queue] #4 conflicts on train/spring in README.md.\n\nThe files contested: README.md.\nThe base's revision the merge queue took: c0ffee.".into(),
@@ -616,10 +616,10 @@ mod tests {
 
     #[test]
     fn a_failed_takes_fix_makes_the_checks_pass() {
-        // base-places "The brief of a failed take's fix": its first line
-        // asks the fix to merge main into train/spring and make it pass
-        // the checks that failed when the merge queue took main in, over
-        // the merge queue's words naming the check (112, 212).
+        // The brief of a failed take's fix: its first line asks the fix
+        // to merge main into train/spring and make it pass the checks that
+        // failed when the merge queue took main in, over the merge queue's
+        // words naming the check.
         let verdict = Verdict::Failed {
             words: "[queue] #5 failed on train/spring: test.".into(),
         };

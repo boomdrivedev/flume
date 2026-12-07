@@ -3,7 +3,7 @@ let
   # treefmt's rustfmt: rustup's proxy, which runs the toolchain
   # rust-toolchain.toml names, the version .prototools pins, and installs
   # its rustfmt where a host's toolchain lacks it, so the hook and the
-  # crates' format tasks run one rustfmt (core.21, core.22).
+  # crates' format tasks run one rustfmt (tools-at-their-pinned-versions).
   rustfmt = pkgs.writeShellApplication {
     name = "rustfmt";
     runtimeInputs = [ pkgs.rustup ];
@@ -12,14 +12,16 @@ let
 in
 {
   # A tracked file no formatter claims and no exclude names fails the check
-  # (core.21): a new file type is decided in the change that adds it.
+  # (each-tracked-file-has-a-formatter): a new file type is decided in the
+  # change that adds it.
   settings.on-unmatched = "fatal";
 
-  # What no formatter owns, each with its reason (core.21).
+  # What no formatter owns, each with its reason
+  # (each-tracked-file-has-a-formatter).
   settings.excludes = [
     # Markdown: the pages, the READMEs, the records and the specs are kept
     # by their writers, and no task reads one for its words or its form
-    # (core.21; record 0074).
+    # (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
     "*.md"
     "*.mdx"
     # Written by cargo, devenv and bun in their own layouts.

@@ -1,12 +1,13 @@
 //! What a place waits on its caller for, recorded in flume and never in
-//! a caller's memory (8, 47, 49, 56, 130; core.24): a hold put at the
-//! launch or after it, with its words and since when, ended only by a
-//! retry naming it; the move a waiting place waits on and since when,
-//! read by the settle from the held state alone; and a place waiting
-//! under no hold's words past its bound read stalled, which each
-//! recipient is delivered once. A hold's event is the caller's to see,
-//! and a stage waiting for room waits on the host, never on its caller
-//! (70, 72).
+//! a caller's memory: a hold put at the launch or after it, with its
+//! words and since when, ended only by a retry naming it
+//! (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it);
+//! the move a waiting place waits on and since when, read by the settle
+//! from the held state alone; and a place waiting under no hold's words
+//! past its bound read stalled, which each recipient is delivered once
+//! (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+//! A hold's event is the caller's to see, and a stage waiting for room
+//! waits on the host, never on its caller.
 
 use super::role_waking::answerer_behind;
 use super::settling::{construct_begun, deliver_fix, fix_begun, write_change};
@@ -799,7 +800,7 @@ fn a_long_queue(_: &()) -> Outcome {
     world.host.set_bound(Some(1));
     fix_begun(&world, "one")?;
     // One's agent works the hour through, holding the host's room, so its
-    // stage is never ended short for a quiet agent (44, 70).
+    // stage is never ended short for a quiet agent.
     world.terminal.set_state(
         &World::identity("fix", "one", "code", 1),
         AgentState::Working,
@@ -841,7 +842,7 @@ fn a_long_queue(_: &()) -> Outcome {
 /// A change `plan` launched in `east` for `recipients`, its construct
 /// ended short needing an answer, naming the role `to` where given;
 /// gives the place and when it asked. The streams `east` and `west` and
-/// acme's runs are as [`east_and_west`] declares them (41, 132, 193).
+/// acme's runs are as [`east_and_west`] declares them.
 pub fn asks_in_east(
     world: &World,
     recipients: &[&str],
@@ -872,7 +873,7 @@ pub fn asks_in_east(
 
 /// The place's stall bound passed, the place settled, then every place of
 /// the host settled twice, so a run the stall woke is up and its notice
-/// lands (130, 132).
+/// lands.
 pub fn stall_and_settle(world: &World, id: &PlaceId) {
     world.host.advance(STALL_AFTER);
     world.settle(id);
@@ -1001,11 +1002,11 @@ fn the_role_a_question_named(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The caller-waits spec's "Another stream's role named", and the
-/// end-delivery spec's "A stall of a question for another stream": the
-/// stall reaches the place's recipient, the role its stop-short named in
-/// another stream and the answerer behind the place's own stream, once
-/// each, and not the answerer behind the named role's stream (130, 193).
+/// Another stream's role named in a stop-short: the stall reaches the
+/// place's recipient, the role its stop-short named in another stream and
+/// the answerer behind the place's own stream, once each, and not the
+/// answerer behind the named role's stream
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn another_streams_role_named(_: &()) -> Outcome {
     let world = World::new();
     east_and_west(&world);
@@ -1049,7 +1050,7 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
         "the stall's deliveries"
     );
     // The question woke the answerer's run and went in its first prompt;
-    // the stall came after it, at the run's wait (214).
+    // the stall came after it, at the run's wait.
     ensure_eq!(
         world.terminal.notices("east/operator"),
         vec![world.confirming(

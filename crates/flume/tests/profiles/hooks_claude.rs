@@ -1,8 +1,8 @@
-//! The plugin's hooks run by the built binary (C.4; design 14, 17;
-//! record 0016), the end-to-end tests of the hooks' seam: a place launched
-//! by flume's own binary under the printed command, and each hook run as
-//! Claude Code 2.1.322 runs it, `flume hook <event>` with the hook's input
-//! on standard input and the agent's environment. SessionStart's and
+//! The plugin's hooks run by the built binary, the end-to-end tests of
+//! the hooks' seam: a place launched by flume's own binary under the
+//! printed command, and each hook run as Claude Code 2.1.322 runs it,
+//! `flume hook <event>` with the hook's input on standard input and the
+//! agent's environment. SessionStart's and
 //! UserPromptSubmit's acks are taken through the binary, and the Stop
 //! hook asks flume host to settle the place and leaves no process, or
 //! lets the stop through where no flume host answers. Each hook's logic
@@ -252,7 +252,7 @@ impl Host {
         let agent = &status["places"][0]["agent"];
         let printed = agent["printed"].as_str().expect("a printed command");
         // The command's environment is in the file the line names, never
-        // in the line (32, 56).
+        // in the line.
         let env = printed
             .split(' ')
             .map(|word| word.trim_matches('\''))
@@ -492,8 +492,8 @@ fn until_it_holds(host: &Host, place: &str, holds: impl Fn(&Value) -> bool) -> V
 #[test]
 fn the_started_and_received_acks() {
     // SessionStart's ack makes the start started; UserPromptSubmit's acks
-    // the submitted prompt by its digest; both clear the asking mark (35,
-    // 89, 90, 135).
+    // the submitted prompt by its digest; both clear the asking mark
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
     let host = Host::new("acks");
     let agent = host.launch("fix");
     assert_eq!(host.agent_status(&agent.place)["started"], "no");
@@ -548,7 +548,7 @@ fn the_stop_asks_flume_host_and_leaves_no_process() {
     // ends, no process that it started runs (nothing-detached;
     // a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place).
     // flume host settles the place, and the next stage starts with no
-    // settle of the test's (121).
+    // settle of the test's.
     let host = Host::new("stop-host");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));

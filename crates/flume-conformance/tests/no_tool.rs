@@ -1,4 +1,5 @@
-//! No source of `crates/` names a tool outside a profile (core.1).
+//! No source of `crates/` names a tool outside a profile
+//! (code-outside-a-profile-names-no-tool).
 
 use flume_conformance::no_tool::{in_profiles, outside_profiles, sources};
 use std::path::Path;

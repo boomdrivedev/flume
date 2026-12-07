@@ -1,20 +1,21 @@
-//! The host's facts and git's history, read for real (design 11;
-//! history-and-host spec): the system clock, a sleep, a secret of 32
-//! random bytes, a file's write time, a command of flume's named by its
-//! process and that process's start, the bound and the agents' settings
-//! the host's configuration states, the role runs, streams, pools and
-//! labels it names, its values with their layers, the sources of kinds
-//! it declares and its lock of kinds beside them, the recipient the calling command's
-//! environment names, the host user's login environment, the room lock
-//! at `$XDG_STATE_HOME/flume/room.lock`, and the lock `flume kinds lock`
-//! holds while it writes a lock of kinds, at
-//! `$XDG_STATE_HOME/flume/kinds-lock.lock` (41, 70, 75, 155, 191; design
-//! 6, 10). It reads no file a host writes for an account's reading (184).
+//! The host's facts and git's history, read for real: the system clock, a
+//! sleep, a secret of 32 random bytes, a file's write time, a command of
+//! flume's named by its process and that process's start, the bound and
+//! the agents' settings the host's configuration states, the role runs,
+//! streams, pools and labels it names, its values with their layers, the
+//! sources of kinds it declares and its lock of kinds beside them, the
+//! recipient the calling command's environment names, the host user's
+//! login environment, the room lock at `$XDG_STATE_HOME/flume/room.lock`,
+//! and the lock `flume kinds lock` holds while it writes a lock of kinds,
+//! at `$XDG_STATE_HOME/flume/kinds-lock.lock`. It reads no file a host writes
+//! for an account's reading
+//! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 //! Its attachments to the cloud are [`attach`]'s, and flume host's socket
 //! to the cloud of each of them, which carries the host's capacity and the
 //! repositories of each drive the attachment names, is [`socket`]'s. The
 //! repositories that a client gives flume host for each drive are
-//! [`repositories`]'s. No tool is named here (core.1).
+//! [`repositories`]'s. No tool is named here
+//! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
 pub mod config;
@@ -38,7 +39,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The system a profile is built for: macOS, or any other, so a profile
-/// whose program differs between them holds both paths on any host (C.8).
+/// whose program differs between them holds both paths on any host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
     MacOs,
@@ -67,10 +68,12 @@ pub struct RealHost {
 
 /// The variables of the host user's own a login shell starts from, all
 /// else cleared, so nothing of the calling command's session reaches the
-/// login environment (29).
+/// login environment
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
 const LOGIN_NAMES: [&str; 6] = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"];
 
-/// The variable a caller names a launch's default recipient in (7).
+/// The variable a caller names a launch's default recipient in
+/// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
 pub const RECIPIENT: &str = "FLUME_RECIPIENT";
 
 impl RealHost {
@@ -100,7 +103,7 @@ impl RealHost {
         }
     }
 
-    /// The host user's login environment, read once (29).
+    /// The host user's login environment, read once.
     fn login_environment(&self) -> &BTreeMap<String, String> {
         self.login.get_or_init(login_environment)
     }
@@ -123,14 +126,15 @@ impl RealHost {
 }
 
 /// The file of the advisory lock `flume kinds lock` holds, under flume's
-/// state directory (155; design 6).
+/// state directory.
 pub const WRITING_KINDS_LOCK: &str = "kinds-lock.lock";
 
 /// The advisory lock `flume kinds lock` holds while it reads and writes a
-/// lock of kinds, the host's or a working copy's, so two writers on the
-/// host never lose each other's entry; it lies under flume's state
-/// directory, so nothing but the lock is written in a working copy, and
-/// is held while the file lives (74, 155; design 6; core.16, core.17).
+/// lock of kinds, the host's or a working copy's. So two writers on the
+/// host never lose each other's entry. It lies under flume's state
+/// directory, so nothing but the lock of kinds is written in a working
+/// copy (flume-keeps-its-held-state-on-its-host-outside-every-repository).
+/// It is held while the file lives.
 pub fn writing_kinds_lock() -> Result<File, String> {
     let path = config::flume_state()?.join(WRITING_KINDS_LOCK);
     path.parent()
@@ -148,8 +152,9 @@ pub fn writing_kinds_lock() -> Result<File, String> {
 
 /// The host user's login environment: what their login shell sets,
 /// started from their own variables alone; those variables alone where
-/// the shell cannot be run (29). Each read runs the shell again, so a
-/// caller keeps what it read.
+/// the shell cannot be run
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+/// Each read runs the shell again, so a caller keeps what it read.
 pub fn login_environment() -> BTreeMap<String, String> {
     let own: BTreeMap<String, String> = LOGIN_NAMES
         .iter()
@@ -185,7 +190,7 @@ pub fn login_environment() -> BTreeMap<String, String> {
 }
 
 /// The recipient the command's environment names in `$FLUME_RECIPIENT`,
-/// none where it is unset or empty (7).
+/// none where it is unset or empty.
 pub fn recipient() -> Option<String> {
     std::env::var(RECIPIENT)
         .ok()
@@ -283,7 +288,8 @@ impl Host for RealHost {
     }
 
     /// This executable, as the operating system names it, made absolute
-    /// against the working folder where it is not (223).
+    /// against the working folder where it is not. A command stage's run
+    /// script runs it (a-commands-run-script-keeps-its-output-and-tells-its-exit).
     fn launcher(&self) -> String {
         let exe = std::env::current_exe()
             .or_else(|_| std::env::args_os().next().map(PathBuf::from).ok_or(()))
@@ -324,12 +330,13 @@ impl Host for RealHost {
         self.recipient.clone()
     }
 
-    /// The configuration's settings as this command read it: the engine
+    /// The configuration's settings as this command read it. The engine
     /// is built for each command, so each start reads the host's
-    /// configuration as it stands (32, C.7; record 0017).
-    /// Every repository-keyed table read under the one key
+    /// configuration as it stands
+    /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
+    /// Every repository-keyed table is read under the one key that
     /// [`HostConfig::table_for`] gives, the address's or the folder's,
-    /// never the two merged (32, 143, C.7).
+    /// never the two merged.
     fn settings(&self, repository: &RepositoryName, kind: &str, stream: &str) -> HostSettings {
         let config = &self.config;
         let repository = config.table_for(repository);
@@ -357,7 +364,7 @@ impl Host for RealHost {
 
     /// What the sources declare of roles, each source's roles file read
     /// at each call, so a file its tool renamed over the last is read as
-    /// it stands (132, 191, 193, C.7).
+    /// it stands (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     fn roles(&self) -> HostRoles {
         roles::read(&self.config.sources, &self.config.streams)
     }
@@ -375,7 +382,8 @@ impl Host for RealHost {
     }
 
     /// The configuration as this command read it, its managed layer and
-    /// its local one over it, every value with its layer (56, C.7).
+    /// its local one over it, every value with its layer
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     fn configuration(&self) -> HostConfiguration {
         self.config.configuration.clone()
     }
@@ -397,18 +405,19 @@ impl Host for RealHost {
     }
 
     /// The sources as this command read the configuration: each command
-    /// reads them as they stand (159, 191, C.7).
+    /// reads them as they stand
+    /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     fn sources(&self) -> BTreeMap<String, HostSource> {
         self.config.sources.clone()
     }
 
-    /// `sources/` beside `config.toml` (191, C.7).
+    /// `sources/` beside `config.toml`.
     fn sources_dir(&self) -> Option<String> {
         let dir = self.config.dir.as_ref()?;
         Some(dir.join(config::SOURCES).to_string_lossy().into_owned())
     }
 
-    /// `flume.lock` beside `config.toml` (155, C.7).
+    /// `flume.lock` beside `config.toml`.
     fn kinds_lock(&self) -> Option<String> {
         let dir = self.config.dir.as_ref()?;
         Some(dir.join(config::KINDS_LOCK).to_string_lossy().into_owned())
@@ -425,7 +434,7 @@ impl Host for RealHost {
 
     /// A line appended to `$XDG_STATE_HOME/flume/flume.log` with the
     /// host's clock; a log that cannot be written loses the line and
-    /// fails nothing (139).
+    /// fails nothing.
     fn log(&self, line: &str) {
         let path = self.state.join("flume.log");
         let now = self.now();
@@ -462,7 +471,7 @@ impl Host for RealHost {
 mod tests {
     use flume_seams::Host;
 
-    /// The seam-contracts scenario "The launcher by its path" (223).
+    /// The real host names its own executable by its absolute path.
     #[test]
     fn the_real_host_names_its_own_executable() {
         let state = std::env::temp_dir().join("flume-launcher-test");

@@ -1,7 +1,7 @@
-//! Launching (1 to 12, 19 to 23, 154): one place made, made ready at the
-//! revision its launch read, and its first stage started, held or
-//! waiting, its kind named with its version or with none, or by its
-//! identity; or the launch refused whole, naming why.
+//! Launching: one place made, made ready at the revision its launch read,
+//! and its first stage started, held or waiting. Its kind is named with
+//! its version, with none, or by its identity. Or the launch is refused
+//! whole, naming why (a-launch-makes-one-place-whole-or-leaves-nothing).
 
 use super::agent_modes::mode_from;
 use super::agent_settings::{to_code, to_verify};
@@ -412,8 +412,8 @@ fn model_given(world: &World, place: &PlaceId) -> Result<Option<Given>, String> 
 }
 
 fn the_address_kept_and_given(_: &()) -> Outcome {
-    // 56, 143; core.30: the address read from the origin and kept, the URL
-    // dropped.
+    // The repository's address is read from its origin and kept, and the
+    // URL is dropped.
     let world = World::new();
     world
         .git
@@ -455,8 +455,8 @@ fn the_address_kept_and_given(_: &()) -> Outcome {
 }
 
 fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
-    // 32, 180: the address's tables read at the start, for the model and
-    // the label.
+    // The address's tables are read at the start, for the model and the
+    // label (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     let world = World::new();
     world
         .git
@@ -624,7 +624,8 @@ fn change_4_named(_: &()) -> Outcome {
 /// The change place `plan` launched in `world` at change@`version`: its
 /// code stage one agent for the whole change, started once, and each
 /// stage's agent given `full` by the kind through construct, code and
-/// verify (22, 162; records 0064, 0077).
+/// verify (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify,
+/// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 fn one_agent_in_full_from_the_kind(world: &World, version: u32) -> Outcome {
     let id = World::id("change", "plan");
     let held = world.held(&id).ok_or("no place")?;
@@ -744,7 +745,8 @@ fn a_fix_launched(_: &()) -> Outcome {
         },
     );
     // origin's main, elsewhere again, is not read where the merge queue
-    // lands the base (126, C.1).
+    // lands the base
+    // (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     let origins = world.git.commit(REPOSITORY, "origin-main", &["origin.rs"]);
     world.git.set_origin(REPOSITORY, "main", &origins);
     world.terminal.comes_up(AgentState::Unknown);
@@ -1204,7 +1206,7 @@ fn no_base_revision(_: &()) -> Outcome {
 }
 
 /// The repository's main at a first commit, and origin's two commits past
-/// it, which the host's own main lacks (S92).
+/// it, which the host's own main lacks.
 fn origin_ahead(world: &World) -> Result<(Revision, Revision), String> {
     let local = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     world.git.set_branch(REPOSITORY, "origin-main", &local);
@@ -1399,8 +1401,7 @@ fn a_streams_multiplexer_flume_does_not_carry(_: &()) -> Outcome {
 }
 
 /// A run the scratch source `source` declares for a role of its own kind
-/// `turn`, standing behind its address's stream where `answerer` holds
-/// (132, 193).
+/// `turn`, standing behind its address's stream where `answerer` holds.
 fn role_run(source: &str, answerer: bool) -> RoleRun {
     RoleRun {
         source: source.into(),
@@ -1421,7 +1422,7 @@ fn role_run(source: &str, answerer: bool) -> RoleRun {
 
 /// The scratch host declares `stream`, and `source` declares
 /// `<stream>/<role>` with a run, standing behind the stream where
-/// `answerer` holds (143, 193).
+/// `answerer` holds.
 pub fn declares(world: &World, source: &str, address: &str, answerer: bool) {
     world
         .host
@@ -1457,8 +1458,8 @@ fn recipients_of(
     Ok((status.recipients, status.recipients_from))
 }
 
-/// The launching spec's "A launch from no session takes its stream's
-/// answerer" (7, 193, S93).
+/// A launch from no session naming no recipient takes the answerer
+/// behind its stream, and status gives it as from that answerer.
 fn a_launch_from_no_session_takes_its_streams_answerer(_: &()) -> Outcome {
     let world = World::new();
     from_no_session(&world);
@@ -1477,7 +1478,7 @@ fn a_launch_from_no_session_takes_its_streams_answerer(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The launching spec's "Each stream its own answerer" (143, 193).
+/// Each stream has its own answerer, and a launch in each takes its own.
 fn each_stream_its_own_answerer(_: &()) -> Outcome {
     let world = World::new();
     from_no_session(&world);
@@ -1498,7 +1499,7 @@ fn each_stream_its_own_answerer(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The launching spec's "Another stream's role named" (7, 132, 193).
+/// A launch naming another stream's role takes it from the launch.
 fn another_streams_role_named(_: &()) -> Outcome {
     let world = World::new();
     from_no_session(&world);
@@ -1520,8 +1521,8 @@ fn another_streams_role_named(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The launching spec's "A launch from a shell into a stream no role
-/// stands behind" (4, 7, 193; core.8).
+/// A launch from a shell into a stream no role stands behind is refused,
+/// naming the four ways to give a recipient, and makes nothing.
 fn a_launch_from_a_shell_into_a_stream_no_role_stands_behind(_: &()) -> Outcome {
     let world = World::new();
     from_no_session(&world);
@@ -1538,7 +1539,8 @@ fn a_launch_from_a_shell_into_a_stream_no_role_stands_behind(_: &()) -> Outcome 
     nothing_made(&world)
 }
 
-/// The launching spec's "Two roles behind one stream" (4, 193; core.8).
+/// A launch into a stream two roles stand behind is refused, naming both
+/// roles and their sources, and makes nothing.
 fn two_roles_behind_one_stream(_: &()) -> Outcome {
     let world = World::new();
     from_no_session(&world);
@@ -1553,8 +1555,9 @@ fn two_roles_behind_one_stream(_: &()) -> Outcome {
     nothing_made(&world)
 }
 
-/// The launching spec's "An address that wakes nothing, with no
-/// answerer" (4, 132, 193; core.8).
+/// A launch naming an address that wakes nothing, into a stream with no
+/// answerer, is refused naming the address and the stream, and makes
+/// nothing.
 fn an_address_that_wakes_nothing_with_no_answerer(_: &()) -> Outcome {
     let world = World::new();
     declares(&world, "acme", "east/operator", true);
@@ -1570,9 +1573,9 @@ fn an_address_that_wakes_nothing_with_no_answerer(_: &()) -> Outcome {
     nothing_made(&world)
 }
 
-/// The launching spec's "An address that wakes nothing, behind an
-/// answerer": taken, and once an end stands pending for it, status says
-/// the address wakes nothing (4, 56, 132, 193).
+/// A launch naming an address that wakes nothing, into a stream with an
+/// answerer, is taken. Once an end stands pending for the address, status
+/// says that it wakes nothing.
 fn an_address_that_wakes_nothing_behind_an_answerer(_: &()) -> Outcome {
     let world = World::new();
     declares(&world, "acme", "east/operator", true);
@@ -1615,7 +1618,8 @@ fn an_address_that_wakes_nothing_behind_an_answerer(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The launching spec's "A carried address" (4, 132, 193).
+/// A launch naming an address a source declares carried is taken
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn a_carried_address(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_carried(
@@ -1638,9 +1642,10 @@ fn a_carried_address(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The launching spec's "A role's address and a reader beside it": the
-/// recipients `madswan/planner` and `boomdrive`, a name no pane holds,
-/// each from the launch and as they were after a hold and a retry (7, 8).
+/// A role's address and a reader beside it: the recipients
+/// `madswan/planner` and `boomdrive`, a name no pane holds, each from the
+/// launch and as they were after a hold and a retry
+/// (a-launch-fixes-what-its-place-runs).
 fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
@@ -1678,7 +1683,7 @@ fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
 /// acme gives each of `addresses` the standing agent `east-planner` in
 /// the session `east`, the fake terminal holds it there, and the
 /// launching command runs in its pane with no recipient in its
-/// environment (7, 132).
+/// environment.
 fn in_east_planners_pane(world: &World, addresses: &[&str]) {
     world.host.set_stream("east", Some(Stream::default()));
     for address in addresses {
@@ -1700,9 +1705,9 @@ fn in_east_planners_pane(world: &World, addresses: &[&str]) {
     world.host.set_recipient(None);
 }
 
-/// The launching spec's "A launch from a standing agent's pane", status
-/// giving where its recipient came from as place-status' "A recipient
-/// from a standing agent's launch" gives it (7, 56, 132).
+/// A launch from a standing agent's pane takes the agent's address as its
+/// recipient. Status gives where the recipient came from, the standing
+/// agent and its source, in its JSON form too.
 fn a_launch_from_a_standing_agents_pane(_: &()) -> Outcome {
     let world = World::new();
     in_east_planners_pane(&world, &["east/planner"]);
@@ -1732,8 +1737,8 @@ fn a_launch_from_a_standing_agents_pane(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The launching spec's "A launch from the pane of an agent standing for
-/// two addresses" (132; core.8).
+/// A launch from the pane of an agent standing for two addresses is
+/// refused, naming the agent and each address, and makes nothing.
 fn a_launch_from_the_pane_of_two_addresses(_: &()) -> Outcome {
     let world = World::new();
     in_east_planners_pane(&world, &["east/planner", "east/ops"]);

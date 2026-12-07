@@ -1,22 +1,23 @@
-//! What is pending on a place (225; core.62): something is pending while
-//! a change that calls flume nothing may have moved the place. flume alone
-//! reads it, from the place's held state, the host's deliveries as one
-//! read of them gives them and the host's clock, asking no seam: no merge
-//! queue, terminal, agent program, place or change. A watch's settle, and
-//! the settle an acting command or a wait runs first where none keeps
-//! watch, settle only the places it reads pending (119, 208).
+//! What is pending on a place
+//! (a-settle-reads-only-the-places-where-something-is-pending): something
+//! is pending while a change that calls flume nothing may have moved the
+//! place. flume alone reads it, from the place's held state, the host's
+//! deliveries as one read of them gives them and the host's clock, asking
+//! no seam: no merge queue, terminal, agent program, place or change. A
+//! watch's settle, and the settle an acting command or a wait runs first
+//! where none keeps watch, settle only the places it reads pending.
 //!
 //! Each reason mirrors the step of the settle that acts on it, and tests
 //! what that step tests before it acts: `step` for the phases, a live
-//! start and the submission, `forecast_base` for a base place, the stall's
-//! reading for the times, and the recording of an end's delivery and of a
-//! notice's claim for the hand-overs. Handing a recipient its batch, and
-//! waking a role's address an end stands pending for, are the settle's
-//! own steps for the host, taken whether or not a place is pending, so a
-//! place whose end waits only on its recipient is not read. A live place
-//! whose move, read again, waits on no caller, with no stage waiting for
-//! room, is pending too, so a state no reason foresaw is settled as before
-//! rather than left (design 1).
+//! start and the submission, `forecast_base` for a base place, the
+//! stall's reading for the times, and the recording of an end's delivery
+//! and of a notice's claim for the hand-overs. Handing a recipient its
+//! batch, and waking a role's address an end stands pending for, are the
+//! settle's own steps for the host, taken whether or not a place is
+//! pending, so a place whose end waits only on its recipient is not read.
+//! A live place whose move, read again, waits on no caller, with no stage
+//! waiting for room, is pending too, so a state no reason foresaw is
+//! settled as before rather than left.
 
 use crate::base::{base_place, submission_open};
 use crate::held::read_stall;
@@ -24,35 +25,34 @@ use crate::start::Starts;
 use crate::status::waiting_on;
 use flume_seams::{is_address, EndHeld, EndOf, HeldState, Owing, Phase, Seconds, StageState};
 
-/// Why something is pending on a place, one of a closed set (225; design
-/// 1).
+/// Why something is pending on a place, one of a closed set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pending {
     /// It is being made.
     Making,
     /// Its work is over, and it is not yet tidied away.
     Over,
-    /// Its document, kept once tidied for its ends, is to be written again
-    /// or let go: the recipients its ends stand pending for differ from
-    /// those it holds, or none are (62).
+    /// Its document, kept once tidied for its ends, is to be written
+    /// again or let go: the recipients its ends stand pending for differ
+    /// from those it holds, or none are.
     Kept,
     /// A stage of it starts or runs: a start held live, whose agent may
-    /// have ended with no word, never received its prompt, worked past its
-    /// limit or spent its account; or an agent kept open for its answer
-    /// whose letting go is not yet recorded whole (38, 45, 118, 146, 198).
+    /// have ended with no word, never received its prompt, worked past
+    /// its limit or spent its account; or an agent kept open for its
+    /// answer whose letting go is not yet recorded whole.
     Runs,
-    /// Its submission is in flight: made with no outcome held, or due with
-    /// no hold on it and no live start (111, 124).
+    /// Its submission is in flight: made with no outcome held, or due
+    /// with no hold on it and no live start.
     Submission,
-    /// It is a base place, forecast at each settle (202, 203).
+    /// It is a base place, forecast at each settle.
     Base,
     /// A time it waits on has come: the move it waits on its caller for
     /// waited its stall's bound, a hold on that move passed its bound, or
-    /// a stall an earlier flume recorded has its answerer unread (130).
+    /// a stall an earlier flume recorded has its answerer unread.
     Time,
     /// An end of it waits to be handed on by its place's settle: an end
     /// with recipients whose delivery the host's deliveries do not hold
-    /// yet, or a notice answered sent whose hand-over they lack (43, 75).
+    /// yet, or a notice answered sent whose hand-over they lack.
     Handing,
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.
@@ -62,8 +62,7 @@ pub(crate) enum Pending {
 /// Why something is pending on `held` at `now`, as `owing` reads the
 /// host's deliveries; none where it waits only on an answer, its caller's
 /// word or a drop, its current stage hibernating among them, or on room
-/// the host's settle starts host-wide (42, 47, 49, 53, 70, 212, 213, 225;
-/// core.62).
+/// the host's settle starts host-wide.
 pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<Pending> {
     match &held.phase {
         Phase::Making { .. } => return Some(Pending::Making),
@@ -97,7 +96,7 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     // A hibernating stage takes no step and waits on no move of its
     // caller's: its caller's resume, a message, its answer or a delivery
     // at its role's address wakes it, each by an act or the host's own
-    // steps, never by its place's settle (212, 213, 214).
+    // steps, never by its place's settle.
     if held
         .current
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)
@@ -119,12 +118,13 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
 /// recorded though it has recipients, a stall an earlier flume recorded
 /// aside, which is recorded once its answerer is read; or a notice of it
 /// answered sent whose hand-over is not recorded, to a recipient it is
-/// still owed to (43, 75, 130; weir 103). An end recorded and pending for
-/// a recipient nothing handed it to is no reason to read its place: the
-/// settle of the pending places hands every recipient's batch, and wakes
-/// each role's address such an end stands pending for, host-wide, once
-/// the places are settled, so it moves no later than a settle of every
-/// place would and reads no seam of the place (43, 132, 225; core.62).
+/// still owed to. An end recorded and pending for a recipient nothing
+/// handed it to is no reason to read its place: the settle of the pending
+/// places hands every recipient's batch, and wakes each role's address
+/// such an end stands pending for, host-wide, once the places are
+/// settled, so it moves no later than a settle of every place would and
+/// reads no seam of the place
+/// (a-settle-reads-only-the-places-where-something-is-pending).
 fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
     let place = &held.place;
     let earlier = matches!(
@@ -152,8 +152,8 @@ fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
 
 /// Whether a role's address an end of `held` stands pending for waits on
 /// a wake, as the settle's wake step reads it: an address nothing handed
-/// that end to, of a place not being made (43, 132; core.28). The settle
-/// of the pending places wakes these for the places it did not read.
+/// that end to, of a place not being made. The settle of the pending
+/// places wakes these for the places it did not read.
 pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
     !matches!(held.phase, Phase::Making { .. })
         && held.ends.iter().any(|end| {
@@ -166,7 +166,7 @@ pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
 /// Whether the agent of the place's current stage, ended short needing an
 /// answer and kept open for it, has its letting go or its end still to
 /// record: none recorded, or recorded with no time it ended, as the
-/// settle's close of a kept session tests (42, 198).
+/// settle's close of a kept session tests.
 fn kept_open_unclosed(held: &HeldState) -> bool {
     let Some(index) = held.current else {
         return false;
@@ -190,7 +190,7 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
 /// reading of the stall reads it: the move it waits on its caller for,
 /// read again at the clock, recorded stalled, a hold on that move lapsed,
 /// or a stall an earlier flume recorded read for its answerer. Read on a
-/// copy, so nothing is written and no answerer is asked (130, 193).
+/// copy, so nothing is written and no answerer is asked.
 fn time_come(held: &HeldState, now: Seconds) -> bool {
     let mut next = held.clone();
     read_stall(&mut next, now, None, &|_| None);
@@ -199,9 +199,10 @@ fn time_come(held: &HeldState, now: Seconds) -> bool {
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place
-/// whose submission is in flight, or a base place, whose base may move
-/// (124, 202, 203, 225). A watch that hears its merge queue follows the
-/// repository of each such place (record 0082; core.13).
+/// whose submission is in flight, or a base place, whose base may move. A
+/// watch that hears its merge queue follows the repository of each such
+/// place
+/// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
     held.phase == Phase::Live && (submission_open(held) || base_place(&held.place.kind))
 }

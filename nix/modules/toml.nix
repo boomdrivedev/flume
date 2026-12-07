@@ -1,24 +1,23 @@
 # flume's managed files, config.toml rendered from services.flume.settings
-# and each source's from services.flume.sources, at evaluation (the change
-# flume-publishes-its-own-flake-and-module, design 7, as Boomdrive's
-# nix/modules/toml.nix): so the gate compares the text a module writes
-# without building it, and one option gives one text on either platform. Top-level keys come before tables, each sorted by name,
-# and a key is bare where TOML allows. A key whose value is null is unset,
-# and left out, so flume's own default holds (design 6). An empty table is
+# and each source's from services.flume.sources, at evaluation, as
+# Boomdrive's nix/modules/toml.nix renders its own: so the gate compares
+# the text a module writes without building it, and one option gives one
+# text on either platform. Top-level keys come before tables, each sorted
+# by name, and a key is bare where TOML allows. A key whose value is null
+# is unset, and left out, so flume's own default holds. An empty table is
 # written as its header, since `[repos."<repository>"]` alone names a
 # repository flume reads. Beside Boomdrive's, it takes floats, written with
 # a point or an exponent so they never read as integers, and any list: a
 # non-empty list of tables only as `[[...]]` sections, any other inline, a
-# table in it as an inline table, as a program's own settings hold them
-# (195). Any other value, a path or a derivation among them, fails, naming
-# its path.
+# table in it as an inline table, as a program's own settings hold them.
+# Any other value, a path or a derivation among them, fails, naming its
+# path.
 #
 # `render option value` is the text of the file rendered from the option
 # whose path is `option`, `services.flume.sources.acme` say: its first line
 # names the option, and it fails with the first of the value's refusals,
-# each naming the path under the option of a value the file cannot hold
-# (the change flumes-module-writes-the-hosts-sources, design 3). `text` and
-# `refusals` are `services.flume.settings`'s, config.toml's.
+# each naming the path under the option of a value the file cannot hold.
+# `text` and `refusals` are `services.flume.settings`'s, config.toml's.
 { lib }:
 let
   inherit (builtins)

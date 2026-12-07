@@ -1,5 +1,5 @@
 //! Each seam's harness over the fakes, so the fakes pass the same seam
-//! scenarios a profile does (106).
+//! scenarios a profile does (a-fake-is-proved-by-its-seams-suite-alone).
 
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
@@ -21,17 +21,18 @@ use std::time::Duration;
 
 const REPOSITORY: &str = "/repository";
 
-/// flume's own kinds as Part C's table gives them: fix@1, chore@1,
-/// change@1, change@2 and change@3 side by side, each sent back to code,
-/// change@2's code stage repeating per task group with its group, notes
-/// and words last, and change@3's one agent for the whole change with a
-/// code prompt of its own; then change@4, chore@2 and fix@2, each the
-/// version before it at the next version with every stage's agent given
-/// `full`, appended after the five so a lookup by name alone still finds
-/// the oldest version; then change@5, change@4's stages each with a prompt
-/// of its own working the change through its change tool's own commands,
-/// naming no tool (22, 140, 141, 157, 162, C.2; core.1, core.31; records
-/// 0064, 0077).
+/// flume's own kinds as the statement's table of them gives them: fix@1,
+/// chore@1, change@1, change@2 and change@3 side by side, each sent back
+/// to code, change@2's code stage repeating per task group with its group,
+/// notes and words last, and change@3's one agent for the whole change
+/// with a code prompt of its own; then change@4, chore@2 and fix@2, each
+/// the version before it at the next version with every stage's agent
+/// given `full`, appended after the five so a lookup by name alone still
+/// finds the oldest version; then change@5, change@4's stages each with a
+/// prompt of its own working the change through its change tool's own
+/// commands, naming no tool
+/// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+/// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -430,23 +431,22 @@ pub struct FakeAgentHarness {
     pub agent: FakeAgent,
     /// Whether the harness scripts the fake to carry a conversation and
     /// read a running session, or leaves it carrying none and reading none,
-    /// as a profile that keeps the seam's defaults (179, 207).
+    /// as a profile that keeps the seam's defaults.
     carries: bool,
     /// How the harness scripted the fake to take own settings, by
-    /// [`fake_own`], or left it keeping the seam's defaults (195, 196).
+    /// [`fake_own`], or left it keeping the seam's defaults.
     own: OwnWay,
     /// The efforts the harness scripted the fake to take, by
-    /// [`fake_efforts`], or none where it keeps the seam's defaults (197).
+    /// [`fake_efforts`], or none where it keeps the seam's defaults.
     efforts: Efforts,
     /// Whether the harness left the fake reporting windows, or scripted
-    /// it to build none, as a profile that keeps the seam's defaults (171,
-    /// 211).
+    /// it to build none, as a profile that keeps the seam's defaults.
     windows: bool,
 }
 
 impl FakeAgentHarness {
     /// The fake left carrying no conversation and reading no running
-    /// session, as a profile that keeps the seam's defaults (179, 207).
+    /// session, as a profile that keeps the seam's defaults.
     pub fn carrying_none() -> Self {
         let harness = FakeAgentHarness {
             carries: false,
@@ -457,7 +457,7 @@ impl FakeAgentHarness {
     }
 
     /// The fake scripted to report no windows, as a profile that keeps
-    /// the seam's defaults (171, 174, 211).
+    /// the seam's defaults.
     pub fn reporting_no_windows() -> Self {
         let harness = FakeAgentHarness {
             windows: false,
@@ -468,13 +468,13 @@ impl FakeAgentHarness {
     }
 
     /// The session the harness gives `identity`'s word that it started
-    /// where it reports windows (211).
+    /// where it reports windows.
     fn session_of(identity: &Identity) -> String {
         format!("session-of-{}-{}", identity.stage, identity.start)
     }
 
     /// The fake left taking no own settings and reserving no key, as a
-    /// profile that keeps the seam's defaults (195, 196).
+    /// profile that keeps the seam's defaults.
     pub fn taking_no_own() -> Self {
         let host = Arc::new(FakeHost::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
@@ -494,7 +494,7 @@ impl FakeAgentHarness {
     }
 
     /// The fake left taking no effort and naming no variable read over
-    /// one, as a profile that keeps the seam's defaults (197).
+    /// one, as a profile that keeps the seam's defaults.
     pub fn taking_no_effort() -> Self {
         let host = Arc::new(FakeHost::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
@@ -512,7 +512,7 @@ impl FakeAgentHarness {
 }
 
 /// The fake agent's efforts the seam's scenarios run with: `low` and
-/// `high` taken, and `FAKE_EFFORT` read over them (197).
+/// `high` taken, and `FAKE_EFFORT` read over them.
 pub fn fake_efforts() -> Efforts {
     Efforts {
         words: vec!["low".into(), "high".into()],
@@ -522,7 +522,7 @@ pub fn fake_efforts() -> Efforts {
 
 /// The fake agent's own settings the seam's scenarios run with: taken by
 /// a file, `env` reserved for the account and `permissions.default`, by
-/// its path, for flume's mode (195, 196).
+/// its path, for flume's mode.
 pub fn fake_own() -> OwnWay {
     OwnWay {
         takes: true,
@@ -540,8 +540,7 @@ pub fn fake_own() -> OwnWay {
 }
 
 /// `agent` scripted with [`fake_modes`], reading the mode back, taking
-/// own settings as `own` says, and taking the efforts `efforts` gives
-/// (161, 169, 195, 197).
+/// own settings as `own` says, and taking the efforts `efforts` gives.
 fn scripted(agent: FakeAgent, own: &OwnWay, efforts: &Efforts) -> FakeAgent {
     let modes = fake_modes();
     for (mode, value) in &modes.four {
@@ -568,8 +567,7 @@ fn scripted(agent: FakeAgent, own: &OwnWay, efforts: &Efforts) -> FakeAgent {
 }
 
 /// The fake agent's map of modes the seam's scenarios run with: each of
-/// flume's four to a setting of its own, and the own value `careful`
-/// (169).
+/// flume's four to a setting of its own, and the own value `careful`.
 pub fn fake_modes() -> Modes {
     Modes {
         four: BTreeMap::from([
@@ -584,8 +582,7 @@ pub fn fake_modes() -> Modes {
 
 impl Default for FakeAgentHarness {
     /// The fake agent scripted with [`fake_modes`], reading the mode
-    /// back, with [`fake_own`] and with [`fake_efforts`] (161, 169, 195,
-    /// 197).
+    /// back, with [`fake_own`] and with [`fake_efforts`].
     fn default() -> Self {
         let host = Arc::new(FakeHost::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
@@ -709,7 +706,7 @@ impl AgentHarness for FakeAgentHarness {
     /// The fake scripted to read `runs`'s conversation run by process
     /// 4242 and `unknown`'s as one it cannot read, by the sessions their
     /// words name; none where the harness leaves it reading no running
-    /// session (207).
+    /// session.
     fn live_sessions(&self, runs: &Identity, unknown: &Identity) -> Option<LiveSessions> {
         if !self.carries {
             return None;
@@ -741,7 +738,7 @@ impl AgentHarness for FakeAgentHarness {
 
     /// The fake scripted to carry to one account's home with the session
     /// `s-1`, and to answer no to another's with words naming its
-    /// variable; none where the harness leaves it carrying none (179).
+    /// variable; none where the harness leaves it carrying none.
     fn carry_accounts(&self, _earlier: &Identity) -> Option<CarryAccounts> {
         if !self.carries {
             return None;
@@ -775,7 +772,7 @@ impl AgentHarness for FakeAgentHarness {
 
     /// The JSON object of the file the command names by `--own`, read
     /// from the files it lists; an empty one where it lists no such file,
-    /// and none where it names none (196).
+    /// and none where it names none.
     fn efforts(&self) -> Efforts {
         self.efforts.clone()
     }
@@ -944,7 +941,7 @@ impl TerminalHarness for FakeTerminalHarness {
 
     /// `work` scripted running and `desk` unread with `no listing`;
     /// `office`, never scripted, and its own part not running, the own as
-    /// `own` (201).
+    /// `own`.
     fn runs_parts(&self) -> Vec<(Option<String>, SessionRuns)> {
         let work = SessionRuns::Runs {
             name: "work".into(),
@@ -971,7 +968,7 @@ impl TerminalHarness for FakeTerminalHarness {
         Some(self.terminal.log.calls())
     }
 
-    /// The fake scripts the agent in the part, waiting (132).
+    /// The fake scripts the agent in the part, waiting.
     fn named_agent(&self, session: &str, name: &str) -> bool {
         self.terminal
             .add_agent(Some(session), name, AgentState::Waiting);
@@ -979,7 +976,7 @@ impl TerminalHarness for FakeTerminalHarness {
     }
 
     /// The fake relays while it sends, and, as the printed command, not
-    /// where it cannot (221, 222).
+    /// where it cannot.
     fn relays(&self) -> bool {
         self.sends
     }
@@ -1036,7 +1033,7 @@ impl WindowHarness for FakeWindowHarness {
 }
 
 /// What the fake terminal's configuration is scripted to lack for
-/// flume's plugin (122).
+/// flume's plugin.
 pub const SETUP: &str =
     "no key opens flume's places: bind one to the plugin's places in the terminal's configuration";
 
@@ -1175,7 +1172,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
     }
 
     /// The fake forms no merge: its forecast of `branch` is scripted in
-    /// conflict on `file` with the base's new revision (210).
+    /// conflict on `file` with the base's new revision.
     fn move_base_against(
         &self,
         repository: &str,
@@ -1206,8 +1203,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         self.git.commit(repository, base, &[file])
     }
 
-    /// The fake lands a take nothing scripted at once; one held lands now
-    /// (212).
+    /// The fake lands a take nothing scripted at once; one held lands now.
     fn until_taken(&self, repository: &str, branch: &str, _base: &str) {
         self.queue.decide_take(repository, branch, Plan::Land);
     }

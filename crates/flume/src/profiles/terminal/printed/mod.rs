@@ -1,27 +1,27 @@
-//! The terminal profile that prints the command (C.5; design 12): open
-//! answers the command, the prompt carried in it, for a person to run in
-//! the place, and status gives it with the agent; send and close are
-//! refused, so a message is refused and a prompt not received is never begun
-//! (38, 53), as is every send to a recipient's session, which it holds
-//! none of, so every end stays pending, read from status, a wait or the
-//! inbox (43); state is unknown from the terminal, the core reading the
-//! agent stopped once its own record says the session ended (134);
-//! screen is nothing (136); tidy and show do nothing, as it makes
-//! nothing and shows no clue (138, 139); it settles nothing (122); it names no session (7), and attach refuses, since it holds
-//! no session a person can be shown (187), and runs answers it holds no
-//! part, in the same words (201); agents_in keeps the seam's default, not
-//! read, since it holds no agent a name finds, so a standing agent is
-//! never found under it and nothing is run (132, C.5); and relay refuses,
-//! since it holds no part of a terminal a person can be shown, running
-//! nothing (222, C.5). A command printed
-//! once for an identity is printed for it never again, kept as a mark in
-//! the place's own folder (98, 128). The command's environment is kept beside the
-//! mark in a file the host's user alone may read, which the line names,
-//! so no value of it, a secret's or a token's, is printed (32, 56). A
-//! command stage's run is printed as an agent's command is, its program
-//! and its script each quoted, for a person to run in the place, and its
-//! state is unknown as an agent's is, so an unread run fails nothing
-//! (223).
+//! The terminal profile that prints the command. Open answers the
+//! command, the prompt carried in it, for a person to run in the place,
+//! and status gives it with the agent. Send and close are refused, so a
+//! message is refused and a prompt not received is never begun
+//! (a-message-reaches-a-waiting-agent-or-nothing-at-all). So is every send
+//! to a recipient's session, which it holds none of, so every end stays
+//! pending, read from status, a wait or the inbox. State is unknown from
+//! the terminal: the core reads the agent stopped once its own record says
+//! the session ended. Screen is nothing. Tidy and show do nothing, as it
+//! makes nothing and shows no clue. It settles nothing
+//! (no-terminal-settles-a-place). It names no session, and attach
+//! refuses, since it holds no session a person can be shown, and runs
+//! answers it holds no part, in the same words. agents_in keeps the seam's
+//! default, not read, since it holds no agent a name finds, so a standing
+//! agent is never found under it and nothing is run. Relay refuses, since
+//! it holds no part of a terminal a person can be shown, running nothing.
+//! A command printed once for an identity is printed for it never again,
+//! kept as a mark in the place's own folder. The command's environment is
+//! kept beside the mark in a file the host's user alone may read, which
+//! the line names, so no value of it, a secret's or a token's, is
+//! printed. A command stage's run is printed as an agent's command is, its
+//! program and its script each quoted, for a person to run in the place,
+//! and its state is unknown as an agent's is, so an unread run fails
+//! nothing.
 
 use crate::shell;
 use flume_seams::{
@@ -34,15 +34,15 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 /// The profile's name in the host's configuration, `[host] terminal`, and
-/// the one bound where it names none (105).
+/// the one bound where it names none.
 pub const NAME: &str = "printed";
 
 /// Why attach refuses and runs holds no part: its agents run in the
-/// commands it printed (187, 201).
+/// commands it printed.
 const NO_SESSION: &str = "the printed command holds no session a person can be shown; its agents run in the commands it printed";
 
 /// Why relay refuses: no part of the printed command's is a terminal a
-/// person can be shown (222, C.5).
+/// person can be shown.
 pub const NO_RELAY: &str = "the printed command holds no part of a terminal a person can be shown; its agents run in the commands it printed";
 
 /// The terminal that prints each agent's command for a person to run.
@@ -59,7 +59,7 @@ fn mark(folder: &str, identity: &Identity) -> PathBuf {
 
 /// Where the environment of the command printed for `identity` is kept,
 /// beside its mark: the line names the file and never a value, since a
-/// value may be a secret (32, 56).
+/// value may be a secret.
 fn environment(folder: &str, identity: &Identity) -> PathBuf {
     let mut path = mark(folder, identity).into_os_string();
     path.push(".env");
@@ -78,9 +78,8 @@ fn environment_text(command: &AgentCommand) -> String {
 
 /// The line a person runs: into the place, then a POSIX shell that reads
 /// the command's environment from `env` over theirs and runs the program
-/// with its arguments and the prompt (88, 38). No value of the
-/// environment is in it, only the file's path; the person's own shell is
-/// left as it was.
+/// with its arguments and the prompt. No value of the environment is in
+/// it, only the file's path; the person's own shell is left as it was.
 pub fn line(place: &PlaceRef, command: &AgentCommand, env: &Path) -> String {
     let mut words: Vec<String> = vec!["cd".into(), shell::quote(&place.location), "&&".into()];
     if !command.env.is_empty() {
@@ -164,7 +163,7 @@ impl Terminal for Printed {
 
     /// A command stage's run, printed as an agent's command is, with no
     /// prompt: a person runs its program and its script in the place,
-    /// each word quoted, its environment read from its file (223).
+    /// each word quoted, its environment read from its file.
     fn run(
         &self,
         place: &PlaceRef,
@@ -185,7 +184,7 @@ impl Terminal for Printed {
     }
 
     /// The printed command types into no running agent, so it keeps none
-    /// open for an answer (198, C.5).
+    /// open for an answer.
     fn sends(&self) -> bool {
         false
     }
@@ -220,7 +219,7 @@ impl Terminal for Printed {
     }
 
     /// The printed command makes nothing to hold an agent, so it tidies
-    /// nothing (138).
+    /// nothing.
     fn tidy(&self, _place: &PlaceRef) -> TerminalTidy {
         TerminalTidy::default()
     }
@@ -229,12 +228,12 @@ impl Terminal for Printed {
         vec![]
     }
 
-    /// Nothing beside a person's own terminal shows a clue (139).
+    /// Nothing beside a person's own terminal shows a clue.
     fn show(&self, _place: &PlaceRef, _clues: &Clues) -> Shown {
         Shown::ShowsNone
     }
 
-    /// Nothing shows a clue, so nothing is shown anywhere (139).
+    /// Nothing shows a clue, so nothing is shown anywhere.
     fn shown_at(&self, _place: &PlaceRef, _agent: Option<&Identity>) -> ShownAt {
         ShownAt::default()
     }
@@ -244,7 +243,7 @@ impl Terminal for Printed {
     }
 
     /// Its agents run in the commands it printed, so it holds no session
-    /// a person can be shown in either view (187).
+    /// a person can be shown in either view.
     fn attach(&self, _session: Option<&str>, _view: View) -> Attached {
         Attached::Refused {
             reason: NO_SESSION.into(),
@@ -252,7 +251,7 @@ impl Terminal for Printed {
     }
 
     /// It holds no part, for every part asked, in attach's words, and runs
-    /// nothing (187, 201).
+    /// nothing.
     fn runs(&self, sessions: &[Option<&str>]) -> Vec<SessionRuns> {
         sessions
             .iter()
@@ -263,7 +262,7 @@ impl Terminal for Printed {
     }
 
     /// Refused: it holds no part of a terminal a person can be shown,
-    /// and runs nothing (222, C.5).
+    /// and runs nothing.
     fn relay(&self, _agent: &Identity) -> Result<Box<dyn Relay + '_>, String> {
         Err(NO_RELAY.into())
     }

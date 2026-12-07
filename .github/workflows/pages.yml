@@ -24,7 +24,8 @@ concurrency:
 
 jobs:
   # The site built and published; nothing reads its pages for their
-  # words, which their writers keep (core.21; record 0074).
+  # words, which their writers keep
+  # (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
   build:
     runs-on: ubuntu-latest
     steps:

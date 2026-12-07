@@ -1,32 +1,32 @@
-//! Each stream's agents run in its own terminal (190; core.49): a
-//! start opens in the terminal its stream's multiplexer names as the
+//! Each stream's agents run in its own terminal
+//! (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened):
+//! a start opens in the terminal its stream's multiplexer names as the
 //! host's configuration stands then, the host's where the stream names
 //! none, and records it; every later call on its agent goes to the
 //! terminal it recorded, the host's for a start that records none. A
 //! stream whose multiplexer names a terminal profile the resolver does
 //! not carry refuses its launches and its starts, naming it, and nothing
-//! else (4, 107). The terminals the host binds are its own and each
-//! declared stream's, each once: none decides whether flume runs
-//! attended, which the host's watch alone does (119, 208), the calling
+//! else. The terminals the host binds are its own and each declared
+//! stream's, each once: none decides whether flume runs attended, which
+//! the host's watch alone does (no-terminal-settles-a-place), the calling
 //! command's session is the first that names one, and a recipient is
-//! reached in the first that holds its session (7, 43). A place's clues go to the terminal of its live start,
-//! else its newest, else its stream's, and its tidy to each terminal its
-//! starts recorded (137, 139).
+//! reached in the first that holds its session. A place's clues go to the
+//! terminal of its live start, else its newest, else its stream's, and
+//! its tidy to each terminal its starts recorded.
 
 use crate::Engine;
 use flume_seams::*;
 use std::sync::Arc;
 
-/// A terminal the host binds, with the name of the profile a stream
-/// takes it by; none for the host's own where no stream takes it (119,
-/// 190).
+/// A terminal the host binds, with the name of the profile a stream takes
+/// it by; none for the host's own where no stream takes it.
 pub(crate) struct HostTerminal {
     pub profile: Option<String>,
     pub terminal: Arc<dyn Terminal>,
 }
 
 /// The terminal that holds a recipient's session, with the session's
-/// state (43, 190).
+/// state.
 pub(crate) type HeldIn = (Arc<dyn Terminal>, AgentState);
 
 /// Some terminals, each once.
@@ -34,7 +34,7 @@ pub(crate) type Terminals = Vec<Arc<dyn Terminal>>;
 
 /// A terminal a place's tidy runs on, with the name of the profile that
 /// gives it; none for the host's own where no profile the resolver
-/// carries gives it (137, 190).
+/// carries gives it.
 pub(crate) type PlaceTerminal = (Option<String>, Arc<dyn Terminal>);
 
 /// Whether `a` and `b` are one terminal.
@@ -58,7 +58,7 @@ fn put(terminals: &mut Vec<PlaceTerminal>, profile: Option<String>, terminal: Ar
 }
 
 /// A stream's setting that names a profile, and the seam whose profiles
-/// it names (188, 190).
+/// it names.
 #[derive(Clone, Copy)]
 pub(crate) enum Setting {
     /// Its multiplexer, a terminal profile.
@@ -76,8 +76,8 @@ impl Setting {
     }
 }
 
-/// Why the stream `stream` cannot use its `setting`, `named`, which
-/// names a profile none of `carried` is (4, 188, 190).
+/// Why the stream `stream` cannot use its `setting`, `named`, which names
+/// a profile none of `carried` is.
 pub(crate) fn uncarried(
     stream: &str,
     setting: Setting,
@@ -100,7 +100,7 @@ pub(crate) fn uncarried(
 
 /// A start's agent on the terminal it opened in, or why no profile
 /// answers for that terminal now: its state is then unknown, and every
-/// call on it is refused naming the profile (190).
+/// call on it is refused naming the profile.
 pub(crate) struct AgentOn<'a> {
     identity: &'a Identity,
     terminal: Result<Arc<dyn Terminal>, String>,
@@ -147,7 +147,7 @@ impl Engine {
     /// The terminal the start's agent opened in: the profile it recorded
     /// through the resolver, the host's own where it records none, as a
     /// start written before does; or why none answers for it, a profile
-    /// the resolver no longer carries (56, 190).
+    /// the resolver no longer carries.
     pub(crate) fn terminal_of(&self, start: &StartHeld) -> Result<Arc<dyn Terminal>, String> {
         let Some(held) = &start.terminal else {
             return Ok(self.terminal.clone());
@@ -163,7 +163,7 @@ impl Engine {
         })
     }
 
-    /// The start's agent on the terminal it opened in (190).
+    /// The start's agent on the terminal it opened in.
     pub(crate) fn agent_on<'a>(&self, start: &'a StartHeld) -> AgentOn<'a> {
         AgentOn {
             identity: &start.identity,
@@ -174,7 +174,7 @@ impl Engine {
     /// The terminal the stream `stream`'s agents open in as the host's
     /// configuration stands now, with where its name came from; or why
     /// none does, its multiplexer naming a profile the resolver does not
-    /// carry (4, 107, 190).
+    /// carry.
     pub(crate) fn stream_terminal(
         &self,
         stream: &str,
@@ -193,7 +193,7 @@ impl Engine {
 
     /// The terminals the host binds, in order: its own, then each stream
     /// it declares whose multiplexer a profile carries, by the stream's
-    /// name, each once (119, 190).
+    /// name, each once.
     pub(crate) fn host_terminals(&self) -> Vec<HostTerminal> {
         let mut bound = vec![HostTerminal {
             profile: None,
@@ -223,7 +223,7 @@ impl Engine {
     /// display is `display`, refuses: its labels' fault, its multiplexer
     /// naming a terminal profile the resolver does not carry, and, for a
     /// terminal view, its terminal app naming a window profile it does
-    /// not carry, each in turn; none where none holds (4, 182, 188, 190).
+    /// not carry, each in turn; none where none holds.
     pub(crate) fn stream_refused(
         &self,
         stream: &str,
@@ -250,8 +250,7 @@ impl Engine {
     /// Why the stream `stream`, whose display is `display`, opens no view
     /// where its multiplexer can: for a terminal view, its terminal app
     /// naming a window profile the resolver does not carry; none
-    /// otherwise. It refuses the stream's open alone, never its stages
-    /// (186, 188).
+    /// otherwise. It refuses the stream's open alone, never its stages.
     pub(crate) fn view_refused(&self, stream: &str, display: &StreamDisplay) -> Option<String> {
         (display.view.view == View::Terminal
             && self
@@ -270,8 +269,8 @@ impl Engine {
 
     /// The terminals the host binds as status gives them, the host's own
     /// named by the profile the resolver gives it by where no stream
-    /// takes it, each with its watch none, since no terminal keeps one
-    /// or settles (56, 122, 190, 208).
+    /// takes it, each with its watch none, since no terminal keeps one or
+    /// settles (no-terminal-settles-a-place).
     pub(crate) fn terminals_status(&self) -> Vec<crate::TerminalStatus> {
         self.host_terminals()
             .into_iter()
@@ -284,7 +283,7 @@ impl Engine {
     }
 
     /// The name of the first profile the resolver gives `terminal` by;
-    /// none where it gives it by none (190).
+    /// none where it gives it by none.
     fn profile_of(&self, terminal: &Arc<dyn Terminal>) -> Option<String> {
         self.resolver.terminal_profiles().into_iter().find(|name| {
             self.resolver
@@ -294,7 +293,7 @@ impl Engine {
     }
 
     /// The calling command's session, as the first terminal the host
-    /// binds that names one names it (7, 190).
+    /// binds that names one names it.
     pub fn caller_session(&self) -> Option<String> {
         self.host_terminals()
             .iter()
@@ -303,7 +302,7 @@ impl Engine {
 
     /// The terminal that holds the recipient's session named `recipient`,
     /// the first the host binds that holds it, with the session's state;
-    /// none where none holds it (43, 95, 190).
+    /// none where none holds it.
     pub(crate) fn recipient_terminal(&self, recipient: &str) -> Option<HeldIn> {
         self.host_terminals().into_iter().find_map(|bound| {
             bound
@@ -315,7 +314,7 @@ impl Engine {
 
     /// The terminal a place's clues go to: its live start's, else its
     /// newest start's, else its stream's as the host's configuration
-    /// stands; or why none answers for it (139, 190).
+    /// stands; or why none answers for it.
     pub(crate) fn place_terminal(&self, held: &HeldState) -> Result<Arc<dyn Terminal>, String> {
         let starts = || held.stages.iter().filter_map(|stage| stage.start.as_ref());
         match starts()
@@ -335,7 +334,8 @@ impl Engine {
     /// host's configuration stands where it has no start; and why each
     /// the tidy cannot reach does not answer; each by the name of the
     /// profile it was recorded or named by, the host's own by the one the
-    /// resolver gives it by (137, 190).
+    /// resolver gives it by
+    /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     pub(crate) fn tidy_terminals(&self, held: &HeldState) -> (Vec<PlaceTerminal>, Vec<String>) {
         let mut terminals = vec![];
         let mut unreached = vec![];

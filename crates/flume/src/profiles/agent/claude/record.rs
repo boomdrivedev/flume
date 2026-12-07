@@ -1,16 +1,18 @@
 //! A start's record in the place's own folder, which the plugin's hooks
-//! write and the profile's readings read (128): under
-//! `<folder>/claude/<identity>/`, the started ack, the digests of the
-//! prompts received, the asking mark, the acts the guard refused, the
+//! write and the profile's readings read
+//! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it):
+//! under `<folder>/claude/<identity>/`, the started ack, the digests of
+//! the prompts received, the asking mark, the acts the guard refused, the
 //! session's end, a failed turn's reason, its error and when it ran, and
 //! the word that the agent began otherwise than its start recorded. Each
 //! names the length the session's transcript held when it was first
 //! written, from which every reading of the start's transcript reads, so
 //! a start that carries a conversation reads none of its earlier agent's
-//! records as its own (31, 179). Beside them, the command writes the
-//! standing prompt the start carries (148, C.4), and `flume hook usage`
-//! keeps the usage windows the program last reported, with when it took
-//! them (211).
+//! records as its own. Beside them, the command writes the standing
+//! prompt the start carries
+//! (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own), and
+//! `flume hook usage` keeps the usage windows the program last reported,
+//! with when it took them.
 
 use flume_seams::Identity;
 use serde::{Deserialize, Serialize};
@@ -19,7 +21,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The started ack: the session the start's agent runs and what it said
-/// of itself (135).
+/// of itself (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Started {
     pub session_id: String,
@@ -30,14 +32,13 @@ pub struct Started {
     /// The version of the plugin whose hook acked.
     pub plugin_version: String,
     /// The transcript's length in bytes when the start's first started ack
-    /// came, 0 where none was written then or in an ack written before
-    /// (91, 179).
+    /// came, 0 where none was written then or in an ack written before.
     #[serde(default)]
     pub from: u64,
 }
 
 /// The asking mark: the call a person is asked to answer, by its id where
-/// Claude Code gives one, else by its tool and input (90).
+/// Claude Code gives one, else by its tool and input.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asking {
     #[serde(default)]
@@ -48,8 +49,7 @@ pub struct Asking {
 }
 
 /// A failed turn as the StopFailure hook recorded it: the failure's
-/// `error`, the words it gave and when the hook ran by the host's clock
-/// (43, 151).
+/// `error`, the words it gave and when the hook ran by the host's clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Failure {
     pub error: String,
@@ -63,7 +63,7 @@ pub struct Failure {
 /// in place of the start's first received ack, the mode asked and the mode
 /// begun; with the session it runs, its transcript and the transcript's
 /// length in bytes when the word was written, 0 in a word written before
-/// (161, 179).
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unsettled {
     #[serde(flatten)]
@@ -76,7 +76,8 @@ pub struct Unsettled {
 
 /// The usage windows the program last reported, as `flume hook usage`
 /// keeps them: when the hook took them, by the host's clock, and each
-/// window (184, 211).
+/// window
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptWindows {
     pub taken_at: u64,
@@ -84,7 +85,7 @@ pub struct KeptWindows {
 }
 
 /// The file in a start's record that holds the windows its program last
-/// reported (211).
+/// reported.
 pub const WINDOWS: &str = "windows.json";
 
 /// One start's record in one folder.
@@ -116,7 +117,7 @@ impl Record {
     }
 
     /// Whether the folder handed to the reading is one there is: a reading
-    /// of a folder that does not stand is unknown (128, 93).
+    /// of a folder that does not stand is unknown.
     pub fn readable(&self) -> bool {
         self.folder.is_dir()
     }
@@ -154,7 +155,7 @@ impl Record {
 
     /// The started ack written, keeping the length an ack already written
     /// names, so a later SessionStart of the start, a compaction's or a
-    /// clear's, never moves it (91, 179).
+    /// clear's, never moves it.
     pub fn ack_started(&self, started: &Started) -> std::io::Result<()> {
         let from = self.started().map_or(started.from, |earlier| earlier.from);
         let started = Started {
@@ -178,7 +179,7 @@ impl Record {
     }
 
     /// The file holding the standing prompt the start carries, which its
-    /// command names (148, C.4).
+    /// command names (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own).
     pub fn standing_prompt(&self) -> PathBuf {
         self.file("standing-prompt.md")
     }
@@ -241,7 +242,8 @@ impl Record {
         }
     }
 
-    /// Each act the guard refused, in the order refused (116, 108).
+    /// Each act the guard refused, in the order refused
+    /// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
     pub fn refused(&self) -> Vec<String> {
         self.lines("refused")
     }
@@ -282,7 +284,7 @@ impl Record {
 
     /// The windows the program last reported, as `flume hook usage` kept
     /// them: none where none was kept, and an error where a file is kept
-    /// that cannot be read (211).
+    /// that cannot be read.
     pub fn windows(&self) -> Result<Option<KeptWindows>, String> {
         match fs::read_to_string(self.file(WINDOWS)) {
             Ok(text) => serde_json::from_str(&text)
@@ -295,7 +297,7 @@ impl Record {
 
     /// The windows `kept` written whole, beside the file and renamed over
     /// it, where the file holds none taken later; false where it kept a
-    /// later one (211; core.17).
+    /// later one (every-act-of-flume-is-safe-to-repeat).
     pub fn keep_windows(&self, kept: &KeptWindows) -> std::io::Result<bool> {
         if let Ok(Some(standing)) = self.windows() {
             if standing.taken_at > kept.taken_at {

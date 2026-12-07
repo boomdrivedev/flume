@@ -5,7 +5,8 @@ use std::sync::Mutex;
 /// The window seam: each show logged with its command and title, and
 /// answered opened, or printed or refused as scripted; the windows it
 /// opened kept in order, each with the command it runs and its title. It
-/// reads no display (188, 189).
+/// reads no display, as flume reads nothing of a window it opened
+/// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 #[derive(Default)]
 pub struct FakeWindow {
     state: Mutex<WindowState>,

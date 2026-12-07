@@ -1,16 +1,18 @@
 //! A person opens a session of a stream's terminal in its view, by the
-//! session's name and never a stream's (186, 199; core.48): a stream's
-//! own session, resolved as a start resolves its stream's own, or a
-//! session the stream names for a kind or a stage, shown through the
-//! stream's multiplexer in its view, the stream's else the host's, else
-//! a terminal's: for a terminal view, a window its terminal app opens
-//! running the terminal's attach, under the stream's title, else its
-//! name, for the stream's own session, and under the session's name for
-//! one it names for a kind or a stage; for the app, the multiplexer's own
-//! app told to show it (107, 187, 188). It takes no lock, writes no held
-//! state and settles nothing, so a second asking opens a second window
-//! (core.17); and its answer names the command's variables, never their
-//! values (core.30).
+//! session's name and never a stream's
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
+//! The session is a stream's own, resolved as a start resolves its
+//! stream's own, or one that the stream names for a kind or a stage
+//! (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+//! It is shown through the stream's multiplexer in its view: the
+//! stream's, else the host's, else a terminal's. For a terminal view, the
+//! terminal app opens a window running the terminal's attach. The window
+//! is under the stream's title, else its name, for the stream's own
+//! session, and under the session's name for one it names for a kind or
+//! a stage. For the app, the multiplexer's own app is told to show it.
+//! It takes no lock, writes no held state and settles nothing, so a
+//! second asking opens a second window. Its answer names the command's
+//! variables, never their values.
 
 use crate::answer::and_list;
 use crate::room::StreamRoom;
@@ -33,8 +35,7 @@ impl Engine {
     /// opening nothing, for a name no stream's word gives, naming each
     /// stream's sessions, a session two streams' words give, naming both,
     /// a multiplexer or a terminal app naming no profile, and a
-    /// terminal's attach or a window's show refused in its own words (4,
-    /// 107, 186 to 190, 199).
+    /// terminal's attach or a window's show refused in its own words.
     pub fn open_session(&self, session: Option<&str>) -> Answer {
         let declared = self.host.streams();
         let streams: BTreeMap<String, StreamRoom> = declared
@@ -65,7 +66,7 @@ impl Engine {
     }
 
     /// The session `found` shows, in its stream's view, through its
-    /// stream's multiplexer and terminal app (107, 186 to 190).
+    /// stream's multiplexer and terminal app.
     fn show_session(&self, found: Found, named: Option<NamedSession>) -> Answer {
         let Found {
             stream: name,
@@ -144,7 +145,7 @@ impl Engine {
 /// `stream-kind`, else for a stage alone, from `stream-stage`. Refused
 /// naming each stream's sessions where no stream's word gives it, a
 /// stream's name that is not one of its sessions' among them, and naming
-/// both streams where two streams' words give it (4, 186, 199).
+/// both streams where two streams' words give it.
 fn found(
     session: &str,
     streams: &BTreeMap<String, StreamRoom>,
@@ -211,7 +212,8 @@ fn found(
 
 /// Why `session` opens nothing: no stream's word gives it, with each
 /// stream's sessions, and, where it is a stream's name, that a person
-/// opens one of its sessions, never a stream (4, 186, 199).
+/// opens one of its sessions, never a stream
+/// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 fn no_such_session(session: &str, streams: &BTreeMap<String, StreamRoom>) -> String {
     let each: Vec<String> = streams
         .iter()
@@ -243,7 +245,7 @@ fn no_such_session(session: &str, streams: &BTreeMap<String, StreamRoom>) -> Str
 }
 
 /// The title of a window on the stream `name`'s own session: the
-/// stream's `title`, else its name (143, 186).
+/// stream's `title`, else its name.
 fn own_title(name: &str, declared: Option<&Stream>) -> TitleHeld {
     match declared.and_then(|stream| stream.title.clone()) {
         Some(title) => TitleHeld {
@@ -259,7 +261,7 @@ fn own_title(name: &str, declared: Option<&Stream>) -> TitleHeld {
 
 impl ViewCommandStatus {
     /// The command by its program, its arguments and its variables'
-    /// names alone (core.30).
+    /// names alone, never their values.
     fn of(command: &ViewCommand) -> ViewCommandStatus {
         ViewCommandStatus {
             program: command.program.clone(),

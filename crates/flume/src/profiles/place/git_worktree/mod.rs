@@ -1,52 +1,57 @@
-//! The place profile over plain `git worktree` (C.1; design 9). A place
-//! is a worktree of the repository on a branch of its own, made with no
-//! hook run (78), read by `git status` and the worktree's lock (80),
-//! removed by the teardown it was handed and `git worktree remove` with no
-//! force (81, core.18), and its branch removed only where `git cherry`
-//! against the base names no commit the base lacks (82, 67). The
-//! repository is the directory git finds one in, or the one holding a
+//! The place profile over plain `git worktree`. A place is a worktree of
+//! the repository on a branch of its own, made with no hook run, read by
+//! `git status` and the worktree's lock, removed by the teardown it was
+//! handed and `git worktree remove` with no force
+//! (flume-removes-a-place-through-its-repositorys-teardown), and its
+//! branch removed only when `git cherry` against the base names no commit
+//! the base lacks (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+//! The repository is the directory git finds one in, or the one holding a
 //! bare repository beside its worktrees (`project/project.git`,
 //! `project/main`).
 //!
 //! A place is made inside no working tree or directory of its repository
-//! (record 0027): every place is under flume's own data directory, at
+//! (a-place-is-a-git-worktree-under-flumes-own-data-directory): every
+//! place is under flume's own data directory, at
 //! `places/<id>/<kind>--<name>`, a bare repository's as a clone's, the id
-//! its common git directory's as its agents' identities name it (C.4). A
-//! place is read and removed at the location it was made at, wherever
-//! that is, one an earlier flume made at `<repository>/places/` among
-//! them. Once git holds no worktree there, what still stands at the
-//! location goes, and the `places/<id>` folder with it once it holds no
-//! place (62; record 0057). A `git worktree remove` that failed having
-//! dropped git's entry of the place is refused, and what it left goes at
-//! a later remove, never in the call git failed in, where a process that
-//! made git fail may still be writing (record 0057's amendment).
+//! its common git directory's as its agents' identities name it. A place
+//! is read and removed at the location it was made at, wherever that is,
+//! one an earlier flume made at `<repository>/places/` among them. Once
+//! git holds no worktree there, what still stands at the location goes,
+//! and the `places/<id>` folder with it once it holds no place. A `git
+//! worktree remove` that failed having dropped git's entry of the place
+//! is refused, and what it left goes at a later remove, never in the call
+//! git failed in, where a process that made git fail may still be
+//! writing.
 //!
 //! A standing role's place is a folder at a place's location holding a
 //! checkout of each repository its entry names, each a worktree of its
 //! repository at `<location>/<folder>` detached at a revision on no
-//! branch (193, C.1; core.40). Each is made by `git worktree add
-//! --detach` with no hook run, the place made whole or not at all: a
-//! refused add undoes every checkout made, what stands at the location
-//! and each repository's entry of it (83). A checkout is moved by `git
-//! checkout --detach` with no `--force`, so git carries a change it can
-//! and refuses a move that would overwrite one, which is answered kept
-//! with git's words (core.18); and removed by `git worktree remove` with
-//! no `--force` and no teardown, then what stands at the location and its
-//! `places/<id>` folder once empty, as a place's (81; record 0057). No
-//! branch is made, moved or removed for one (core.5).
+//! branch. Each is made by `git worktree add --detach` with no hook run,
+//! the place made whole or not at all: a refused add undoes every
+//! checkout made, what stands at the location and each repository's
+//! entry of it (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
+//! A checkout is moved by `git checkout --detach` with no `--force`, so
+//! git carries a change it can and refuses a move that would overwrite
+//! one, which is answered kept with git's words; and removed by `git
+//! worktree remove` with no `--force` and no teardown, then what stands at
+//! the location and its `places/<id>` folder once empty, as a place's. No
+//! branch is made, moved or removed for one
+//! (flume-never-commits-merges-rebases-or-lands).
 //!
 //! The readiness, the teardown and where the base lives are the merge
 //! queue profile's to declare; the binary's resolver hands them to this
 //! profile as [`PlaceData`] when it binds a repository, the readiness
 //! asked at the revision the place's launch read, and neither profile
-//! calls the other (core.2). With no merge queue bound the data is empty
-//! and nothing runs (11, 66, 79, C.1). Every step runs in the place under
-//! `bash -c` with an environment cleared to the host user's login
-//! environment, nothing of the caller's session (11, 79). A step handed
-//! with a reading of what it printed, as the merge queue's equipping of
-//! the place is, gives the readiness the steps that reading gives, the
-//! merge queue's own (12, C.1); nothing of the readiness is kept in the
-//! place, its git directory among it (C.7).
+//! calls the other
+//! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
+//! With no merge queue bound the data is empty and nothing runs
+//! (a-place-is-made-ready-only-by-its-merge-queues-equipping). Every step
+//! runs in the place under `bash -c` with an environment cleared to the
+//! host user's login environment, nothing of the caller's session. A step
+//! handed with a reading of what it printed, as the merge queue's
+//! equipping of the place is, gives the readiness the steps that reading
+//! gives, the merge queue's own; nothing of the readiness is kept in the
+//! place, its git directory among it.
 
 use crate::git::Git;
 use crate::shell::tail;
@@ -63,7 +68,7 @@ use std::time::Duration;
 /// A reading of what a step printed, whether it passed, on its output and
 /// on its errors, as the readiness's steps, each with its outcome and
 /// words: the merge queue profile's own, handed as data, so this profile
-/// reads nothing of the merge queue's form (core.2).
+/// reads nothing of the merge queue's form.
 pub type Reading = fn(bool, &str, &str) -> Vec<ReadyStep>;
 
 /// One step the merge queue's profile declares for a place: its name, the
@@ -99,22 +104,21 @@ impl Step {
 }
 
 /// What the merge queue's profile declares for the places of one
-/// repository, handed to this profile by the binary's resolver (design
-/// 9, 13): none of it where no merge queue is bound.
+/// repository, handed to this profile by the binary's resolver: none of
+/// it where no merge queue is bound.
 #[derive(Clone, Debug, Default)]
 pub struct PlaceData {
-    /// The steps that ready a place, in order (79).
+    /// The steps that ready a place, in order.
     pub readiness: Vec<Step>,
-    /// The steps that tear a place down before its worktree is removed
-    /// (66, 81).
+    /// The steps that tear a place down before its worktree is removed.
     pub teardown: Vec<Step>,
     /// The remote the base lands on, whose tracking branch a branch's
-    /// commits are judged against; the local base where none (82, C.1).
+    /// commits are judged against; the local base where none.
     pub base_remote: Option<String>,
 }
 
 /// The variables of the host user's login environment a step is given
-/// beside the login shell's `PATH` (11, 79).
+/// beside the login shell's `PATH`.
 const LOGIN_NAMES: [&str; 6] = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"];
 
 /// The login environment a step runs with: the host user's, read once
@@ -184,23 +188,24 @@ pub struct GitWorktree {
     own: Option<PathBuf>,
 }
 
-/// The name a place profile binding gives this profile (C.1).
+/// The name a place profile binding gives this profile.
 pub const NAME: &str = "git-worktree";
 
 /// The step named where `git worktree remove` refuses or what the place
-/// holds keeps it (81, 65).
+/// holds keeps it.
 const REMOVE_STEP: &str = "git worktree remove";
 
 /// How many times what stands at a gone place's location is removed
 /// before the place is kept, so a process writing there as it goes does
-/// not keep it on one race (record 0057).
+/// not keep it on one race.
 const CLEARS: usize = 3;
 
 /// Where the place `place`, `<kind>--<name>`, of `repository` is made
-/// (3, C.1; record 0027): under `own`, flume's own data directory, at
-/// `places/<id>/<place>`, the id the repository's, of its common git
-/// directory (C.4), whether the repository's directory is its main
-/// worktree or holds its bare repository beside its worktrees.
+/// (a-place-is-a-git-worktree-under-flumes-own-data-directory): under
+/// `own`, flume's own data directory, at `places/<id>/<place>`, the id
+/// the repository's, of its common git directory, whether the
+/// repository's directory is its main worktree or holds its bare
+/// repository beside its worktrees.
 pub fn location(repository: &str, place: &str, own: Option<&Path>) -> Result<String, String> {
     let own = own.ok_or_else(|| {
         "every place goes under flume's data directory, and neither $XDG_DATA_HOME nor $HOME is set"
@@ -312,11 +317,11 @@ impl GitWorktree {
     /// What stands at the location of a place git holds no worktree for
     /// removed, the place's own folder with it, and then its group
     /// folder, `places/<id>` under flume's own data directory, once that
-    /// holds no other place (62; record 0057): the `.devenv` or `.moon` a
-    /// process wrote there while `git worktree remove` deleted it, or
-    /// what an earlier removal that failed left. Only a folder flume made
-    /// goes, as [`foreign`] reads it, and anything else is refused, left
-    /// whole (64; core.17, core.18; record 0057's amendment).
+    /// holds no other place: the `.devenv` or `.moon` a process wrote
+    /// there while `git worktree remove` deleted it, or what an earlier
+    /// removal that failed left. Only a folder flume made goes, as
+    /// [`foreign`] reads it, and anything else is refused, left whole
+    /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     fn left(&self, place: &PlaceRef) -> Removed {
         let location = Path::new(&place.location);
         if let Some(words) = foreign(location, self.own.as_deref(), &place.repository) {
@@ -336,7 +341,7 @@ impl GitWorktree {
     }
 
     /// The group folder of `location`, `places/<id>` under flume's own
-    /// data directory, removed once it holds no place (record 0057).
+    /// data directory, removed once it holds no place.
     fn ungrouped(&self, location: &Path) {
         if let (Some(own), Some(group)) = (&self.own, location.parent()) {
             if group.parent().map(canonical) == Some(canonical(&own.join("places"))) {
@@ -351,7 +356,8 @@ impl GitWorktree {
     /// by `git worktree add --detach` with no hook run; refused where
     /// anything stands at the location, and a refused add undoing every
     /// checkout made, what stands at the location and each repository's
-    /// entry, so the place is made whole or not at all (78, 83, 193, C.1).
+    /// entry, so the place is made whole or not at all
+    /// (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
     pub fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         if Path::new(location).symlink_metadata().is_ok() {
             return MakeOutcome::LocationExists;
@@ -369,8 +375,8 @@ impl GitWorktree {
                 &checkout.revision.0,
             ]);
             if let Err(reason) = added {
-                // All or nothing (83): every checkout made goes, with
-                // what stands at the location and git's entries of them.
+                // All or nothing: every checkout made goes, with what
+                // stands at the location and git's entries of them.
                 let _ = clear(Path::new(location));
                 for made in &checkouts[..=at] {
                     let _ = Git::at(&made.repository).text(&["worktree", "prune"]);
@@ -391,7 +397,7 @@ impl GitWorktree {
     /// checkout --detach` with no `--force` and no hook run: git carries a
     /// change it can and refuses a move that would overwrite one, which
     /// is kept with git's words; gone where git holds no worktree there
-    /// (193, 213; core.5, core.18).
+    /// (flume-never-commits-merges-rebases-or-lands).
     pub fn move_checkout(&self, checkout: &PlaceRef, revision: &Revision) -> Moved {
         match self.entry(&checkout.repository, &checkout.location) {
             Err(reason) => return Moved::Kept { reason },
@@ -418,7 +424,7 @@ impl GitWorktree {
     /// nothing removed, the first checkout that cannot be read or holds
     /// work, and otherwise the first git refused, with its words, nothing
     /// at the location removed while git still holds a worktree there
-    /// (65, 81, 193; core.18; record 0057).
+    /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     pub fn remove_checkouts(&self, location: &str, checkouts: &[Checkout]) -> Removed {
         let refused = |words: String| Removed::Refused {
             step: REMOVE_STEP.into(),
@@ -487,10 +493,11 @@ impl GitWorktree {
 
 /// Why what stands at `location`, a place of `repository` git holds no
 /// worktree for, is not flume's to remove, where something stands there
-/// and it is not (64; core.17, core.18; record 0057's amendment): its
-/// folder is in no group folder directly under `own`'s `places/`, nor in
-/// the repository's own `places/` where an earlier flume made places, or
-/// what it holds says it is another's, as [`claimed`] reads it.
+/// and it is not
+/// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them):
+/// its folder is in no group folder directly under `own`'s `places/`, nor
+/// in the repository's own `places/` where an earlier flume made places,
+/// or what it holds says it is another's, as [`claimed`] reads it.
 fn foreign(location: &Path, own: Option<&Path>, repository: &str) -> Option<String> {
     location.symlink_metadata().ok()?;
     if !in_places(location, own, repository) {
@@ -503,8 +510,8 @@ fn foreign(location: &Path, own: Option<&Path>, repository: &str) -> Option<Stri
 }
 
 /// Whether `location` is directly in a group folder under `own`'s
-/// `places/`, under any id, or directly in `repository`'s own `places/`
-/// (C.1; records 0027, 0053), compared as the file system resolves them.
+/// `places/`, under any id, or directly in `repository`'s own `places/`,
+/// compared as the file system resolves them.
 fn in_places(location: &Path, own: Option<&Path>, repository: &str) -> bool {
     let (Some(parent), Some(_)) = (location.parent(), location.file_name()) else {
         return false;
@@ -629,8 +636,7 @@ fn writable(path: &Path) {
     }
 }
 
-/// The words of what the worktree at `location` holds that keeps it
-/// (65).
+/// The words of what the worktree at `location` holds that keeps it.
 fn held_words(location: &str, holds: Holds) -> String {
     let mut words = vec![];
     if !holds.uncommitted.is_empty() {
@@ -675,7 +681,7 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// What `git status --porcelain=v2 -z` says of a place: its branch, its
-/// head and what it holds (80, 65).
+/// head and what it holds.
 fn status(text: &str) -> (Option<String>, Option<String>, Holds) {
     let mut branch = None;
     let mut head = None;
@@ -740,7 +746,7 @@ impl Place for GitWorktree {
         match made {
             Ok(_) => MakeOutcome::Made,
             Err(reason) => {
-                // All or nothing (83): what the refused add left is undone.
+                // All or nothing: what the refused add left is undone.
                 if Path::new(location).exists() {
                     let _ = std::fs::remove_dir_all(location);
                 }
@@ -754,7 +760,8 @@ impl Place for GitWorktree {
     }
 
     /// The steps the resolver handed, built for `revision`, the revision
-    /// the place's launch read (12, 20).
+    /// the place's launch read
+    /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
     fn ready(&self, place: &PlaceRef, _revision: &Revision) -> Readiness {
         let mut readiness = Readiness::default();
         for step in &self.data.readiness {
@@ -813,8 +820,7 @@ impl Place for GitWorktree {
             PlaceRead::Gone => {
                 // A worktree whose directory is gone leaves git's entry of
                 // it, which goes too, and what stands at its location
-                // once git holds no worktree there goes with the place
-                // (62; record 0057).
+                // once git holds no worktree there goes with the place.
                 let _ = Git::at(&place.repository).text(&["worktree", "prune"]);
                 return self.left(place);
             }
@@ -841,9 +847,8 @@ impl Place for GitWorktree {
         // with whatever it could not delete or a process wrote into it
         // meanwhile: the place is gone to git, and is refused here, what
         // stands going at a later remove as a gone place's, never in this
-        // call, while the writer that made git fail may still be writing
-        // (62, 76; record 0057's amendment). What a process wrote after a
-        // removal that passed goes now (record 0057).
+        // call, while the writer that made git fail may still be writing.
+        // What a process wrote after a removal that passed goes now.
         let removed = Git::at(&place.repository).text(&["worktree", "remove", &place.location]);
         match (removed, self.entry(&place.repository, &place.location)) {
             (_, Err(reason)) => refused(reason),
@@ -872,7 +877,7 @@ impl Place for GitWorktree {
         let cherry = match git.text(&["cherry", &base, &format!("refs/heads/{branch}")]) {
             Ok(cherry) => cherry,
             // A base that cannot be read judges nothing: the branch is kept
-            // (67).
+            // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
             Err(_) => return BranchRemoved::Kept { commits: vec![] },
         };
         let commits: Vec<Revision> = cherry

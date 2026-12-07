@@ -6,8 +6,9 @@
 # no traffic, writes its declarations beside the mod as it loads it; no
 # prompt is sent, and the session is ended once they are written. Each
 # vendored file must be the one it wrote, byte for byte, and a copy of
-# them with one line changed must fail the same comparison (C.4; core.22,
-# core.39). Only the engine's own module, claude-code, is vendored: the
+# them with one line changed must fail the same comparison
+# (tools-at-their-pinned-versions). Only the engine's own module,
+# claude-code, is vendored: the
 # tools' and the MCP servers' declarations it writes beside it are the
 # session's own tools and servers, not the release's.
 #

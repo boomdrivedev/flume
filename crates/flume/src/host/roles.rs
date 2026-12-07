@@ -1,10 +1,10 @@
-//! The roles a host's sources declare (132, 143, 191, 193, C.7; design 1,
-//! 2; core.28, core.30). A source's file in `sources/` may give `roles`,
-//! an absolute path or one under `~`: the file in which the source
-//! declares the roles it answers, its own tool's, written whole beside it
-//! and renamed over it. flume reads it as it stands at each ask and writes
-//! nothing in it. Each entry is a `[roles."<stream>/<role>"]` table, one
-//! of three:
+//! The roles a host's sources declare
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+//! A source's file in `sources/` may give `roles`, an absolute path or one
+//! under `~`: the file in which the source declares the roles it answers,
+//! its own tool's, written whole beside it and renamed over it. flume reads
+//! it as it stands at each ask and writes nothing in it. Each entry is a
+//! `[roles."<stream>/<role>"]` table, one of three:
 //!
 //! - a run's: `kind`, one of the source's own kinds by its name, its
 //!   version the locks', and `repository`, by its location on the host,
@@ -24,24 +24,25 @@
 //!
 //! A run's and a standing agent's address names a stream the host
 //! declares, and its stream is that one, so no entry names a stream. A
-//! fault stays its own (191): a roles file that cannot be read declares
+//! fault stays its own: a roles file that cannot be read declares
 //! no role; an entry naming a kind not its source's, an `env`, a pool,
 //! an account or a `stream`, naming in its address a stream the host does
 //! not declare and not carried, giving `agent` beside `kind` or a run's
 //! other keys, or mixing `carried` with a run's keys, `agent` or
 //! `answerer`, declares nothing for its address, and so does one writing
 //! its kind with a version, which is the locks', or giving `points`,
-//! which this flume takes for no place (165); so does a run's entry
+//! which this flume takes for no place; so does a run's entry
 //! whose `repositories` is empty, names one location twice, gives two
 //! whose folders, each location's last part less a trailing `.git`, are
 //! one, or stands beside `repository` or `base`, each checkout being at
 //! its repository's default branch; one whose `kinds` gives a value that
 //! is not words; and a standing agent's or a carried address's giving
-//! `kinds`, neither having a session flume prompts (193); an address
+//! `kinds`, neither having a session flume prompts; an address
 //! two entries declare, and two addresses whose runs would be one place,
 //! of one repository, kind and name, are declared by neither. Each is
 //! named with why, and none fails the configuration, another source or
-//! another entry.
+//! another entry
+//! (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 
 use super::config::{home, quoted};
 use flume_seams::{
@@ -72,8 +73,7 @@ const RUN: &[&str] = &[
 /// The keys of a standing agent's entry.
 const STANDING: &[&str] = &["agent", "session", "answers", "answerer"];
 
-/// The settings an entry's `agents` table gives, as `--agent` gives them
-/// (7, 32, 107, 162, 195, 197, 198).
+/// The settings an entry's `agents` table gives, as `--agent` gives them.
 const AGENTS: &[&str] = &[
     "program",
     "model",
@@ -87,8 +87,7 @@ const AGENTS: &[&str] = &[
 ];
 
 /// What the host's sources declare of roles, each roles file read now:
-/// `sources` the host declares and `streams` its streams (132, 143, 191,
-/// 193, C.7).
+/// `sources` the host declares and `streams` its streams.
 pub fn read(
     sources: &BTreeMap<String, HostSource>,
     streams: &BTreeMap<String, Stream>,
@@ -135,8 +134,7 @@ pub fn read(
 type EntryRead = (String, Result<RoleEntry, String>);
 
 /// Each entry of the roles file at `path`, of `source`, by the address
-/// it names, each read or its fault; or why the file declares no role
-/// (191, 193, C.7).
+/// it names, each read or its fault; or why the file declares no role.
 fn entries_of(source: &str, path: &Path) -> Result<Vec<EntryRead>, String> {
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("could not be read: {error}"))?;
@@ -162,7 +160,7 @@ fn entries_of(source: &str, path: &Path) -> Result<Vec<EntryRead>, String> {
 }
 
 /// The entry `value` of `source` for `address`, or why it declares
-/// nothing (132, 193, C.7; core.30).
+/// nothing.
 fn entry_of(
     source: &str,
     address: &str,
@@ -288,7 +286,7 @@ fn entry_of(
 /// location read as `repository` is, in the entry's order; none where it
 /// gives none; or why the entry declares nothing: empty, one location
 /// named twice, two whose folders are one, or beside `repository` or
-/// `base` (193, C.7).
+/// `base`.
 fn repositories_of(table: &Table, at: &str) -> Result<Vec<String>, String> {
     let Some(given) = table.get("repositories") else {
         return Ok(vec![]);
@@ -335,7 +333,7 @@ fn repositories_of(table: &Table, at: &str) -> Result<Vec<String>, String> {
 
 /// The `kinds` the entry `table` at `at` gives, each kind's words, none
 /// where it gives none; or why the entry declares nothing, a value that
-/// is not words. No kind is checked against a source (193, C.7).
+/// is not words. No kind is checked against a source.
 fn kinds_of(table: &Table, at: &str) -> Result<BTreeMap<String, String>, String> {
     let Some(given) = table.get("kinds") else {
         return Ok(BTreeMap::new());
@@ -391,7 +389,7 @@ impl Entry<'_> {
 
 /// The kind `written` names, one of `source`'s own by its name: written
 /// bare or under the source's own name, never another source's and never
-/// with a version, which is the locks' (154, 155, 193; core.34).
+/// with a version, which is the locks' (nothing-from-outside-runs-unlocked).
 fn own_kind(source: &str, written: &str, at: &str) -> Result<String, String> {
     let name = match written.split_once('/') {
         Some((of, name)) if of == source => name,
@@ -414,8 +412,9 @@ fn own_kind(source: &str, written: &str, at: &str) -> Result<String, String> {
 }
 
 /// An entry's `agents` table at `at`: every stage's settings as a launch's
-/// `--agent` gives them, and each stage's under `stages`; an `env`, or a
-/// key no `--agent` sets, refused naming it (7, 32, 195; core.30).
+/// `--agent` gives them, and each stage's under `stages`. An `env`, or a
+/// key no `--agent` sets, is refused naming it
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 fn role_agents(agents: &Value, at: &str, directory: &Path) -> Result<RoleAgents, String> {
     let agents = agents
         .as_table()
@@ -437,11 +436,13 @@ fn role_agents(agents: &Value, at: &str, directory: &Path) -> Result<RoleAgents,
     })
 }
 
-/// One agents table's settings at `at`, each as written, the mode read as
-/// a declaration's is and the programs' own settings by flume's one
-/// reader of them, a file they name read beside the roles file in
-/// `directory`; `stages` taken where `staged`, and any other key refused
-/// (32, 162, 169, 195; core.30).
+/// One agents table's settings at `at`, each as written. The mode is read
+/// as a declaration's is
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
+/// The programs' own settings are read by flume's one reader of them, and
+/// a file they name is read beside the roles file in `directory`
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+/// `stages` is taken where `staged`, and any other key is refused.
 fn settings_of(
     table: &Table,
     at: &str,
@@ -492,8 +493,7 @@ fn settings_of(
 }
 
 /// `entry` for `address` where its address's stream is one the host
-/// declares, or it is carried; otherwise why it declares nothing (4, 143,
-/// 193).
+/// declares, or it is carried; otherwise why it declares nothing.
 fn in_its_stream(
     address: &str,
     entry: RoleEntry,
@@ -511,7 +511,8 @@ fn in_its_stream(
 
 /// `entries`, each read and in its stream, declared in `roles`, but an
 /// address two entries declare and two addresses whose runs would be one
-/// place, each refused naming both (3, 4, 132, 193).
+/// place, each refused naming both
+/// (one-live-place-for-each-repository-kind-and-name).
 fn claimed(entries: Vec<(String, RoleEntry)>, roles: &mut HostRoles) {
     let mut by_address: BTreeMap<String, Vec<RoleEntry>> = BTreeMap::new();
     for (address, entry) in entries {
@@ -567,7 +568,8 @@ fn claimed(entries: Vec<(String, RoleEntry)>, roles: &mut HostRoles) {
 }
 
 /// The place a role's run at `address` is made as, `<kind>--<name>`, its
-/// name its entry's, else `<stream>-<role>` (3, 132, 193).
+/// name its entry's, else `<stream>-<role>`
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn place_of(address: &str, run: &RoleRun) -> String {
     let name = run
         .name

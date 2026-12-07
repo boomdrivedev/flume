@@ -1,5 +1,4 @@
-# The nix project's cases, which nix/check.sh evaluates against no store
-# (the change flume-publishes-its-own-flake-and-module, design 11):
+# The nix project's cases, which nix/check.sh evaluates against no store:
 # `typecheck` and `test`, one for each task, read the flake's inputs from
 # FLUME_FLAKE_INPUTS, the devenv shell's JSON of their store paths. Each
 # case is a list of what fails, empty where it holds, so one failing case

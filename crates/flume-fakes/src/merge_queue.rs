@@ -7,7 +7,7 @@ use flume_seams::{
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-/// The words of a held record that carries none of the forge's (99).
+/// The words of a held record that carries none of the forge's.
 pub const HELD_WITHOUT_WORDS: &str =
     "the forge refused its landing; the merge queue's record gives none of its words";
 
@@ -23,9 +23,9 @@ pub enum Plan {
     /// Submit finds it in conflict with its base as it takes it in, on
     /// the files named, and answers with the outcome and its key, which
     /// it keeps owed to the place, so an inbox gives it too until the
-    /// place confirms it (133).
+    /// place confirms it.
     ConflictAtSubmit(Vec<String>, String),
-    /// It is withdrawn, which no inbox gives (99).
+    /// It is withdrawn, which no inbox gives.
     Withdraw,
     /// Submit refuses it with the reason.
     Refuse(String),
@@ -37,8 +37,8 @@ pub enum Plan {
     /// none of the forge's, and a held outcome with `words` left in its
     /// place's inbox, as the merge queue's notice carries them. No round
     /// moves it after; pushed again it lands, and put back in the queue
-    /// it lands at the next round unless decided otherwise (112, 124;
-    /// core.58).
+    /// it lands at the next round unless decided otherwise
+    /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     Held {
         words: String,
         recorded: bool,
@@ -46,8 +46,7 @@ pub enum Plan {
     /// Submit opens a request for the branch, or updates the one it
     /// opened, and makes no entry; `take_in` takes the request in as an
     /// entry, which comes to `then`, its outcome delivered to the request
-    /// and left in the place's inbox as well only where `to_place` (124,
-    /// 133, C.6).
+    /// and left in the place's inbox as well only where `to_place`.
     Request {
         then: Box<Plan>,
         to_place: bool,
@@ -77,24 +76,25 @@ struct Requested {
 /// delivered to the request. A branch it is told it cannot read is passed
 /// over by read-submission and the inbox, with its words, and decides
 /// nothing of the others; the outcomes of submissions to it stay pending
-/// until it reads again (99, 133). It removes nothing of a place (113).
+/// until it reads again. It removes nothing of a place
+/// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
 ///
 /// It forecasts a branch against its base as a test scripts it, each
 /// answer standing until scripted again, or else clear at the base's
 /// revision, logged as `forecast <branch> onto <base>`, adding no
-/// submission (210).
+/// submission.
 ///
 /// A landing it holds, as the forge refused it, stays held through every
 /// round: `push_again` lands it as the same landing, `drop_held` puts it
-/// back in the queue, and a later submit of its branch withdraws it (112,
-/// 124).
+/// back in the queue, and a later submit of its branch withdraws it
+/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
 ///
 /// It opens and closes the branches it lands on for base places, as a
 /// test scripts it or else by its own reading of the fake git, logged as
 /// `open <branch> from <base>` and `close <branch> into <base>`; a branch
 /// it opened is one it lands on. A submission by name, logged as `submit
 /// <branch> named`, is decided in its record alone, its inbox giving
-/// nothing for it (133, 203, 205, 206).
+/// nothing for it (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 ///
 /// It takes a base into a branch it lands on as a test scripts it with
 /// `plan_takes`, logged as `take <base> into <branch>`: landed where
@@ -104,8 +104,8 @@ struct Requested {
 /// take is recorded as a submission of the base targeted at the branch,
 /// read back by read-taken, logged as `read_taken <branch> from <base>`,
 /// and never as a submission of the branch itself; its outcome goes to no
-/// inbox, and a close keeps a branch with a take open on it (99, 206,
-/// 212).
+/// inbox, and a close keeps a branch with a take open on it
+/// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
 pub struct FakeMergeQueue {
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
@@ -147,9 +147,9 @@ struct QueueState {
     /// and base; it lands every other.
     lands: BTreeMap<(String, String), LandsOn>,
     /// What the next takes come to, in order; each one not planned
-    /// lands (212).
+    /// lands.
     takes: VecDeque<Plan>,
-    /// The base's revision each take took, by the take's id (212).
+    /// The base's revision each take took, by the take's id.
     taken: BTreeMap<String, Revision>,
     next: u64,
     next_request: u64,
@@ -171,7 +171,7 @@ impl FakeMergeQueue {
     }
 
     /// Whether it lands `base` in `repository`, as lands-on answers it;
-    /// it lands every base not set (126).
+    /// it lands every base not set.
     pub fn set_lands_on(&self, repository: &str, base: &str, answer: LandsOn) {
         lock(&self.state)
             .lands
@@ -191,7 +191,7 @@ impl FakeMergeQueue {
     }
 
     /// What the next takes come to, in order; each one not planned lands
-    /// at once (212).
+    /// at once.
     pub fn plan_takes(&self, plans: Vec<Plan>) {
         lock(&self.state).takes.extend(plans);
     }
@@ -199,7 +199,7 @@ impl FakeMergeQueue {
     /// The newest take into `branch` that is open or held decided now by
     /// `plan`, as the merge queue's own round would decide it: landed as a
     /// merge of the base's revision it took into the branch, failed, in
-    /// conflict at that revision, or withdrawn (212).
+    /// conflict at that revision, or withdrawn.
     pub fn decide_take(&self, repository: &str, branch: &str, plan: Plan) {
         let take = {
             let queue = lock(&self.state);
@@ -234,8 +234,7 @@ impl FakeMergeQueue {
     }
 
     /// Every confirm answers that the merge queue could not be read, with
-    /// `words`, leaving its outcome pending; none takes confirms again
-    /// (133).
+    /// `words`, leaving its outcome pending; none takes confirms again.
     pub fn refuse_confirms(&self, words: Option<&str>) {
         lock(&self.state).confirms_refused = words.map(str::to_string);
     }
@@ -246,7 +245,7 @@ impl FakeMergeQueue {
 
     /// `branch` cannot be read from now on, refused with `words`: read-
     /// submission and the inbox pass it over, and read every other branch
-    /// still (99, 133).
+    /// still.
     pub fn refuse_branch(&self, repository: &str, branch: &str, words: &str) {
         lock(&self.state)
             .refused
@@ -268,8 +267,7 @@ impl FakeMergeQueue {
 
     /// Open of `branch` answers `answer` from now on, as given, making
     /// nothing; unscripted, open makes the branch at its base's revision,
-    /// and refuses a branch already present or a base it cannot read
-    /// (205).
+    /// and refuses a branch already present or a base it cannot read.
     pub fn answer_open(&self, repository: &str, branch: &str, answer: BranchOpened) {
         lock(&self.state)
             .opens
@@ -279,7 +277,7 @@ impl FakeMergeQueue {
     /// Close of `branch` answers `answer` from now on, as given, removing
     /// nothing; unscripted, close removes the branch, keeps one with a
     /// submission open or a commit its base lacks in its words, and
-    /// answers gone where there is none (204, 206).
+    /// answers gone where there is none.
     pub fn answer_close(&self, repository: &str, branch: &str, answer: BranchClosed) {
         lock(&self.state)
             .closes
@@ -288,8 +286,7 @@ impl FakeMergeQueue {
 
     /// Forecast of `branch` answers `answer` at every ask from now on,
     /// until scripted again, adding no submission; unscripted, it is clear
-    /// at its base's revision, the branch's head as the fake git holds it
-    /// (210).
+    /// at its base's revision, the branch's head as the fake git holds it.
     pub fn answer_forecast(&self, repository: &str, branch: &str, answer: Forecast) {
         lock(&self.state)
             .forecasts
@@ -366,7 +363,7 @@ impl FakeMergeQueue {
 
     /// The landing of `branch`'s held submission pushed again, as the
     /// operator pushes it: it lands as the same landing, merging the
-    /// branch's head, its outcome landed in its place's inbox (113, 124).
+    /// branch's head, its outcome landed in its place's inbox.
     pub fn push_again(&self, repository: &str, branch: &str) -> Option<Revision> {
         let held = self.newest_held(repository, branch)?;
         let head = self
@@ -393,7 +390,7 @@ impl FakeMergeQueue {
     /// `branch`'s held submission put back in the queue, waiting, as a
     /// held landing is dropped once another of its submissions left: its
     /// next round decides it by its plan, a landing unless a test decides
-    /// it otherwise (124).
+    /// it otherwise.
     pub fn drop_held(&self, repository: &str, branch: &str) {
         if let Some(held) = self.newest_held(repository, branch) {
             self.set_state(repository, &held, SubmissionState::Waiting);
@@ -441,7 +438,7 @@ impl FakeMergeQueue {
 
     /// `outcome` of `submission` left pending for the place at
     /// `location`, as a merge queue leaves one it could not deliver to
-    /// its request, or one a place never confirmed (133).
+    /// its request, or one a place never confirmed.
     pub fn leave_pending(&self, location: &str, submission: &str, outcome: SubmissionOutcome) {
         lock(&self.state)
             .inboxes
@@ -558,7 +555,7 @@ impl FakeMergeQueue {
 
     /// Decides an open submission by its plan, and leaves its outcome in
     /// its place's inbox; a take merges, or conflicts at, the base's
-    /// revision it took (212).
+    /// revision it took.
     fn settle(&self, repository: &str, submission: &Submission) {
         let (plan, location, taken) = {
             let queue = lock(&self.state);
@@ -644,7 +641,7 @@ impl FakeMergeQueue {
 impl MergeQueue for FakeMergeQueue {
     fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
         // A submission by name comes from no worktree, so its outcome is
-        // left in no place's inbox (133, 203).
+        // left in no place's inbox.
         let (branch, location) = match head {
             SubmitHead::Worktree { head } => {
                 self.log
@@ -667,7 +664,7 @@ impl MergeQueue for FakeMergeQueue {
         if let Plan::Refuse(reason) = plan {
             return Submitted::Refused { reason };
         }
-        // A later submission of the branch withdraws its held one (112).
+        // A later submission of the branch withdraws its held one.
         if let Some(held) = queue
             .submissions
             .get_mut(&(place.repository.clone(), branch.clone()))
@@ -695,7 +692,7 @@ impl MergeQueue for FakeMergeQueue {
             );
             let outcome = SubmissionOutcome::Conflict { files, base, words };
             // Owed to the place it came from until it confirms it; a
-            // submission by name has no place to owe it to (203, 133).
+            // submission by name has no place to owe it to.
             let key = match location {
                 Some(location) => {
                     let handed = Self::handed(&submission.id, outcome.clone());
@@ -930,7 +927,7 @@ impl MergeQueue for FakeMergeQueue {
                 };
             }
             // A take queued on the branch keeps it, as the merge queue
-            // keeps a branch its queue still holds (206, 212).
+            // keeps a branch its queue still holds.
             if let Some(take) = queue
                 .submissions
                 .iter()
@@ -1011,7 +1008,7 @@ impl MergeQueue for FakeMergeQueue {
             );
             queue.taken.insert(submission.id.clone(), revision.clone());
             // A take held, or one a request carries, stays under test until
-            // a test decides it; a held landing lands once decided (212).
+            // a test decides it; a held landing lands once decided.
             let rounds = match plan {
                 Plan::Hold | Plan::Request { .. } => Plan::Hold,
                 _ => Plan::Land,

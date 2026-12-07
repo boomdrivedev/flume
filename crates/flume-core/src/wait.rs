@@ -1,33 +1,36 @@
-//! The wait by place and the inbox (43, 119, 122, 208; design 9;
-//! core.13, core.25). A wait names a place and its stage or its submission, and
-//! the recipient it waits as: it answers at once with the newest end of
-//! that stage's current start or that submission pending for the
-//! recipient, recording it delivered by the wait; answers one already
-//! delivered as a read, delivering nothing again; and otherwise follows
+//! The wait by place and the inbox, through which each end reaches its
+//! recipients (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+//! A wait names a place and its stage or its submission, and the
+//! recipient it waits as. It answers at once with the newest end of that
+//! stage's current start or that submission pending for the recipient,
+//! and records it delivered by the wait. It answers an end already
+//! delivered as a read, and delivers nothing again. Otherwise it follows
 //! the host's state until such an end comes or its timeout passes. While
-//! a caller keeps watch over the host it reads the store alone, and the
-//! caller's settles move the place; while none does it settles the
-//! places where something is pending before each reading after its
-//! first, whatever terminal the host binds, as every acting command does
-//! (225),
-//! the first reading answering at once an end that stands pending
-//! before a settle could deliver it by notice and tidy its place away. The inbox gives
-//! every end pending for a recipient, of every place on the host, a
-//! tidied place's kept document among them, or, naming a place, of the
-//! documents status reads under that name alone, and records each
-//! delivered to it in the same write that reads it, so two inboxes at
-//! once deliver each end once (75). A recipient no pane holds collects its
-//! ends so, a drop's or a done's among them (43, 62). A recipient's
-//! default is the caller's
-//! environment's, else the role a role's run serves, else the address
-//! the standing agent the command runs in holds, else the calling
-//! session as the terminal names it, as a launch's (7, 132; core.28).
+//! a caller keeps watch over the host, the wait reads the store alone,
+//! and the caller's settles move the place. While none does, the wait
+//! settles the places where something is pending before each reading
+//! after its first, whatever terminal the host binds, as every acting
+//! command does (a-settle-reads-only-the-places-where-something-is-pending).
+//! The first reading answers at once an end that stands pending before a
+//! settle could deliver it by notice and tidy its place away. The inbox
+//! gives every end pending for a recipient, of every place on the host,
+//! a tidied place's kept document among them. When it names a place, it
+//! gives those of the documents status reads under that name alone. It
+//! records each end delivered to the recipient in the same write that
+//! reads it, so two inboxes at once deliver each end once
+//! (flume-host-decides-each-places-events-in-turn). A recipient that no
+//! pane holds collects its ends so, a drop's or a done's among them
+//! (flume-keeps-only-the-live-state-of-its-places). A recipient's default
+//! is the caller's environment's, else the role a role's run serves,
+//! else the address the standing agent the command runs in holds, else
+//! the calling session as the terminal names it, as a launch's
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use crate::held::stop_short_waited;
 use crate::{end_words, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace};
 use flume_seams::*;
 
-/// How often a wait reads the host's state again (design 9).
+/// How often a wait reads the host's state again.
 pub const WAIT_POLL: Seconds = 2;
 
 /// What a wait waits on: a stage's current start, or the submission.
@@ -45,8 +48,8 @@ impl Engine {
     /// where the command's pane holds exactly one, and the refusal,
     /// naming the agent, each address sorted, and `--recipient`, where it
     /// holds several; else the calling session as the first terminal the
-    /// host binds that names one names it; else none (7, 132, 190;
-    /// core.28).
+    /// host binds that names one names it; else none
+    /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     pub fn recipient(&self, here: Option<&PlaceId>) -> Result<Option<String>, String> {
         if let Some(recipient) = self.host.recipient() {
             return Ok(Some(recipient));
@@ -64,10 +67,10 @@ impl Engine {
     }
 
     /// Waits on the place's stage or submission as `recipient`, for up to
-    /// `timeout` where one is given; where no caller keeps watch, each
+    /// `timeout` where one is given. When no caller keeps watch, each
     /// reading after the first follows a settle of the places where
-    /// something is pending, which hands on no reading of the host (43,
-    /// 119, 208, 220, 225; design 9).
+    /// something is pending, which hands on no reading of the host
+    /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub fn wait(
         &self,
         place: &PlaceId,
@@ -180,7 +183,7 @@ impl Engine {
 
     /// The document a wait reads for the place: of those its name reads,
     /// its live one, else the newest kept for its pending ends once it was
-    /// tidied (43, 62).
+    /// tidied (flume-keeps-only-the-live-state-of-its-places).
     fn document(&self, place: &PlaceId) -> Option<HeldState> {
         self.documents_of(place)
             .into_iter()
@@ -199,14 +202,15 @@ impl Engine {
     /// on places, so while no caller keeps watch it settles every place
     /// first; a name's documents are read before that settle, so it
     /// collects what the name read and nothing a settle tidied since, a
-    /// document it removed giving nothing (43, 62, 119, 130, 193, 208;
-    /// design 9).
+    /// document it removed giving nothing
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub fn inbox(&self, recipient: &str, place: Option<&PlaceId>, confirms: bool) -> Answer {
         self.inbox_by(recipient, place, DeliveredBy::Inbox, confirms)
     }
 
     /// The inbox, each end it gives handed over `by` its way, and
-    /// confirmed on receipt where `confirms` (43; weir 103).
+    /// confirmed on receipt where `confirms`
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     fn inbox_by(
         &self,
         recipient: &str,
@@ -263,7 +267,8 @@ impl Engine {
         };
         // The ends and the messages are handed over in one write, which
         // confirms on receipt the run they make from the recipient's
-        // position (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // position
+        // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let keys: Vec<String> = pending
             .iter()
             .map(|(_, _, key)| key.clone())
@@ -376,7 +381,7 @@ impl Engine {
     /// end whole while a document of its place stands; and the feed's
     /// last number. It settles nothing and writes nothing: no hand-over,
     /// no position, no confirm
-    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     /// a-reader-keeps-its-own-position).
     pub fn read_after(&self, recipient: &str, after: u64) -> Answer {
         let whole = match self.deliveries() {
@@ -435,9 +440,8 @@ impl Engine {
 
     /// The inbox run as the calling session the terminal names, never as
     /// the caller's environment's recipient or a role's run's address, so a
-    /// person's session never takes a role's ends; none where no terminal
-    /// the host binds names one, as under the printed command (43, 190,
-    /// C.4; design 9).
+    /// person's session never takes a role's ends. None where no terminal
+    /// the host binds names one, as under the printed command.
     pub fn session_inbox(&self) -> Option<Answer> {
         let session = self.caller_session()?;
         Some(self.inbox_by(&session, None, DeliveredBy::SessionStart, true))
@@ -450,8 +454,8 @@ impl Engine {
 /// question, its key, its agent kept open and until when, and the three
 /// ways on: answer it with the key, by a retry or, while its agent is kept
 /// open, a message; hold the move with words; or leave it to the answerer
-/// behind its stream at its stall. None where the inbox gives nothing (43,
-/// 130, 193, 198, C.4; design 9).
+/// behind its stream at its stall. None where the inbox gives nothing
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub fn session_words(answer: &Answer) -> Option<String> {
     let Answer::Inbox {
         recipient,
@@ -501,7 +505,7 @@ pub fn session_words(answer: &Answer) -> Option<String> {
 
 /// One waiting place in [`session_words`]: what it waits on and since
 /// when, the question by its key, its agent kept open or let go, its hold,
-/// and the three ways on (130, 198; design 9).
+/// and the three ways on.
 fn waiting_words(place: &WaitingPlace) -> Vec<String> {
     let short = format!("{}--{}", place.kind, place.name);
     let on = &place.waiting_on;
@@ -605,7 +609,8 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
 /// The place `held` as the inbox gives it waiting on `recipient`: where it
 /// waits on its caller, and `recipient` is a recipient of it, was named by
 /// the stop-short the move answers, or was given a stall of the move as the
-/// answerer behind its stream; none otherwise (43, 130, 193; design 9).
+/// answerer behind its stream; none otherwise
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
     let on = &held.waiting.as_ref()?.on;
     let place = &held.place;
@@ -615,7 +620,7 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         .and_then(|stop_short| stop_short.addressee.as_deref())
         == Some(recipient);
     // A stall of this move, not of one the place made before it: its
-    // since is the move's, or a lapsed hold's after it (130).
+    // since is the move's, or a lapsed hold's after it.
     let answered = held.ends.iter().any(|end| {
         matches!(
             &end.of,
@@ -653,7 +658,7 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
             };
             // An end of the current start read after the last answer it
             // took in its session: a wait after an answer never answers the
-            // stop-short that answer answered (42, 43).
+            // stop-short that answer answered.
             let (start, answered) = stage
                 .start
                 .as_ref()

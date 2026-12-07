@@ -1,22 +1,26 @@
-//! `flume kinds lock` (155, 156, C.2; design 6): each whole identity read
-//! through the kinds seam and resolved to its content, flume's own as
-//! flume carries it and a host's source's as the host holds it, and
-//! recorded at its content's hash in the lock named, the host's or a
-//! working copy's; `--remove` takes entries out, reading no package, and
-//! `--hash` records its one identity only where its content hashes so.
-//! The repository's and a launch's kinds are refused, since no lock
-//! records them, and a lock that cannot be read is never written over.
-//! The lock is read and written whole through the kinds seam, only where
-//! its entries change, so the act run twice leaves the same lock (74;
-//! core.16, core.17). It fetches nothing and commits nothing.
+//! `flume kinds lock`, which writes the locks that a kind from outside
+//! runs by (nothing-from-outside-runs-unlocked). It reads each whole
+//! identity through the kinds seam and resolves it to its content:
+//! flume's own as flume carries it, and a host's source's as the host
+//! holds it. It records each at its content's hash in the lock named,
+//! the host's or a working copy's
+//! (a-kinds-content-matches-its-locks-hash-at-each-launch). `--remove`
+//! takes entries out, reading no package, and `--hash` records its one
+//! identity only where its content hashes so. The repository's and a
+//! launch's kinds are refused, since no lock records them, and a lock
+//! that cannot be read is never written over. The lock is read and
+//! written whole through the kinds seam, only where its entries change,
+//! so the act run twice leaves the same lock
+//! (every-act-of-flume-is-safe-to-repeat). It fetches nothing and commits
+//! nothing.
 
 use crate::launch::{and_list, same, Locks};
 use crate::{Answer, Engine, LockedKind};
 use flume_seams::*;
 
-/// What `flume kinds lock` is asked (155, C.2): the lock it writes, each
-/// kind as written, whether it takes them out, and the hash its one kind
-/// must have.
+/// What `flume kinds lock` is asked: the lock it writes, each kind as
+/// written, whether it takes them out, and the hash its one kind must
+/// have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KindsLock {
     pub of: LockOf,
@@ -26,7 +30,7 @@ pub struct KindsLock {
 }
 
 /// The lock `flume kinds lock` writes: the host's, or the one of the
-/// working copy it runs in, by the copy's directory (155).
+/// working copy it runs in, by the copy's directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LockOf {
     Host,
@@ -35,7 +39,7 @@ pub enum LockOf {
 
 impl Engine {
     /// Records or removes each kind named in the lock named, or refuses
-    /// naming why, the lock left as it was (155, 156; design 6).
+    /// naming why, the lock left as it was.
     pub fn lock_kinds(&self, asked: &KindsLock) -> Answer {
         match self.locked(asked) {
             Ok(answer) => answer,
@@ -128,7 +132,7 @@ impl Engine {
     }
 
     /// The content of the kind `named` names whole: flume's own as flume
-    /// carries it, a host's source's as the host holds it (155, 156).
+    /// carries it, a host's source's as the host holds it.
     fn content_of(&self, named: &KindNamed) -> Result<Packaged, String> {
         if named.source.as_deref() == Some(OWN_SOURCE) {
             let own: Vec<Packaged> = self
@@ -163,7 +167,7 @@ impl Engine {
 
 /// `text` read by the kinds seam as a whole identity of a kind a lock
 /// records: refused where it names the repository's or a launch's, which
-/// run with no lock, or lacks its source or its version (155).
+/// run with no lock, or lacks its source or its version.
 fn whole(kinds: &dyn Kinds, text: &str) -> Result<KindNamed, String> {
     let named = kinds
         .read_named(text)
@@ -186,7 +190,7 @@ fn whole(kinds: &dyn Kinds, text: &str) -> Result<KindNamed, String> {
     Ok(named)
 }
 
-/// Whether the whole identity `named` names `identity` (154).
+/// Whether the whole identity `named` names `identity`.
 fn names(named: &KindNamed, identity: &KindIdentity) -> bool {
     named.source.as_deref() == Some(identity.source.as_str())
         && named.name == identity.name

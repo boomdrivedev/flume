@@ -14,8 +14,8 @@ use std::sync::{Arc, Condvar, Mutex};
 /// sleeps on it, numbered secrets, files' write times, the commands of
 /// flume's that live, the bound on agents and the agents' settings its
 /// configuration states, its streams with their sessions, their kinds'
-/// and stages' sessions, labels' shares, titles and displays, the host's own display, its pools of
-/// accounts, the labels it gives
+/// and stages' sessions, labels' shares, titles and displays, the host's
+/// own display, its pools of accounts, the labels it gives
 /// kinds, its configuration's values with their layers, the sources of
 /// its kinds with where their files and its lock lie, what its sources
 /// declare for roles' addresses, a run, a standing agent or a carrying,
@@ -24,7 +24,8 @@ use std::sync::{Arc, Condvar, Mutex};
 /// host user's login environment, an exclusive room lock, and what
 /// another process does while a command sleeps. It reads no
 /// configuration file, and holds no account's reading, which is the
-/// windows its agent program reports (106, 184, 211).
+/// windows its agent program reports
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 pub struct FakeHost {
     state: Mutex<HostState>,
     room: Arc<Room>,
@@ -32,7 +33,7 @@ pub struct FakeHost {
     /// command of flume's sleeps on the clock.
     asleep: Mutex<Vec<Asleep>>,
     pub log: Log,
-    /// The lines written to the host's log (139).
+    /// The lines written to the host's log.
     pub logged: Log,
 }
 
@@ -71,12 +72,12 @@ struct HostState {
     command: u64,
     alive: BTreeSet<String>,
     bound: Option<u32>,
-    /// The host's span for an end pending for a recipient (43, C.7).
+    /// The host's span for an end pending for a recipient.
     ends_expire: Seconds,
     /// The host's readers with storage of their own, none until set
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     readers_with_storage: Vec<String>,
-    /// The managed layer's `[telemetry]`, none until set (216, C.7).
+    /// The managed layer's `[telemetry]`, none until set.
     telemetry: Option<TelemetryTable>,
     /// The drives the host's attachments name, none until set.
     attached_drives: BTreeSet<String>,
@@ -85,43 +86,41 @@ struct HostState {
     kinds: BTreeMap<String, KindSettings>,
     /// The agents' settings by repository and kind.
     repos: BTreeMap<(String, String), KindSettings>,
-    /// The agents' settings for every kind, by repository (32, 195).
+    /// The agents' settings for every kind, by repository.
     repos_agents: BTreeMap<String, Settings>,
-    /// The agents' settings for every agent in a stream, by the stream
-    /// (32, 143).
+    /// The agents' settings for every agent in a stream, by the stream.
     streams_agents: BTreeMap<String, Settings>,
-    /// The settings for every agent on the host (32).
+    /// The settings for every agent on the host.
     every_agent: Settings,
     login: BTreeMap<String, String>,
     /// What the sources declare of roles: each address's entry, each
-    /// entry that declares nothing, and each roles file not read (132,
-    /// 193, C.7).
+    /// entry that declares nothing, and each roles file not read.
     roles: HostRoles,
-    /// The streams the configuration declares, by name (143).
+    /// The streams the configuration declares, by name.
     streams: BTreeMap<String, Stream>,
     /// The stream named for a repository and kind, a repository, or a
-    /// kind, by the repository and the kind each names (143).
+    /// kind, by the repository and the kind each names.
     streams_named: BTreeMap<(Option<String>, Option<String>), String>,
-    /// The host's own pool (144).
+    /// The host's own pool.
     pool: Option<String>,
-    /// The host's own multiplexer, view and terminal app (186, 190).
+    /// The host's own multiplexer, view and terminal app.
     display: Display,
-    /// The pools the configuration declares, by name (144).
+    /// The pools the configuration declares, by name.
     pools: BTreeMap<String, Pool>,
     /// The label named for a repository and kind, or a kind, by the
-    /// repository, none for every repository, and the kind (180).
+    /// repository, none for every repository, and the kind.
     labels_named: BTreeMap<(Option<String>, String), String>,
     /// The configuration's values with their layers, whether its local
-    /// layer was taken, and the keys passed over (C.7).
+    /// layer was taken, and the keys passed over.
     configuration: HostConfiguration,
-    /// The sources the configuration declares, by name (191).
+    /// The sources the configuration declares, by name.
     sources: BTreeMap<String, HostSource>,
 }
 
 impl HostState {
     /// The key of `repository`'s tables: its address where any of the
     /// repository-keyed maps holds it, else its folder, as the host's
-    /// configuration takes the address's table whole (143, C.7).
+    /// configuration takes the address's table whole.
     fn table_for<'a>(&self, repository: &'a RepositoryName) -> &'a str {
         let holds = |address: &str| {
             self.repos.keys().any(|(named, _)| named == address)
@@ -143,17 +142,17 @@ impl HostState {
     }
 }
 
-/// Where the fake host's configuration keeps its sources' files (C.7).
+/// Where the fake host's configuration keeps its sources' files.
 pub const SOURCES: &str = "/home/user/.config/flume/sources";
 
-/// The fake host's lock of kinds (155, C.7).
+/// The fake host's lock of kinds.
 pub const HOST_LOCK: &str = "/home/user/.config/flume/flume.lock";
 
 /// flume's launcher as the fake host names it, its own executable by its
-/// absolute path (223).
+/// absolute path.
 pub const LAUNCHER: &str = "/host/bin/flume";
 
-/// The file that declares the source `name` on the fake host (191, C.7).
+/// The file that declares the source `name` on the fake host.
 pub fn source_file(name: &str) -> String {
     format!("{SOURCES}/{name}.toml")
 }
@@ -204,7 +203,7 @@ impl FakeHost {
 
     /// `then` runs once, at the next sleep, once the clock has moved: as
     /// another process acts while a command of flume's sleeps on the
-    /// clock, a settle an agent's quiet started among them (121, 198).
+    /// clock, a settle an agent's quiet started among them.
     pub fn at_next_sleep(&self, then: impl FnOnce() + Send + 'static) {
         lock(&self.asleep).push(Box::new(then));
     }
@@ -249,7 +248,7 @@ impl FakeHost {
     }
 
     /// The host's span for an end pending for a recipient, a week until
-    /// set (43, C.7).
+    /// set.
     pub fn set_ends_expire(&self, span: Seconds) {
         lock(&self.state).ends_expire = span;
     }
@@ -261,7 +260,7 @@ impl FakeHost {
             readers.iter().map(|reader| reader.to_string()).collect();
     }
 
-    /// The managed layer's `[telemetry]`, or none (216, C.7).
+    /// The managed layer's `[telemetry]`, or none.
     pub fn set_telemetry(&self, table: Option<TelemetryTable>) {
         lock(&self.state).telemetry = table;
     }
@@ -303,7 +302,7 @@ impl FakeHost {
 
     /// The settings the configuration gives every kind's agents in
     /// `repository`, its `[repos."<repository>".agents]`; empty settings
-    /// remove them (32, 195).
+    /// remove them.
     pub fn set_every_kind(&self, repository: &str, settings: Settings) {
         let mut state = lock(&self.state);
         if settings == Settings::default() {
@@ -314,7 +313,7 @@ impl FakeHost {
     }
 
     /// The settings the configuration gives every agent in `stream`, its
-    /// `[agents.streams.<stream>]`; empty settings remove them (32, 143).
+    /// `[agents.streams.<stream>]`; empty settings remove them.
     pub fn set_stream_settings(&self, stream: &str, settings: Settings) {
         let mut state = lock(&self.state);
         if settings == Settings::default() {
@@ -325,7 +324,7 @@ impl FakeHost {
     }
 
     /// The settings the configuration gives every agent on the host, its
-    /// `[agents]` (32).
+    /// `[agents]`.
     pub fn set_every_agent(&self, settings: Settings) {
         lock(&self.state).every_agent = settings;
     }
@@ -342,7 +341,7 @@ impl FakeHost {
 
     /// The run a source declares for a role's address, in place of any
     /// entry declared for it; or none, the address's run taken away and
-    /// any other entry left as it is (132, 193).
+    /// any other entry left as it is.
     pub fn set_role(&self, address: &str, run: Option<RoleRun>) {
         self.set_entry(
             address,
@@ -353,8 +352,7 @@ impl FakeHost {
 
     /// The standing agent a source declares for a role's address, in
     /// place of any entry declared for it; or none, the address's
-    /// standing agent taken away and any other entry left as it is (132,
-    /// 193; record 0039's amendment).
+    /// standing agent taken away and any other entry left as it is.
     pub fn set_standing(&self, address: &str, agent: Option<StandingAgent>) {
         self.set_entry(address, agent.map(RoleEntry::Standing), |entry| {
             matches!(entry, RoleEntry::Standing(_))
@@ -363,7 +361,7 @@ impl FakeHost {
 
     /// The address a source declares carried to another host, in place of
     /// any entry declared for it; or none, the carrying taken away and any
-    /// other entry left as it is (132, 193).
+    /// other entry left as it is.
     pub fn set_carried(&self, address: &str, carried: Option<CarriedRole>) {
         self.set_entry(address, carried.map(RoleEntry::Carried), |entry| {
             matches!(entry, RoleEntry::Carried(_))
@@ -388,7 +386,7 @@ impl FakeHost {
 
     /// An entry of `source`'s that declares nothing for `address`, for
     /// `reason`, beside every other; its declaration, if one stands for
-    /// the address, is left as it is (132, 193).
+    /// the address, is left as it is.
     pub fn refuse_role(&self, address: &str, source: &str, reason: &str) {
         lock(&self.state).roles.refused.push(RoleRefused {
             address: address.into(),
@@ -398,7 +396,7 @@ impl FakeHost {
     }
 
     /// The roles file of `source`, `file`, cannot be read, for `reason`;
-    /// or, for none, it is read again (191, 193).
+    /// or, for none, it is read again.
     pub fn set_roles_unread(&self, source: &str, unread: Option<(&str, &str)>) {
         let unread_files = &mut lock(&self.state).roles.unread;
         match unread {
@@ -427,8 +425,7 @@ impl FakeHost {
     }
 
     /// The title the configuration declares for the stream `name`, or
-    /// none, the stream declared with nothing else where it was not (143,
-    /// 186).
+    /// none, the stream declared with nothing else where it was not.
     pub fn set_title(&self, name: &str, title: Option<&str>) {
         lock(&self.state)
             .streams
@@ -439,7 +436,7 @@ impl FakeHost {
 
     /// The multiplexer, view and terminal app the configuration names for
     /// the stream `name`, each none where it names none, the stream
-    /// declared where it was not (186, 190).
+    /// declared where it was not.
     pub fn set_display(
         &self,
         name: &str,
@@ -455,7 +452,7 @@ impl FakeHost {
     }
 
     /// The host's own multiplexer, view and terminal app, each none where
-    /// the configuration names none (186, 190).
+    /// the configuration names none.
     pub fn set_host_display(
         &self,
         multiplexer: Option<&str>,
@@ -472,7 +469,7 @@ impl FakeHost {
     /// The stream the configuration names for `kind` in `repository`,
     /// for every kind in `repository` where no kind is given, or for
     /// `kind` in every repository where no repository is; none removes
-    /// it (143).
+    /// it.
     pub fn name_stream(&self, repository: Option<&str>, kind: Option<&str>, stream: Option<&str>) {
         let mut state = lock(&self.state);
         let key = (repository.map(str::to_string), kind.map(str::to_string));
@@ -483,7 +480,7 @@ impl FakeHost {
     }
 
     /// The session the configuration names for the stream `name`'s
-    /// agents, or none, the stream declared where it was not (107, 143).
+    /// agents, or none, the stream declared where it was not.
     pub fn set_stream_session(&self, name: &str, session: Option<&str>) {
         lock(&self.state)
             .streams
@@ -494,7 +491,7 @@ impl FakeHost {
 
     /// The table the configuration gives `kind` in the stream `name`, its
     /// session, its stages' tables and its other keys as the test writes
-    /// them, or none, the stream declared where it was not (199).
+    /// them, or none, the stream declared where it was not.
     pub fn set_kind_sessions(&self, name: &str, kind: &str, sessions: Option<KindSessions>) {
         let mut state = lock(&self.state);
         let kinds = &mut state.streams.entry(name.to_string()).or_default().kinds;
@@ -505,7 +502,7 @@ impl FakeHost {
     }
 
     /// The share the configuration gives `label` of the stream `name`'s
-    /// agents, or none, the stream declared where it was not (181).
+    /// agents, or none, the stream declared where it was not.
     pub fn set_share(&self, name: &str, label: &str, share: Option<Share>) {
         let mut state = lock(&self.state);
         let labels = &mut state.streams.entry(name.to_string()).or_default().labels;
@@ -516,7 +513,7 @@ impl FakeHost {
     }
 
     /// The label the configuration gives `kind` in `repository`, or in
-    /// every repository where none is named; none removes it (180).
+    /// every repository where none is named; none removes it.
     pub fn name_label(&self, repository: Option<&str>, kind: &str, label: Option<&str>) {
         let mut state = lock(&self.state);
         let key = (repository.map(str::to_string), kind.to_string());
@@ -527,13 +524,13 @@ impl FakeHost {
     }
 
     /// The configuration as it stands: its values with their layers,
-    /// whether its local layer was taken, and the keys passed over (C.7).
+    /// whether its local layer was taken, and the keys passed over.
     pub fn set_configuration(&self, configuration: HostConfiguration) {
         lock(&self.state).configuration = configuration;
     }
 
     /// The configuration's value at `key`, as TOML writes it, from
-    /// `layer`, in place of any it gave before (C.7).
+    /// `layer`, in place of any it gave before.
     pub fn set_value(&self, key: &str, value: &str, layer: ConfigLayer) {
         let mut state = lock(&self.state);
         let values = &mut state.configuration.values;
@@ -545,12 +542,12 @@ impl FakeHost {
         });
     }
 
-    /// The host's own pool, or none (144).
+    /// The host's own pool, or none.
     pub fn set_host_pool(&self, pool: Option<&str>) {
         lock(&self.state).pool = pool.map(str::to_string);
     }
 
-    /// The pool the configuration declares under `name`, or none (144).
+    /// The pool the configuration declares under `name`, or none.
     pub fn set_pool(&self, name: &str, pool: Option<Pool>) {
         let mut state = lock(&self.state);
         match pool {
@@ -561,7 +558,7 @@ impl FakeHost {
 
     /// The configuration declares the source `name` by its file, its
     /// packages in `kinds_dir`, in place of any it declared under that
-    /// name (191).
+    /// name.
     pub fn set_source(&self, name: &str, kinds_dir: &str) {
         self.source(
             name,
@@ -572,7 +569,7 @@ impl FakeHost {
         );
     }
 
-    /// The file of the source `name` cannot be read, for `reason` (191).
+    /// The file of the source `name` cannot be read, for `reason`.
     pub fn faulty_source(&self, name: &str, reason: &str) {
         self.source(
             name,
@@ -768,7 +765,7 @@ impl Host for FakeHost {
 
     /// The stream's multiplexer, view and terminal app, each the
     /// stream's key where it names one, else the host's, else `fake`, a
-    /// terminal view and `fake-window`, the fakes' own (186, 190).
+    /// terminal view and `fake-window`, the fakes' own.
     fn display_for(&self, stream: &str) -> StreamDisplay {
         self.log.push(format!("display_for {stream}"));
         let state = lock(&self.state);

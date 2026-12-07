@@ -9,7 +9,7 @@
 //! the background a `<task-notification>` naming its `<task-id>`. A
 //! start's readings read only the records that begin at or after the
 //! length its started ack recorded, which a resumed session's earlier
-//! records come before (31, 179).
+//! records come before.
 
 use super::record::Asking;
 use super::{as_received, collapsed};
@@ -65,7 +65,7 @@ fn tagged<'a>(text: &'a str, tag: &str) -> Vec<&'a str> {
 }
 
 /// The length in bytes of the transcript at `path`, 0 where none is
-/// written (179).
+/// written.
 pub fn length(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |meta| meta.len())
 }
@@ -78,7 +78,7 @@ impl Transcript {
 
     /// The records of the transcript at `path` that begin at or after the
     /// byte `from`, a line cut there left out; all of a file shorter than
-    /// `from`, which Claude Code wrote again (31, 179).
+    /// `from`, which Claude Code wrote again.
     pub fn read_from(path: &Path, from: u64) -> Read {
         match std::fs::read(path) {
             Ok(bytes) => {
@@ -131,7 +131,7 @@ impl Transcript {
 
     /// Whether the transcript holds `prompt` as a user turn or a queued
     /// prompt, a slash command as its name and arguments, paste tags taken
-    /// off and whitespace collapsed (89).
+    /// off and whitespace collapsed.
     pub fn holds_prompt(&self, prompt: &str) -> bool {
         let wanted = as_received(prompt);
         let command = wanted.strip_prefix('/').map(|rest| {
@@ -167,8 +167,7 @@ impl Transcript {
             .last()
     }
 
-    /// Whether the call `mark` names has its answer: a tool result for it
-    /// (90).
+    /// Whether the call `mark` names has its answer: a tool result for it.
     pub fn answered(&self, mark: &Asking) -> bool {
         let Some(id) = self.call_of(mark) else {
             return false;
@@ -180,8 +179,8 @@ impl Transcript {
     }
 
     /// The work the agent started in the background and the transcript
-    /// does not show finished (91): a shell or an agent left running, by
-    /// its task's id.
+    /// does not show finished: a shell or an agent left running, by its
+    /// task's id.
     pub fn background_running(&self) -> BTreeSet<String> {
         let mut started = BTreeSet::new();
         for record in self.of_type("user") {
@@ -236,7 +235,7 @@ impl Transcript {
             .collect()
     }
 
-    /// The agent's last message's text (43).
+    /// The agent's last message's text.
     pub fn last_message(&self) -> Option<String> {
         self.of_type("assistant")
             .filter_map(|record| content_text(&record["message"]["content"]))

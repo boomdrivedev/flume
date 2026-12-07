@@ -1,7 +1,8 @@
 //! The profiles' tests: each seam's scenarios against its profile on
-//! scratch repositories, one module per profile (106, design 18). They
+//! scratch repositories, one module per profile
+//! (one-conformance-suite-holds-every-profile-to-flumes-contracts). They
 //! sit under `profiles/`, as the profiles do, since each names its tool
-//! (core.1).
+//! (code-outside-a-profile-names-no-tool).
 
 #[path = "../common/mod.rs"]
 mod common;

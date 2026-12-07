@@ -1,5 +1,6 @@
 //! Held state: one versioned document per place, written by
-//! compare-and-set (73 to 77, 102, 103).
+//! compare-and-set, so two acts on one place leave it as one of them
+//! would (flume-host-decides-each-places-events-in-turn).
 
 use super::repeating_stages::GROUPS;
 use super::statecharts::{one, one_stage, ON_PASSED};
@@ -171,7 +172,8 @@ fn a_restart_between_two_settles(_: &()) -> Outcome {
 }
 
 /// The place holds no statechart and no session, and no tick read a
-/// statechart back for it (177).
+/// statechart back for it: a simple kind runs as it did before statechart
+/// kinds (flume-reads-and-runs-both-kind-formats-side-by-side).
 fn as_before(world: &World, id: &PlaceId, when: &str) -> Outcome {
     let held = world.held(id).ok_or("the place holds no state")?;
     ensure!(held.chart.is_none(), "{when}: the place holds a statechart");
@@ -205,7 +207,8 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
         "code's first repetition"
     );
     // Its held state as a release before statechart kinds wrote it: none
-    // of their fields, and read back the same (21, 177).
+    // of their fields, and read back the same
+    // (flume-reads-and-runs-both-kind-formats-side-by-side).
     let held = world.held(&id).ok_or("the place holds no state")?;
     let mut json = serde_json::to_value(&held).map_err(|error| error.to_string())?;
     let document = json.as_object_mut().ok_or("the held state is no object")?;

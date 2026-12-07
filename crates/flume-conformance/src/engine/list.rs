@@ -1,14 +1,14 @@
-//! flume's list (200; core.52): a line for each place on the host under
-//! its repository, a place that landed or was dropped only where every
+//! flume's list: a line for each place on the host under its
+//! repository, a place that landed or was dropped only where every
 //! place is asked, a tidied place whose document stays among them then,
-//! in the words its own line gives it, with whom a waiting place waits on
-//! and what keeps a place whose work is over; and a line for each stream
-//! the host declares with whether each of its sessions runs, its own and
-//! each it names for a kind or a stage. It reads each place's held
-//! state, each live agent's asking mark and each stream's terminal once
-//! by runs, and nothing else; it settles, starts, sends and writes
-//! nothing, and gives none of a place's long words (56, 57, 62, 63, 64
-//! to 66, 68, 70, 90, 107, 111, 130, 139, 186, 190, 199, 201).
+//! in the words its own line gives it, with whom a waiting place waits
+//! on and what keeps a place whose work is over; and a line for each
+//! stream the host declares with whether each of its sessions runs, its
+//! own and each it names for a kind or a stage. It reads each place's
+//! held state, each live agent's asking mark and each stream's terminal
+//! once by runs, and nothing else; it settles, starts, sends and writes
+//! nothing, and gives none of a place's long words
+//! (flumes-list-answers-at-once-from-the-held-state).
 
 use super::account_pools::begun_fix;
 use super::answers::missing;

@@ -1,6 +1,6 @@
 #!/bin/sh
-# The commit hooks run in a worktree whose devenv shell never ran (the-gate
-# spec): a scratch clone laid out as flume's, a bare repository with the
+# The commit hooks run in a worktree whose devenv shell never ran. A
+# scratch clone laid out as flume's, a bare repository with the
 # worktree `main` beside it holding the hook config the shell links, takes
 # the hooks devenv.nix installs ($FLUME_HOOKS, $FLUME_HOOKS_CONFIG); a
 # fresh worktree beside it, with no config of its own, commits a Rust file;
