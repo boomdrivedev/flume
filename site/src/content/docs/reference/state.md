@@ -248,7 +248,11 @@ lost one's, also records `session`, the session it resumes ([the
 conversation
 carried](/flume/guides/agent-settings/#the-conversation-carried)).
 Every start after a spent agent or a lost conversation's retry records
-`conversation` in the held state, as status gives it. A stage waiting
+`conversation` in the held state, as status gives it. A start whose
+agent's profile does not build own work keeps `waiting_read`: `since`,
+when a settle first read its agent waiting, and `at`, when one last did,
+left out while none has, cleared at any other reading and at every
+sending to the agent; status, the list and a wait write nothing of it. A stage waiting
 to carry a conversation, or to start a lost one afresh, keeps in its
 `room` `carry`: `start`, the start whose conversation it carries,
 `cause`, `lost` for a conversation reported lost and left out for a
@@ -571,8 +575,13 @@ Each place:
 A stage's `state` is one of `not_reached`, `waiting_on_readiness`,
 `on_hold`, `waiting_for_room`, `starting`, `started`, `begun`, `delivered`,
 `ended_short`, `finished`, `never_begun`, `lost`, `stuck`, `stopped`,
-`hibernating` and `refused`. An agent's `started`, `asking` and `own_work` are `yes`,
-`no` or `unknown`.
+`hibernating` and `refused`. An agent's `started`, `asking` and
+`own_work` are `yes`, `no` or `unknown`. Where the agent's profile does
+not build `asking` or `own_work`, flume reads it from the agent's
+terminal: `asking` while the terminal reads the agent waiting on a
+question, and `own_work` `no` once two settles a minute or more apart
+read the agent waiting, by its start's `waiting_read`, or once the
+terminal reads it stopped.
 
 The host:
 
