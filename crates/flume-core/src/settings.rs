@@ -402,6 +402,40 @@ fn sessionless(mut settings: Settings) -> Settings {
     settings
 }
 
+/// `env`, the chosen account's variables, or none under no pool, with
+/// each of `resolved`'s drive variables set to the id of `place`'s
+/// drive, so a tool its agent runs reads that drive's records; or why
+/// the stage is refused: the account, `account`, gives a variable of
+/// the same name, named with the account, the stage and the layer that
+/// gave `drive_variables`, as a variable the login environment lacks
+/// is (an-agents-settings-give-it-its-places-drive;
+/// a-places-drive-is-the-one-its-launch-names).
+pub(crate) fn with_drive(
+    env: &mut BTreeMap<String, String>,
+    resolved: &Resolved,
+    account: Option<&str>,
+    place: &PlaceRecord,
+    stage: &str,
+) -> Result<(), String> {
+    let names = resolved
+        .settings
+        .drive_variables
+        .as_deref()
+        .unwrap_or_default();
+    if let Some(name) = names.iter().find(|name| env.contains_key(*name)) {
+        return Err(format!(
+            "the stage {stage}'s account {}'s env.{name} gives a variable that drive_variables, from the layer {}, sets to the place's drive",
+            account.unwrap_or_default(),
+            resolved.layer_of("drive_variables"),
+        ));
+    }
+    let drive = crate::drive::drive_of(place);
+    for name in names {
+        env.insert(name.clone(), drive.to_string());
+    }
+    Ok(())
+}
+
 /// The words for an account's `env.<name>` naming `$<variable>`, which
 /// the host user's login environment lacks, naming no value.
 fn lacks(name: &str, variable: &str) -> String {

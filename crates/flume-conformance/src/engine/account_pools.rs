@@ -49,6 +49,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_pool_anywhere,
         },
         Scenario {
+            name: "account pools: No pool, and a drive variable: with no pool named anywhere and every agent given TOOL_DRIVE, a fix of drv-a starts under no account, its environment the login environment with TOOL_DRIVE drv-a and no account's variable",
+            cites: &["144", "29", "32"],
+            run: no_pool_and_a_drive_variable,
+        },
+        Scenario {
             name: "account pools: fill-first takes the first usable account in order, least-busy the one running fewest, equals in order",
             cites: &["S54", "145"],
             run: s54_fill_first_and_least_busy,
@@ -935,6 +940,53 @@ fn no_pool_anywhere(_: &()) -> Outcome {
             agent.settings
         );
     }
+    Ok(())
+}
+
+/// account-pools' "No pool, and a drive variable": the drive variable
+/// beside the login environment alone
+/// (an-agents-settings-give-it-its-places-drive).
+fn no_pool_and_a_drive_variable(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    world.drives.open("drv-a");
+    world.host.set_every_agent(Settings {
+        drive_variables: Some(vec!["TOOL_DRIVE".into()]),
+        ..Settings::default()
+    });
+    launched(&world.engine.launch(&Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    ensure_eq!(account_of(&world, &id, "code"), None, "code's account");
+    let (command, _) = world
+        .terminal
+        .opened(&World::identity("fix", "one", "code", 1))
+        .ok_or("code was not opened")?;
+    let given: BTreeMap<&str, &str> = command
+        .env
+        .iter()
+        .filter(|(variable, _)| !variable.starts_with("AGENT_"))
+        .map(|(variable, value)| (variable.as_str(), value.as_str()))
+        .collect();
+    ensure_eq!(
+        given,
+        BTreeMap::from([("TOOL_DRIVE", "drv-a")]),
+        "code's environment beside the login environment"
+    );
+    let agent = world.status(&id)?.agent.ok_or("no agent")?;
+    ensure!(
+        agent.settings.env.is_empty()
+            && agent
+                .settings
+                .from
+                .keys()
+                .all(|key| !key.starts_with("env.")),
+        "code's settings name an account's variable: {:?}",
+        agent.settings
+    );
     Ok(())
 }
 

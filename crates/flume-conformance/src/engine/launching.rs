@@ -263,7 +263,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 /// A world whose host's attachments name each of `drives`, the fake store
 /// of each open beside `local`'s, as flume host opens each.
-fn attached_to(drives: &[&str]) -> World {
+pub(super) fn attached_to(drives: &[&str]) -> World {
     let world = World::new();
     world.host.set_attached_drives(drives);
     for drive in drives {
@@ -273,7 +273,7 @@ fn attached_to(drives: &[&str]) -> World {
 }
 
 /// `launch("fix", name, ...)` naming the drive `drive`.
-fn naming(name: &str, drive: Option<&str>) -> Launch {
+pub(super) fn naming(name: &str, drive: Option<&str>) -> Launch {
     Launch {
         drive: drive.map(str::to_string),
         ..launch("fix", name, Some("x"))

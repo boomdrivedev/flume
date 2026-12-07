@@ -10,8 +10,9 @@
 //! host's layers alone, else flume's own hour, and how long a
 //! conversation whose kind hibernates it may idle, given the same way.
 
-use super::account_pools::{account, fix_in, pool};
+use super::account_pools::{account, account_of, fix_in, pool};
 use super::agent_modes::{in_mode, mode_from, passed, the_fakes_map};
+use super::launching::{attached_to, naming};
 use super::settling::write_change;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -141,7 +142,59 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["8", "32"],
             run: drive_variables_read_at_each_start,
         },
+        Scenario {
+            name: "drive variables: A place of an attached drive: the host gives every agent TOOL_DRIVE and OTHER_DRIVE, and a fix naming drv-a opens its code agent with each drv-a beside its account's variables",
+            cites: &["29", "32", "144"],
+            run: drive_variables_of_an_attached_drive,
+        },
+        Scenario {
+            name: "drive variables: A place of local: the host gives every agent TOOL_DRIVE, and a fix naming no drive opens its code agent with TOOL_DRIVE local",
+            cites: &["29", "32"],
+            run: drive_variables_of_local,
+        },
+        Scenario {
+            name: "drive variables: Under no pool: the host names no pool and gives every agent TOOL_DRIVE, and a fix naming drv-a starts its code agent under no account with TOOL_DRIVE drv-a",
+            cites: &["29", "32", "144"],
+            run: drive_variables_under_no_pool,
+        },
+        Scenario {
+            name: "drive variables: No layer gives one: a fix naming drv-a opens its code agent with its account's variables and flume's own alone, none of them drv-a, and status gives no drive_variables",
+            cites: &["29", "32", "144"],
+            run: drive_variables_from_no_layer,
+        },
+        Scenario {
+            name: "drive variables: An empty list before a farther layer: the host gives every agent TOOL_DRIVE and the repository's every kind [], and a fix there starts with none from host-repository while one where another repository's is [] starts with TOOL_DRIVE from host",
+            cites: &["29", "32"],
+            run: drive_variables_an_empty_list,
+        },
     ]
+}
+
+/// Each variable of `command`'s environment that the fake agent's own
+/// variables, `AGENT_`, leave, with its value.
+fn beside_the_agents(command: &AgentCommand) -> BTreeMap<String, String> {
+    command
+        .env
+        .iter()
+        .filter(|(name, _)| !name.starts_with("AGENT_"))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+/// `pairs` as an environment.
+fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect()
+}
+
+/// A fix named `name` naming the drive `drive`, launched and settled once.
+fn fix_naming(world: &World, name: &str, drive: Option<&str>) -> Result<PlaceId, String> {
+    launched(&world.engine.launch(&naming(name, drive)))?;
+    let id = World::id("fix", name);
+    world.settle(&id);
+    Ok(id)
 }
 
 /// Settings naming `names` as the variables flume sets to the place's
@@ -1182,6 +1235,134 @@ fn drive_variables_read_at_each_start(_: &()) -> Outcome {
         drive_variables_of(&world, &id)?.0,
         names_gave(Layer::Host, &["OTHER_DRIVE"]),
         "verify's drive variables from the host as it stands at its start"
+    );
+    let code = opened(&world, &World::identity("change", "plan", "code", 1))?;
+    let verify = opened(&world, &World::identity("change", "plan", "verify", 1))?;
+    ensure_eq!(
+        (beside_the_agents(&code), beside_the_agents(&verify)),
+        (
+            env_of(&[("TOOL_DRIVE", "local")]),
+            env_of(&[("OTHER_DRIVE", "local")])
+        ),
+        "code's agent keeps TOOL_DRIVE and verify's opens with OTHER_DRIVE alone"
+    );
+    Ok(())
+}
+
+/// drive-variables' "A place of an attached drive".
+fn drive_variables_of_an_attached_drive(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a"]);
+    one_account(&world, &[("ACCOUNT_HOME", "~/.account")]);
+    world
+        .host
+        .set_every_agent(drive_variables(&["TOOL_DRIVE", "OTHER_DRIVE"]));
+    let id = fix_naming(&world, "one", Some("drv-a"))?;
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        Some(("work".to_string(), "work-1".to_string())),
+        "code's account"
+    );
+    let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&command),
+        env_of(&[
+            ("ACCOUNT_HOME", "/home/user/.account"),
+            ("OTHER_DRIVE", "drv-a"),
+            ("TOOL_DRIVE", "drv-a"),
+        ]),
+        "code's environment, each drive variable the place's drive beside the account's"
+    );
+    Ok(())
+}
+
+/// drive-variables' "A place of local".
+fn drive_variables_of_local(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_every_agent(drive_variables(&["TOOL_DRIVE"]));
+    fix_naming(&world, "one", None)?;
+    let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&command),
+        env_of(&[("TOOL_DRIVE", "local")]),
+        "code's environment for a place of local"
+    );
+    Ok(())
+}
+
+/// drive-variables' "Under no pool".
+fn drive_variables_under_no_pool(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a"]);
+    world.host.set_every_agent(drive_variables(&["TOOL_DRIVE"]));
+    let id = fix_naming(&world, "one", Some("drv-a"))?;
+    ensure_eq!(account_of(&world, &id, "code"), None, "code's account");
+    let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&command),
+        env_of(&[("TOOL_DRIVE", "drv-a")]),
+        "code's environment under no pool"
+    );
+    Ok(())
+}
+
+/// drive-variables' "No layer gives one".
+fn drive_variables_from_no_layer(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a"]);
+    one_account(&world, &[("ACCOUNT_HOME", "~/.account")]);
+    let id = fix_naming(&world, "one", Some("drv-a"))?;
+    let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&command),
+        env_of(&[("ACCOUNT_HOME", "/home/user/.account")]),
+        "code's environment beside the fake agent's own, its account's alone"
+    );
+    ensure!(
+        command.env.values().all(|value| value != "drv-a"),
+        "a variable holds the place's drive: {:?}",
+        command.env
+    );
+    ensure_eq!(
+        drive_variables_of(&world, &id)?,
+        (None, None),
+        "code's drive variables where no layer gives one"
+    );
+    Ok(())
+}
+
+/// drive-variables' "An empty list before a farther layer".
+fn drive_variables_an_empty_list(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_every_agent(drive_variables(&["TOOL_DRIVE"]));
+    world.host.set_every_kind(REPOSITORY, drive_variables(&[]));
+    let one = fix_naming(&world, "one", None)?;
+    ensure_eq!(
+        drive_variables_of(&world, &one)?,
+        (names_gave(Layer::HostRepository, &[]), kept(&[])),
+        "a fix's drive variables where its repository's are []"
+    );
+    let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&command),
+        BTreeMap::new(),
+        "code's environment where its repository's drive variables are []"
+    );
+    world.host.set_every_kind(REPOSITORY, Settings::default());
+    world
+        .host
+        .set_every_kind("/elsewhere", drive_variables(&[]));
+    let two = fix_naming(&world, "two", None)?;
+    ensure_eq!(
+        drive_variables_of(&world, &two)?,
+        (
+            names_gave(Layer::Host, &["TOOL_DRIVE"]),
+            kept(&["TOOL_DRIVE"])
+        ),
+        "a fix's drive variables where another repository's are []"
+    );
+    let command = opened(&world, &World::identity("fix", "two", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&command),
+        env_of(&[("TOOL_DRIVE", "local")]),
+        "code's environment where another repository's drive variables are []"
     );
     Ok(())
 }
