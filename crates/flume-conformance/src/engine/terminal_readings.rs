@@ -6,8 +6,11 @@
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile,
 //! the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
 
+use super::agent_launcher::{through_the_launcher, PID};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::OWN_WORK_AFTER;
+use flume_fakes::FakeAgent;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -32,7 +35,73 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "44", "171"],
             run: stuck_with_its_screen,
         },
+        Scenario {
+            name: "terminal readings: status asked 90 seconds after a settle read the agent waiting, no settle between, reads its own work running and leaves the place's held state unchanged",
+            cites: &["31", "171"],
+            run: status_counts_no_settle,
+        },
+        Scenario {
+            name: "terminal readings: a begun fix's agent that reads the five from its terminal, its deliverable committed and the terminal reading it waiting, settled now and 30 seconds later reads its own work running, and is quiet and delivers at the settle 60 seconds later",
+            cites: &["31", "91", "171"],
+            run: quiet_after_a_minutes_waiting,
+        },
+        Scenario {
+            name: "terminal readings: an agent read waiting at a settle, working at one 30 seconds later, and waiting at those 60, 90 and 120 seconds later delivers at the settle 120 seconds later and at none before it",
+            cites: &["31", "171"],
+            run: a_reading_between_starts_the_minute_again,
+        },
+        Scenario {
+            name: "terminal readings: a fix's agent read begun in another process than its launcher became, reading the five from its terminal, is read quiet once the terminal reads it stopped, and code is started afresh with no minute's wait",
+            cites: &["31", "161", "171"],
+            run: a_stopped_agent_runs_no_own_work,
+        },
     ]
+}
+
+/// The code start of the place `id` as it is held.
+fn code_start(world: &World, id: &PlaceId) -> Result<StartHeld, String> {
+    world
+        .held(id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start of code".into())
+}
+
+/// The fix `name` begun, its code agent then reading the five from its
+/// terminal and read working at a settle since, so no settle has read it
+/// waiting: its place and its code start's identity.
+fn begun_working(world: &World, name: &str) -> Result<(PlaceId, Identity), String> {
+    let (id, code) = fix_reading(world, name, &[])?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    world
+        .agent
+        .reads_from_its_terminal(&FakeAgent::FROM_TERMINAL);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.settle(&id);
+    ensure_eq!(
+        code_start(world, &id)?.waiting_read,
+        None,
+        "the settles' reading of the agent waiting, while it works"
+    );
+    Ok((id, code))
+}
+
+/// A fix whose code delivered: its agent ended and the place submitted.
+fn delivered(world: &World, what: &str) -> Outcome {
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        1,
+        format!("{what}: agents ended")
+    );
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        format!("{what}: submissions")
+    );
+    Ok(())
 }
 
 /// The fix `name` launched with its code agent reading `parts` from its
@@ -202,6 +271,137 @@ fn stuck_with_its_screen(_: &()) -> Outcome {
     ensure!(
         reads_of(&world, "last_words", &code).is_empty(),
         "the profile was asked its agent's last words"
+    );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "Status counts no settle".
+fn status_counts_no_settle(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = begun_working(&world, "one")?;
+    world.keep_watch();
+    world.commit("fix/one", &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    let version = world.store.read(&id).ok_or("no place")?.version;
+    world.host.advance(90);
+    let agent = agent_status(&world, &id)?;
+    ensure_eq!(agent.own_work, Reading::Yes, "its own work, in status");
+    ensure_eq!(
+        world.store.read(&id).ok_or("no place")?.version,
+        version,
+        "the place's version after status"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "Quiet after a minute's
+/// waiting".
+fn quiet_after_a_minutes_waiting(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = begun_working(&world, "one")?;
+    world.commit("fix/one", &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.agent.log.clear();
+    let at = world.host.now();
+    for after in [0, 30] {
+        world.host.advance(after);
+        world.settle(&id);
+        ensure_eq!(
+            world.stage_state(&id, "code"),
+            Some(StageState::Begun),
+            format!("code, {after} seconds after the first settle read it waiting")
+        );
+        let agent = agent_status(&world, &id)?;
+        ensure_eq!(
+            agent.own_work,
+            Reading::Yes,
+            format!("its own work, {after} seconds after")
+        );
+    }
+    ensure_eq!(
+        code_start(&world, &id)?.waiting_read,
+        Some(WaitingRead {
+            since: at,
+            at: at + 30
+        }),
+        "the settles' readings of the agent waiting"
+    );
+    world.host.advance(OWN_WORK_AFTER - 30);
+    world.settle(&id);
+    delivered(
+        &world,
+        "code, a minute after the first settle read it waiting",
+    )?;
+    for operation in ["own_work", "ended"] {
+        ensure!(
+            reads_of(&world, operation, &code).is_empty(),
+            "the profile was asked {operation}"
+        );
+    }
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "A reading between starts the
+/// minute again".
+fn a_reading_between_starts_the_minute_again(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = begun_working(&world, "one")?;
+    world.commit("fix/one", &["fix.rs"]);
+    for (after, state) in [
+        (0, AgentState::Waiting),
+        (30, AgentState::Working),
+        (30, AgentState::Waiting),
+        (30, AgentState::Waiting),
+    ] {
+        world.host.advance(after);
+        world.terminal.set_state(&code, state);
+        world.settle(&id);
+        ensure_eq!(
+            world.stage_state(&id, "code"),
+            Some(StageState::Begun),
+            format!("code, read {state:?}")
+        );
+    }
+    world.host.advance(30);
+    world.settle(&id);
+    delivered(&world, "code, at the settle 120 seconds after the first")
+}
+
+/// The terminal-readings spec's scenario "A stopped agent runs no own
+/// work".
+fn a_stopped_agent_runs_no_own_work(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first) = through_the_launcher(&world, "one", Some(ProgramProcess::Runs { pid: PID }))?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, its prompt taken in the launcher's process"
+    );
+    world
+        .agent
+        .reads_from_its_terminal(&FakeAgent::FROM_TERMINAL);
+    world.terminal.set_state(&first, AgentState::Working);
+    world
+        .terminal
+        .process_of(&first, ProgramProcess::Runs { pid: PID + 1 });
+    world.settle(&id);
+    ensure_eq!(
+        code_start(&world, &id)?.n,
+        1,
+        "code's start, while its agent works"
+    );
+    world.terminal.set_state(&first, AgentState::Stopped);
+    world.settle(&id);
+    ensure_eq!(
+        code_start(&world, &id)?.n,
+        2,
+        "code's start, started afresh at once"
     );
     Ok(())
 }

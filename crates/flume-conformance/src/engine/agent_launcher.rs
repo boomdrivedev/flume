@@ -56,13 +56,13 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 }
 
 /// The process the launcher's word names in these scenarios.
-const PID: u32 = 41;
+pub(crate) const PID: u32 = 41;
 
 /// The fix `name` launched on the fake agent scripted to start through
 /// the launcher, its first code start's word naming [`PID`] with nothing
 /// differing, the terminal reading its program as `process` where one is
 /// given, and settled once: the place and that start's identity.
-fn through_the_launcher(
+pub(crate) fn through_the_launcher(
     world: &World,
     name: &str,
     process: Option<ProgramProcess>,

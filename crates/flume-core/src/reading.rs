@@ -8,7 +8,8 @@
 //! builds is read from the profile alone, never from the terminal
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
-use crate::{Bound, Engine, OWN_WORK_AFTER};
+use crate::start::Starts;
+use crate::{Bound, Engine, Step, OWN_WORK_AFTER};
 use flume_seams::*;
 
 /// The facts of a place read at one head.
@@ -482,6 +483,63 @@ impl Engine {
         }
     }
 
+    /// A settle's reading of each live start of the place whose agent's
+    /// profile does not build own work: where its agent is read waiting,
+    /// when a settle first read it so, kept, or now where none did, and now
+    /// as the last; any other reading clears it; nothing is written where
+    /// nothing changed, and a start whose profile builds own work is not
+    /// read. Run by a settle alone, so status, the list and a wait write
+    /// nothing of it
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    pub(crate) fn read_waiting(&self, id: &PlaceId) {
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        let folder = self.store.folder(id);
+        let readings: Vec<(Identity, bool)> = read
+            .state
+            .live_starts()
+            .filter_map(|(_, start)| {
+                let agent = self.agent(&start.program)?;
+                if agent.parts().builds(Part::OwnWork) {
+                    return None;
+                }
+                let waiting =
+                    self.state_of(Some(agent.as_ref()), &folder, start) == AgentState::Waiting;
+                Some((start.identity.clone(), waiting))
+            })
+            .collect();
+        if readings.is_empty() {
+            return;
+        }
+        let now = self.host.now();
+        self.update(id, |held| {
+            let mut changed = false;
+            for (identity, waiting) in &readings {
+                let Some(index) = held.index_of(identity) else {
+                    continue;
+                };
+                let Some(start) = held.stages[index].start.as_mut().filter(|start| start.live)
+                else {
+                    continue;
+                };
+                let read = waiting.then(|| WaitingRead {
+                    since: start.waiting_read.map_or(now, |kept| kept.since),
+                    at: now,
+                });
+                if read != start.waiting_read {
+                    start.waiting_read = read;
+                    changed = true;
+                }
+            }
+            if changed {
+                Step::Write(())
+            } else {
+                Step::Keep(())
+            }
+        });
+    }
+
     /// The agent's last words: its profile's answer from its own record
     /// where it builds last words; otherwise what the terminal shows of
     /// the agent, trimmed as a dialog's words are, none where it shows
@@ -563,6 +621,12 @@ fn own_record(agent: Option<&dyn Agent>, folder: &str, start: &StartHeld) -> Rea
     let Some(agent) = agent else {
         return Reading::Unknown;
     };
+    // A profile that does not build received keeps no record of its
+    // agent's, so the start's is read its own, and the profile is asked
+    // nothing.
+    if !agent.parts().builds(Part::Received) {
+        return Reading::Yes;
+    }
     match agent.received(folder, &start.identity, &start.prompt.text) {
         Received::Received { record } | Received::NotReceived { record } if &record == kept => {
             Reading::Yes

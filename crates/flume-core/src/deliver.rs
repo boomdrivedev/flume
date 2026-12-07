@@ -424,6 +424,8 @@ impl Engine {
                 return Step::Keep(false);
             }
             start.prompt.sendings.push(now);
+            // A sending starts the agent's waiting afresh.
+            start.waiting_read = None;
             Step::Write(true)
         })
         .unwrap_or(false)

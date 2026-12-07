@@ -1123,6 +1123,8 @@ impl Engine {
             if let Sent::Refused { reason } = self.agent_on(start).send(words) {
                 return Err(format!("the terminal did not send the words: {reason}"));
             }
+            // A sending starts the agent's waiting afresh.
+            self.with_start(place, identity, |start, _| start.waiting_read = None);
             let sent_at = self.host.now();
             loop {
                 if let Received::Received { .. } = agent.received(&folder, identity, words) {
