@@ -55,7 +55,55 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["31", "161", "171"],
             run: a_stopped_agent_runs_no_own_work,
         },
+        Scenario {
+            name: "terminal readings: a terminal that reads no turn refuses the watched send, and code is reported never begun, its failure naming the terminal's words, nothing typed",
+            cites: &["38", "95", "171"],
+            run: a_terminal_that_reads_no_turn,
+        },
+        Scenario {
+            name: "terminal readings: a message to a begun fix's agent, waiting and reading received and asking from its terminal, is handed on the turn the terminal saw, sent once by the watched send",
+            cites: &["53", "54", "171"],
+            run: a_message_handed_on_the_turn,
+        },
+        Scenario {
+            name: "terminal readings: a fix's agent that reads received and asking from its terminal, the terminal answering that it saw the turn its prompt began, is begun after one sending by the watched send and none by a plain send, its prompt received when the terminal answered and its start naming no record",
+            cites: &["38", "77", "89", "171"],
+            run: the_turn_seen,
+        },
+        Scenario {
+            name: "terminal readings: a prompt whose turn the terminal did not see, the agent read working ten seconds after the sending, is begun at that reading with one sending made",
+            cites: &["38", "171"],
+            run: the_turn_not_seen_then_read_working,
+        },
+        Scenario {
+            name: "terminal readings: a prompt whose turn the terminal never sees, the agent read waiting throughout, is sent once more 60 seconds after the first, its held input cleared first, and reported never begun with what the terminal shows once 60 seconds pass after the second",
+            cites: &["38", "95", "171"],
+            run: the_turn_never_seen,
+        },
+        Scenario {
+            name: "terminal readings: a fix over an agent that reads the five from its terminal, its prompt's turn seen, then read asking, then waiting at two settles a minute apart with its deliverable committed, status asked at each settle, delivers with none of the five read of its start from its profile",
+            cites: &["93", "171"],
+            run: nothing_of_the_five_asked,
+        },
     ]
+}
+
+/// The fix `name` launched with its code agent reading `parts` from its
+/// terminal, opened but not yet read waiting, so nothing is sent until the
+/// scenario sets its state and settles: its place and its code start's
+/// identity.
+fn opened_reading(
+    world: &World,
+    name: &str,
+    parts: &[Part],
+) -> Result<(PlaceId, Identity), String> {
+    world.agent.reads_from_its_terminal(parts);
+    world.terminal.comes_up(AgentState::Unknown);
+    launched(&world.engine.launch(&launch("fix", name, Some("mend it"))))?;
+    Ok((
+        World::id("fix", name),
+        World::identity("fix", name, "code", 1),
+    ))
 }
 
 /// The code start of the place `id` as it is held.
@@ -403,5 +451,210 @@ fn a_stopped_agent_runs_no_own_work(_: &()) -> Outcome {
         2,
         "code's start, started afresh at once"
     );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "A terminal that reads no turn".
+fn a_terminal_that_reads_no_turn(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = opened_reading(&world, "one", &[Part::Received, Part::Asking])?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.watch_as(
+        &code,
+        SentWatching::Refused {
+            reason: NO_TURN.into(),
+        },
+    );
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure!(
+        held.failures
+            .iter()
+            .any(|failure| failure.contains(NO_TURN)),
+        "no failure names the terminal's words: {:?}",
+        held.failures
+    );
+    ensure!(
+        world.terminal.sent_to(&code).is_empty(),
+        "something was typed"
+    );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "A message handed on the turn".
+fn a_message_handed_on_the_turn(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = fix_reading(&world, "one", &[Part::Received, Part::Asking])?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    let watched = world.terminal.log.count("send-watching");
+    let told = world.engine().message(&id, "look again", Some(30));
+    ensure!(
+        told.refusal().is_none(),
+        "the message was refused: {:?}",
+        told.refusal()
+    );
+    ensure_eq!(
+        world.terminal.log.count("send-watching"),
+        watched + 1,
+        "watched sends of the message"
+    );
+    ensure_eq!(world.terminal.log.count("send"), 0, "plain sends");
+    ensure_eq!(
+        world.terminal.sent_to(&code).last().cloned(),
+        Some("look again".to_string()),
+        "the words typed"
+    );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "The turn seen".
+fn the_turn_seen(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = opened_reading(&world, "one", &[Part::Received, Part::Asking])?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    let at = world.host.now();
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    let start = code_start(&world, &id)?;
+    ensure_eq!(start.prompt.sendings, vec![at], "the sendings");
+    ensure_eq!(start.prompt.received_at, Some(at), "received at");
+    ensure_eq!(start.begun_at, Some(at), "begun at");
+    ensure_eq!(start.record, None, "the record the start names");
+    ensure_eq!(
+        world.terminal.log.count("send-watching"),
+        1,
+        "watched sends"
+    );
+    ensure_eq!(world.terminal.log.count("send"), 0, "plain sends");
+    ensure!(
+        reads_of(&world, "received", &code).is_empty(),
+        "the profile was asked whether its agent received the prompt"
+    );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "The turn not seen, then read
+/// working".
+fn the_turn_not_seen_then_read_working(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = opened_reading(&world, "one", &[Part::Received, Part::Asking])?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.watch_as(
+        &code,
+        SentWatching::NotSeen {
+            why: "no turn began".into(),
+        },
+    );
+    let at = world.host.now();
+    world.terminal.schedule(&code, at + 10, AgentState::Working);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    let start = code_start(&world, &id)?;
+    ensure_eq!(start.prompt.sendings, vec![at], "the sendings");
+    ensure_eq!(start.begun_at, Some(at + 10), "begun at");
+    ensure_eq!(world.terminal.sent_to(&code).len(), 1, "the sendings typed");
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "The turn never seen".
+fn the_turn_never_seen(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = opened_reading(&world, "one", &[Part::Received, Part::Asking])?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.watch_as(
+        &code,
+        SentWatching::NotSeen {
+            why: "no turn began".into(),
+        },
+    );
+    world.terminal.leaves_next_typed(&code);
+    world.terminal.set_screen(&code, Some("amp> "));
+    let at = world.host.now();
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code"
+    );
+    let start = code_start(&world, &id)?;
+    ensure_eq!(
+        start.prompt.sendings,
+        vec![at, at + flume_core::RECEIVED_WITHIN],
+        "the sendings"
+    );
+    let prompt = world.prompt(&id, &code).ok_or("no prompt")?;
+    ensure_eq!(
+        world.terminal.sent_to(&code),
+        vec![prompt.clone(), prompt],
+        "the sendings typed"
+    );
+    ensure_eq!(
+        world.terminal.typed(&code),
+        Some((String::new(), 1)),
+        "what is left typed, and how often a send cleared it"
+    );
+    let end = world.status(&id)?.stages[0].end.clone().ok_or("no end")?;
+    ensure_eq!(
+        end.screen.as_deref(),
+        Some("amp> "),
+        "what the terminal shows"
+    );
+    ensure!(
+        world.host.now() >= at + 2 * flume_core::RECEIVED_WITHIN,
+        "read never begun before 60 seconds passed after the second sending"
+    );
+    Ok(())
+}
+
+/// The terminal-readings spec's scenario "Nothing of the five asked of a
+/// profile that does not build them".
+fn nothing_of_the_five_asked(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = opened_reading(&world, "one", &FakeAgent::FROM_TERMINAL)?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    world.status(&id)?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, its prompt's turn seen"
+    );
+    world.terminal.set_state(&code, AgentState::Asking);
+    world.settle(&id);
+    world.status(&id)?;
+    world.commit("fix/one", &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    for after in [0, OWN_WORK_AFTER] {
+        world.host.advance(after);
+        world.settle(&id);
+        if world.held(&id).is_some() {
+            world.status(&id)?;
+        }
+    }
+    delivered(&world, "code")?;
+    for operation in ["received", "asking", "own_work", "ended", "last_words"] {
+        ensure!(
+            reads_of(&world, operation, &code).is_empty(),
+            "the profile was asked {operation}: {:?}",
+            reads_of(&world, operation, &code)
+        );
+    }
     Ok(())
 }

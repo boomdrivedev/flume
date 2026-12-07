@@ -3860,5 +3860,5 @@ fn the_fake_terminal_scripts_a_watched_sends_turn() {
             format!("send-watching {stopped}"),
         ]
     );
-    assert!(terminal.log.of("send ").is_empty(), "a send logged");
+    assert!(terminal.log.of("send").is_empty(), "a send logged");
 }

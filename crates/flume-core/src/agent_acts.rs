@@ -147,7 +147,7 @@ impl Engine {
                 }
                 if let (Some(record), Some(start)) = (&receipt, stage.start.as_mut()) {
                     if start.prompt.received_at.is_none() {
-                        crate::deliver::received_now(start, record, now);
+                        crate::deliver::received_now(start, Some(record), now);
                     }
                 }
                 stage.state = StageState::EndedShort;

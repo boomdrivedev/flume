@@ -116,6 +116,17 @@ impl AgentOn<'_> {
         }
     }
 
+    /// `text` sent as `send` sends it, watching the turn it began within
+    /// `within`; refused where no profile answers for its terminal.
+    pub fn send_watching(&self, text: &str, within: std::time::Duration) -> SentWatching {
+        match &self.terminal {
+            Ok(terminal) => terminal.send_watching(self.identity, text, within),
+            Err(reason) => SentWatching::Refused {
+                reason: reason.clone(),
+            },
+        }
+    }
+
     pub fn state(&self) -> AgentState {
         match &self.terminal {
             Ok(terminal) => terminal.state(self.identity),

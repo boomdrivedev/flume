@@ -35,12 +35,16 @@ use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
 use crate::{Engine, Step, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
 use flume_seams::*;
+use std::time::Duration;
 
-/// The start's prompt read received at `now` in the agent's `record`,
-/// and the start begun then, any dialog it showed gone.
-pub(crate) fn received_now(start: &mut StartHeld, record: &str, now: Seconds) {
+/// The start's prompt read received at `now`, in the agent's `record`
+/// where its profile names one, and the start begun then, any dialog it
+/// showed gone.
+pub(crate) fn received_now(start: &mut StartHeld, record: Option<&str>, now: Seconds) {
     start.prompt.received_at = Some(now);
-    start.record = Some(record.to_string());
+    if let Some(record) = record {
+        start.record = Some(record.to_string());
+    }
     start.begun_at = Some(now);
     start.dialog = None;
 }
@@ -165,7 +169,7 @@ impl Engine {
                 }
                 return sent;
             }
-            if let Received::Received { record } = agent.received(&folder, identity, &prompt.text) {
+            if let Some(record) = self.prompt_received(agent.as_ref(), &folder, &start) {
                 let now = self.host.now();
                 // Another settle may have ended the start since it was
                 // read, its agent read stopped or lost: the receipt is
@@ -173,7 +177,7 @@ impl Engine {
                 // writes the stage begun over that end.
                 self.with_start(id, identity, |start, state| {
                     if start.live && matches!(*state, StageState::Starting | StageState::Started) {
-                        received_now(start, &record, now);
+                        received_now(start, record.as_deref(), now);
                         *state = StageState::Begun;
                     }
                 });
@@ -232,7 +236,34 @@ impl Engine {
             if !self.claim_sending(id, identity, prompt.sendings.len(), now) {
                 continue;
             }
-            match self.agent_on(&start).send(&prompt.text) {
+            // A profile that does not build received has its prompt sent by
+            // the send that watches the turn it began, and read received on
+            // the terminal's word that it saw it
+            // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+            let answer = if agent.parts().builds(Part::Received) {
+                self.agent_on(&start).send(&prompt.text)
+            } else {
+                match self
+                    .agent_on(&start)
+                    .send_watching(&prompt.text, Duration::from_secs(RECEIVED_WITHIN))
+                {
+                    SentWatching::Began => {
+                        let now = self.host.now();
+                        self.with_start(id, identity, |start, state| {
+                            if start.live
+                                && matches!(*state, StageState::Starting | StageState::Started)
+                            {
+                                received_now(start, None, now);
+                                *state = StageState::Begun;
+                            }
+                        });
+                        return true;
+                    }
+                    SentWatching::NotSeen { .. } => Sent::Sent,
+                    SentWatching::Refused { reason } => Sent::Refused { reason },
+                }
+            };
+            match answer {
                 Sent::Sent => sent = true,
                 Sent::Refused { reason } => {
                     let failure =
@@ -347,10 +378,7 @@ impl Engine {
         if self.began_otherwise(agent.as_ref(), id, &start).is_some() {
             return false;
         }
-        let received = match agent.received(&folder, identity, &start.prompt.text) {
-            Received::Received { record } => Some(record),
-            _ => None,
-        };
+        let received = self.prompt_received(agent.as_ref(), &folder, &start);
         if received.is_none()
             && !(start.prompt.sendings.is_empty()
                 && self.started(agent.as_ref(), id, &start) == Reading::Yes)
@@ -373,7 +401,7 @@ impl Engine {
             stage.end = None;
             stage.state = match &received {
                 Some(record) => {
-                    received_now(start, record, now);
+                    received_now(start, record.as_deref(), now);
                     StageState::Begun
                 }
                 None => StageState::Started,
@@ -408,6 +436,35 @@ impl Engine {
             },
             Some(end),
         );
+    }
+
+    /// Whether the start's prompt was received, with the record its agent
+    /// keeps where its profile names one: from its profile where it builds
+    /// received; otherwise where a reading of the terminal within 60
+    /// seconds of the last sending reads the agent working or asking, since
+    /// it was sent only while read waiting and not asking, naming no
+    /// record. None where it was not.
+    fn prompt_received(
+        &self,
+        agent: &dyn Agent,
+        folder: &str,
+        start: &StartHeld,
+    ) -> Option<Option<String>> {
+        if agent.parts().builds(Part::Received) {
+            return match agent.received(folder, &start.identity, &start.prompt.text) {
+                Received::Received { record } => Some(Some(record)),
+                _ => None,
+            };
+        }
+        let last = start.prompt.sendings.last()?;
+        if self.host.now().saturating_sub(*last) > RECEIVED_WITHIN {
+            return None;
+        }
+        matches!(
+            self.state_of(Some(agent), folder, start),
+            AgentState::Working | AgentState::Asking
+        )
+        .then_some(None)
     }
 
     /// Records a sending at `now`, if the start has made `made` so far;

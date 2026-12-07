@@ -1119,15 +1119,50 @@ impl Engine {
             }
             self.host.sleep(POLL);
         }
+        // A profile that does not build received has the words sent by the
+        // send that watches the turn they began, read received on the
+        // terminal's word that it saw it, or where a reading within the 60
+        // seconds reads the agent working or asking
+        // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
+        let watched = !agent.parts().builds(Part::Received);
         for _ in 0..2 {
-            if let Sent::Refused { reason } = self.agent_on(start).send(words) {
-                return Err(format!("the terminal did not send the words: {reason}"));
-            }
             // A sending starts the agent's waiting afresh.
             self.with_start(place, identity, |start, _| start.waiting_read = None);
             let sent_at = self.host.now();
+            let answer = if watched {
+                match self
+                    .agent_on(start)
+                    .send_watching(words, std::time::Duration::from_secs(RECEIVED_WITHIN))
+                {
+                    SentWatching::Began => {
+                        return Ok(Handed {
+                            sent_at,
+                            received_at: self.host.now(),
+                        })
+                    }
+                    SentWatching::NotSeen { .. } => Sent::Sent,
+                    SentWatching::Refused { reason } => Sent::Refused { reason },
+                }
+            } else {
+                self.agent_on(start).send(words)
+            };
+            if let Sent::Refused { reason } = answer {
+                return Err(format!("the terminal did not send the words: {reason}"));
+            }
+            let sent_at = if watched { sent_at } else { self.host.now() };
             loop {
-                if let Received::Received { .. } = agent.received(&folder, identity, words) {
+                let received = if watched {
+                    matches!(
+                        self.state_of(Some(agent.as_ref()), &folder, start),
+                        AgentState::Working | AgentState::Asking
+                    )
+                } else {
+                    matches!(
+                        agent.received(&folder, identity, words),
+                        Received::Received { .. }
+                    )
+                };
+                if received {
                     return Ok(Handed {
                         sent_at,
                         received_at: self.host.now(),
