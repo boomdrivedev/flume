@@ -10,7 +10,7 @@ or later, in this place's tree (design, Context).
 ## 1. The weir crates
 
 - [x] 1.1 Every weir crate of `Cargo.toml` and `Cargo.lock` stands at weir's main 2e92243f08b77c88f886091d227dcce06fda879c, in place of 5d17713, and the comment above them names it and that weir-resident there answers an open store's sync health (`a-stores-sync-health-is-read-from-livestore-and-a-watch-on-its-backend`, proposed). LiveStore's crates stay at fc59ceea, and the lock moves no other package but weir-resident's new dependencies, `livestore-core` and `futures`. No generated Rust of flume-events or flume-host-socket changes. Check: `devenv shell -- cargo test -p flume --test profiles a_drives_store_is_a_folder_with_no_backend`.
-- [ ] 1.2 `nix/packages/git-crates.nix` holds each weir crate's revision at 2e92243f and the hash of fetchgit's tree there, taken as the file's header says. Check: `sluice exec <base> -- moon run nix:test`.
+- [x] 1.2 `nix/packages/git-crates.nix` holds each weir crate's revision at 2e92243f and the hash of fetchgit's tree there, taken as the file's header says. Check: `sluice exec <base> -- moon run nix:test`.
 - [ ] 1.3 The flake builds flume with weir at 2e92243f. Check, in the devenv shell outside sluice, since the build needs the nix daemon and the network that the gate's sandbox denies (`nix:build` in `nix/moon.yml`): `devenv shell -- moon run nix:build`.
 
 ## 2. The drive store's sync
