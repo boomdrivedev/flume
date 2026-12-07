@@ -241,7 +241,7 @@ fn runs_committed(world: &World) -> Vec<i64> {
         .events()
         .iter()
         .filter(|event| event.name() == "v1.StageStarted")
-        .map(|event| event.json())
+        .map(|event| event.args())
         .filter(|json| json["stage"] == "main.move#1/1")
         .filter_map(|json| json["run"].as_i64())
         .collect()
@@ -862,12 +862,12 @@ fn a_failed_run_in_the_store(_: &()) -> Outcome {
         .find(|event| event.name() == "v2.StageEnded")
         .ok_or("no v2.StageEnded committed")?;
     ensure_eq!(
-        ended.json()["end"],
+        ended.args()["end"],
         serde_json::json!(1),
         "the end's number"
     );
     ensure_eq!(
-        ended.json()["outcome"],
+        ended.args()["outcome"],
         serde_json::json!("failed"),
         "the end's outcome"
     );
@@ -1122,7 +1122,7 @@ fn the_runs_words(_: &()) -> Outcome {
         .drive
         .events()
         .iter()
-        .map(|event| event.json().to_string())
+        .map(|event| event.args().to_string())
         .collect();
     let words = the_move(&world, "a", 1)?
         .session

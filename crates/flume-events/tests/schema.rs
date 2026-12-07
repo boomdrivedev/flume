@@ -168,29 +168,71 @@ fn version_two_holds_a_failed_runs_end_alone() {
     );
 }
 
+/// drive-store-schema's "The spoken versions and the maker of a move": the
+/// cloud speaks versions 1 and 2, each one of the schema's, and the one
+/// event that names its maker is `v1.MoveMade`, by its field `by`, which
+/// its schema requires
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
+/// an-event-that-names-its-maker-is-pushed-by-its-maker).
 #[test]
-fn each_file_of_the_schema_is_built_in() {
-    let mut on_disk: Vec<(u32, String, String)> = vec![];
-    for version in [1, 2] {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"));
-        for entry in std::fs::read_dir(&dir).expect("a version's folder") {
-            let file = entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned();
-            let text = std::fs::read_to_string(dir.join(&file)).expect("the file");
-            on_disk.push((version, file, text));
-        }
+fn the_store_as_the_cloud_speaks_it() {
+    assert_eq!(flume_events::SPOKEN, [1, 2]);
+    for spoken in flume_events::SPOKEN {
+        assert!(
+            flume_events::VERSIONS.contains(spoken),
+            "the schema holds no version {spoken}"
+        );
     }
-    on_disk.sort();
-    let mut built_in: Vec<(u32, String, String)> = flume_events::schema::FILES
-        .iter()
-        .map(|held| (held.version, held.file.to_string(), held.text.to_string()))
+    assert_eq!(flume_events::MAKERS, [("v1.MoveMade", "by")]);
+    for (name, field) in flume_events::MAKERS {
+        let (number, event) = name
+            .strip_prefix('v')
+            .and_then(|rest| rest.split_once('.'))
+            .unwrap_or_else(|| panic!("{name} is no v<N>.<Name>"));
+        let number: u32 = number.parse().expect("a version's number");
+        let events = version(number);
+        let file = events
+            .iter()
+            .find(|held| held.name == event)
+            .unwrap_or_else(|| panic!("the schema holds no {name}"));
+        assert!(
+            required(file).contains(field),
+            "{name}'s schema requires no {field}"
+        );
+    }
+}
+
+/// drive-store-schema's "The versions and the names": the versions that
+/// flume-events gives are the folders of `schema/`, and its names are
+/// `v<N>.<Name>` of each file of each version but its shared definitions,
+/// by version and then by name, as weir's generator writes them
+/// (each-stores-events-have-one-schema-and-one-generator).
+#[test]
+fn the_schemas_versions_and_names_are_weirs() {
+    let schema = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
+    let mut versions: Vec<u32> = std::fs::read_dir(&schema)
+        .expect("the schema's folder")
+        .filter_map(|entry| {
+            let name = entry.expect("an entry").file_name();
+            name.to_str()?.strip_prefix('v')?.parse().ok()
+        })
         .collect();
-    built_in.sort();
-    assert_eq!(built_in, on_disk);
-    for name in flume_events::Event::NAMES {
-        assert!(flume_events::schema::event_schema(name).is_some(), "{name}");
+    versions.sort_unstable();
+    assert_eq!(versions, [1, 2]);
+    assert_eq!(flume_events::VERSIONS, versions.as_slice());
+    let mut names = vec![];
+    for version in versions {
+        let mut files: Vec<String> = std::fs::read_dir(schema.join(format!("v{version}")))
+            .expect("a version's folder")
+            .filter_map(|entry| {
+                let file = entry.expect("an entry").file_name();
+                let event = file.to_str()?.strip_suffix(".schema.json")?;
+                (event != "shared").then(|| event.to_string())
+            })
+            .collect();
+        files.sort_unstable();
+        names.extend(files.iter().map(|event| format!("v{version}.{event}")));
     }
+    assert_eq!(flume_events::NAMES, names.as_slice());
+    assert_eq!(flume_events::Event::NAMES, flume_events::NAMES);
 }

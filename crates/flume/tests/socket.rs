@@ -17,7 +17,6 @@ use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::{Answer, HostCapacity, HostStatus, StreamCapacity};
 use flume_seams::*;
 use futures::StreamExt as _;
-use jsonschema::{Retrieve, Uri};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -142,37 +141,6 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
     );
 }
 
-/// The folder of the version `version`, `v1` or `v2`, of the socket's
-/// schema.
-fn version_folder(version: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../flume-host-socket/schema")
-        .join(version)
-}
-
-fn schema_file_of(version: &str, file: &str) -> Value {
-    let path = version_folder(version).join(file);
-    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
-/// Gives a version's `shared.schema.json` for the references to it, and
-/// fetches nothing.
-struct Shared(Value);
-
-impl Retrieve for Shared {
-    fn retrieve(
-        &self,
-        uri: &Uri<String>,
-    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
-        if uri.path().as_str().ends_with("/shared.schema.json") {
-            Ok(self.0.clone())
-        } else {
-            Err(format!("{uri} is no file of the version").into())
-        }
-    }
-}
-
 /// Each way a frame fails version 1: its object holds `id`, `name` and
 /// `args` alone, `id` a string of 1 to 128 characters, `name`
 /// `v1.Capacity`, and `args` passes `Capacity.schema.json`.
@@ -183,7 +151,8 @@ fn frame_fails(frame: &str) -> Vec<String> {
 /// Each way a frame fails the message `message` of the version `version`:
 /// its object holds `id`, `name` and `args` alone, `id` a string of 1 to
 /// 128 characters, `name` `<version>.<message>`, and `args` passes the
-/// message's JSON Schema, with the version's files alone.
+/// socket's generated check of the message, the one check of a message
+/// in flume (each-stores-events-have-one-schema-and-one-generator).
 fn frame_fails_as(frame: &str, version: &str, message: &str) -> Vec<String> {
     let value: Value =
         serde_json::from_str(frame).unwrap_or_else(|error| panic!("the frame {frame}: {error}"));
@@ -204,16 +173,10 @@ fn frame_fails_as(frame: &str, version: &str, message: &str) -> Vec<String> {
     if value["name"] != format!("{version}.{message}").as_str() {
         fails.push(format!("its name {}", value["name"]));
     }
-    let validator = jsonschema::options()
-        .with_draft(jsonschema::Draft::Draft202012)
-        .with_retriever(Shared(schema_file_of(version, "shared.schema.json")))
-        .build(&schema_file_of(version, &format!("{message}.schema.json")))
-        .unwrap_or_else(|error| panic!("{message}'s schema: {error}"));
-    fails.extend(
-        validator
-            .iter_errors(&value["args"])
-            .map(|error| format!("{error} at {}", error.instance_path())),
-    );
+    if let Err(refused) = flume_host_socket::check(&format!("{version}.{message}"), &value["args"])
+    {
+        fails.push(refused.to_string());
+    }
     fails
 }
 
@@ -2062,7 +2025,7 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
         "{unread:?}"
     );
     assert!(
-        unread[2].contains("/drives/0/id fails minLength"),
+        unread[2].contains("`v2.Drives` is not of its schema: /drives/0/id fails `minLength`"),
         "{unread:?}"
     );
     assert!(

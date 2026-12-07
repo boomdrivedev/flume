@@ -1,6 +1,8 @@
-//! `check` holds a message's args to its version's JSON Schema, with the
-//! files embedded in the crate and nothing fetched
-//! (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+//! `check`, the one that weir's generator writes, holds a message's args
+//! to its version's JSON Schema, each version's files held in the build
+//! and nothing fetched, and refuses naming each place and keyword and no
+//! value (each-stores-schema-is-closed-json-schema-one-folder-per-version,
+//! each-stores-events-have-one-schema-and-one-generator).
 
 use flume_host_socket::{check, Failure, Refused};
 use serde_json::{json, Value};
@@ -56,14 +58,29 @@ fn check_holds_a_message_to_its_schema() {
     let refused = check("v2.Drives", &empty_id).expect_err("an empty id is refused");
     assert_eq!(
         refused,
-        Refused::Failed(vec![Failure {
-            at: "/drives/0/id".into(),
-            check: "minLength".into(),
-        }])
+        Refused::Failed {
+            name: "v2.Drives".into(),
+            failures: vec![Failure {
+                at: "/drives/0/id".into(),
+                keyword: "minLength".into(),
+            }],
+        }
     );
-    assert!(refused.to_string().contains("id"), "{refused}");
+    let words = refused.to_string();
+    assert!(
+        words.contains("v2.Drives")
+            && words.contains("/drives/0/id")
+            && words.contains("minLength"),
+        "{refused}"
+    );
+    assert!(!words.contains("atlas"), "{refused}");
 
     let refused = check("v3.Drives", &json!({ "drives": [] })).expect_err("v3 is refused");
-    assert_eq!(refused, Refused::Unknown("v3.Drives".into()));
+    assert_eq!(
+        refused,
+        Refused::Unknown {
+            name: "v3.Drives".into()
+        }
+    );
     assert!(refused.to_string().contains("v3.Drives"), "{refused}");
 }

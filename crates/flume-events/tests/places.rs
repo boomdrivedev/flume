@@ -884,3 +884,40 @@ fn a_holds_end_and_a_change_of_words_are_events_of_their_own() {
     let refused = Places::admit(&[unasked], &held).unwrap_err();
     assert!(refused.contains(OTHER_QUESTION), "{refused}");
 }
+
+/// drive-store-schema's "A question's words past their limit": a place's
+/// facts whose question's words are past the 8000 characters that its
+/// schema allows make their `v1.QuestionAsked` whole, with those words, and
+/// the event's check refuses it at `/words`, so the commit refuses it where
+/// a read would have panicked here.
+#[test]
+fn a_places_facts_past_a_limit_make_their_event() {
+    let facts = the_place(&Places::of([&launched(
+        "fix/store-drives",
+        "2026-11-30T09:15:00Z",
+    )]));
+    let words = "w".repeat(8001);
+    let question = flume_events::QuestionFacts {
+        key: "code#1".into(),
+        id: QUESTION.into(),
+        stage: Some("code".into()),
+        words: Some(words.clone()),
+        addressee: None,
+        asked_at: "2026-11-30T09:20:00Z".into(),
+        moves: vec![],
+        hold: None,
+        answer: None,
+    };
+    let asked = facts.asked_event(&question);
+    assert_eq!(asked.name(), "v1.QuestionAsked");
+    assert_eq!(asked.args()["words"], json!(words));
+    let refused = asked.check().expect_err("words past their limit");
+    let flume_events::Refused::Failed { name, failures } = &refused else {
+        panic!("{refused}");
+    };
+    assert_eq!(name, "v1.QuestionAsked");
+    assert!(
+        failures.iter().any(|failure| failure.at == "/words"),
+        "{refused}"
+    );
+}

@@ -297,12 +297,14 @@ fn a_commit_refused_whole<H: DriveStoreHarness>(harness: &H) -> Outcome {
 fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
     let launched = place(PLACE, "fix/store-drives");
-    // A question's words past the 8000 characters its schema allows.
+    // A question's words past the 8000 characters its schema allows, one
+    // letter again and again.
+    let words = "q".repeat(8001);
     let asked = launched.asked_event(&QuestionFacts {
         key: "code#1".into(),
         id: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
         stage: Some("code".into()),
-        words: Some("w".repeat(8001)),
+        words: Some(words.clone()),
         addressee: None,
         asked_at: "2026-11-30T09:20:00Z".into(),
         moves: vec![],
@@ -316,6 +318,13 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
     ensure!(
         refused.contains("v1.QuestionAsked") && refused.contains("/words"),
         "the refusal names not the event and where it fails: {refused}"
+    );
+    // The refusal holds none of the words: no run of eight of their letter,
+    // which no word of a refusal's own holds
+    // (drive-store-profile's "Words past their limit").
+    ensure!(
+        !refused.contains(&words[..8]),
+        "the refusal holds the question's words: {refused}"
     );
     ensure_eq!(
         places(&*store)?,

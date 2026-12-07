@@ -1,5 +1,4 @@
 use crate::{lock, Log};
-use flume_events::schema::check;
 use flume_seams::{
     unanswered_of, DriveStore, DriveStores, Event, MoveFacts, PlaceFacts, Places, StoreSync,
     LOCAL_DRIVE,
@@ -12,11 +11,11 @@ const LOCAL: &str = "flume_local";
 
 /// The drive store seam: its events kept in order in memory, its places
 /// the fold of them, each commit logged with the names of its events, each
-/// event held to its version's JSON Schema by flume-events' check, and the
-/// batch held against the places it names by the guard of a repeated
-/// commit, before a commit is taken. A test scripts the next commit's
-/// refusal, makes the store unreadable, sets the store's sync, and reads
-/// back every commit, those refused among them
+/// event held to its version's file by `Event::fits`, as the profile holds
+/// it, and the batch held against the places it names by the guard of a
+/// repeated commit, before a commit is taken. A test scripts the next commit's
+/// refusal, makes the store unreadable, sets the store's sync, and reads back
+/// every commit, those refused among them
 /// (each-tool-keeps-its-own-store-for-each-drive).
 pub struct FakeDriveStore {
     id: String,
@@ -167,7 +166,7 @@ impl DriveStore for FakeDriveStore {
             .or_else(|| state.refuse_every.clone())
             .or(holding);
         let held = Places::of(&state.events).places();
-        let admitted = match scripted.or_else(|| events.iter().find_map(|event| check(event).err()))
+        let admitted = match scripted.or_else(|| events.iter().find_map(|event| event.fits().err()))
         {
             Some(words) => Err(words),
             None => Places::admit(events, &held),
