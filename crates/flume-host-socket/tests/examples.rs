@@ -5,7 +5,7 @@
 //! its place and keyword, with the version's files alone and nothing
 //! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
-use flume_host_socket::{check, v1, v2, Failure, Refused};
+use flume_host_socket::{check, v1, v2, v3, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ fn schema() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema")
 }
 
-/// The file `file` of the version `version`, `v1` or `v2`, as JSON.
+/// The file `file` of the version `version`, `v1`, `v2` or `v3`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -115,18 +115,31 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "v2.Repositories",
             holds::<v2::Repositories>("v2", "Repositories"),
         ),
+        (
+            "v3.DriveRepositories",
+            holds::<v3::DriveRepositories>("v3", "DriveRepositories"),
+        ),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
     }
-    // Repositories gives an example with no names among its examples.
-    let repositories = read("v2", "Repositories.schema.json")["examples"].clone();
+    // A drive's registered repositories give two examples at least.
+    let (_, registered) = held[3];
     assert!(
-        repositories.as_array().is_some_and(|examples| examples
-            .iter()
-            .any(|example| example["repositories"] == json!([]))),
-        "v2.Repositories gives no example with no names"
+        registered >= 2,
+        "v3.DriveRepositories gives {registered} examples"
     );
+    // Each message of a drive's repositories gives an example with no names
+    // among its examples.
+    for (version, name) in [("v2", "Repositories"), ("v3", "DriveRepositories")] {
+        let examples = read(version, &format!("{name}.schema.json"))["examples"].clone();
+        assert!(
+            examples.as_array().is_some_and(|examples| examples
+                .iter()
+                .any(|example| example["repositories"] == json!([]))),
+            "{version}.{name} gives no example with no names"
+        );
+    }
     // Every version, and every message's file of it, is among them.
     let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
     assert_eq!(on_disk(), names, "the schema's messages");
