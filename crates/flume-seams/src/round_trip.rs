@@ -4873,7 +4873,27 @@ fn two_programs() -> Affinity {
         gone: Some(50_000),
         pool: None,
         account: None,
+        last: None,
     }
+}
+
+/// The seam-contracts spec's scenario "An affinity with its last
+/// program".
+#[test]
+fn an_affinity_keeps_its_last_program() {
+    let affinity = Affinity {
+        last: Some("other".into()),
+        ..two_programs()
+    };
+    round_trips(affinity.clone());
+    let json = serde_json::to_value(&affinity).unwrap();
+    assert_eq!(json["last"], serde_json::json!("other"));
+    let mut before = serde_json::to_value(two_programs()).unwrap();
+    assert!(before.get("last").is_none(), "{before}");
+    before.as_object_mut().unwrap().remove("last");
+    let read: Affinity = serde_json::from_value(before.clone()).expect("written before");
+    assert_eq!(read.last, None);
+    assert_eq!(serde_json::to_value(&read).unwrap(), before);
 }
 
 #[test]

@@ -306,6 +306,12 @@ pub struct Affinity {
     pub pool: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// The program the intent's last agent ran, which a stage whose layers
+    /// name no program keeps to while that program can run it; none while
+    /// no start with a pool has run, and in a document written before
+    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
 }
 
 /// The account an intent's agents on one program keep to, and its pool.
