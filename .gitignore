@@ -16,6 +16,6 @@ devenv.local.nix
 /site/shots/
 
 # Claude Code's project files, which devenv writes from devenv.nix at each
-# entry to the shell (boomdrive's record 0022)
+# entry to the shell (boomdrives-devenv-declares-its-mcp-servers)
 /.mcp.json
 /.claude/settings.json

@@ -1,11 +1,12 @@
 #!/bin/sh
 # Every tool the gate runs is the version the tree pins, on every host
-# (rule core.22): rustc, cargo, clippy and rustfmt the build .prototools
-# pins, which rust-toolchain.toml names too, and Claude Code, TypeScript,
-# OpenSpec, herdr, sluice, Allium, git-cliff and the nix project's nix,
-# nixfmt, statix and deadnix the releases devenv.nix pins. A tool found outside its pin, a
-# runner's rustup default or the host's own `claude` say, fails here
-# rather than holding the tree to another version's rules.
+# (tools-at-their-pinned-versions): rustc, cargo, clippy and rustfmt the
+# build .prototools pins, which rust-toolchain.toml names too, and Claude
+# Code, TypeScript, OpenSpec, herdr, sluice, Allium, git-cliff and the nix
+# project's nix, nixfmt, statix and deadnix the releases devenv.nix pins.
+# A tool found outside its pin, a runner's rustup default or the host's
+# own `claude` say, fails here rather than holding the tree to another
+# version's rules.
 set -eu
 
 fail() {

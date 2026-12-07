@@ -1,6 +1,6 @@
 # moon runs flume's checks: one project per crate, for the site and for the
-# flake, each holding its own checks (core.21); the root holds what spans
-# the tree.
+# flake, each holding its own checks (each-part-is-a-moon-project); the
+# root holds what spans the tree.
 # A branch's policy requires checks by tag (.config/sluice.toml):
 #   check-static  each project's format, lint and typecheck tasks, which
 #                 run no test and build nothing, the flake's evaluation
@@ -27,7 +27,7 @@
 #                 account's token in FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN
 # A task in no layer says why above it (root:layers). No task reads a
 # Markdown file for its words: a page, a README or a record is kept by its
-# writers (core.21; record 0074).
+# writers (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
 # A task whose inputs are identical to a run that passed on this host, in
 # any worktree, replays from .moon/cache/outputs (a link into the git common
 # dir, made by devenv.nix) instead of running again.

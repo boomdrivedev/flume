@@ -1,12 +1,12 @@
 #!/bin/sh
 # Every task of every project carries exactly one layer tag, check-fast,
 # check-tools or check-live, or none with a comment above it saying why the
-# gate cannot run it (core.21; .moon/workspace.yml names the layers). A
-# task carries check-static, the gate's tag, exactly where it is a format,
-# lint or typecheck task, and keeps its layer's tag beside it; and every
-# branch .config/sluice.toml names requires "#check-static" alone (the
-# user, 2026-12-03). The projects are those .moon/workspace.yml lists, each
-# read from its moon.yml.
+# gate cannot run it (.moon/workspace.yml names the layers). A task carries
+# check-static, the gate's tag, exactly where it is a format, lint or
+# typecheck task, and keeps its layer's tag beside it; and every branch
+# .config/sluice.toml names requires "#check-static" alone (the user,
+# 2026-12-03). The projects are those .moon/workspace.yml lists, each read
+# from its moon.yml.
 set -eu
 
 status=0

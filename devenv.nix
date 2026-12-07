@@ -162,9 +162,10 @@ let
   '';
 
   # Vale, for the pages' writers to run on their prose (.vale.ini,
-  # styles/Flume); no check runs it (core.21; record 0074). From its own
-  # release: nixpkgs trails it. Bump the version and the four hashes from
-  # the release's checksums file.
+  # styles/Flume); no check runs it
+  # (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
+  # From its own release: nixpkgs trails it. Bump the version and the four
+  # hashes from the release's checksums file.
   valeVersion = "3.24.0";
   valeAssets = {
     aarch64-darwin = {
@@ -232,7 +233,8 @@ let
   # Claude Code, which the agent profile starts and the plugin's checks run:
   # the release the hosts that run flume's agents run, and never the user's
   # own `claude`. Every entry of the agent profile is checked against it
-  # (core.39): bump the version and the four checksums from the release's
+  # (flume-runs-every-program-its-terminal-can-start-under-a-profile): bump
+  # the version and the four checksums from the release's
   # manifest.zst.json, then read each fragment the check-tools tests name
   # again, and copy the engine types it writes (plugins/claude).
   claudeVersion = "2.1.322";
@@ -284,20 +286,20 @@ let
   # plugin's module and its tests with, against the engine types the pinned
   # Claude Code writes, which ask for 5.4 or later: nixpkgs' as devenv.lock
   # gives it, its version named here so a lock that moves it fails to
-  # evaluate rather than typing the module with another (core.22).
+  # evaluate rather than typing the module with another
+  # (tools-at-their-pinned-versions).
   typescriptVersion = "7.0.2";
   typescript =
     assert lib.assertMsg (pkgs.typescript.version == typescriptVersion)
       "devenv.lock's nixpkgs gives TypeScript ${pkgs.typescript.version}, devenv.nix pins ${typescriptVersion}";
     pkgs.typescript;
 
-  # The nix project's tools (record 0055; the change
-  # flume-publishes-its-own-flake-and-module, design 11): the nix its type
-  # check and test evaluate with, nixfmt its format runs, and statix and
-  # deadnix its lint runs. nixpkgs' builds as devenv.lock gives them,
-  # asserted to be these versions on the shell's packages, so a lock that
-  # moves one fails to evaluate (core.22). treefmt.nix's nixfmt and deadnix
-  # are the same packages.
+  # The nix project's tools: the nix its type check and test evaluate with,
+  # nixfmt its format runs, and statix and deadnix its lint runs. nixpkgs'
+  # builds as devenv.lock gives them, asserted to be these versions on the
+  # shell's packages, so a lock that moves one fails to evaluate
+  # (tools-at-their-pinned-versions). treefmt.nix's nixfmt and deadnix are
+  # the same packages.
   nixVersion = "2.34.8";
   nixfmtVersion = "1.5.0";
   statixVersion = "0.5.8-unstable-2026-07-17";
@@ -306,8 +308,9 @@ let
   # git-cliff, which reads the next version and the release notes from the
   # conventional commits (cliff.toml, next-version.sh): nixpkgs' build as
   # devenv.lock gives it, asserted to be this version on the shell's
-  # packages (core.22). The release workflow adds the same build
-  # (.github/workflows/release.yml), and root:next-version runs it.
+  # packages (tools-at-their-pinned-versions). The release workflow adds
+  # the same build (.github/workflows/release.yml), and root:next-version
+  # runs it.
   gitCliffVersion = "2.14.1";
 
   # The flake's inputs as flake.lock locks them, fetched by this shell
@@ -315,8 +318,9 @@ let
   flakeInputs = import ./nix/inputs.nix { };
 
   # The site's packages as site/bun.lock locks them, fetched by this shell
-  # outside the gate's sandbox into bun's cache (site/packages.nix; record
-  # 0059).
+  # outside the gate's sandbox into bun's cache (site/packages.nix), so the
+  # site installs them with no network
+  # (flumes-site-installs-its-packages-with-no-network).
   sitePackages = import ./site/packages.nix { inherit pkgs lib; };
 
   # OpenSpec, which root:specs and root:changes validate with and the
@@ -324,7 +328,7 @@ let
   # nixpkgs builds its older one. Bump the version, then each hash from
   # the mismatch the build reports, then write OpenSpec's Claude Code
   # skills and commands under .claude/ again, which the tree tracks as
-  # this release writes them (boomdrive's record 0022):
+  # this release writes them (boomdrives-devenv-declares-its-mcp-servers):
   # `openspec init --tools claude --profile custom`, its workflows sluice's
   # ten, propose, explore, new, continue, apply, ff, sync, archive,
   # bulk-archive and verify.
@@ -385,7 +389,7 @@ let
   # Rex, which the Rex terminal profile drives: the release devenv.yaml pins
   # from Rex's flake, on the platforms that flake packages, so the shell
   # evaluates elsewhere without it and the Rex tests fail naming it there
-  # (core.22, core.51).
+  # (tools-at-their-pinned-versions).
   rex = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex or null;
 
   # sluice, which the merge-queue profile drives: a release that reads the
@@ -399,12 +403,12 @@ let
   # Linux the loader and libgcc_s, on macOS libiconv, are store paths of the
   # machine that built them, set here to this tree's. Bump the version and
   # the three checksums from the release's assets. A walkthrough's place
-  # runs its equip and release in the login environment alone (29), with
+  # runs its equip and release in the login environment alone, with
   # no SLUICE_USER_SCRATCH, and a release since 0.95.1 makes
   # /tmp/sluice-<uid>/<key> even with nothing to free, which the gate's
   # sandbox refuses: the walk's login shell puts first a sluice of its own
   # that gives those steps the walk's state folder and the test's scratch
-  # (core.51).
+  # (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
   sluiceVersion = "0.115.1";
   sluiceHashes = {
     aarch64-darwin = "73da2ff033f46ead05dc1aac1efbe56703e14e3776d6435d440125a37231d02c";
@@ -445,7 +449,8 @@ in
   # The system tools are this file's, pinned by devenv.lock; moon and Rust
   # are .prototools', installed by the flume:proto:install task on entering
   # the shell and activated by enterShell. Claude Code, OpenSpec, herdr,
-  # sluice and Rex are the releases pinned above, never the host's (core.22).
+  # sluice and Rex are the releases pinned above, never the host's
+  # (tools-at-their-pinned-versions).
   # shellcheck and dash are the herdr plugin's lint and its second shell. The
   # site's tools are bun, and Playwright with the one browser it drives,
   # from Nix, for the site's screenshots (site/scripts/shots.mjs). nix,
@@ -518,13 +523,13 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
-  # Claude Code's project files (boomdrive's record 0022): .mcp.json from
-  # the servers below and .claude/settings.json, each a link devenv makes
-  # into the store and git ignores. devenv's hosted server searches packages
-  # and devenv's options and starts no process on the host; it is named
-  # because a list of the repository's own replaces devenv's default. Every
-  # server named is approved by name in the settings, so a session in a
-  # trusted folder, a place among them, starts them and asks nothing.
+  # Claude Code's project files: .mcp.json from the servers below and
+  # .claude/settings.json, each a link devenv makes into the store and git
+  # ignores. devenv's hosted server searches packages and devenv's options
+  # and starts no process on the host; it is named because a list of the
+  # repository's own replaces devenv's default. Every server named is
+  # approved by name in the settings, so a session in a trusted folder, a
+  # place among them, starts them and asks nothing.
   claude.code = {
     enable = true;
     mcpServers."mcp.devenv.sh" = {
@@ -547,7 +552,8 @@ in
     # devenv's files, Claude Code's above, made here as well as by devenv's
     # own task: a place's readiness is sluice's equip, which sources this
     # script from `devenv print-dev-env` and runs no task, and the agent
-    # started after it reads them as it starts (boomdrive's record 0022).
+    # started after it reads them as it starts
+    # (boomdrives-devenv-declares-its-mcp-servers).
     # Its words go to no output a caller reads the environment from.
     (cd ${lib.escapeShellArg config.devenv.root} && ${config.tasks."devenv:files".exec}) >/dev/null
     if _moon_root="$(git rev-parse --show-toplevel 2>/dev/null)" &&
@@ -580,7 +586,7 @@ in
     # --show-stats). A run sluice starts, told by the SLUICE_CHECKOUT it
     # sets, runs rustc unwrapped, and so does CI, told by the CI its
     # runner sets: its cache starts empty, and its gate builds as
-    # `sluice exec`'s does (core.22).
+    # `sluice exec`'s does.
     if [ -z "''${SLUICE_CHECKOUT:-}" ] && [ -z "''${CI:-}" ]; then
       RUSTC_WRAPPER="${pkgs.sccache}/bin/sccache"
       export RUSTC_WRAPPER

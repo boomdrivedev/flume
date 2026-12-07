@@ -1,6 +1,5 @@
 #!/bin/sh
-# The cases of check-changes.sh (record 0073, core.59; the change
-# root-changes-validates-each-open-change-as-archived, design 4), which
+# The cases of check-changes.sh (open-changes-archive-cleanly), which
 # root:changes-cases runs: each runs sh check-changes.sh over a scratch
 # tree of its own, holding OpenSpec's configuration, a spec alpha and the
 # changes the case names, written here as data, and reads its exit and
