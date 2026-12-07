@@ -17,8 +17,6 @@ livestore-schema.workspace = true
 # `check`, `Event::read` and `Event::input` call
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
 weir-instance.workspace = true
-# Holds each event to its version's JSON Schema before a store takes it.
-jsonschema.workspace = true
 
 [dev-dependencies]
 # weir's check, which holds the committed Rust to what weir's generator
