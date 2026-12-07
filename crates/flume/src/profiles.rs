@@ -252,17 +252,19 @@ impl Resolver for BuiltIn {
     }
 
     /// Claude Code's profile, with flume's plugin, for the program that
-    /// [`DEFAULT_PROGRAM`] names. The program matches by that name or by a
-    /// path to it. Any other program resolves to nothing, and flume refuses
-    /// a launch that names it
-    /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+    /// [`DEFAULT_PROGRAM`] names, and the common profile over its entry
+    /// for every other program an entry of [`agent::programs`] names, each
+    /// by its name or by a path whose file name is its name. Any other
+    /// program resolves to nothing, and flume refuses a launch that names
+    /// it (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
+    /// flume-runs-every-program-its-terminal-can-start-under-a-profile).
     /// The plugin is written under the login environment's
     /// `$XDG_DATA_HOME`, else its `$HOME/.local/share`, where the resolver
     /// was given a login environment.
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
-        let name = Path::new(program).file_name()?.to_str()?;
-        if name != agent::claude::NAME {
-            return None;
+        let entry = agent::programs::entry(program)?;
+        if entry.name != agent::claude::NAME {
+            return Some(Arc::new(agent::common::Common::of_host(entry)));
         }
         let claude = match self.login_data() {
             None => agent::claude::Claude::of_host(),
