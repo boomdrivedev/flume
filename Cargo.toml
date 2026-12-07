@@ -89,10 +89,6 @@ weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127
 # is taken by that revision (the-shared-framework-is-livestore-and-effect).
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
-# JSON Schema of draft 2020-12, at weir's version, with no feature that
-# resolves a `$ref` by fetching it: an event is checked with its version's
-# files alone.
-jsonschema = { version = "0.60", default-features = false }
 # flume host's tokio edge: its runtime, its timers, the socket of the merge
 # queue's resident and the signals that stop it; its tasks tracked and
 # cancelled by tokio-util's TaskTracker and CancellationToken; the core

@@ -734,7 +734,6 @@ dependencies = [
  "flume-host-socket",
  "flume-seams",
  "futures",
- "jsonschema 0.60.2",
  "libc",
  "livestore",
  "livestore-schema",
