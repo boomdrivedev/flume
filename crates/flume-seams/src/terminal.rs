@@ -273,6 +273,23 @@ pub const NO_RELAY: &str = "the terminal offers no relay";
 /// command.
 pub const NO_RUN: &str = "the terminal runs no command";
 
+/// send, watching the turn: the text delivered as `send` delivers it,
+/// with the terminal's word that it saw the turn the sending began, the
+/// agent working or asking, within the bound it was given; that it saw
+/// none, in its words; or a refusal, with nothing left typed
+/// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SentWatching {
+    Began,
+    NotSeen { why: String },
+    Refused { reason: String },
+}
+
+/// What the seam's default `send_watching` answers: the terminal reads no
+/// turn a sending began.
+pub const NO_TURN: &str = "the terminal reads no turn a sending began";
+
 /// program process: the process the terminal reads running an agent's
 /// program, by its id; that nothing runs it, where the agent's part holds
 /// no such process or is gone; or unknown, in the terminal's words
@@ -676,6 +693,24 @@ pub trait Terminal: Send + Sync {
         Err(NO_RELAY.into())
     }
 
+    /// `text` delivered as `send` delivers it, any text the agent holds
+    /// typed cleared first, with the terminal's word whether it saw the
+    /// turn the sending began, the agent working or asking, within
+    /// `within`: the send the core reads a prompt or a message received by
+    /// where the agent's profile does not build received. Refused by
+    /// default with [`NO_TURN`], nothing typed, so a terminal that reads no
+    /// turn sends nothing by it.
+    fn send_watching(
+        &self,
+        _agent: &crate::Identity,
+        _text: &str,
+        _within: std::time::Duration,
+    ) -> SentWatching {
+        SentWatching::Refused {
+            reason: NO_TURN.into(),
+        }
+    }
+
     /// The process the terminal reads running `agent`'s program, by its
     /// id, so the core takes a start through flume's launcher only once
     /// its program runs in the process the launcher's word names; nothing
@@ -952,6 +987,44 @@ mod tests {
             let json = serde_json::to_string(&process).expect("written");
             let back: ProgramProcess = serde_json::from_str(&json).expect("read back");
             assert_eq!(back, process, "{json}");
+        }
+    }
+
+    /// The seam-contracts scenario "A terminal that keeps the seam's
+    /// default reads no turn".
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_reads_no_turn() {
+        let agent = crate::Identity {
+            repository: "r1".into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        assert_eq!(
+            NoRelay::default().send_watching(&agent, "go", std::time::Duration::from_secs(60)),
+            SentWatching::Refused {
+                reason: "the terminal reads no turn a sending began".into()
+            }
+        );
+        assert_eq!(NO_TURN, "the terminal reads no turn a sending began");
+    }
+
+    /// The seam-contracts scenario "A watched send's answers in JSON".
+    #[test]
+    fn a_watched_sends_answers_read_back() {
+        for watched in [
+            SentWatching::Began,
+            SentWatching::NotSeen {
+                why: "agent_prompt_stalled".into(),
+            },
+            SentWatching::Refused {
+                reason: "the pane is gone".into(),
+            },
+        ] {
+            let json = serde_json::to_string(&watched).expect("written");
+            let back: SentWatching = serde_json::from_str(&json).expect("read back");
+            assert_eq!(back, watched, "{json}");
         }
     }
 }
