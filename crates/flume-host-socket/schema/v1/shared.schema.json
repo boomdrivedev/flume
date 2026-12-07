@@ -16,22 +16,26 @@
         },
         "priority": {
           "description": "The stream's priority.",
-          "type": "integer"
+          "type": "integer",
+          "maximum": 9007199254740991
         },
         "running": {
           "description": "The stream's agents running.",
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "bound": {
           "description": "How many of the stream's agents may run at once, or null where the stream has no bound.",
           "type": ["integer", "null"],
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "room": {
           "description": "How many more of the stream's agents may start: its bound less its agents running, 0 at the least, or null where the stream has no bound.",
           "type": ["integer", "null"],
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       }
     }

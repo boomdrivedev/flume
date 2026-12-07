@@ -39,7 +39,7 @@ Version 1 SHALL hold one message, `Capacity`, which SHALL name the permission `b
 
 ### Requirement: A count, a bound, a room and a priority are integers in their ranges
 
-Agents running SHALL be an integer of 0 or more. A bound SHALL be an integer of 1 or more, or null for unbounded. A room, the agents that may still start, SHALL be an integer of 0 or more, or null for unbounded. A priority SHALL be an integer. Each SHALL hold so for the host and for each stream.
+Agents running SHALL be an integer of 0 or more. A bound SHALL be an integer of 1 or more, or null for unbounded. A room, the agents that may still start, SHALL be an integer of 0 or more, or null for unbounded. A priority SHALL be an integer. Each SHALL be at most 9007199254740991, 2^53 − 1 (`a-stores-schema-gives-only-limits-both-ends-check`), and each SHALL hold so for the host and for each stream.
 
 #### Scenario: A full host
 
@@ -51,9 +51,14 @@ Agents running SHALL be an integer of 0 or more. A bound SHALL be an integer of 
 - **WHEN** an instance of `Capacity` whose bound and room are null, with a stream of priority -5 whose bound and room are null, is checked against its JSON Schema
 - **THEN** the schema takes it
 
+#### Scenario: The greatest of each
+
+- **WHEN** an instance of `Capacity` whose running, bound and room, and its one stream's priority, running, bound and room, are each 9007199254740991, is checked against its JSON Schema
+- **THEN** the schema takes it
+
 #### Scenario: A number out of its range
 
-- **WHEN** instances of `Capacity` that differ from a taken one in one value each, a bound of 0, a room of -1, a stream's running of -1, a stream's bound of 0, and a priority of 1.5, are checked against its JSON Schema
+- **WHEN** instances of `Capacity` that differ from a taken one in one value each, a bound of 0, a room of -1, a stream's running of -1, a stream's bound of 0, a priority of 1.5, a running of 9007199254740992, and a stream's priority of 9007199254740992, are checked against its JSON Schema
 - **THEN** the schema refuses each
 
 ### Requirement: A capacity holds at most 16 streams, each named in 1 to 64 characters
@@ -90,7 +95,7 @@ Each message's file SHALL give at least one example. Each example SHALL pass its
 
 ### Requirement: Version 2 holds the account's drives and a drive's repositories
 
-Version 2 SHALL hold two messages. `Drives`, which the cloud sends, SHALL name the permission `boomdrive.account.write` and require `drives`, each drive requiring its `id` and holding at most its `name`. `Repositories`, which flume host sends, SHALL name the permission `boomdrive.host.report` and require `drive` and `repositories`. Version 1 SHALL keep its files as they are.
+Version 2 SHALL hold two messages. `Drives`, which the cloud sends, SHALL name the permission `boomdrive.account.write` and require `drives`, each drive requiring its `id` and holding at most its `name`. `Repositories`, which flume host sends, SHALL name the permission `boomdrive.host.report` and require `drive` and `repositories`. Version 1 SHALL keep its files as they are but for each integer's `maximum`.
 
 #### Scenario: The two messages and their permissions
 
