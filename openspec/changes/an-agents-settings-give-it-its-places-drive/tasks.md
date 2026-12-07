@@ -26,5 +26,5 @@ The work is on `change/an-agents-settings-give-it-its-places-drive`, cut from `b
 
 ## 5. Coverage and pages
 
-- [ ] 5.1 Each scenario that this change adds to the conformance suite cites clauses that the clause coverage reads. Check: `sluice exec <base> -- moon run conformance:coverage`.
+- [x] 5.1 Each scenario that this change adds to the conformance suite cites clauses that the clause coverage reads. Check: `sluice exec <base> -- moon run conformance:coverage`.
 - [ ] 5.2 `site/src/content/docs/reference/configuration.md` gives `drive_variables` among the keys of each host agents table: a list of names, each set in the agent's environment to the id of its place's drive, `local` for a place of `local`; the names it refuses; that an account giving one of the names refuses the stage; and that a repository, a kind and a launch give none. `site/src/content/docs/guides/agent-settings.md` gives the setting in its table of settings with an example of `[agents] drive_variables = ["TOOL_DRIVE"]`, for a tool that reads its drive from a variable. Neither page names a tool's variable (`flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec <base> -- moon run site:build`.
