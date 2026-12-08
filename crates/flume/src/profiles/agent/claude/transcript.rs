@@ -12,7 +12,7 @@
 //! records come before.
 
 use super::record::Asking;
-use super::{as_received, collapsed};
+use super::{as_received, as_sent, collapsed};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
@@ -130,10 +130,11 @@ impl Transcript {
     }
 
     /// Whether the transcript holds `prompt` as a user turn or a queued
-    /// prompt, a slash command as its name and arguments, paste tags taken
-    /// off and whitespace collapsed.
+    /// prompt, a slash command as its name and arguments: the prompt as
+    /// Claude Code delivers it ([`as_sent`]), each text with its paste
+    /// tags taken off, and whitespace collapsed.
     pub fn holds_prompt(&self, prompt: &str) -> bool {
-        let wanted = as_received(prompt);
+        let wanted = as_sent(prompt);
         let command = wanted.strip_prefix('/').map(|rest| {
             let (name, args) = rest.split_once(' ').unwrap_or((rest, ""));
             (format!("/{name}"), args.to_string())

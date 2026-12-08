@@ -14,8 +14,9 @@
 //! modes ([`mode`]), the efforts it takes and the variable it reads over
 //! them ([`effort`]), where it keeps a session and how it resumes one
 //! ([`carry`]), how it takes its own settings and which of them another
-//! setting owns ([`settings`]), and the usage windows its engine reports
-//! to a plugin's module ([`windows`]).
+//! setting owns ([`settings`]), the usage windows its engine reports to
+//! a plugin's module ([`windows`]), and the escape it puts on every
+//! prompt's text ([`paste`]).
 
 pub mod carry;
 pub mod effort;
@@ -24,6 +25,7 @@ pub mod hook;
 pub mod limit;
 pub mod live;
 pub mod mode;
+pub mod paste;
 pub mod record;
 pub mod settings;
 pub mod status_line;
@@ -231,9 +233,10 @@ fn paste_tag(text: &str) -> Option<usize> {
     Some(text.len() - rest.len())
 }
 
-/// `text` with each paste tag Claude Code wrapped around pasted text taken
-/// off, every run of whitespace then one space and none at its ends: a
-/// prompt as it is compared with what the agent received.
+/// `text`, a prompt Claude Code submitted, with each paste tag it wrapped
+/// around pasted text taken off, every run of whitespace then one space
+/// and none at its ends: what the agent received, as it is compared with
+/// the prompt sent ([`as_sent`]).
 pub fn as_received(text: &str) -> String {
     let mut bare = String::with_capacity(text.len());
     let mut rest = text;
@@ -253,6 +256,16 @@ pub fn as_received(text: &str) -> String {
     }
     bare.push_str(rest);
     collapsed(&bare)
+}
+
+/// `text`, a prompt flume sends, as Claude Code delivers it to the agent,
+/// read as [`as_received`] reads what the agent received: the escape the
+/// release puts on every prompt's text applied ([`paste::escaped`]), so a
+/// prompt that quotes a paste tag reads as the agent read it, and its
+/// whitespace collapsed. The escape cannot be undone, so the sent prompt
+/// is read forward and the received text is never read back.
+pub fn as_sent(text: &str) -> String {
+    as_received(&paste::escaped(text))
 }
 
 /// Claude Code with flume's plugin.
@@ -482,15 +495,16 @@ impl Agent for Claude {
     /// The start's received ack, the prompt's digest matched; where none
     /// came, the transcript's user turn or queued record holding the
     /// prompt, a slash command by its name and arguments; each compared
-    /// with its paste tags taken off and its whitespace collapsed
-    /// ([`as_received`]); a transcript not yet written reads not received
-    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    /// with the prompt as Claude Code delivers it ([`as_sent`]), the
+    /// received text with its paste tags taken off ([`as_received`]), and
+    /// both with their whitespace collapsed; a transcript not yet written
+    /// reads not received (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     fn received(&self, folder: &str, agent: &Identity, text: &str) -> Received {
         let record = Record::at(folder, agent);
         if !record.readable() {
             return Received::Unknown;
         }
-        match record.received(&digest(&as_received(text))) {
+        match record.received(&digest(&as_sent(text))) {
             Some(true) => {
                 return Received::Received {
                     record: record.received_path().to_string_lossy().into_owned(),
@@ -508,7 +522,7 @@ impl Agent for Claude {
         // is acked, a queued one when it is submitted; a slash command
         // Claude Code runs itself fires no UserPromptSubmit, and only its
         // transcript can say it was received.
-        if !as_received(text).starts_with('/') {
+        if !as_sent(text).starts_with('/') {
             return Received::NotReceived {
                 record: record.received_path().to_string_lossy().into_owned(),
             };

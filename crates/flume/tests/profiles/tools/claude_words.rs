@@ -11,13 +11,15 @@
 //! docs give as their example, `effortLevel` among those keys; the efforts
 //! its `--effort` takes and the variable it reads over them; the input each
 //! of its hook events hands the plugin's hooks and how it reads their
-//! answers; the options the command names; and its folder-trust dialog. A
-//! release that changes any of them, or only renames what its minifier
-//! names in those fragments, fails here until the reading is made again.
-//! No agent runs.
+//! answers; the options the command names; its folder-trust dialog; and the
+//! escape it puts on every prompt's text, whose pattern the release's own
+//! code builds, run by Bun over every code point, as `paste_classes.ts`
+//! does. A release that changes any of them, or only renames what its
+//! minifier names in those fragments, fails here until the reading is made
+//! again. No agent runs.
 
 use flume::profiles::agent::claude::{
-    self, carry, effort, hook, limit, live, mode, settings, withheld, wrapper,
+    self, carry, effort, hook, limit, live, mode, paste, settings, withheld, wrapper,
 };
 use std::path::{Path, PathBuf};
 
@@ -194,4 +196,56 @@ fn the_pinned_release_takes_the_efforts_the_profile_passes() {
         program.display(),
         missing.join("\n")
     );
+}
+
+#[test]
+fn the_pinned_release_holds_the_escape_of_a_prompts_text() {
+    let (missing, program, version) = missing(&paste::fragments());
+    assert!(
+        missing.is_empty(),
+        "Claude Code {version}, at {}, does not hold the fragments the escape of a prompt's text rests on:\n{}",
+        program.display(),
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn the_pinned_release_escapes_a_prompt_by_the_classes_flume_holds() {
+    // The release's own builder, run by the Bun the devenv shell gives,
+    // builds the pattern for its paste tag: its shape is the one the
+    // escape follows, and each of its character classes matches the code
+    // points flume's does.
+    let (program, version, _) = pinned_bytes();
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/profiles/tools/paste_classes.ts");
+    let ran = std::process::Command::new("bun")
+        .arg(&script)
+        .arg(program)
+        .output()
+        .expect("bun on PATH: run in the devenv shell");
+    assert!(
+        ran.status.success(),
+        "{} over Claude Code {version}, at {}: {}",
+        script.display(),
+        program.display(),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let read: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("the classes as JSON");
+    assert_eq!(read["flags"], "giu", "Claude Code {version}'s flags");
+    assert_eq!(
+        read["shape"],
+        paste::SHAPE,
+        "Claude Code {version}'s pattern"
+    );
+    let classes: Vec<Vec<(u32, u32)>> =
+        serde_json::from_value(read["classes"].clone()).expect("the classes as ranges");
+    let held: Vec<Vec<(u32, u32)>> = paste::classes().into_iter().map(<[_]>::to_vec).collect();
+    for (number, (release, flume)) in classes.iter().zip(&held).enumerate() {
+        assert_eq!(
+            release, flume,
+            "class {number} of Claude Code {version}'s pattern: write the classes again from {}'s output",
+            script.display()
+        );
+    }
+    assert_eq!(classes.len(), held.len(), "Claude Code {version}'s classes");
 }

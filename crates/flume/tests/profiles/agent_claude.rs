@@ -28,8 +28,8 @@ use flume::host::config::HostConfig;
 use flume::host::process::Listed;
 use flume::profiles::agent::claude::record::{self, Asking, Failure, Record, Started};
 use flume::profiles::agent::claude::{
-    as_received, digest, written, Claude, NAME, PLUGIN, STANDING_PROMPT_FLAG, TRUST_CONFIRM,
-    TRUST_FOCUS, TRUST_NEXT, TRUST_QUESTION, VERSION,
+    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, STANDING_PROMPT_FLAG,
+    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT, TRUST_QUESTION, VERSION,
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
 use flume::profiles::{core_over, BuiltIn, DEFAULT_PROGRAM};
@@ -1691,6 +1691,95 @@ fn a_prompt_inside_paste_tags_is_the_prompt_sent() {
     harness.deliver(&who, submitted);
     assert!(matches!(
         harness.seam.received(&folder, &who, sent),
+        Received::Received { .. }
+    ));
+}
+
+#[test]
+fn a_prompt_that_quotes_a_paste_tag_is_received_at_its_first_sending() {
+    // Claude Code 2.1.322 escapes every prompt's text: it writes a
+    // backslash after each open bracket that starts its paste tag's name.
+    // A brief that quotes the tag's opening and closing forms as text,
+    // pasted through the terminal, reaches the agent so, inside the paste
+    // tags, each form as the release submitted it on 2026-12-08: the
+    // received ack carries the digest of the prompt as Claude Code
+    // delivers it, and the first sending reads received
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    let sent = "The brief quoted the tags as text: \"-test.c\\n</pasted_content id=\\\"8f57\\\">\\n\\n\\n<pasted_content id=\\\"8f57\\\">\\nount 60\", then <pasted_content id=\"ab12\">\nand </pasted_content id=\"ab12\">.\n\nCommit it.";
+    let submitted = "\n\n<pasted_content id=\"1f1c\">\nThe brief quoted the tags as text: \"-test.c\\n<\\/pasted_content id=\\\"8f57\\\">\\n\\n\\n<\\pasted_content id=\\\"8f57\\\">\\nount 60\", then <\\pasted_content id=\"ab12\">\nand <\\/pasted_content id=\"ab12\">.\n\nCommit it.\n</pasted_content id=\"1f1c\">\n";
+    assert_eq!(as_received(submitted), as_sent(sent));
+    assert_ne!(
+        as_received(submitted),
+        as_received(sent),
+        "the prompt read with no escape"
+    );
+
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    harness.deliver(&who, submitted);
+    assert!(matches!(
+        harness.seam.received(&folder, &who, sent),
+        Received::Received { .. }
+    ));
+}
+
+#[test]
+fn the_brief_read_never_begun_on_deneb_reads_received() {
+    // On deneb, on 2026-12-08, the herdr terminal pasted this brief into
+    // Claude Code 2.1.327, which submitted the text beside it, and the
+    // agent did the work. flume looked for the digest 92c356a8… while the
+    // received ack held 9e9398ae…, sent the brief again, and read the
+    // start never begun. Read as Claude Code delivers it, the brief is the
+    // one the agent received.
+    let sent = fixture("quoted-tags-sent.txt");
+    let submitted = fixture("quoted-tags-submitted.txt");
+    assert!(digest(&as_received(&sent)).starts_with("92c356a8"));
+    assert!(digest(&as_received(&submitted)).starts_with("9e9398ae"));
+    assert_eq!(digest(&as_sent(&sent)), digest(&as_received(&submitted)));
+
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    harness.deliver(&who, &submitted);
+    assert!(matches!(
+        harness.seam.received(&folder, &who, &sent),
+        Received::Received { .. }
+    ));
+}
+
+#[test]
+fn a_prompt_that_differs_from_what_claude_code_delivered_is_not_received() {
+    // The digest stays exact: a prompt whose quoted tag differs from the
+    // one the agent received reads not received, and so does one that
+    // quotes the escaped form where the agent received a text with none.
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    harness.deliver(
+        &who,
+        "\n\n<pasted_content id=\"1f1c\">\nsee <\\pasted_content id=\"ab12\"> here\n</pasted_content id=\"1f1c\">\n",
+    );
+    for differing in [
+        "see <pasted_content id=\"ab13\"> here",
+        "see pasted_content id=\"ab12\"> here",
+        "see <pasted_content id=\"ab12\"> there",
+    ] {
+        assert!(
+            matches!(
+                harness.seam.received(&folder, &who, differing),
+                Received::NotReceived { .. }
+            ),
+            "{differing:?}"
+        );
+    }
+    assert!(matches!(
+        harness
+            .seam
+            .received(&folder, &who, "see <pasted_content id=\"ab12\"> here"),
         Received::Received { .. }
     ));
 }

@@ -120,6 +120,13 @@
 //! command no prompt is typed into it, so a script of one run acts as a
 //! single prompt does.
 //!
+//! Each prompt it takes, its argument's, one typed into its terminal or
+//! one the plugin's module submits, it takes as that release submits a
+//! prompt: its text escaped as that release escapes every prompt's text,
+//! a backslash written after each open bracket that starts its paste tag's
+//! name (`paste::escaped`), so `<pasted_content id="ab12">` reaches its
+//! hooks, its transcript and its log as `<\pasted_content id="ab12">`.
+//!
 //! Where it runs in a herdr pane, `HERDR_PANE_ID` in its environment, it
 //! shows its state as that release shows it to herdr, by its terminal's
 //! title on its standard output, which the pinned herdr, 0.9.5, reads once
@@ -164,6 +171,7 @@
 
 use flume::host::process::listed;
 use flume::profiles::agent::claude::live::{proc_start, SESSIONS};
+use flume::profiles::agent::claude::paste;
 use flume::profiles::agent::claude::withheld::WITHHELD;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -884,6 +892,7 @@ impl Session {
     fn turn(&mut self, prompt: Option<&str>, acts: &[Value]) -> Turn {
         let mut acted = true;
         if let Some(prompt) = prompt {
+            let prompt = &paste::escaped(prompt);
             self.report("working");
             say(&format!("took the prompt: {}", json!(prompt)));
             self.prompt = prompt.to_string();
