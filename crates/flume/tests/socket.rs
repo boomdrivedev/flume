@@ -538,7 +538,7 @@ fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
             4,
             "atlas",
             RoomWanted::Pool {
-                pool: "claude".into(),
+                pool: "ops".into(),
                 until: None,
             },
         ),
