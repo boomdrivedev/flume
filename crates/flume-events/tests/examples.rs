@@ -384,6 +384,28 @@ fn room_wait_began_holds_its_stage_and_its_time() {
     }
 }
 
+/// drive-store-schema's "A wait's end": `RoomWaitEnded` holds the place,
+/// its lease, the stage and when flume read the end, and no other field
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn room_wait_ended_holds_its_stage_and_its_time() {
+    let mut facts = ["place", "lease", "stage", "ended_at"];
+    facts.sort_unstable();
+    assert_eq!(required_in(3, "RoomWaitEnded"), facts);
+    let examples = each_example_passes_in(3, "RoomWaitEnded");
+    let example = &examples[0];
+
+    let mut begun = example.clone();
+    begun["began_at"] = json!("2026-12-08T09:16:00Z");
+    assert!(!fails_in(3, "RoomWaitEnded", &begun).is_empty(), "{begun}");
+    let mut stageless = example.clone();
+    stageless["stage"] = json!("");
+    assert_eq!(
+        fails_in(3, "RoomWaitEnded", &stageless),
+        [failure("/stage", "minLength")]
+    );
+}
+
 #[test]
 fn place_launched_holds_the_launchs_facts_alone() {
     let mut facts = [

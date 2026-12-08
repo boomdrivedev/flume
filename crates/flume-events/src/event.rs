@@ -17,6 +17,7 @@ impl Event {
             Event::V3PlaceLaunched(event) => Some(&event.place),
             Event::PlacePriorityChanged(event) => Some(&event.place),
             Event::RoomWaitBegan(event) => Some(&event.place),
+            Event::RoomWaitEnded(event) => Some(&event.place),
             Event::PlaceEnded(event) => Some(&event.place),
             Event::StageStarted(event) => Some(&event.place),
             Event::QuestionAsked(event) => Some(&event.place),

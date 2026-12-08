@@ -28,6 +28,7 @@ pub const NAMES: &[&str] = &[
     "v3.PlaceLaunched",
     "v3.PlacePriorityChanged",
     "v3.RoomWaitBegan",
+    "v3.RoomWaitEnded",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
@@ -68,6 +69,7 @@ pub enum Event {
     V3PlaceLaunched(v3::PlaceLaunched),
     PlacePriorityChanged(v3::PlacePriorityChanged),
     RoomWaitBegan(v3::RoomWaitBegan),
+    RoomWaitEnded(v3::RoomWaitEnded),
 }
 impl ::std::convert::From<v1::LaunchOffered> for Event {
     fn from(event: v1::LaunchOffered) -> Self {
@@ -169,6 +171,11 @@ impl ::std::convert::From<v3::RoomWaitBegan> for Event {
         Event::RoomWaitBegan(event)
     }
 }
+impl ::std::convert::From<v3::RoomWaitEnded> for Event {
+    fn from(event: v3::RoomWaitEnded) -> Self {
+        Event::RoomWaitEnded(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -196,6 +203,7 @@ impl Event {
             Event::V3PlaceLaunched(_) => "v3.PlaceLaunched",
             Event::PlacePriorityChanged(_) => "v3.PlacePriorityChanged",
             Event::RoomWaitBegan(_) => "v3.RoomWaitBegan",
+            Event::RoomWaitEnded(_) => "v3.RoomWaitEnded",
         }
     }
     /// The number of the event's version.
@@ -221,6 +229,7 @@ impl Event {
             Event::V3PlaceLaunched(_) => 3,
             Event::PlacePriorityChanged(_) => 3,
             Event::RoomWaitBegan(_) => 3,
+            Event::RoomWaitEnded(_) => 3,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -247,6 +256,7 @@ impl Event {
             Event::V3PlaceLaunched(event) => ::serde_json::to_value(event),
             Event::PlacePriorityChanged(event) => ::serde_json::to_value(event),
             Event::RoomWaitBegan(event) => ::serde_json::to_value(event),
+            Event::RoomWaitEnded(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -364,6 +374,11 @@ impl Event {
                     .map(Event::RoomWaitBegan)
                     .map_err(|_| unread())
             }
+            "v3.RoomWaitEnded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::RoomWaitEnded)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -439,6 +454,9 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::RoomWaitBegan(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::RoomWaitEnded(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

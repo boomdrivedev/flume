@@ -132,6 +132,24 @@ pub struct RoomWaitBegan {
     ///The stage's name, unique within its place.
     pub stage: ::std::string::String,
 }
+///A stage of a place waits for room no more: the stage by its name, and when flume read the end. Its start, a hold on it, its place's end or any other write that takes it out of the wait ends it, and that write commits it first. A stage that waits again begins a new wait.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v3.RoomWaitEnded")]
+#[serde(deny_unknown_fields)]
+pub struct RoomWaitEnded {
+    ///When flume read the end.
+    pub ended_at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name, unique within its place.
+    pub stage: ::std::string::String,
+}
 ///A moment, in RFC 3339 in UTC.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -199,6 +217,10 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         (
             "RoomWaitBegan",
             "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A stage of a place waits for room: the stage by its name, and when flume first read the wait. It holds neither the place's stream nor its priority, which are the place's, nor the stage's place among the stages that wait, which moves at every start. The write that leaves the stage waiting commits it first.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"stage\", \"began_at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"stage\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 300,\n      \"description\": \"The stage's name, unique within its place.\"\n    },\n    \"began_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\",\n      \"description\": \"When flume first read the wait.\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"stage\": \"code\",\n      \"began_at\": \"2026-12-08T09:16:00Z\"\n    },\n    {\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"stage\": \"verify\",\n      \"began_at\": \"2026-12-08T10:05:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "RoomWaitEnded",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A stage of a place waits for room no more: the stage by its name, and when flume read the end. Its start, a hold on it, its place's end or any other write that takes it out of the wait ends it, and that write commits it first. A stage that waits again begins a new wait.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"stage\", \"ended_at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"stage\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 300,\n      \"description\": \"The stage's name, unique within its place.\"\n    },\n    \"ended_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\",\n      \"description\": \"When flume read the end.\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"stage\": \"code\",\n      \"ended_at\": \"2026-12-08T09:40:00Z\"\n    },\n    {\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"stage\": \"verify\",\n      \"ended_at\": \"2026-12-08T10:20:00Z\"\n    }\n  ]\n}\n",
         ),
     ],
 };
