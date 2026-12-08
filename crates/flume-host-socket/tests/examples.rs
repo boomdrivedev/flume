@@ -691,3 +691,84 @@ fn version_three_is_closed() {
         );
     }
 }
+
+/// A capacity of version 1 as version 4 gives it: each stream waiting on no
+/// stage.
+fn four(capacity: &Value) -> Value {
+    let mut four = capacity.clone();
+    for stream in four["streams"].as_array_mut().expect("the streams") {
+        stream["waiting"] = json!([]);
+    }
+    four
+}
+
+/// host-socket-schema's "Instances that read" and "Instances that do not
+/// read" of version 4's host and streams: they take version 1's forms and
+/// ranges, held with version 4's own files alone and nothing fetched
+/// (flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[test]
+fn version_fours_host_and_streams_take_version_ones_forms() {
+    let sixteen = four(&streams(16));
+    for (case, taken) in [
+        ("a full host", four(&full())),
+        ("an unbounded host", four(&unbounded())),
+        ("the greatest of each", four(&greatest())),
+        ("16 streams, one named in 64 characters", sixteen.clone()),
+    ] {
+        assert_eq!(
+            fails_in("v4", "Capacity", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v4::Capacity>(taken.clone())
+            .unwrap_or_else(|error| panic!("v4.Capacity refuses {case}: {error}"));
+    }
+
+    let mut seventeen = sixteen.clone();
+    seventeen["streams"]
+        .as_array_mut()
+        .expect("the streams")
+        .push(sixteen["streams"][1].clone());
+    for (case, instance, at, keyword) in [
+        (
+            "a bound of 0",
+            with(&four(&full()), "/bound", 0.into()),
+            "/bound",
+            "minimum",
+        ),
+        (
+            "a room of -1",
+            with(&four(&full()), "/room", (-1).into()),
+            "/room",
+            "minimum",
+        ),
+        (
+            "a priority of 1.5",
+            with(&four(&unbounded()), "/streams/0/priority", 1.5.into()),
+            "/streams/0/priority",
+            "type",
+        ),
+        (
+            "a running of 2^53",
+            with(&four(&full()), "/running", (GREATEST + 1).into()),
+            "/running",
+            "maximum",
+        ),
+        ("17 streams", seventeen, "/streams", "maxItems"),
+        (
+            "a stream named in 65 characters",
+            with(&sixteen, "/streams/0/name", "s".repeat(65).into()),
+            "/streams/0/name",
+            "maxLength",
+        ),
+        (
+            "a stream named by the empty string",
+            with(&four(&full()), "/streams/0/name", "".into()),
+            "/streams/0/name",
+            "minLength",
+        ),
+    ] {
+        let failed = fails_in("v4", "Capacity", &instance);
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
+    }
+}
