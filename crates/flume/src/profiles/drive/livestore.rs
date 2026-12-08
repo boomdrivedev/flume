@@ -47,21 +47,25 @@ use weir_resident::wait::Watch;
 
 /// flume's store, open. The struct holds weir-resident's open store and
 /// the handle of the runtime that the store runs on. A commit waits on that
-/// handle. The struct also holds the lock that one commit at a time holds.
+/// handle. The struct also holds the lock that one commit at a time holds,
+/// and the versions of flume's store that the store was opened speaking.
 pub struct LiveStoreDrive {
     open: OpenStore,
     runtime: Handle,
     committing: Mutex<()>,
+    spoken: &'static [u32],
 }
 
 impl LiveStoreDrive {
     /// The profile over `open`, a store of flume's schema that
-    /// weir-resident opened on the runtime of `runtime`.
-    pub fn new(open: OpenStore, runtime: Handle) -> LiveStoreDrive {
+    /// weir-resident opened on the runtime of `runtime`, speaking the
+    /// versions `spoken`.
+    pub fn new(open: OpenStore, runtime: Handle, spoken: &'static [u32]) -> LiveStoreDrive {
         LiveStoreDrive {
             open,
             runtime,
             committing: Mutex::new(()),
+            spoken,
         }
     }
 
@@ -261,6 +265,12 @@ impl DriveStore for LiveStoreDrive {
     /// weir-resident's health of the open store, part by part. weir answers
     /// it at any time, at the store's shut and after it too, so the profile
     /// never refuses it.
+    /// The versions the store was opened speaking: those the cloud speaks
+    /// through `profiles::drive_store`, or those a test opened it with.
+    fn speaks(&self, version: u32) -> bool {
+        self.spoken.contains(&version)
+    }
+
     fn sync(&self) -> Result<StoreSync, String> {
         Ok(sync_of(self.open.health()))
     }
@@ -482,6 +492,15 @@ pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
     versions: flume_events::SPOKEN,
     check: flume_events::check,
     makers: flume_events::MAKERS,
+};
+
+/// flume's store speaking every version of its schema, with the check and
+/// the makers of [`SPOKEN`]. A test opens a store with it, so the events of
+/// a version the cloud does not speak yet run over the profile
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Spoken {
+    versions: flume_events::VERSIONS,
+    ..SPOKEN
 };
 
 /// The schema of flume's store, as LiveStore keeps it. The schema holds

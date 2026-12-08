@@ -25,6 +25,12 @@ pub trait DriveStoreHarness {
 
     /// Closes the store and opens it again over what it holds.
     fn open_again(&self);
+
+    /// Closes the store and opens it again over what it holds, speaking
+    /// every version of flume's store's schema that flume-events gives, as a
+    /// test may open it; the store speaks them until the scenario ends
+    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    fn speak_every_version(&self);
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -228,6 +234,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a store with no backend syncs with nothing",
             cites: &["102", "103"],
             run: a_store_with_no_backend::<H>,
+        },
+        Scenario {
+            name: "drive store: a store speaks the versions it was opened with",
+            cites: &["102", "103"],
+            run: a_store_speaks_the_versions_it_was_opened_with::<H>,
         },
     ]
 }
@@ -672,6 +683,72 @@ fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
         places(&*store)?,
         vec![held],
         "the one question under its first id"
+    );
+    Ok(())
+}
+
+/// A place on the branch `branch` launched in version 3, in the stream
+/// `work` at priority 5.
+fn place_v3(id: &str, branch: &str) -> PlaceFacts {
+    let mut place = place(id, branch);
+    place.launch.stream = Some("work".into());
+    place.launch.priority = Some(5);
+    place.priority = Some(5);
+    place
+}
+
+/// seam-contracts' "A store as the cloud speaks it": the store as the
+/// harness opens it speaks the versions the cloud speaks and no other, and
+/// refuses a launch of a version it does not speak, naming it; opened
+/// speaking every version of the schema, it speaks each and takes it.
+fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let launched = place_v3(PLACE, "fix/store-drives");
+    let event = launched.launched_event();
+    ensure_eq!(event.version(), 3, "the version of the launch");
+    let store = harness.seam();
+    for version in VERSIONS {
+        ensure_eq!(
+            store.speaks(*version),
+            SPOKEN.contains(version),
+            format!("whether the store as it opens speaks version {version}")
+        );
+    }
+    ensure!(
+        !store.speaks(VERSIONS.len() as u32 + 1),
+        "the store speaks a version past the schema's"
+    );
+    if !store.speaks(event.version()) {
+        let refused = store
+            .commit(std::slice::from_ref(&event))
+            .err()
+            .ok_or("a launch of a version the store does not speak was taken")?;
+        ensure!(
+            refused.contains(event.name()),
+            "the refusal names not the event: {refused}"
+        );
+        ensure_eq!(
+            places(&*store)?,
+            Vec::<PlaceFacts>::new(),
+            "the places once the launch is refused"
+        );
+    }
+    harness.speak_every_version();
+    let store = harness.seam();
+    for version in VERSIONS {
+        ensure!(
+            store.speaks(*version),
+            "the store opened speaking every version speaks not version {version}"
+        );
+    }
+    ensure_eq!(
+        store.commit(&[event])?,
+        1,
+        "the events the launch of version 3 took"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![launched],
+        "the place launched in version 3"
     );
     Ok(())
 }

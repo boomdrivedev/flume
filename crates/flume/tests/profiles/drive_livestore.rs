@@ -18,8 +18,8 @@
 //! store that a test shuts is opened on tasks of its own, as flume host
 //! opens it on its own, and ends with their stop, as flume host's does.
 
-use flume::profiles::drive::livestore::LiveStoreDrive;
-use flume::profiles::drive_store;
+use flume::profiles::drive::livestore::{self, LiveStoreDrive};
+use flume::profiles::{drive_store, drive_store_speaking};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, runs_of, DriveStoreHarness, RUN};
 use flume_seams::*;
@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
+use weir_resident::check::Spoken;
 use weir_resident::kit::{self, Setup};
 use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
 use weir_resident::sync::Backend;
@@ -40,10 +41,15 @@ struct Opened {
 }
 
 impl Opened {
-    /// flume's store in the state folder `state`.
+    /// flume's store in the state folder `state`, as the cloud speaks it.
     async fn at(state: &Path) -> Opened {
+        Opened::speaking(state, livestore::SPOKEN).await
+    }
+
+    /// flume's store in the state folder `state`, speaking `spoken`.
+    async fn speaking(state: &Path, spoken: Spoken) -> Opened {
         let tasks = Tasks::new();
-        let drive = drive_store(state, LOCAL_DRIVE, None, &tasks)
+        let drive = drive_store_speaking(state, LOCAL_DRIVE, None, &tasks, spoken)
             .await
             .expect("the store opens");
         Opened {
@@ -64,6 +70,9 @@ impl Opened {
 /// state folder, through the kit's runtime.
 struct Harness {
     state: PathBuf,
+    /// The versions the store opens speaking: the cloud's, until a
+    /// scenario opens it speaking every version.
+    spoken: Mutex<Spoken>,
     runtime: Handle,
     opened: Mutex<Option<Opened>>,
 }
@@ -81,10 +90,18 @@ impl DriveStoreHarness for Harness {
     }
 
     fn open_again(&self) {
+        let spoken = *self.spoken.lock().expect("the versions");
         let mut held = self.opened.lock().expect("the store");
         let opened = held.take().expect("the store is open");
         self.runtime.block_on(opened.stop());
-        *held = Some(self.runtime.block_on(Opened::at(&self.state)));
+        *held = Some(self.runtime.block_on(Opened::speaking(&self.state, spoken)));
+    }
+
+    /// Opens the store again through `profiles::drive_store_speaking`,
+    /// speaking every version of flume's schema.
+    fn speak_every_version(&self) {
+        *self.spoken.lock().expect("the versions") = livestore::EVERY_VERSION;
+        self.open_again();
     }
 }
 
@@ -102,6 +119,7 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
                     let opened = runtime.block_on(Opened::at(&state));
                     Harness {
                         state,
+                        spoken: Mutex::new(livestore::SPOKEN),
                         runtime: runtime.clone(),
                         opened: Mutex::new(Some(opened)),
                     }
