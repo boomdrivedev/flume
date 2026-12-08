@@ -29,7 +29,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
-use weir_resident::check::Spoken;
 use weir_resident::kit::{self, Setup};
 use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
 use weir_resident::sync::Backend;
@@ -42,17 +41,27 @@ struct Opened {
 }
 
 impl Opened {
-    /// flume's store in the state folder `state`, as the cloud speaks it.
+    /// flume's store in the state folder `state`, as `profiles::drive_store`
+    /// opens it, speaking the versions the cloud speaks.
     async fn at(state: &Path) -> Opened {
-        Opened::speaking(state, livestore::SPOKEN).await
-    }
-
-    /// flume's store in the state folder `state`, speaking `spoken`.
-    async fn speaking(state: &Path, spoken: Spoken) -> Opened {
         let tasks = Tasks::new();
-        let drive = drive_store_speaking(state, LOCAL_DRIVE, None, &tasks, spoken)
+        let drive = drive_store(state, LOCAL_DRIVE, None, &tasks)
             .await
             .expect("the store opens");
+        Opened {
+            drive: Arc::new(drive),
+            tasks,
+        }
+    }
+
+    /// flume's store in the state folder `state`, speaking every version of
+    /// flume's schema.
+    async fn of_every_version(state: &Path) -> Opened {
+        let tasks = Tasks::new();
+        let drive =
+            drive_store_speaking(state, LOCAL_DRIVE, None, &tasks, livestore::EVERY_VERSION)
+                .await
+                .expect("the store opens");
         Opened {
             drive: Arc::new(drive),
             tasks,
@@ -71,9 +80,9 @@ impl Opened {
 /// state folder, through the kit's runtime.
 struct Harness {
     state: PathBuf,
-    /// The versions the store opens speaking: the cloud's, until a
-    /// scenario opens it speaking every version.
-    spoken: Mutex<Spoken>,
+    /// Whether the store opens speaking every version of flume's schema,
+    /// once a scenario opened it so; the cloud's versions otherwise.
+    every_version: Mutex<bool>,
     runtime: Handle,
     opened: Mutex<Option<Opened>>,
 }
@@ -91,21 +100,30 @@ impl DriveStoreHarness for Harness {
     }
 
     fn open_again(&self) {
-        let spoken = *self.spoken.lock().expect("the versions");
+        let every_version = *self.every_version.lock().expect("the versions");
         let mut held = self.opened.lock().expect("the store");
         let opened = held.take().expect("the store is open");
         self.runtime.block_on(opened.stop());
-        *held = Some(self.runtime.block_on(Opened::speaking(&self.state, spoken)));
+        let again = if every_version {
+            self.runtime.block_on(Opened::of_every_version(&self.state))
+        } else {
+            self.runtime.block_on(Opened::at(&self.state))
+        };
+        *held = Some(again);
     }
 
     /// Opens the store again through `profiles::drive_store_speaking`,
     /// speaking every version of flume's schema.
     fn speak_every_version(&self) {
-        *self.spoken.lock().expect("the versions") = livestore::EVERY_VERSION;
+        *self.every_version.lock().expect("the versions") = true;
         self.open_again();
     }
 }
 
+/// The drive store seam's scenarios over the profile, drive-store-profile's
+/// "A store as the cloud speaks it and a store of every version" among
+/// them: the harness opens each store through `profiles::drive_store`, and
+/// opens it again speaking every version where a scenario asks it.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {
@@ -120,7 +138,7 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
                     let opened = runtime.block_on(Opened::at(&state));
                     Harness {
                         state,
-                        spoken: Mutex::new(livestore::SPOKEN),
+                        every_version: Mutex::new(false),
                         runtime: runtime.clone(),
                         opened: Mutex::new(Some(opened)),
                     }
