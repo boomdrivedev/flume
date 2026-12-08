@@ -772,3 +772,121 @@ fn version_fours_host_and_streams_take_version_ones_forms() {
         assert_eq!(failed, [failure(at, keyword)], "{case}");
     }
 }
+
+/// A stage that waits at line `line`, lacking `lacks`, of the place whose
+/// id is `line` in 32 hexadecimal digits.
+fn stage(line: u64, lacks: &str) -> Value {
+    json!({
+        "place": format!("{line:032x}"),
+        "stage": "code",
+        "line": line,
+        "lacks": lacks,
+    })
+}
+
+/// A full host of version 4 whose one stream waits on `waiting`.
+fn waiting(waiting: Vec<Value>) -> Value {
+    let mut capacity = four(&full());
+    capacity["streams"][0]["waiting"] = Value::Array(waiting);
+    capacity
+}
+
+/// host-socket-schema's "Waiting stages that read" and "Waiting stages that
+/// do not read": a stream waits on 64 stages at most, each with its
+/// place's id in flume's store, its stage, its line and the room it lacks
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn a_waiting_stage_takes_its_forms() {
+    let sixty_four = waiting((1..=64).map(|line| stage(line, "host")).collect());
+    let mut longest = stage(GREATEST, "stream");
+    longest["stage"] = "s".repeat(300).into();
+    for (case, taken) in [
+        ("64 stages", sixty_four.clone()),
+        (
+            "a stage of 300 characters at line 2^53 − 1",
+            waiting(vec![longest]),
+        ),
+        (
+            "a stage lacking each room",
+            waiting(vec![
+                stage(1, "host"),
+                stage(2, "stream"),
+                stage(3, "label"),
+                stage(4, "pool"),
+            ]),
+        ),
+    ] {
+        assert_eq!(
+            fails_in("v4", "Capacity", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v4::Capacity>(taken.clone())
+            .unwrap_or_else(|error| panic!("v4.Capacity refuses {case}: {error}"));
+    }
+
+    let mut sixty_five = sixty_four.clone();
+    sixty_five["streams"][0]["waiting"]
+        .as_array_mut()
+        .expect("the waiting stages")
+        .push(stage(65, "host"));
+    let one = waiting(vec![stage(1, "host")]);
+    let at = "/streams/0/waiting/0";
+    for (case, instance, at, keyword) in [
+        (
+            "65 stages",
+            sixty_five,
+            "/streams/0/waiting".to_string(),
+            "maxItems",
+        ),
+        (
+            "a place of 31 digits",
+            with(&one, &format!("{at}/place"), "0".repeat(31).into()),
+            format!("{at}/place"),
+            "pattern",
+        ),
+        (
+            "a place holding `A`",
+            with(
+                &one,
+                &format!("{at}/place"),
+                format!("{}A", "0".repeat(31)).into(),
+            ),
+            format!("{at}/place"),
+            "pattern",
+        ),
+        (
+            "an empty stage",
+            with(&one, &format!("{at}/stage"), "".into()),
+            format!("{at}/stage"),
+            "minLength",
+        ),
+        (
+            "a stage of 301 characters",
+            with(&one, &format!("{at}/stage"), "s".repeat(301).into()),
+            format!("{at}/stage"),
+            "maxLength",
+        ),
+        (
+            "a line of 0",
+            with(&one, &format!("{at}/line"), 0.into()),
+            format!("{at}/line"),
+            "minimum",
+        ),
+        (
+            "a line of 1.5",
+            with(&one, &format!("{at}/line"), 1.5.into()),
+            format!("{at}/line"),
+            "type",
+        ),
+        (
+            "a stage that lacks `kept-free`",
+            with(&one, &format!("{at}/lacks"), "kept-free".into()),
+            format!("{at}/lacks"),
+            "enum",
+        ),
+    ] {
+        let failed = fails_in("v4", "Capacity", &instance);
+        assert_eq!(failed, [failure(&at, keyword)], "{case}");
+    }
+}
