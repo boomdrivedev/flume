@@ -232,7 +232,13 @@ fn the_schema_refuses_what_no_event_may_carry() {
 
 /// The fields the event `name`'s schema requires, sorted.
 fn required(name: &str) -> Vec<String> {
-    let mut required: Vec<String> = read(&format!("{name}.schema.json"))["required"]
+    required_in(1, name)
+}
+
+/// The fields the event `name`'s schema of version `version` requires,
+/// sorted.
+fn required_in(version: u32, name: &str) -> Vec<String> {
+    let mut required: Vec<String> = read_in(version, &format!("{name}.schema.json"))["required"]
         .as_array()
         .expect("the fields it requires")
         .iter()
@@ -240,6 +246,76 @@ fn required(name: &str) -> Vec<String> {
         .collect();
     required.sort_unstable();
     required
+}
+
+/// Each example of the event `name` of version `version`, each passing its
+/// schema.
+fn each_example_passes_in(version: u32, name: &str) -> Vec<Value> {
+    let examples = read_in(version, &format!("{name}.schema.json"))["examples"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(examples.len() >= 2, "v{version}.{name} gives two examples");
+    for example in &examples {
+        assert_eq!(
+            fails_in(version, name, example),
+            Vec::<Failure>::new(),
+            "v{version}.{name}: {example}"
+        );
+    }
+    assert!(
+        examples.iter().any(|example| example["lease"].is_null())
+            && examples.iter().any(|example| !example["lease"].is_null()),
+        "v{version}.{name} gives an example with a lease and one without"
+    );
+    examples
+}
+
+/// drive-store-schema's "A launch with its stream and priority": version
+/// 3's `PlaceLaunched` holds version 1's eight fields, the place's stream
+/// and its priority, and no other; a priority may be below zero
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn version_three_place_launched_holds_its_stream_and_priority() {
+    let mut facts = required("PlaceLaunched");
+    facts.extend(["stream".to_string(), "priority".to_string()]);
+    facts.sort_unstable();
+    assert_eq!(facts.len(), 10);
+    assert_eq!(required_in(3, "PlaceLaunched"), facts);
+    let examples = each_example_passes_in(3, "PlaceLaunched");
+    let example = &examples[0];
+
+    let mut below = example.clone();
+    below["priority"] = json!(-3);
+    assert_eq!(
+        fails_in(3, "PlaceLaunched", &below),
+        Vec::<Failure>::new(),
+        "{below}"
+    );
+
+    let mut streamless = example.clone();
+    streamless.as_object_mut().unwrap().remove("stream");
+    let mut empty = example.clone();
+    empty["stream"] = json!("");
+    let mut long = example.clone();
+    long["stream"] = json!("s".repeat(65));
+    let mut lowest = example.clone();
+    lowest["priority"] = json!(-9_007_199_254_740_992_i64);
+    for refused in [&streamless, &empty, &long, &lowest] {
+        assert!(
+            !fails_in(3, "PlaceLaunched", refused).is_empty(),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        fails_in(3, "PlaceLaunched", &lowest),
+        [failure("/priority", "minimum")]
+    );
+
+    // Version 1's launch still refuses a stream.
+    let mut streamed = read("PlaceLaunched.schema.json")["examples"][0].clone();
+    streamed["stream"] = json!("default");
+    assert!(!fails("PlaceLaunched", &streamed).is_empty(), "{streamed}");
 }
 
 #[test]

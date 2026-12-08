@@ -14,6 +14,7 @@ impl Event {
     pub fn place(&self) -> Option<&str> {
         match self {
             Event::PlaceLaunched(event) => Some(&event.place),
+            Event::V3PlaceLaunched(event) => Some(&event.place),
             Event::PlaceEnded(event) => Some(&event.place),
             Event::StageStarted(event) => Some(&event.place),
             Event::QuestionAsked(event) => Some(&event.place),

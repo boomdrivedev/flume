@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The definitions that version 3's events share.",
+  "$defs": {
+    "place_id": {
+      "description": "A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "launch_id": {
+      "description": "A launch's id, as planning gives it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "time": {
+      "description": "A moment, in RFC 3339 in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "lease": {
+      "description": "The launch and the number of the lease that a place runs under, or null for a place that no lease gave.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["launch", "number"],
+      "properties": {
+        "launch": { "$ref": "#/$defs/launch_id" },
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    }
+  }
+}

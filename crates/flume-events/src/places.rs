@@ -904,7 +904,8 @@ impl Places {
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LiveControlAsked(_)
-            | Event::LiveControlAnswered(_) => {}
+            | Event::LiveControlAnswered(_)
+            | Event::V3PlaceLaunched(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
                     return;
