@@ -54,7 +54,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each drive an attachment or a held place names
     eventlog.db                     the store's events, kept by LiveStore's leader
-    state<hash>.db                  the tables the events make: places with their launch and end, stage_starts, stage_ends, questions, moves, offers, leases and controls
+    state<hash>.db                  the tables the events make: places with their launch, stream, priority and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases and controls
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
@@ -112,9 +112,36 @@ nothing, and the next settle reads the end again. The
 tables `stage_starts` and `stage_ends` hold them. A stuck stage, a
 submission, a stall, a drop and a done make no end of a run.
 
+Once flume's store speaks version 3 of its schema, it also holds each
+place's stream and priority. A launch's `PlaceLaunched` holds the
+place's `stream` and `priority`, whoever launched it. A caller's change
+of a place's priority commits `PlacePriorityChanged`, the new
+`priority` and `changed_at`, before flume writes it. Where the store
+refuses the change, flume changes nothing and answers the store's
+words. The table `places` holds each place's `stream`, its
+`launch_priority` and its `priority` now.
+
+The store of version 3 holds each wait for room of a stage too. The
+write that leaves a stage waiting for room commits `RoomWaitBegan`
+first: the stage, and `began_at`, when flume first read the wait. The
+write that takes the stage out of the wait commits `RoomWaitEnded`
+first, with the stage and `ended_at`: the stage started, was held, its
+place's work is over, or it left the wait in another way. A place's
+`PlaceEnded` ends each wait of its place still open, and a stage that
+waits again begins a new wait. Where the store refuses a wait's begin
+or end, flume writes nothing, and the next settle reads the wait again.
+The table `room_waits` holds each wait, with its place, stage, begin and
+end.
+
+Until flume's store speaks version 3, a host commits none of these
+events: a launch commits `PlaceLaunched` of version 1, with no stream
+and no priority, a change of priority commits nothing, and no wait for
+room reaches the store.
+
 The store keeps a place once its document goes, its end with it. A
-commit that repeats a launch, an end, a run or an end of a run the store
-holds takes nothing. One that contradicts the store, or comes out of its
+commit that repeats a launch, an end, a run, an end of a run, a wait's
+begin or end, or a change to the priority the store holds takes
+nothing. One that contradicts the store, or comes out of its
 turn, is refused, naming the place or the run. flume host brings each
 place's questions into line with its held state, so a person and a test
 can hold `flume store` against `flume status`.
