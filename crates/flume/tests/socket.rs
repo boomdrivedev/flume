@@ -597,6 +597,85 @@ fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
     assert_eq!(listed.left_out, None);
 }
 
+/// host-socket's "Three stages wait in one stream": over the fakes, the
+/// account's `v4.Capacity` formed from the core's capacity lists the
+/// places of `atlas` that wait in `work` in the order status gives `work`'s
+/// queue, the place of the higher priority first, each with its place's
+/// id in flume's store and its stage, each lacking the host's room
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn three_stages_wait_in_one_stream() {
+    let world = World::new();
+    world.host.set_attached_drives(&["atlas"]);
+    world.drives.open("atlas");
+    world.host.set_bound(Some(2));
+    declare(&world, "work", None, 0);
+    fixes_in(&world, DEFAULT_STREAM, &["one", "two"]);
+    for (name, priority) in [("three", 0), ("four", 10), ("five", 0)] {
+        launched(&world.engine.launch(&Launch {
+            stream: Some("work".into()),
+            drive: Some("atlas".into()),
+            priority,
+            ..launch("fix", name, Some("x"))
+        }))
+        .unwrap_or_else(|error| panic!("the fix {name}: {error}"));
+        world.settle(&World::id("fix", name));
+    }
+    let listed = socket::listed(&world.engine().capacity(), &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    assert_eq!(
+        flume_host_socket::check("v4.Capacity", &args),
+        Ok(()),
+        "{args}"
+    );
+    let stage_of = |args: &Value, at: usize| -> String {
+        args["streams"]
+            .as_array()
+            .and_then(|streams| streams.iter().find(|stream| stream["name"] == "work"))
+            .and_then(|work| work["waiting"][at]["stage"].as_str())
+            .unwrap_or_else(|| panic!("no stage {at} in work: {args}"))
+            .to_string()
+    };
+    let status = host_status(&world);
+    let work = status
+        .streams
+        .iter()
+        .find(|stream| stream.name == "work")
+        .expect("work in status");
+    let queue: Vec<PlaceId> = work
+        .queue
+        .iter()
+        .map(|queued| queued.place.clone())
+        .collect();
+    let order = [
+        World::id("fix", "four"),
+        World::id("fix", "three"),
+        World::id("fix", "five"),
+    ];
+    assert_eq!(queue, order, "work's queue in status");
+    let expected: Vec<(String, i64, String)> = order
+        .iter()
+        .zip(1..)
+        .map(|(place, line)| {
+            let id = world
+                .status(place)
+                .unwrap_or_else(|why| panic!("{place}: {why}"))
+                .store_id
+                .unwrap_or_else(|| panic!("{place} has no id in the store"));
+            (id, line, "host".to_string())
+        })
+        .collect();
+    assert_eq!(lines_of(&args, "work"), expected, "work's waiting stages");
+    for (at, queued) in work.queue.iter().enumerate() {
+        assert_eq!(
+            stage_of(&args, at),
+            queued.stage,
+            "the stage at line {}",
+            at + 1
+        );
+    }
+}
+
 /// A store of hosts' keys in memory, `Send` and `Sync`, that records each
 /// read and the time of tokio's clock it came at; one that refuses fails
 /// the test at any read.
