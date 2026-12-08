@@ -45,14 +45,14 @@
 //!
 //! send clears held input with one ctrl+c only while the agent waits, then
 //! hands the text over and presses Enter. Where the block's `modes` read
-//! bracketed paste on, as Claude Code turns it on, the text goes as Rex's
-//! paste, `block.event` of type `paste`, which Rex brackets: one paste
-//! where one request holds it, else as few as the requests hold, each cut
-//! after a whitespace. `send` writes its text as typed, and the program
-//! reads it a kilobyte at a time, so Claude Code reads each read as a
-//! paste of its own, cut mid-word. Where bracketed paste is off, Rex's
-//! paste turns each line feed into Enter, so the text is typed by `send`
-//! in pieces Rex takes
+//! bracketed paste on, as Claude Code turns it on, the text goes as one
+//! paste whatever its length: written by `send` between the paste's
+//! brackets, in pieces Rex takes, with each control Rex's paste writes as
+//! a space a space. Text by `send` alone the program reads a kilobyte at a
+//! time, and Claude Code reads each read as a paste of its own, cut
+//! mid-word; Rex's paste, `block.event`, brackets each request, and one
+//! request holds 64 KiB. Where bracketed paste is off, the text is typed
+//! by `send` in pieces Rex takes
 //! (a-terminal-hands-an-agent-its-prompt-as-one-paste). state is the
 //! program's own report as Rex keeps it; screen the block's last lines, as
 //! many as it has rows; close closes the block and reads that it is gone.
@@ -209,12 +209,27 @@ pub const SESSION: &str = "flume";
 /// release's.
 pub const API_REVISION: u64 = 12;
 
-/// The most of a text one `send` types, and the most one paste holds as
-/// JSON writes it, since Rex refuses a request over 64 KiB.
+/// The most of a text one `send` types, as Rex's request writes it, since
+/// Rex refuses a request over 64 KiB.
 pub const PIECE: usize = 60_000;
 
 /// The number of the terminal mode bracketed paste, as `modes` names it.
 pub const BRACKETED_PASTE: u64 = 2004;
+
+/// What starts a paste in a program that turned bracketed paste on.
+pub const PASTE_START: &str = "\u{1b}[200~";
+
+/// What ends a paste in a program that turned bracketed paste on.
+pub const PASTE_END: &str = "\u{1b}[201~";
+
+/// The controls Rex's paste writes as a space where the program turned
+/// bracketed paste on, as read against the pinned Rex: the escape, which
+/// would end a paste early, NUL, and the keys a terminal's line discipline
+/// acts on.
+pub const PASTE_SPACED: [char; 16] = [
+    '\0', '\u{3}', '\u{4}', '\u{5}', '\u{8}', '\u{f}', '\u{11}', '\u{12}', '\u{13}', '\u{15}',
+    '\u{16}', '\u{17}', '\u{1a}', '\u{1b}', '\u{1c}', '\u{7f}',
+];
 
 /// The longest path a socket may have, as macOS allows it.
 pub const SOCKET_LIMIT: usize = 104;
@@ -822,10 +837,11 @@ impl Rex {
 
     /// `text` handed to the block, then Enter pressed; held input first
     /// cleared with one ctrl+c where `clear`. Where the block's program
-    /// turned bracketed paste on, the text goes as Rex's paste, in
-    /// [`paste_pieces`]; else it is typed by `send` in pieces of at most
-    /// [`PIECE`] bytes, cut between characters
+    /// turned bracketed paste on, the text goes as one paste, [`pasted`];
+    /// else it is typed by `send` in [`pieces`]
     /// (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+    ///
+    /// [`pasted`]: Rex::pasted
     fn typed(&self, located: &Located, text: &str, clear: bool) -> Result<(), String> {
         let pastes = self.takes_pastes(located)?;
         if clear {
@@ -835,15 +851,20 @@ impl Rex {
             self.pasted(located, text)?;
         } else {
             for piece in pieces(text, PIECE) {
-                let mut args = vec!["send"];
-                if let Some(session) = &located.session {
-                    args.extend(["-s", session.as_str()]);
-                }
-                args.extend(["-b", located.block.id.as_str(), "--", piece]);
-                self.ask(&located.block.socket, &args).answer()?;
+                self.sent(located, piece)?;
             }
         }
         self.keys(located, &["enter"])
+    }
+
+    /// `text` written into the block as typed, by one `send`.
+    fn sent(&self, located: &Located, text: &str) -> Result<(), String> {
+        let mut args = vec!["send"];
+        if let Some(session) = &located.session {
+            args.extend(["-s", session.as_str()]);
+        }
+        args.extend(["-b", located.block.id.as_str(), "--", text]);
+        self.ask(&located.block.socket, &args).answer().map(|_| ())
     }
 
     /// Whether the block's program turned bracketed paste on, by its
@@ -855,26 +876,31 @@ impl Rex {
         }))
     }
 
-    /// `text` as Rex's pastes, one `block.event` of type `paste` for each
-    /// of [`paste_pieces`], in the block's Rex session, found by its view
-    /// where its record names none.
+    /// `text` as one paste, whatever its length: [`pasted_text`] between
+    /// [`PASTE_START`] and [`PASTE_END`], written by `send` in [`pieces`],
+    /// the start in the first piece and the end in the last. Rex's own
+    /// paste, `block.event`, brackets each request it takes, and a request
+    /// holds at most 64 KiB, so a longer text would reach the program as
+    /// several pastes. Where a later piece is refused, the end is written
+    /// alone, so the program is never left inside a paste.
     fn pasted(&self, located: &Located, text: &str) -> Result<(), String> {
-        let session = match &located.session {
-            Some(session) => session.clone(),
-            None => self.session_holding(&located.block.socket, &located.block.id)?,
-        };
-        for piece in paste_pieces(text, PIECE) {
-            let event = json!({
-                "session_id": session,
-                "block_id": located.block.id,
-                "event": {"type": "paste", "payload": {"text": piece}},
-            })
-            .to_string();
-            self.ask(
-                &located.block.socket,
-                &["api", "call", "block.event", &event],
-            )
-            .answer()?;
+        let brackets: usize = PASTE_START
+            .chars()
+            .chain(PASTE_END.chars())
+            .map(encoded_len)
+            .sum();
+        let text = pasted_text(text);
+        let cut = pieces(&text, PIECE - brackets);
+        let last = cut.len().saturating_sub(1);
+        for (at, piece) in cut.into_iter().enumerate() {
+            let start = if at == 0 { PASTE_START } else { "" };
+            let end = if at == last { PASTE_END } else { "" };
+            if let Err(refused) = self.sent(located, &format!("{start}{piece}{end}")) {
+                if at > 0 {
+                    let _ = self.sent(located, PASTE_END);
+                }
+                return Err(refused);
+            }
         }
         Ok(())
     }
@@ -1546,50 +1572,22 @@ pub fn start_script(
     text
 }
 
-/// `text` cut into pieces of at most `most` bytes, each cut between
-/// characters, in order.
+/// `text` cut into pieces of at most `most` bytes as Rex's request writes
+/// them, each cut between characters and holding one at the least, in
+/// order.
 pub fn pieces(text: &str, most: usize) -> Vec<&str> {
-    let mut pieces = vec![];
-    let mut rest = text;
-    while !rest.is_empty() {
-        let mut cut = rest.len().min(most.max(4));
-        while !rest.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        let (piece, after) = rest.split_at(cut);
-        pieces.push(piece);
-        rest = after;
-    }
-    pieces
-}
-
-/// `text` cut into pastes, each at most `most` bytes as a JSON string
-/// writes it, in order: the whole text where it fits, else each paste
-/// cut after its last whitespace, between characters where it holds
-/// none. A cut at a whitespace leaves each word whole, and Claude Code's
-/// paste tags then stand where a whitespace stood.
-pub fn paste_pieces(text: &str, most: usize) -> Vec<&str> {
     let mut pieces = vec![];
     let mut rest = text;
     while !rest.is_empty() {
         let mut room = most;
         let mut cut = rest.len();
         for (at, one) in rest.char_indices() {
-            let cost = escaped_len(one);
+            let cost = encoded_len(one);
             if cost > room {
-                // One character at the least, so a paste is never empty.
                 cut = if at == 0 { one.len_utf8() } else { at };
                 break;
             }
             room -= cost;
-        }
-        if cut < rest.len() {
-            if let Some((at, space)) = rest[..cut]
-                .char_indices()
-                .rfind(|(_, one)| one.is_whitespace())
-            {
-                cut = at + space.len_utf8();
-            }
         }
         let (piece, after) = rest.split_at(cut);
         pieces.push(piece);
@@ -1598,13 +1596,32 @@ pub fn paste_pieces(text: &str, most: usize) -> Vec<&str> {
     pieces
 }
 
-/// The bytes `one` takes in a JSON string as `serde_json` writes it.
-fn escaped_len(one: char) -> usize {
+/// The bytes `one` takes in a string of Rex's request, read against the
+/// pinned Rex: a line feed, a tab, a quote or a backslash two, another
+/// control, `<`, `>`, `&` and the line and paragraph separators six, as
+/// Go's JSON escapes them, and any other character its UTF-8.
+pub fn encoded_len(one: char) -> usize {
     match one {
         '"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t' => 2,
-        '\0'..='\u{1f}' => 6,
+        '\0'..='\u{1f}' | '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => 6,
         _ => one.len_utf8(),
     }
+}
+
+/// `text` as Rex's paste writes it into a program that turned bracketed
+/// paste on, read against the pinned Rex: each of [`PASTE_SPACED`] a
+/// space, so no text ends a paste early, and every other character as it
+/// is.
+pub fn pasted_text(text: &str) -> String {
+    text.chars()
+        .map(|one| {
+            if PASTE_SPACED.contains(&one) {
+                ' '
+            } else {
+                one
+            }
+        })
+        .collect()
 }
 
 /// The last `rows` lines of `captured`, the screen and scrollback Rex's
@@ -3867,43 +3884,89 @@ mod tests {
         assert_eq!(last_rows("", 24), "");
     }
 
+    /// The bytes `text` takes in a string of Rex's request, counted apart
+    /// from [`encoded_len`]: as `serde_json` writes it, and five more for
+    /// each `<`, `>` and `&`, three more for each line or paragraph
+    /// separator, which Go's JSON escapes and `serde_json` does not.
+    fn rex_encoded(text: &str) -> usize {
+        let json = serde_json::to_string(text).expect("a JSON string").len() - 2;
+        let html = text.matches(['<', '>', '&']).count();
+        let separators = text.matches(['\u{2028}', '\u{2029}']).count();
+        json + 5 * html + 3 * separators
+    }
+
     #[test]
-    fn a_paste_is_the_whole_text_or_cut_after_a_whitespace_within_a_request() {
-        // A text one request holds is one paste. A longer one is cut into
-        // pastes, each at most 60,000 bytes as JSON writes it, each cut
-        // after its last whitespace, together the text in order
+    fn a_piece_is_what_one_rex_request_holds_and_a_paste_spaces_rexs_controls() {
+        // Each piece is at most 60,000 bytes as Rex's request writes it,
+        // its escapes counted, so a text of tags and line feeds is cut
+        // where one of letters is not; the pieces are the text in order.
+        // A paste writes as a space each control Rex's paste writes so,
+        // and every other character as it is
         // (a-terminal-hands-an-agent-its-prompt-as-one-paste).
-        let prompt = "run flume-test.c and count 60\n".repeat(140);
-        assert!(prompt.len() > 4_000);
-        assert_eq!(paste_pieces(&prompt, PIECE), vec![prompt.as_str()]);
-        assert_eq!(paste_pieces("", PIECE), Vec::<&str>::new());
-        let text = "a \"quoted\" caf\u{e9}\u{1f600} word\tand\u{1}\n".repeat(4_000);
-        let cut = paste_pieces(&text, PIECE);
-        assert!(cut.len() >= 2, "{} pastes", cut.len());
+        let text =
+            "<pasted_content> a \"q\" & caf\u{e9}\u{1f600}\u{2028}\tb\\\u{1}\n".repeat(3_000);
+        let cut = pieces(&text, PIECE);
+        assert!(cut.len() >= 2, "{} pieces", cut.len());
         assert_eq!(cut.concat(), text);
         for piece in &cut {
             assert!(!piece.is_empty());
             assert!(
-                serde_json::to_string(piece).expect("a JSON string").len() <= PIECE + 2,
-                "a paste past what a request holds"
+                rex_encoded(piece) <= PIECE,
+                "a piece of {} bytes as Rex writes it",
+                rex_encoded(piece)
+            );
+            assert_eq!(
+                piece.chars().map(encoded_len).sum::<usize>(),
+                rex_encoded(piece)
             );
         }
-        for piece in &cut[..cut.len() - 1] {
-            assert!(
-                piece.ends_with(char::is_whitespace),
-                "a paste cut mid-word: {:?}",
-                piece.chars().rev().take(20).collect::<String>()
-            );
-        }
-        assert_eq!(paste_pieces("one two three", 9), vec!["one two ", "three"]);
-        assert_eq!(paste_pieces("onetwothree", 6), vec!["onetwo", "three"]);
-        assert_eq!(paste_pieces("a\"b", 3), vec!["a\"", "b"]);
+        let tags = "<".repeat(PIECE);
+        assert_eq!(pieces(&tags, PIECE).len(), 6);
+        assert_eq!(pieces(&"a".repeat(PIECE), PIECE).len(), 1);
+        assert_eq!(pieces("<a", 6), vec!["<", "a"]);
+        assert_eq!(pieces("<", 3), vec!["<"]);
+        let controls: String = ('\0'..='\u{1f}').chain(['\u{7f}']).collect();
+        let spaced: String = controls
+            .chars()
+            .map(|one| {
+                if "\0\u{3}\u{4}\u{5}\u{8}\u{f}\u{11}\u{12}\u{13}\u{15}\u{16}\u{17}\u{1a}\u{1b}\u{1c}\u{7f}"
+                    .contains(one)
+                {
+                    ' '
+                } else {
+                    one
+                }
+            })
+            .collect();
+        assert_eq!(pasted_text(&controls), spaced);
+        assert_eq!(
+            pasted_text("a\u{1b}[201~b caf\u{e9}\u{85}"),
+            "a [201~b caf\u{e9}\u{85}"
+        );
     }
 
     /// Rex's answers to a sending into the block `block:b1`, whose child
     /// is the process 7 and reports idle, its bracketed paste on where the
-    /// mark `paste` is `on`; every other call succeeds printing nothing.
+    /// mark `paste` is `on`; a `send` that starts a paste refused where
+    /// the mark `refuse` is `start`, and one that neither starts nor ends
+    /// a paste where it is `piece`; every other call succeeds printing
+    /// nothing.
     fn sending(call: &RexCall<'_>, marks: &BTreeMap<String, String>) -> Answer {
+        let text = call.args.last().copied().unwrap_or_default();
+        let starts = text.starts_with(PASTE_START);
+        let refused = match marks.get("refuse").map(String::as_str) {
+            Some("start") => starts,
+            Some("piece") => !starts && text != PASTE_END,
+            _ => false,
+        };
+        if call.args.first() == Some(&"send") && refused {
+            return Ok(RexRan {
+                success: false,
+                status: "exit status: 1".into(),
+                stdout: String::new(),
+                stderr: "Error: control message too large".into(),
+            });
+        }
         match call.args.iter().rev().find(|arg| !arg.starts_with('{')) {
             Some(&"process") => printed(r#"{"child":{"pid":7},"last_exit":null}"#),
             Some(&"program_status") => printed(
@@ -3921,43 +3984,70 @@ mod tests {
     fn a_prompt_goes_as_one_paste_where_the_program_takes_pastes() {
         // A prompt of 4,200 bytes sent to a waiting agent whose program
         // turned bracketed paste on, as Claude Code does: its held input
-        // cleared, the whole prompt one paste by `block.event`, and Enter.
-        // Where bracketed paste is off, it is typed by `send` as before
-        // (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+        // cleared, the whole prompt one `send` between the paste's
+        // brackets, and Enter. A prompt of 150,000 bytes is one paste too,
+        // its start in the first `send` and its end in the last, each
+        // within a request, its escapes and ctrl+c written as spaces. A
+        // piece refused past the first is followed by the paste's end
+        // alone. Where bracketed paste is off, it is typed by `send` as
+        // before (a-terminal-hands-an-agent-its-prompt-as-one-paste).
         let (rex, scratch, ran, socket) = over_relay("paste", sending);
         let prompt = "run flume-test.c and count 60\n".repeat(140);
         ran.mark("paste", "on");
         assert_eq!(rex.send(&identity(), &prompt), Sent::Sent);
-        let calls = ran.calls(&socket);
         assert_eq!(
-            calls
-                .iter()
-                .map(|call| call.split(" {").next().unwrap_or_default())
-                .collect::<Vec<_>>(),
+            ran.calls(&socket),
             [
-                "block call -s s1 -b block:b1 process",
-                "block call -s s1 -b block:b1 program_status",
-                "block call -s s1 -b block:b1 modes",
-                "send-key -s s1 -b block:b1 ctrl+c",
-                "api call block.event",
-                "send-key -s s1 -b block:b1 enter",
+                "block call -s s1 -b block:b1 process".to_string(),
+                "block call -s s1 -b block:b1 program_status".to_string(),
+                "block call -s s1 -b block:b1 modes".to_string(),
+                "send-key -s s1 -b block:b1 ctrl+c".to_string(),
+                format!("send -s s1 -b block:b1 -- {PASTE_START}{prompt}{PASTE_END}"),
+                "send-key -s s1 -b block:b1 enter".to_string(),
             ]
         );
-        let event: Value = serde_json::from_str(
-            calls[4]
-                .strip_prefix("api call block.event ")
-                .expect("the paste's event"),
-        )
-        .expect("the event as JSON");
-        assert_eq!(
-            event,
-            json!({
-                "session_id": "s1",
-                "block_id": "block:b1",
-                "event": {"type": "paste", "payload": {"text": prompt}},
+        ran.clear();
+        let long = "a \u{1b}[201~ <tag> & \u{3} caf\u{e9}\n".repeat(6_100);
+        assert!(long.len() > 150_000);
+        assert_eq!(rex.send(&identity(), &long), Sent::Sent);
+        let calls = ran.calls(&socket);
+        let sends: Vec<&str> = calls[4..calls.len() - 1]
+            .iter()
+            .map(|call| {
+                call.strip_prefix("send -s s1 -b block:b1 -- ")
+                    .expect("a piece by send")
             })
+            .collect();
+        assert!(sends.len() >= 3, "{} sends", sends.len());
+        assert_eq!(
+            sends.concat(),
+            format!("{PASTE_START}{}{PASTE_END}", pasted_text(&long))
+        );
+        assert!(sends[0].starts_with(PASTE_START));
+        assert!(sends[sends.len() - 1].ends_with(PASTE_END));
+        assert_eq!(sends.concat().matches('\u{1b}').count(), 2);
+        assert!(sends.iter().all(|piece| rex_encoded(piece) <= PIECE));
+        assert_eq!(calls[calls.len() - 1], "send-key -s s1 -b block:b1 enter");
+        ran.clear();
+        ran.mark("refuse", "piece");
+        let Sent::Refused { reason } = rex.send(&identity(), &long) else {
+            panic!("a refused piece read as sent");
+        };
+        assert!(reason.contains("control message too large"), "{reason}");
+        let calls = ran.calls(&socket);
+        assert_eq!(calls.len(), 7, "{:?}", &calls[..4]);
+        assert!(calls[4].starts_with(&format!("send -s s1 -b block:b1 -- {PASTE_START}")));
+        assert_eq!(calls[6], format!("send -s s1 -b block:b1 -- {PASTE_END}"));
+        ran.clear();
+        ran.mark("refuse", "start");
+        assert!(matches!(rex.send(&identity(), &long), Sent::Refused { .. }));
+        assert_eq!(
+            ran.calls(&socket).len(),
+            5,
+            "a paste whose start was refused is followed by nothing"
         );
         ran.clear();
+        ran.mark("refuse", "none");
         ran.mark("paste", "off");
         assert_eq!(rex.send(&identity(), "go"), Sent::Sent);
         assert_eq!(
