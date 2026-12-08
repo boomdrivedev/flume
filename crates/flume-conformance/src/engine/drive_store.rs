@@ -295,6 +295,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["7", "46", "70", "102"],
             run: a_store_of_versions_one_and_two,
         },
+        Scenario {
+            name: "drive store: status and the store agree on a waiting place's stream, priority and open waits at each step of its life",
+            cites: &["7", "46", "56", "70", "102"],
+            run: through_a_waiting_places_life,
+        },
     ]
 }
 
@@ -415,8 +420,9 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
 /// answer gives of the place, by its `store_id`, so a reader of `flume
 /// status` and of the store can hold the two alike: each stage with a run
 /// for each of its starts, and each run's ends from status's ends of its
-/// stage and start whose state ends a run, in order; none for a place
-/// status gives no `store_id`. Status gives no time and no run's id, so
+/// stage and start whose state ends a run, in order; its stream, its
+/// priority, and each stage that waits for room while the place is making
+/// or live, as an open wait; none for a place status gives no `store_id`. Status gives no time and no run's id, so
 /// those stay blank here and out of [`agreeing`]. The facts come with the
 /// drive status gives the place, whose store holds it
 /// (a-place-is-named-in-flumes-store-by-its-trace,
@@ -433,11 +439,25 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         branch: status.branch.clone(),
         base: status.base.clone(),
         launched_at: String::new(),
-        stream: None,
+        stream: Some(status.stream.name.clone()),
         priority: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.ended = drive::ended_of_phase(&status.phase);
+    facts.priority = Some(status.priority);
+    if matches!(status.phase, Phase::Making { .. } | Phase::Live) {
+        facts.waits = status
+            .stages
+            .iter()
+            .filter(|stage| stage.state == StageState::WaitingForRoom)
+            .map(|stage| RoomWaitFacts {
+                stage: stage.name.clone(),
+                began_at: String::new(),
+                ended_at: None,
+            })
+            .collect();
+        facts.waits.sort_by(|a, b| a.stage.cmp(&b.stage));
+    }
     let mut stages: Vec<StageFacts> = status
         .stages
         .iter()
@@ -553,11 +573,12 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, its runs' ids, and its questions' ids and moves, which
-/// status does not give; no question of a wait that moved on, which the
-/// store keeps with no move and status, which gives the move the place
-/// waits on now, does not; no hold that ended, which the store keeps with
-/// its end and status gives no more once an act ended it; and no member's
+/// but its times, its runs' ids, its launch's priority, and its questions'
+/// ids and moves, which status does not give; no question of a wait that
+/// moved on, which the store keeps with no move and status, which gives
+/// the move the place waits on now, does not; no hold that ended, which the
+/// store keeps with its end and status gives no more once an act ended it;
+/// no wait for room that ended, which status gives no more; and no member's
 /// move, which is the store's alone. A question's stage and words are
 /// compared, an answered one's among them; [`agreeing_with`] leaves out
 /// only those status no longer gives, an applied decision's
@@ -582,6 +603,11 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         }
     }
     facts.launch.launched_at.clear();
+    facts.launch.priority = None;
+    facts.waits.retain(|wait| wait.ended_at.is_none());
+    for wait in &mut facts.waits {
+        wait.began_at.clear();
+    }
     if let Some(ended) = &mut facts.ended {
         ended.ended_at.clear();
     }
@@ -609,10 +635,34 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     facts
 }
 
+/// The facts of a place with no stream, no priority and no wait for room,
+/// as a store whose launch of the place is of version 1 holds them: the
+/// agreement compares none of them for such a place
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+fn unstreamed(mut facts: PlaceFacts) -> PlaceFacts {
+    facts.launch.stream = None;
+    facts.priority = None;
+    facts.waits.clear();
+    facts
+}
+
+/// Status's place `status` as [`agreeing`] compares it with `stored`, the
+/// same place as the store holds it: its stream, its priority and its waits
+/// for room left out where the store's launch of it holds no stream.
+pub fn status_agreeing_with(status: &PlaceFacts, stored: &PlaceFacts) -> PlaceFacts {
+    let status = agreeing(status);
+    if stored.launch.stream.is_none() {
+        return unstreamed(status);
+    }
+    status
+}
+
 /// The store's place `stored` as [`agreeing`] compares it with `status`,
 /// the same place as status gives it: the stage and words of each answered
 /// question that status gives with neither, an applied decision's, which
-/// the held state keeps no more and the store keeps as asked, left out.
+/// the held state keeps no more and the store keeps as asked, left out;
+/// and its stream, its priority and its waits for room left out where its
+/// launch holds no stream.
 pub fn agreeing_with(stored: &PlaceFacts, status: &PlaceFacts) -> PlaceFacts {
     let mut stored = stored.clone();
     for question in &mut stored.questions {
@@ -626,6 +676,9 @@ pub fn agreeing_with(stored: &PlaceFacts, status: &PlaceFacts) -> PlaceFacts {
             question.stage = None;
             question.words = None;
         }
+    }
+    if stored.launch.stream.is_none() {
+        return unstreamed(agreeing(&stored));
     }
     agreeing(&stored)
 }
@@ -659,22 +712,37 @@ fn status_places(world: &World) -> Result<Vec<(String, PlaceFacts)>, String> {
 fn kept_and_agreeing(world: &World, step: &str) -> Outcome {
     keep(world).map_err(|why| format!("{step}: {why}"))?;
     let given = status_places(world)?;
+    let mut stores: Vec<(String, PlaceFacts)> = vec![];
+    for (drive, open) in world.drives.open_stores() {
+        stores.extend(
+            open.places()?
+                .into_iter()
+                .map(|place| (drive.clone(), place)),
+        );
+    }
     let mut status: Vec<(String, PlaceFacts)> = given
         .iter()
-        .map(|(drive, facts)| (drive.clone(), agreeing(facts)))
+        .map(|(drive, facts)| {
+            let stored = stores
+                .iter()
+                .find(|(of, stored)| of == drive && stored.id == facts.id);
+            let agreed = match stored {
+                Some((_, stored)) => status_agreeing_with(facts, stored),
+                None => agreeing(facts),
+            };
+            (drive.clone(), agreed)
+        })
         .collect();
     status.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
     let mut store: Vec<(String, PlaceFacts)> = vec![];
-    for (drive, open) in world.drives.open_stores() {
-        for place in open.places()? {
-            let Some((_, held)) = given
-                .iter()
-                .find(|(of, held)| *of == drive && held.id == place.id)
-            else {
-                continue;
-            };
-            store.push((drive.clone(), agreeing_with(&place, held)));
-        }
+    for (drive, place) in &stores {
+        let Some((_, held)) = given
+            .iter()
+            .find(|(of, held)| of == drive && held.id == place.id)
+        else {
+            continue;
+        };
+        store.push((drive.clone(), agreeing_with(place, held)));
     }
     ensure_eq!(
         store,
@@ -2985,5 +3053,75 @@ fn a_store_of_versions_one_and_two(_: &()) -> Outcome {
             "the store holds {name}'s stream, priority or waits: {place:?}"
         );
     }
+    Ok(())
+}
+
+/// A place's stream, its priority, and the stages of its open waits.
+type Streamed = (Option<String>, Option<i64>, Vec<String>);
+
+/// The stream, the priority and the stages of the open waits that status
+/// gives the place named `name`, read for the store.
+fn status_waits(world: &World, name: &str) -> Result<Streamed, String> {
+    let (_, facts) = status_places(world)?
+        .into_iter()
+        .find(|(_, facts)| facts.launch.name == name)
+        .ok_or_else(|| format!("status gives no place {name}"))?;
+    Ok((
+        facts.launch.stream,
+        facts.priority,
+        facts.waits.into_iter().map(|wait| wait.stage).collect(),
+    ))
+}
+
+/// drive-stores' "Through a waiting place's life over the fakes": on a
+/// host of one agent whose store speaks version 3, status and the store
+/// give the same stream, priority and open waits once a second fix waits
+/// for room, once its priority is raised, and once the first lands and the
+/// second's code stage starts (each-event-of-a-place-holds-its-own-facts,
+/// the-cloud-learns-flumes-status-from-flumes-store).
+fn through_a_waiting_places_life(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    kept_and_agreeing(&world, "once two waits for room")?;
+    ensure_eq!(
+        status_waits(&world, "two")?,
+        (
+            Some(DEFAULT_STREAM.to_string()),
+            Some(0),
+            vec!["code".to_string()]
+        ),
+        "two's stream, priority and open waits as status gives them"
+    );
+    let raised = world.engine.priority(&two, 7);
+    ensure!(
+        raised.refusal().is_none(),
+        "the priority was refused: {raised:?}"
+    );
+    kept_and_agreeing(&world, "once two's priority is raised")?;
+    ensure_eq!(
+        status_waits(&world, "two")?.1,
+        Some(7),
+        "two's priority as status gives it"
+    );
+    let one = World::id("fix", "one");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code did not start"
+    );
+    kept_and_agreeing(&world, "once one landed and two's code started")?;
+    ensure_eq!(
+        status_waits(&world, "two")?.2,
+        Vec::<String>::new(),
+        "two's open waits as status gives them"
+    );
+    ensure_eq!(
+        named(&world.drive, "two")?.waits.len(),
+        1,
+        "the store's waits of two, the one ended"
+    );
     Ok(())
 }

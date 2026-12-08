@@ -40,7 +40,7 @@
 - [x] 5.5 `engine/drive_store.rs` holds the scenarios "A wait that ends in a hold, and a wait again" and "A wait that ends with its place". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
 - [x] 5.6 `engine/drive_store.rs` holds the scenario "A begin the store refuses", the fake drive store refusing each commit that holds `v3.RoomWaitBegan`. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
 - [x] 5.7 `engine/drive_store.rs` holds the scenario "A store that speaks versions 1 and 2", its fake drive store left at `SPOKEN`. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
-- [ ] 5.8 `facts_of_status` and `agreeing` in `engine/drive_store.rs` read and compare each place's stream, priority and open waits as design 9 says, comparing none of them for a place whose stored launch holds no stream, and the scenario "Through a waiting place's life over the fakes" holds them at each step. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
+- [x] 5.8 `facts_of_status` and `agreeing` in `engine/drive_store.rs` read and compare each place's stream, priority and open waits as design 9 says, comparing none of them for a place whose stored launch holds no stream, and the scenario "Through a waiting place's life over the fakes" holds them at each step. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
 
 ## 6. The operator's page
 

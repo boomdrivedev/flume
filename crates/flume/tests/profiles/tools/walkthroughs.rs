@@ -1147,7 +1147,9 @@ fn repository_id(host: &Walk) -> String {
 type DrivePlaces = Vec<(String, flume_seams::PlaceFacts)>;
 
 fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
-    use flume_conformance::engine::drive_store::{agreeing, agreeing_with, facts_of_status};
+    use flume_conformance::engine::drive_store::{
+        agreeing, agreeing_with, facts_of_status, status_agreeing_with,
+    };
     use flume_core::drive::held_places;
     let store = |walk: &Walk| -> DrivePlaces {
         let document = walk.flume(&["store"]);
@@ -1189,21 +1191,33 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
             .iter()
             .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
             .collect();
-        let given: DrivePlaces =
+        let given_read: DrivePlaces =
             held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
                 .into_values()
                 .map(|facts| (drives[&facts.id].clone(), facts))
                 .collect();
+        let mut given: DrivePlaces = given_read
+            .iter()
+            .map(|(drive, held)| {
+                let stored = after
+                    .iter()
+                    .find(|(of, stored)| of == drive && stored.id == held.id);
+                let agreed = match stored {
+                    Some((_, stored)) => status_agreeing_with(held, stored),
+                    None => agreeing(held),
+                };
+                (drive.clone(), agreed)
+            })
+            .collect();
         let mut after: DrivePlaces = after
             .iter()
             .filter_map(|(drive, stored)| {
-                let (_, held) = given
+                let (_, held) = given_read
                     .iter()
                     .find(|(of, held)| of == drive && held.id == stored.id)?;
                 Some((drive.clone(), agreeing_with(stored, held)))
             })
             .collect();
-        let mut given = agreed(&given);
         after.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
         given.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
         return (after, given);
