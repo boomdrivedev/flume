@@ -803,7 +803,7 @@ fn integers(schema: &Value, at: &str, found: &mut Vec<(String, Option<u64>)>) {
 #[test]
 fn each_integer_is_at_most_the_greatest_javascript_holds() {
     // Each integer of each file of each version gives the maximum.
-    for (version, count) in [(1, 7), (2, 2)] {
+    for (version, count) in [(1, 7), (2, 2), (3, 3)] {
         let mut found = Vec::new();
         let mut files = event_files(version);
         files.push("shared".to_string());
@@ -835,8 +835,8 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
         "{greatest}"
     );
 
-    // A lease, a lease's number, a run and version 2's end past it are
-    // each refused where they stand.
+    // A lease, a lease's number, a run, version 2's end and version 3's
+    // priority past it are each refused where they stand.
     let past = json!(GREATEST + 1);
     let leased = |version: u32| {
         read_in(version, "StageEnded.schema.json")["examples"]
@@ -869,6 +869,24 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
             "/run",
         ),
         (2, "StageEnded", with(&leased(2), "/end"), "/end"),
+        (
+            3,
+            "PlaceLaunched",
+            with(
+                &read_in(3, "PlaceLaunched.schema.json")["examples"][0],
+                "/priority",
+            ),
+            "/priority",
+        ),
+        (
+            3,
+            "PlacePriorityChanged",
+            with(
+                &read_in(3, "PlacePriorityChanged.schema.json")["examples"][0],
+                "/priority",
+            ),
+            "/priority",
+        ),
     ] {
         let failed = fails_in(version, event, &instance);
         assert_eq!(
