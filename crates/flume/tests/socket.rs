@@ -3288,3 +3288,165 @@ async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     assert_eq!(reported(&texts), [report("drv-a", &["boomdrivedev/flume"])]);
     host.stop().await;
 }
+
+/// A text frame of the cloud's, `v4.Spoken` naming `versions`, in their
+/// order.
+fn spoken_frame(versions: &[i64]) -> Message {
+    let frame = serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "v4.Spoken",
+        "args": { "versions": versions },
+    });
+    Message::text(frame.to_string())
+}
+
+/// The drive `atlas`, as a `host.toml` names it.
+const ATLAS: [(&str, Option<&str>); 1] = [("atlas", Some("atlas"))];
+
+/// A full host, bounded at 4 and running `running`, whose stream `default`
+/// waits on the stage of the place numbered 1, of `atlas`, short of the
+/// host's room.
+fn waits_on_atlas(running: u32) -> HostCapacity {
+    let mut capacity = self::running(running);
+    capacity.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    capacity
+}
+
+impl ScratchHost {
+    /// Whether every line that leaves a frame unread left a binary frame
+    /// unread, as [`ScratchHost::read_all`] sends: no frame of the cloud's
+    /// but those was left unread.
+    fn left_only_probes_unread(&self) -> bool {
+        self.unread()
+            .iter()
+            .all(|line| line.contains("it is not text"))
+    }
+}
+
+/// host-socket's "Versions spoken over a connection", "A cloud that speaks
+/// version 4", "A cloud that sends no v4.Spoken", "A v4.Spoken that does
+/// not name version 4" and "A frame of version 4 read by its schema": a
+/// connection sends the account's `v4.Capacity` only once the cloud named
+/// version 4 in a `v4.Spoken` on it, and from then on `v4.Capacity` alone;
+/// the versions each `v4.Spoken` names stay spoken for the rest of the
+/// connection, and none writes a file
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks,
+/// flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_capacity_of_version_four_goes_only_where_the_cloud_spoke_version_four() {
+    // Versions spoken over a connection.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("spoken");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
+    let files = files_under(&host.root);
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3])));
+    host.read_all(&cloud).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity"]);
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4])));
+    until_held("the first v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v4.Capacity"]);
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3])));
+    host.read_all(&cloud).await;
+    // An agent starts.
+    capacities.read(running(2));
+    until_held("the start's v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity", "v4.Capacity", "v4.Capacity"]
+    );
+    assert!(host.left_only_probes_unread(), "{:?}", host.unread());
+    assert_eq!(files_under(&host.root), files, "a file written");
+    host.stop().await;
+
+    // A cloud that speaks version 4, each frame of version 4 read by its
+    // schema.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("speaks-four");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![drives_frame(&ATLAS), spoken_frame(&[1, 2, 3, 4])]);
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    // An agent starts.
+    capacities.read(running(2));
+    until_held("the start's v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let texts = cloud.texts_of(0);
+    assert_eq!(
+        names_of(&texts),
+        ["v1.Capacity", "v4.Capacity", "v4.Capacity"]
+    );
+    for text in &texts[1..] {
+        assert_eq!(
+            frame_fails_as(text, "v4", "Capacity"),
+            Vec::<String>::new(),
+            "{text}"
+        );
+    }
+    let running_of = |text: &str| -> Value {
+        serde_json::from_str::<Value>(text).expect("a frame")["args"]["running"].clone()
+    };
+    assert_eq!(
+        (running_of(&texts[1]), running_of(&texts[2])),
+        (1.into(), 2.into()),
+        "the capacities before and after the start"
+    );
+    host.stop().await;
+
+    // A cloud that sends no v4.Spoken, while a stage of the account waits.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("no-spoken");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![
+        drives_frame(&ATLAS),
+        registered_frame("atlas", &["boomdrivedev/flume"]),
+    ]);
+    let (mut capacities, follow) = read_once(waits_on_atlas(4));
+    let _held = host.hold("acct-1", follow);
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
+    host.read_all(&cloud).await;
+    // The host's room changes once.
+    capacities.read(waits_on_atlas(3));
+    until_held("the changed capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v1.Capacity"]);
+    host.stop().await;
+
+    // A v4.Spoken that does not name version 4.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("spoken-three");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3])]);
+    let (mut capacities, follow) = read_once(waits_on_atlas(4));
+    let _held = host.hold("acct-1", follow);
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
+    host.read_all(&cloud).await;
+    capacities.read(waits_on_atlas(3));
+    until_held("the changed capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v1.Capacity"]);
+    assert!(host.left_only_probes_unread(), "{:?}", host.unread());
+    host.stop().await;
+}
