@@ -96,7 +96,7 @@ The seam gives only the events that the host's copy of the store committed (deci
 - Not taken: every delivery of the drive's store. Two hosts of one drive that each name a recipient `ops` would share one position, and each host would notice and wake for the other's ends.
 - Not taken: each reader named with its host in the store. Each recipient's name in the store and in the cloud's view would change, for the same scope.
 
-This decision is proposed to Boom as `a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed`.
+This decision is proposed to Boom as `a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed@426136317579`.
 
 ### 7. An end's delivery is committed with the write that records it
 
@@ -107,7 +107,7 @@ Every end reaches the held state through a write, so the settle's, a wait's, an 
 - Not taken: a commit after the write. An end would stand with no delivery between them.
 - Not taken: each act that records an end committing its delivery. Many acts record ends, and one that a later change adds and misses leaves an end owed to no one.
 
-This decision is proposed to Boom as `an-ends-delivery-is-committed-with-the-write-that-records-the-end`.
+This decision is proposed to Boom as `an-ends-delivery-is-committed-with-the-write-that-records-the-end@f53af4a657c3`.
 
 ### 8. A message to a role's address is a delivery of the store of `local`
 
@@ -116,7 +116,7 @@ This decision is proposed to Boom as `an-ends-delivery-is-committed-with-the-wri
 - Not taken: the store of the drive of the sender's place. A command that messages names no place, and a role's address belongs to no drive.
 - Not taken: the store of every drive the host serves. One message would be owed once in each store, and a confirm in one would leave it owed in the others.
 
-This decision is proposed to Boom as `a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local`.
+This decision is proposed to Boom as `a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local@0855cc25cbcd`.
 
 ### 9. Hand-overs and confirms commit in the store of their delivery
 
@@ -133,7 +133,7 @@ A claim does not outlive flume host. A send in flight when flume host stops is h
 - Not taken: a host document of claims. It is a hand-over kept in a document beside the store, which the claim forbids.
 - Not taken: a claim as an event of the store. It would sync a lock of one host to the cloud and to every host of the drive.
 
-This decision is proposed to Boom as `flume-host-holds-the-claims-of-hand-overs-in-flight`.
+This decision is proposed to Boom as `flume-host-holds-the-claims-of-hand-overs-in-flight@df9cf9034b1f`.
 
 ### 11. `flume inbox --after` names its drive
 
