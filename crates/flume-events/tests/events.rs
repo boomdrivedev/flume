@@ -8,8 +8,8 @@ use std::path::PathBuf;
 /// Each example of each event of every version, with the event's name.
 fn examples() -> Vec<(String, Value)> {
     let mut found = vec![];
-    for version in [1, 2] {
-        found.extend(examples_of(version));
+    for version in flume_events::VERSIONS {
+        found.extend(examples_of(*version));
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
     found
@@ -48,7 +48,9 @@ fn each_event_reads_back_from_its_name_and_its_json() {
     let mut every: Vec<&str> = Event::NAMES.to_vec();
     every.sort_unstable();
     assert_eq!(names, every, "an example of every event");
-    assert!(names.contains(&"v2.StageEnded"), "{names:?}");
+    for name in ["v2.StageEnded", "v3.PlaceLaunched", "v3.RoomWaitBegan"] {
+        assert!(names.contains(&name), "{names:?}");
+    }
     for (name, json) in examples {
         let event = Event::read(&name, json.clone()).unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(event.name(), name);
@@ -67,8 +69,9 @@ fn each_event_reads_back_from_its_name_and_its_json() {
         assert_eq!(whole, event);
     }
     // A name no version holds is refused, named: an event version 1 never
-    // held, and one of version 1 that version 2 does not hold.
-    for name in ["v1.PlaceMoved", "v2.PlaceLaunched"] {
+    // held, one of version 1 that version 2 does not hold, and one of
+    // version 2 that version 3 does not hold.
+    for name in ["v1.PlaceMoved", "v2.PlaceLaunched", "v3.StageEnded"] {
         let refused = Event::read(name, serde_json::json!({})).unwrap_err();
         assert_eq!(refused, Refused::Unknown { name: name.into() });
         assert!(refused.to_string().contains(name), "{refused}");
