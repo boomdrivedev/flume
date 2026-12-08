@@ -285,6 +285,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["46", "52", "63", "102"],
             run: a_wait_that_ends_with_its_place,
         },
+        Scenario {
+            name: "drive store: a wait for room's begin the store refuses writes nothing of its write, and the next settle once the store takes it records the wait",
+            cites: &["46", "70", "102", "133"],
+            run: a_begin_the_store_refuses,
+        },
     ]
 }
 
@@ -2862,6 +2867,53 @@ fn a_wait_that_ends_with_its_place(_: &()) -> Outcome {
         place.waits[0].began_at == rfc3339_of(since) && place.waits[0].ended_at.is_some(),
         "the store's wait of two's code is not ended: {:?}",
         place.waits
+    );
+    Ok(())
+}
+
+/// drive-stores' "A begin the store refuses": where the store refuses each
+/// commit holding `v3.RoomWaitBegan`, the second fix's code stage is
+/// written waiting by no write and the store holds no wait of it; the
+/// settle once the store takes the commits again records the wait, and
+/// status gives the stage waiting for room
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+fn a_begin_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    world.host.set_bound(Some(1));
+    world.drive.refuse_holding("v3.RoomWaitBegan", Some(FULL));
+    super::settling::fix_begun(&world, "one")?;
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let two = World::id("fix", "two");
+    world.settle(&two);
+    ensure!(
+        world.stage_state(&two, "code") != Some(StageState::WaitingForRoom),
+        "two's code was written waiting while the store refused its wait"
+    );
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![],
+        "the store's waits of two once it refused the begin"
+    );
+    ensure!(
+        world.drive.commits().iter().any(|(events, taken)| !taken
+            && events
+                .iter()
+                .any(|event| event.name() == "v3.RoomWaitBegan")),
+        "no begin of a wait was asked of the store"
+    );
+    world.drive.refuse_holding("v3.RoomWaitBegan", None);
+    world.settle(&two);
+    ensure_eq!(
+        world.status(&two)?.stages[0].state,
+        StageState::WaitingForRoom,
+        "two's code as status gives it once the store takes the begin"
+    );
+    let since = queued_since(&world, &two, "code")?;
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![room_wait("code", since, None)],
+        "the store's waits of two once it takes the begin"
     );
     Ok(())
 }
