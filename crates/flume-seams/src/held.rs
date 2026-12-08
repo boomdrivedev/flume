@@ -2255,6 +2255,14 @@ pub struct StageHeld {
     /// host's queue.
     #[serde(default)]
     pub room: Option<RoomWait>,
+    /// When the wait for room that flume's store holds open for the stage
+    /// began, none where the store holds none open for it: the write that
+    /// leaves the stage waiting for room commits the wait's begin and sets
+    /// it, and the write that takes the stage out of the wait commits its
+    /// end and clears it. Read as none from a document written before
+    /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_recorded: Option<Seconds>,
     /// In a document written before stages kept their count, for a
     /// repeating stage between its repetitions, how many lines
     /// `made.jsonl` held when the first repetition whose lines no end yet

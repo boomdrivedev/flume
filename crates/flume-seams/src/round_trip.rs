@@ -376,6 +376,7 @@ fn held() -> HeldState {
                     resumed_by: None,
                 }),
             }),
+            wait_recorded: Some(2),
             made_from: Some(1),
             counts: Some(Counted {
                 start: 1,
@@ -5715,6 +5716,30 @@ fn a_stage_and_its_end_held_before_repetitions_carried_theirs() {
     .unwrap();
     assert!(none.get("made_from").is_none(), "no count written");
     assert!(none["end"].get("group").is_none(), "no group written");
+}
+
+/// A stage written before it kept the wait for room that flume's store
+/// holds open for it reads with none, and one that holds it writes and
+/// reads it back; one with none writes none
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+#[test]
+fn a_stages_recorded_wait_round_trips() {
+    let mut json = serde_json::to_value(held().stages[0].clone()).unwrap();
+    assert_eq!(json["wait_recorded"], serde_json::json!(2));
+    json.as_object_mut().unwrap().remove("wait_recorded");
+    let before: StageHeld = serde_json::from_value(json).unwrap();
+    assert_eq!(before.wait_recorded, None, "a stage held before");
+    let none = serde_json::to_value(before.clone()).unwrap();
+    assert!(none.get("wait_recorded").is_none(), "no wait written");
+    let recorded = StageHeld {
+        wait_recorded: Some(1_765_184_160),
+        ..before
+    };
+    round_trips(recorded.clone());
+    assert_eq!(
+        serde_json::to_value(&recorded).unwrap()["wait_recorded"],
+        serde_json::json!(1_765_184_160)
+    );
 }
 
 #[test]
