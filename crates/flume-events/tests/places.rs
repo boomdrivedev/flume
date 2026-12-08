@@ -921,3 +921,102 @@ fn a_places_facts_past_a_limit_make_their_event() {
         "{refused}"
     );
 }
+
+/// `v3.PlaceLaunched` of the place in the stream `stream` at `priority`.
+fn launched_v3(stream: &str, priority: i64) -> Event {
+    event(
+        "v3.PlaceLaunched",
+        json!({
+            "name": "store-drives", "kind": "flume/fix@2",
+            "repository": "madswan/atlas", "branch": "fix/store-drives", "base": "main",
+            "launched_at": "2026-12-08T09:15:00Z", "stream": stream, "priority": priority
+        }),
+    )
+}
+
+/// `PlacePriorityChanged` of the place to `priority`, at `at`.
+fn priority_changed(priority: i64, at: &str) -> Event {
+    event(
+        "v3.PlacePriorityChanged",
+        json!({ "priority": priority, "changed_at": at }),
+    )
+}
+
+/// `RoomWaitBegan` of the place's stage `stage`, at `at`.
+fn wait_began(stage: &str, at: &str) -> Event {
+    event(
+        "v3.RoomWaitBegan",
+        json!({ "stage": stage, "began_at": at }),
+    )
+}
+
+/// `RoomWaitEnded` of the place's stage `stage`, at `at`.
+fn wait_ended(stage: &str, at: &str) -> Event {
+    event(
+        "v3.RoomWaitEnded",
+        json!({ "stage": stage, "ended_at": at }),
+    )
+}
+
+/// Each wait of the place: its stage, its begin and its end.
+fn waits(place: &PlaceFacts) -> Vec<(&str, &str, Option<&str>)> {
+    place
+        .waits
+        .iter()
+        .map(|wait| {
+            (
+                wait.stage.as_str(),
+                wait.began_at.as_str(),
+                wait.ended_at.as_deref(),
+            )
+        })
+        .collect()
+}
+
+/// A place's stream, its priority and its waits fold from version 3's
+/// events: the priority is the newest change's, each wait is its own, and
+/// the place's end ends each wait still open at its time
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn a_places_stream_priority_and_waits_fold() {
+    let places = Places::of(&[
+        launched_v3("work", 5),
+        priority_changed(7, "2026-12-08T09:16:00Z"),
+        wait_began("code", "2026-12-08T09:17:00Z"),
+        wait_began("verify", "2026-12-08T09:18:00Z"),
+        wait_ended("code", "2026-12-08T09:20:00Z"),
+        wait_began("code", "2026-12-08T09:25:00Z"),
+        ended("dropped", None, "2026-12-08T09:30:00Z"),
+    ]);
+    let place = the_place(&places);
+    assert_eq!(place.launch.stream.as_deref(), Some("work"));
+    assert_eq!(place.launch.priority, Some(5));
+    assert_eq!(place.priority, Some(7));
+    assert_eq!(
+        waits(&place),
+        [
+            ("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z")),
+            ("code", "2026-12-08T09:25:00Z", Some("2026-12-08T09:30:00Z")),
+            (
+                "verify",
+                "2026-12-08T09:18:00Z",
+                Some("2026-12-08T09:30:00Z")
+            ),
+        ]
+    );
+
+    // A wait of an ended place opens none.
+    let mut after = places.clone();
+    after.apply(&wait_began("code", "2026-12-08T09:35:00Z"));
+    assert_eq!(after, places);
+
+    // A launch of version 1 holds no stream and no priority.
+    let place = the_place(&Places::of([&launched(
+        "fix/store-drives",
+        "2026-11-30T09:15:00Z",
+    )]));
+    assert_eq!(place.launch.stream, None);
+    assert_eq!(place.launch.priority, None);
+    assert_eq!(place.priority, None);
+    assert!(place.waits.is_empty());
+}

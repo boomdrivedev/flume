@@ -388,6 +388,8 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         branch: status.branch.clone(),
         base: status.base.clone(),
         launched_at: String::new(),
+        stream: None,
+        priority: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.ended = drive::ended_of_phase(&status.phase);

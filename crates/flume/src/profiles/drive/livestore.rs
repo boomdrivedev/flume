@@ -893,6 +893,8 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             branch: needed(&row, "branch")?,
             base: needed(&row, "base")?,
             launched_at: needed(&row, "launched_at")?,
+            stream: None,
+            priority: None,
         };
         let lease = match (field(&row, "lease_launch"), whole(&row, "lease_number")) {
             (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
@@ -967,6 +969,8 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             stages,
             questions,
             moves,
+            priority: None,
+            waits: vec![],
         });
     }
     Ok(places)

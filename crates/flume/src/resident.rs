@@ -1904,6 +1904,8 @@ mod tests {
                 branch: "fix/one".into(),
                 base: "main".into(),
                 launched_at: "2026-12-03T09:15:00Z".into(),
+                stream: None,
+                priority: None,
             },
         )
     }

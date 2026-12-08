@@ -474,6 +474,8 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
         branch: place.branch.clone(),
         base: place.base.clone(),
         launched_at: rfc3339_of(trace.from),
+        stream: None,
+        priority: None,
     };
     let mut facts = PlaceFacts::launched(&trace.trace, None, launch);
     facts.ended = ended_of_phase(&held.phase);

@@ -543,6 +543,8 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
             branch: "fix/elsewhere".into(),
             base: "main".into(),
             launched_at: "2026-11-30T09:15:00Z".into(),
+            stream: None,
+            priority: None,
         },
     );
     let asked = QuestionFacts {

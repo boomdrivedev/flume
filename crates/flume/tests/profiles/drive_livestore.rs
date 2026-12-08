@@ -123,6 +123,8 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             branch: branch.into(),
             base: "main".into(),
             launched_at: "2026-11-30T09:15:00Z".into(),
+            stream: None,
+            priority: None,
         },
     )
 }
