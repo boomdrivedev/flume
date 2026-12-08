@@ -3502,14 +3502,20 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
     use flume_seams::DriveStore;
     let store = flume_fakes::FakeDriveStore::default();
     let place = "0af7651916cd43dd8448eb211c80319c";
-    let started = flume_seams::Event::read(
-        "v1.StageStarted",
-        serde_json::json!({
-            "run_id": "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b", "place": "abc", "lease": null,
-            "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z"
-        }),
-    )
-    .expect("a run's start, which its Rust type takes");
+    // A run's start whose place is no place's id: its Rust type takes it,
+    // and the read of an event, which holds it to its schema first,
+    // refuses it. So the event is made by its type alone.
+    let args = serde_json::json!({
+        "run_id": "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b", "place": "abc", "lease": null,
+        "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z"
+    });
+    assert!(
+        flume_seams::Event::read("v1.StageStarted", args.clone()).is_err(),
+        "the read holds the run's place to its schema"
+    );
+    let started = flume_seams::Event::StageStarted(
+        serde_json::from_value(args).expect("a run's start, which its Rust type takes"),
+    );
     let refused = store
         .commit(&[launched(place), started])
         .expect_err("the schema refuses the run's place");
