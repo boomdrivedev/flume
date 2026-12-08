@@ -275,6 +275,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["31", "46", "70", "102"],
             run: a_wait_that_ends_in_a_start,
         },
+        Scenario {
+            name: "drive store: a wait for room that ends in a caller's hold ends at the hold, and the stage retried waits again under a wait of its own, begun at the retry",
+            cites: &["46", "47", "70", "102"],
+            run: a_wait_that_ends_in_a_hold_and_a_wait_again,
+        },
+        Scenario {
+            name: "drive store: a drop of a fix whose code stage waits for room ends the place dropped and the stage's wait",
+            cites: &["46", "52", "63", "102"],
+            run: a_wait_that_ends_with_its_place,
+        },
     ]
 }
 
@@ -2776,6 +2786,82 @@ fn a_wait_that_ends_in_a_start(_: &()) -> Outcome {
     ensure!(
         waits[0].began_at == rfc3339_of(since) && waits[0].ended_at.is_some(),
         "the store's wait of two's code is not the one wait, ended: {waits:?}"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait that ends in a hold, and a wait again": on a full
+/// host, a caller's hold on a code stage that waits for room ends its wait
+/// at the hold's time, and its retry, which leaves it waiting again, begins
+/// a wait of its own at the retry's time
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_wait_that_ends_in_a_hold_and_a_wait_again(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    world.host.advance(60);
+    let held_at = world.host.now();
+    let hold = world.engine.hold(
+        &two,
+        HoldOn::Stage {
+            stage: "code".into(),
+        },
+        "after one lands",
+        None,
+        None,
+    );
+    ensure!(hold.refusal().is_none(), "the hold was refused: {hold:?}");
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::OnHold),
+        "two's code held"
+    );
+    world.host.advance(60);
+    let retried_at = world.host.now();
+    let retried = world
+        .engine
+        .retry(&two, Retry::Stage("code".into()), None, false);
+    ensure!(
+        retried.refusal().is_none(),
+        "the retry was refused: {retried:?}"
+    );
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code once retried on a full host"
+    );
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![
+            room_wait("code", since, Some(held_at)),
+            room_wait("code", retried_at, None),
+        ],
+        "the store's waits of two's code"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait that ends with its place": on a full host, a
+/// caller's drop of a fix whose code stage waits for room ends the place
+/// dropped and the stage's wait, so no wait outlives its place
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+fn a_wait_that_ends_with_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    world.host.advance(60);
+    let dropped = world.engine.drop_place(&two, false);
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop was refused: {dropped:?}"
+    );
+    let place = named(&world.drive, "two")?;
+    ensure_eq!(ended(&place), Some("dropped"), "the store's end of two");
+    ensure_eq!(place.waits.len(), 1, "the store's waits of two");
+    ensure!(
+        place.waits[0].began_at == rfc3339_of(since) && place.waits[0].ended_at.is_some(),
+        "the store's wait of two's code is not ended: {:?}",
+        place.waits
     );
     Ok(())
 }
