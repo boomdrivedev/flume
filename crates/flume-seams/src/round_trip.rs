@@ -3805,6 +3805,15 @@ fn every_ends_key_round_trips() {
             "stall/3700",
         ),
         (
+            EndOf::Unread {
+                stage: "construct".into(),
+                start: 1,
+                since: 3600,
+                unread: vec!["the agent's state".into()],
+            },
+            "unread/construct/1",
+        ),
+        (
             EndOf::Over {
                 over: Over::Dropped,
             },
@@ -3891,6 +3900,10 @@ fn a_key_in_another_form_is_refused() {
         "submission/2",
         "stall/soon",
         "stall/",
+        "unread/construct",
+        "unread//1",
+        "unread/construct/one",
+        "unread/construct/01",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -7410,6 +7423,55 @@ fn a_start_read_unread_reads_back() {
         before,
         "no unread_since written where none is held"
     );
+}
+
+/// The seam-contracts spec's scenario "A start's agent reported unread
+/// past its limit".
+#[test]
+fn an_unread_report_reads_back() {
+    let end = EndOf::Unread {
+        stage: "code".into(),
+        start: 2,
+        since: 1_800,
+        unread: vec!["the agent's state".into(), "its own record".into()],
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "unread",
+            "stage": "code",
+            "start": 2,
+            "since": 1_800,
+            "unread": ["the agent's state", "its own record"]
+        })
+    );
+    assert_eq!(end.key(), "unread code 2");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "unread/code/2");
+    assert_eq!("unread/code/2".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    // A statechart session's stage name holds `/`.
+    let session: EndKey = "unread/talk/east/3"
+        .parse()
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        session,
+        EndKey::Unread {
+            stage: "talk/east".into(),
+            start: 3
+        }
+    );
+    let mut held = held();
+    held.ends.push(EndHeld {
+        of: end,
+        read_at: 1_900,
+        deliveries: vec![],
+        answer: None,
+        claim: None,
+        noticing: vec![],
+    });
+    round_trips(held);
 }
 
 #[test]

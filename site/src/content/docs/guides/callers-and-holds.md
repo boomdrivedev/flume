@@ -631,6 +631,7 @@ waiting place the inbox gives and status give:
 | a stage's | `stage/<stage>/<start>/<state>`, as `stage/construct/1/ended-short`, with `/<answered>` after it where the start had taken that many answers in its session, so a second stop-short of one agent kept open has a key of its own |
 | a submission's | `submission/<n>/<outcome>`, as `submission/1/landed` |
 | a base place's take that didn't land | `take/<n>`, as `take/1` |
+| an agent flume could not read past its stage's working limit, reported once for its start | `unread/<stage>/<start>`, as `unread/code/1` |
 | a stall's | `stall/<since>`, as `stall/1793288141` |
 
 A stop-short's key names its start, so a fresh agent that asks again

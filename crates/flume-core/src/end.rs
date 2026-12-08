@@ -6,7 +6,9 @@
 //! the stage is read stuck and ended short at once in flume's words,
 //! needing an answer. Its agent is kept open for the answer, as an
 //! agent's own stop-short keeps it. A stage whose agent works past the
-//! limit is reported so. A stage whose agent stopped with nothing
+//! limit is reported so. One whose agent flume cannot read past it is
+//! reported once to the place's recipients, naming what flume could not
+//! read. A stage whose agent stopped with nothing
 //! delivered is reported lost. flume ends none of their agents
 //! (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
 //! A conversation is read only for lost. After a restart, an agent that
@@ -130,8 +132,9 @@ impl Engine {
         let asking = reading.asking == Reading::Yes;
         // An agent flume cannot read is not quiet, so its stage is neither
         // read stuck nor its agent working past its limit; flume says so,
-        // in its log once and in the place's line while it lasts, rather
-        // than reading it at work
+        // in its log once, in the place's line while it lasts and, past its
+        // working limit, to the place's recipients once, rather than
+        // reading it at work
         // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
         let unread = reading.unread_only();
         if unread && start.unread_since.is_none() {
@@ -178,18 +181,13 @@ impl Engine {
                     *state = StageState::Begun;
                 }
                 if reading.state == AgentState::Working {
-                    // From the latest of the stage's beginning, the last
-                    // answer its agent took in its session, and the head's
-                    // last move.
-                    let from = start
-                        .begun_at
-                        .unwrap_or(start.started_at)
-                        .max(start.last_head_move)
-                        .max(answered.unwrap_or_default());
-                    start.past_limit = now.saturating_sub(from) >= limit;
+                    start.past_limit = now.saturating_sub(working_from(start, answered)) >= limit;
                 }
             }
         });
+        if unread {
+            self.report_unread(id, &identity, now, limit, &reading.unread());
+        }
         // A stage read stuck ends short in flume's words, so its place waits
         // on its caller and does not hang. Its agent is quiet, and is kept
         // open for an answer as an agent's own stop-short is
@@ -199,6 +197,63 @@ impl Engine {
         }
         self.mark_stuck(id, &start);
         false
+    }
+
+    /// Records, once for the start under `identity`, the report that a
+    /// settle at `now` read its agent unread past its stage's working
+    /// `limit`, which runs from the latest of the stage's beginning, the
+    /// last answer its agent took in its session and the head's last move,
+    /// as an agent working past it is read. The report is an end of the
+    /// place owed to each of its recipients, naming `unread`, what flume
+    /// could not read of the agent. The agent is not quiet, so its stage is
+    /// not read stuck and the agent is not ended. A start whose agent a
+    /// reading cleared before its limit, or that has its report, records
+    /// none
+    /// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced,
+    /// each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    fn report_unread(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        now: Seconds,
+        limit: Seconds,
+        unread: &[String],
+    ) {
+        self.update(id, |held| {
+            let Some(index) = held.index_of(identity) else {
+                return Step::Keep(());
+            };
+            let stage = &held.stages[index];
+            let Some(start) = stage.start.as_ref().filter(|start| start.live) else {
+                return Step::Keep(());
+            };
+            let Some(since) = start.unread_since else {
+                return Step::Keep(());
+            };
+            let from = working_from(start, last_answer(held, index, start));
+            if now.saturating_sub(from) < limit {
+                return Step::Keep(());
+            }
+            let of = EndOf::Unread {
+                stage: stage.name.clone(),
+                start: start.n,
+                since,
+                unread: unread.to_vec(),
+            };
+            if held.ends.iter().any(|end| end.same(&of)) {
+                return Step::Keep(());
+            }
+            held.ends.push(EndHeld {
+                of,
+                read_at: now,
+                deliveries: vec![],
+                answer: None,
+                claim: None,
+                noticing: vec![],
+            });
+            Step::Write(())
+        });
     }
 
     /// Ends short, needing an answer, the stage `start` runs, where a
@@ -463,6 +518,18 @@ pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
         .and_then(|given| read_span(given).ok())
         .unwrap_or(HIBERNATE_AFTER);
     (after > 0).then_some(after)
+}
+
+/// Since when a start's agent counts toward its stage's working limit: the
+/// latest of the stage's beginning, `answered`, the last answer its agent
+/// took in its session, and the head's last move
+/// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
+fn working_from(start: &StartHeld, answered: Option<Seconds>) -> Seconds {
+    start
+        .begun_at
+        .unwrap_or(start.started_at)
+        .max(start.last_head_move)
+        .max(answered.unwrap_or_default())
 }
 
 /// How a delivered start ends its stage: a repetition with a task of the
