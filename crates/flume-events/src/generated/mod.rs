@@ -1,9 +1,10 @@
-// Written by `weir schema gen` from versions 1 and 2 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2 and 3 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
+pub mod v3;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2];
+pub const VERSIONS: &[u32] = &[1, 2, 3];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -24,9 +25,17 @@ pub const NAMES: &[&str] = &[
     "v1.StageEnded",
     "v1.StageStarted",
     "v2.StageEnded",
+    "v3.PlaceLaunched",
+    "v3.PlacePriorityChanged",
+    "v3.RoomWaitBegan",
+    "v3.RoomWaitEnded",
 ];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA, v2::SCHEMA];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[
+    v1::SCHEMA,
+    v2::SCHEMA,
+    v3::SCHEMA,
+];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -57,6 +66,10 @@ pub enum Event {
     StageEnded(v1::StageEnded),
     StageStarted(v1::StageStarted),
     V2StageEnded(v2::StageEnded),
+    V3PlaceLaunched(v3::PlaceLaunched),
+    PlacePriorityChanged(v3::PlacePriorityChanged),
+    RoomWaitBegan(v3::RoomWaitBegan),
+    RoomWaitEnded(v3::RoomWaitEnded),
 }
 impl ::std::convert::From<v1::LaunchOffered> for Event {
     fn from(event: v1::LaunchOffered) -> Self {
@@ -143,6 +156,26 @@ impl ::std::convert::From<v2::StageEnded> for Event {
         Event::V2StageEnded(event)
     }
 }
+impl ::std::convert::From<v3::PlaceLaunched> for Event {
+    fn from(event: v3::PlaceLaunched) -> Self {
+        Event::V3PlaceLaunched(event)
+    }
+}
+impl ::std::convert::From<v3::PlacePriorityChanged> for Event {
+    fn from(event: v3::PlacePriorityChanged) -> Self {
+        Event::PlacePriorityChanged(event)
+    }
+}
+impl ::std::convert::From<v3::RoomWaitBegan> for Event {
+    fn from(event: v3::RoomWaitBegan) -> Self {
+        Event::RoomWaitBegan(event)
+    }
+}
+impl ::std::convert::From<v3::RoomWaitEnded> for Event {
+    fn from(event: v3::RoomWaitEnded) -> Self {
+        Event::RoomWaitEnded(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -167,6 +200,10 @@ impl Event {
             Event::StageEnded(_) => "v1.StageEnded",
             Event::StageStarted(_) => "v1.StageStarted",
             Event::V2StageEnded(_) => "v2.StageEnded",
+            Event::V3PlaceLaunched(_) => "v3.PlaceLaunched",
+            Event::PlacePriorityChanged(_) => "v3.PlacePriorityChanged",
+            Event::RoomWaitBegan(_) => "v3.RoomWaitBegan",
+            Event::RoomWaitEnded(_) => "v3.RoomWaitEnded",
         }
     }
     /// The number of the event's version.
@@ -189,6 +226,10 @@ impl Event {
             Event::StageEnded(_) => 1,
             Event::StageStarted(_) => 1,
             Event::V2StageEnded(_) => 2,
+            Event::V3PlaceLaunched(_) => 3,
+            Event::PlacePriorityChanged(_) => 3,
+            Event::RoomWaitBegan(_) => 3,
+            Event::RoomWaitEnded(_) => 3,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -212,6 +253,10 @@ impl Event {
             Event::StageEnded(event) => ::serde_json::to_value(event),
             Event::StageStarted(event) => ::serde_json::to_value(event),
             Event::V2StageEnded(event) => ::serde_json::to_value(event),
+            Event::V3PlaceLaunched(event) => ::serde_json::to_value(event),
+            Event::PlacePriorityChanged(event) => ::serde_json::to_value(event),
+            Event::RoomWaitBegan(event) => ::serde_json::to_value(event),
+            Event::RoomWaitEnded(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -314,6 +359,26 @@ impl Event {
                     .map(Event::V2StageEnded)
                     .map_err(|_| unread())
             }
+            "v3.PlaceLaunched" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V3PlaceLaunched)
+                    .map_err(|_| unread())
+            }
+            "v3.PlacePriorityChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PlacePriorityChanged)
+                    .map_err(|_| unread())
+            }
+            "v3.RoomWaitBegan" => {
+                ::serde_json::from_value(args)
+                    .map(Event::RoomWaitBegan)
+                    .map_err(|_| unread())
+            }
+            "v3.RoomWaitEnded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::RoomWaitEnded)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -380,6 +445,18 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V2StageEnded(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V3PlaceLaunched(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PlacePriorityChanged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::RoomWaitBegan(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::RoomWaitEnded(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

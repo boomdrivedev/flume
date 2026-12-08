@@ -921,3 +921,251 @@ fn a_places_facts_past_a_limit_make_their_event() {
         "{refused}"
     );
 }
+
+/// `v3.PlaceLaunched` of the place in the stream `stream` at `priority`.
+fn launched_v3(stream: &str, priority: i64) -> Event {
+    event(
+        "v3.PlaceLaunched",
+        json!({
+            "name": "store-drives", "kind": "flume/fix@2",
+            "repository": "madswan/atlas", "branch": "fix/store-drives", "base": "main",
+            "launched_at": "2026-12-08T09:15:00Z", "stream": stream, "priority": priority
+        }),
+    )
+}
+
+/// `PlacePriorityChanged` of the place to `priority`, at `at`.
+fn priority_changed(priority: i64, at: &str) -> Event {
+    event(
+        "v3.PlacePriorityChanged",
+        json!({ "priority": priority, "changed_at": at }),
+    )
+}
+
+/// `RoomWaitBegan` of the place's stage `stage`, at `at`.
+fn wait_began(stage: &str, at: &str) -> Event {
+    event(
+        "v3.RoomWaitBegan",
+        json!({ "stage": stage, "began_at": at }),
+    )
+}
+
+/// `RoomWaitEnded` of the place's stage `stage`, at `at`.
+fn wait_ended(stage: &str, at: &str) -> Event {
+    event(
+        "v3.RoomWaitEnded",
+        json!({ "stage": stage, "ended_at": at }),
+    )
+}
+
+/// Each wait of the place: its stage, its begin and its end.
+fn waits(place: &PlaceFacts) -> Vec<(&str, &str, Option<&str>)> {
+    place
+        .waits
+        .iter()
+        .map(|wait| {
+            (
+                wait.stage.as_str(),
+                wait.began_at.as_str(),
+                wait.ended_at.as_deref(),
+            )
+        })
+        .collect()
+}
+
+/// A place's stream, its priority and its waits fold from version 3's
+/// events: the priority is the newest change's, each wait is its own, and
+/// the place's end ends each wait still open at its time
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn a_places_stream_priority_and_waits_fold() {
+    let places = Places::of(&[
+        launched_v3("work", 5),
+        priority_changed(7, "2026-12-08T09:16:00Z"),
+        wait_began("code", "2026-12-08T09:17:00Z"),
+        wait_began("verify", "2026-12-08T09:18:00Z"),
+        wait_ended("code", "2026-12-08T09:20:00Z"),
+        wait_began("code", "2026-12-08T09:25:00Z"),
+        ended("dropped", None, "2026-12-08T09:30:00Z"),
+    ]);
+    let place = the_place(&places);
+    assert_eq!(place.launch.stream.as_deref(), Some("work"));
+    assert_eq!(place.launch.priority, Some(5));
+    assert_eq!(place.priority, Some(7));
+    assert_eq!(
+        waits(&place),
+        [
+            ("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z")),
+            ("code", "2026-12-08T09:25:00Z", Some("2026-12-08T09:30:00Z")),
+            (
+                "verify",
+                "2026-12-08T09:18:00Z",
+                Some("2026-12-08T09:30:00Z")
+            ),
+        ]
+    );
+
+    // A wait of an ended place opens none.
+    let mut after = places.clone();
+    after.apply(&wait_began("code", "2026-12-08T09:35:00Z"));
+    assert_eq!(after, places);
+
+    // A launch of version 1 holds no stream and no priority.
+    let place = the_place(&Places::of([&launched(
+        "fix/store-drives",
+        "2026-11-30T09:15:00Z",
+    )]));
+    assert_eq!(place.launch.stream, None);
+    assert_eq!(place.launch.priority, None);
+    assert_eq!(place.priority, None);
+    assert!(place.waits.is_empty());
+}
+
+/// Each event of version 3 that a place's facts make holds its name and
+/// version, and folds back to the same fact; a launch with no stream and no
+/// priority makes version 1's (each-event-of-a-place-holds-its-own-facts).
+#[test]
+fn a_places_stream_priority_and_waits_make_their_events() {
+    let place = the_place(&Places::of([&launched_v3("work", 5)]));
+
+    let launched = place.launched_event();
+    assert_eq!(
+        (launched.name(), launched.version()),
+        ("v3.PlaceLaunched", 3)
+    );
+    assert_eq!(the_place(&Places::of([&launched])), place);
+
+    let mut v1 = place.clone();
+    v1.launch.stream = None;
+    v1.launch.priority = None;
+    v1.priority = None;
+    let launched_v1 = v1.launched_event();
+    assert_eq!(
+        (launched_v1.name(), launched_v1.version()),
+        ("v1.PlaceLaunched", 1)
+    );
+    assert_eq!(the_place(&Places::of([&launched_v1])), v1);
+
+    let changed = place.priority_changed_event(7, "2026-12-08T09:16:00Z");
+    assert_eq!(
+        (changed.name(), changed.version()),
+        ("v3.PlacePriorityChanged", 3)
+    );
+    let began = place.wait_began_event("code", "2026-12-08T09:17:00Z");
+    assert_eq!((began.name(), began.version()), ("v3.RoomWaitBegan", 3));
+    let ended = place.wait_ended_event("code", "2026-12-08T09:20:00Z");
+    assert_eq!((ended.name(), ended.version()), ("v3.RoomWaitEnded", 3));
+    for event in [&launched, &changed, &began, &ended] {
+        assert_eq!(event.place(), Some(PLACE), "{}", event.name());
+        assert_eq!(event.check(), Ok(()), "{}", event.name());
+    }
+
+    let mut places = Places::of([&launched, &changed]);
+    assert_eq!(the_place(&places).priority, Some(7));
+    places.apply(&began);
+    assert_eq!(
+        waits(&the_place(&places)),
+        [("code", "2026-12-08T09:17:00Z", None)]
+    );
+    places.apply(&ended);
+    assert_eq!(
+        waits(&the_place(&places)),
+        [("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z"))]
+    );
+}
+
+/// drive-stores' "Each committed twice": a launch of version 3 again, a
+/// wait's begin of a stage whose wait stands open and an end of a stage
+/// with none open, whatever their times, and a change to the priority the
+/// place holds, are each dropped (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_repeated_wait_or_priority_is_dropped() {
+    let launch = launched_v3("work", 5);
+    let first = [
+        launch.clone(),
+        wait_began("code", "2026-12-08T09:17:00Z"),
+        wait_began("code", "2026-12-08T09:18:00Z"),
+        wait_ended("code", "2026-12-08T09:20:00Z"),
+        wait_ended("code", "2026-12-08T09:21:00Z"),
+        priority_changed(5, "2026-12-08T09:22:00Z"),
+        priority_changed(7, "2026-12-08T09:23:00Z"),
+        priority_changed(7, "2026-12-08T09:24:00Z"),
+    ];
+    let taken = Places::admit(&first, &[]).expect("the guard takes the batch");
+    assert_eq!(
+        taken,
+        [
+            first[0].clone(),
+            first[1].clone(),
+            first[3].clone(),
+            first[6].clone()
+        ]
+    );
+    let held = Places::of(&taken).places();
+    let place = &held[0];
+    assert_eq!(place.priority, Some(7));
+    assert_eq!(
+        waits(place),
+        [("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z"))]
+    );
+
+    // Each again, against what the store holds, at later times.
+    let mut relaunched = launch.args();
+    relaunched["launched_at"] = json!("2026-12-08T10:15:00Z");
+    let again = [
+        Event::read("v3.PlaceLaunched", relaunched).unwrap(),
+        wait_ended("code", "2026-12-08T10:20:00Z"),
+        priority_changed(7, "2026-12-08T10:23:00Z"),
+    ];
+    assert_eq!(Places::admit(&again, &held), Ok(vec![]));
+    let open = Places::of(&[launch, wait_began("code", "2026-12-08T09:17:00Z")]).places();
+    assert_eq!(
+        Places::admit(&[wait_began("code", "2026-12-08T10:17:00Z")], &open),
+        Ok(vec![])
+    );
+}
+
+/// drive-stores' "A wait of no place and of an ended place": a wait's
+/// begin of a place the store does not hold, or holds ended, a wait's end
+/// and a change of priority of a place it does not hold, and a launch of a
+/// held place in another stream or at another priority, each refuse the
+/// whole batch, naming the place.
+#[test]
+fn a_wait_or_priority_out_of_turn_is_refused() {
+    let launch = launched_v3("work", 5);
+    let held = Places::of([&launch]).places();
+    let refused = |events: &[Event], held: &[PlaceFacts]| {
+        Places::admit(events, held).expect_err("the guard refuses the batch")
+    };
+
+    for unheld in [
+        wait_began("code", "2026-12-08T09:17:00Z"),
+        wait_ended("code", "2026-12-08T09:20:00Z"),
+        priority_changed(7, "2026-12-08T09:23:00Z"),
+    ] {
+        let words = refused(std::slice::from_ref(&unheld), &[]);
+        assert!(words.contains(PLACE), "{}: {words}", unheld.name());
+    }
+
+    // A batch of the place's end and a wait's begin after it.
+    let words = refused(
+        &[
+            ended("dropped", None, "2026-12-08T09:30:00Z"),
+            wait_began("code", "2026-12-08T09:31:00Z"),
+        ],
+        &held,
+    );
+    assert!(words.contains(PLACE) && words.contains("code"), "{words}");
+    let ended_held = Places::of([&launch, &ended("dropped", None, "2026-12-08T09:30:00Z")]);
+    let words = refused(
+        &[wait_began("code", "2026-12-08T09:31:00Z")],
+        &ended_held.places(),
+    );
+    assert!(words.contains(PLACE), "{words}");
+
+    // A launch in another stream, or at another priority.
+    for other in [launched_v3("default", 5), launched_v3("work", 6)] {
+        let words = refused(std::slice::from_ref(&other), &held);
+        assert!(words.contains(PLACE), "{words}");
+    }
+}

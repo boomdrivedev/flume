@@ -390,6 +390,7 @@ impl Engine {
                         start: None,
                         since: None,
                         room: None,
+                        wait_recorded: None,
                         made_from: None,
                         counts: None,
                         session: Some(session.clone()),

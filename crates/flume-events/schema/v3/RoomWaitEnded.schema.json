@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A stage of a place waits for room no more: the stage by its name, and when flume read the end. Its start, a hold on it, its place's end or any other write that takes it out of the wait ends it, and that write commits it first. A stage that waits again begins a new wait.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "stage", "ended_at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "stage": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "The stage's name, unique within its place."
+    },
+    "ended_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When flume read the end."
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "stage": "code",
+      "ended_at": "2026-12-08T09:40:00Z"
+    },
+    {
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "stage": "verify",
+      "ended_at": "2026-12-08T10:20:00Z"
+    }
+  ]
+}

@@ -194,13 +194,19 @@ impl World {
                 facts.launch
             })
         };
+        // A launch of version 3 holds the place's stream and priority, which
+        // the document's launch facts leave out.
+        let unstreamed = |launch: &LaunchFacts| LaunchFacts {
+            launched_at: String::new(),
+            stream: None,
+            priority: None,
+            ..launch.clone()
+        };
         let drive = self.drives.open(flume_core::drive::drive_of(&held.place));
         let id = held.trace.as_ref().map(|trace| trace.trace.clone());
         let mut stored = id.and_then(|id| drive.place(&id).ok().flatten());
         if let Some(place) = &stored {
-            let mut launched = place.launch.clone();
-            launched.launched_at.clear();
-            if launch(&held) != Some(launched) {
+            if launch(&held) != Some(unstreamed(&place.launch)) {
                 held.trace = None;
                 stored = None;
             }
@@ -218,7 +224,10 @@ impl World {
         }
         let mut events = vec![];
         if stored.is_none() {
-            events.extend(flume_core::drive::launched_of(&held));
+            events.extend(flume_core::drive::launched_of(
+                &held,
+                drive.speaks(flume_core::drive::WAITS),
+            ));
         }
         if let (
             Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. },

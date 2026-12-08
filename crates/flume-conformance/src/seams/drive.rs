@@ -6,8 +6,10 @@
 //! move and its answer read back, a move answered twice and an answer of
 //! no move, a question asked under two ids, a question and a move under
 //! another place's ids, the places read back
-//! after the store is opened again, and a store with no backend that syncs
-//! with nothing, before a commit and after it. A place's facts in the store
+//! after the store is opened again, a store with no backend that syncs
+//! with nothing, before a commit and after it, the versions a store speaks,
+//! and a wait for room's begin and end and a change of priority committed
+//! twice, out of turn, and ended with their place. A place's facts in the store
 //! are its held state's, so each scenario cites the clauses of a place's
 //! held state.
 
@@ -25,6 +27,12 @@ pub trait DriveStoreHarness {
 
     /// Closes the store and opens it again over what it holds.
     fn open_again(&self);
+
+    /// Closes the store and opens it again over what it holds, speaking
+    /// every version of flume's store's schema that flume-events gives, as a
+    /// test may open it; the store speaks them until the scenario ends
+    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    fn speak_every_version(&self);
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -45,6 +53,8 @@ fn place(id: &str, branch: &str) -> PlaceFacts {
             branch: branch.into(),
             base: "main".into(),
             launched_at: "2026-11-30T09:15:00Z".into(),
+            stream: None,
+            priority: None,
         },
     )
 }
@@ -226,6 +236,26 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a store with no backend syncs with nothing",
             cites: &["102", "103"],
             run: a_store_with_no_backend::<H>,
+        },
+        Scenario {
+            name: "drive store: a store speaks the versions it was opened with",
+            cites: &["102", "103"],
+            run: a_store_speaks_the_versions_it_was_opened_with::<H>,
+        },
+        Scenario {
+            name: "drive store: a wait's begin and end and a change of priority committed twice are taken once",
+            cites: &["102", "103"],
+            run: a_wait_and_a_priority_committed_twice::<H>,
+        },
+        Scenario {
+            name: "drive store: a wait of a place the store does not hold, or holds ended, is refused, naming the place, and nothing of its batch is taken",
+            cites: &["102", "103"],
+            run: a_wait_of_no_place_and_of_an_ended_place::<H>,
+        },
+        Scenario {
+            name: "drive store: a place's end ends each of its waits that stands open, at its time",
+            cites: &["102", "103"],
+            run: two_waits_and_an_end::<H>,
         },
     ]
 }
@@ -670,6 +700,225 @@ fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
         places(&*store)?,
         vec![held],
         "the one question under its first id"
+    );
+    Ok(())
+}
+
+/// A place on the branch `branch` launched in version 3, in the stream
+/// `work` at priority 5.
+fn place_v3(id: &str, branch: &str) -> PlaceFacts {
+    let mut place = place(id, branch);
+    place.launch.stream = Some("work".into());
+    place.launch.priority = Some(5);
+    place.priority = Some(5);
+    place
+}
+
+/// seam-contracts' "A store as the cloud speaks it": the store as the
+/// harness opens it speaks the versions the cloud speaks and no other, and
+/// refuses a launch of a version it does not speak, naming it; opened
+/// speaking every version of the schema, it speaks each and takes it.
+fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let launched = place_v3(PLACE, "fix/store-drives");
+    let event = launched.launched_event();
+    ensure_eq!(event.version(), 3, "the version of the launch");
+    let store = harness.seam();
+    for version in VERSIONS {
+        ensure_eq!(
+            store.speaks(*version),
+            SPOKEN.contains(version),
+            format!("whether the store as it opens speaks version {version}")
+        );
+    }
+    ensure!(
+        !store.speaks(VERSIONS.len() as u32 + 1),
+        "the store speaks a version past the schema's"
+    );
+    if !store.speaks(event.version()) {
+        let refused = store
+            .commit(std::slice::from_ref(&event))
+            .err()
+            .ok_or("a launch of a version the store does not speak was taken")?;
+        ensure!(
+            refused.contains(event.name()),
+            "the refusal names not the event: {refused}"
+        );
+        ensure_eq!(
+            places(&*store)?,
+            Vec::<PlaceFacts>::new(),
+            "the places once the launch is refused"
+        );
+    }
+    harness.speak_every_version();
+    let store = harness.seam();
+    for version in VERSIONS {
+        ensure!(
+            store.speaks(*version),
+            "the store opened speaking every version speaks not version {version}"
+        );
+    }
+    ensure_eq!(
+        store.commit(&[event])?,
+        1,
+        "the events the launch of version 3 took"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![launched],
+        "the place launched in version 3"
+    );
+    Ok(())
+}
+
+/// The place's wait for room of its stage `stage`, begun at `began_at`, and
+/// ended at `ended_at` where it ended.
+fn wait(stage: &str, began_at: &str, ended_at: Option<&str>) -> RoomWaitFacts {
+    RoomWaitFacts {
+        stage: stage.into(),
+        began_at: began_at.into(),
+        ended_at: ended_at.map(str::to_string),
+    }
+}
+
+/// drive-stores' "Each committed twice": a launch of version 3 at priority
+/// 5, a wait's begin of its code stage twice at two times, its end twice,
+/// a change to priority 5, and a change to 7 twice, each committed alone:
+/// the store takes the launch, the first begin, the first end and the
+/// first change to 7 alone (every-act-of-flume-is-safe-to-repeat).
+fn a_wait_and_a_priority_committed_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    let mut held = place_v3(PLACE, "fix/store-drives");
+    let commits = [
+        (held.launched_event(), 1, "the launch"),
+        (
+            held.wait_began_event("code", "2026-12-08T09:17:00Z"),
+            1,
+            "the wait's begin",
+        ),
+        (
+            held.wait_began_event("code", "2026-12-08T09:18:00Z"),
+            0,
+            "the wait's begin again, at a later time",
+        ),
+        (
+            held.wait_ended_event("code", "2026-12-08T09:20:00Z"),
+            1,
+            "the wait's end",
+        ),
+        (
+            held.wait_ended_event("code", "2026-12-08T09:21:00Z"),
+            0,
+            "the wait's end again",
+        ),
+        (
+            held.priority_changed_event(5, "2026-12-08T09:22:00Z"),
+            0,
+            "a change to the priority the place holds",
+        ),
+        (
+            held.priority_changed_event(7, "2026-12-08T09:23:00Z"),
+            1,
+            "a change to priority 7",
+        ),
+        (
+            held.priority_changed_event(7, "2026-12-08T09:24:00Z"),
+            0,
+            "a change to priority 7 again",
+        ),
+    ];
+    for (event, taken, what) in commits {
+        ensure_eq!(
+            store.commit(&[event])?,
+            taken,
+            format!("the events {what} took")
+        );
+    }
+    held.priority = Some(7);
+    held.waits = vec![wait(
+        "code",
+        "2026-12-08T09:17:00Z",
+        Some("2026-12-08T09:20:00Z"),
+    )];
+    ensure_eq!(
+        places(&*store)?,
+        vec![held],
+        "the place with its one wait and its priority 7"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait of no place and of an ended place": a wait's
+/// begin of a place the store does not hold is refused, naming the place,
+/// and so is a batch of a held place's end and a wait's begin after it,
+/// of which the store takes nothing.
+fn a_wait_of_no_place_and_of_an_ended_place<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    let unheld = place_v3(OTHER, "fix/other");
+    let refused = store
+        .commit(&[unheld.wait_began_event("code", "2026-12-08T09:17:00Z")])
+        .err()
+        .ok_or("a wait of a place the store does not hold was taken")?;
+    ensure!(
+        refused.contains(OTHER),
+        "the refusal names not the place: {refused}"
+    );
+    let launched = place_v3(PLACE, "fix/store-drives");
+    store.commit(&[launched.launched_event()])?;
+    let dropped = ended(launched.clone(), "dropped", "2026-12-08T09:30:00Z");
+    let refused = store
+        .commit(&[
+            end_of(&dropped)?,
+            dropped.wait_began_event("code", "2026-12-08T09:31:00Z"),
+        ])
+        .err()
+        .ok_or("a wait of an ended place was taken")?;
+    ensure!(
+        refused.contains(PLACE),
+        "the refusal names not the place: {refused}"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![launched],
+        "the launched place with no end and no wait"
+    );
+    Ok(())
+}
+
+/// drive-stores' "Two waits and an end": a place's end ends each of its
+/// waits that stands open at the end's time, and leaves a wait that ended
+/// before it at its own end's time
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+fn two_waits_and_an_end<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    let launched = place_v3(PLACE, "fix/store-drives");
+    let dropped = ended(launched.clone(), "dropped", "2026-12-08T09:30:00Z");
+    ensure_eq!(
+        store.commit(&[
+            launched.launched_event(),
+            launched.wait_began_event("code", "2026-12-08T09:17:00Z"),
+            launched.wait_began_event("verify", "2026-12-08T09:18:00Z"),
+            launched.wait_ended_event("code", "2026-12-08T09:20:00Z"),
+            end_of(&dropped)?,
+        ])?,
+        5,
+        "the events the commit took"
+    );
+    let mut held = dropped;
+    held.waits = vec![
+        wait("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z")),
+        wait(
+            "verify",
+            "2026-12-08T09:18:00Z",
+            Some("2026-12-08T09:30:00Z"),
+        ),
+    ];
+    ensure_eq!(
+        places(&*store)?,
+        vec![held],
+        "the place ended, each of its waits ended"
     );
     Ok(())
 }

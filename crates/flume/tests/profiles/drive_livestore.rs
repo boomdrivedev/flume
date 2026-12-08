@@ -5,7 +5,8 @@
 //! refusing a move that another made, that store's sync once it reaches
 //! no cloud, a store opened
 //! again, a second leader refused, the store ended by its token, its
-//! tables held to the fold of the same events, one place read by its id,
+//! tables held to the fold of the same events, version 3's among them, one
+//! place read by its id,
 //! a launch, an end of a run and an answer of a move committed again, and
 //! the wait on the moves with no answer.
 //!
@@ -18,8 +19,8 @@
 //! store that a test shuts is opened on tasks of its own, as flume host
 //! opens it on its own, and ends with their stop, as flume host's does.
 
-use flume::profiles::drive::livestore::LiveStoreDrive;
-use flume::profiles::drive_store;
+use flume::profiles::drive::livestore::{self, LiveStoreDrive};
+use flume::profiles::{drive_store, drive_store_speaking};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, runs_of, DriveStoreHarness, RUN};
 use flume_seams::*;
@@ -40,12 +41,27 @@ struct Opened {
 }
 
 impl Opened {
-    /// flume's store in the state folder `state`.
+    /// flume's store in the state folder `state`, as `profiles::drive_store`
+    /// opens it, speaking the versions the cloud speaks.
     async fn at(state: &Path) -> Opened {
         let tasks = Tasks::new();
         let drive = drive_store(state, LOCAL_DRIVE, None, &tasks)
             .await
             .expect("the store opens");
+        Opened {
+            drive: Arc::new(drive),
+            tasks,
+        }
+    }
+
+    /// flume's store in the state folder `state`, speaking every version of
+    /// flume's schema.
+    async fn of_every_version(state: &Path) -> Opened {
+        let tasks = Tasks::new();
+        let drive =
+            drive_store_speaking(state, LOCAL_DRIVE, None, &tasks, livestore::EVERY_VERSION)
+                .await
+                .expect("the store opens");
         Opened {
             drive: Arc::new(drive),
             tasks,
@@ -64,6 +80,9 @@ impl Opened {
 /// state folder, through the kit's runtime.
 struct Harness {
     state: PathBuf,
+    /// Whether the store opens speaking every version of flume's schema,
+    /// once a scenario opened it so; the cloud's versions otherwise.
+    every_version: Mutex<bool>,
     runtime: Handle,
     opened: Mutex<Option<Opened>>,
 }
@@ -81,13 +100,30 @@ impl DriveStoreHarness for Harness {
     }
 
     fn open_again(&self) {
+        let every_version = *self.every_version.lock().expect("the versions");
         let mut held = self.opened.lock().expect("the store");
         let opened = held.take().expect("the store is open");
         self.runtime.block_on(opened.stop());
-        *held = Some(self.runtime.block_on(Opened::at(&self.state)));
+        let again = if every_version {
+            self.runtime.block_on(Opened::of_every_version(&self.state))
+        } else {
+            self.runtime.block_on(Opened::at(&self.state))
+        };
+        *held = Some(again);
+    }
+
+    /// Opens the store again through `profiles::drive_store_speaking`,
+    /// speaking every version of flume's schema.
+    fn speak_every_version(&self) {
+        *self.every_version.lock().expect("the versions") = true;
+        self.open_again();
     }
 }
 
+/// The drive store seam's scenarios over the profile, drive-store-profile's
+/// "A store as the cloud speaks it and a store of every version" among
+/// them: the harness opens each store through `profiles::drive_store`, and
+/// opens it again speaking every version where a scenario asks it.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {
@@ -102,6 +138,7 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
                     let opened = runtime.block_on(Opened::at(&state));
                     Harness {
                         state,
+                        every_version: Mutex::new(false),
                         runtime: runtime.clone(),
                         opened: Mutex::new(Some(opened)),
                     }
@@ -123,6 +160,8 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             branch: branch.into(),
             base: "main".into(),
             launched_at: "2026-11-30T09:15:00Z".into(),
+            stream: None,
+            priority: None,
         },
     )
 }
@@ -520,11 +559,11 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
     });
 }
 
-/// The examples of each event of version 1, by its name, read from its
-/// file in flume-events' schema on disk.
-fn examples(event: &str) -> Vec<Value> {
+/// The examples of the event `event` of version `version`, by its name,
+/// read from its file in flume-events' schema on disk.
+fn examples_in(version: u32, event: &str) -> Vec<Value> {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../flume-events/schema/v1")
+        .join(format!("../flume-events/schema/v{version}"))
         .join(format!("{event}.schema.json"));
     let text =
         std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
@@ -532,57 +571,114 @@ fn examples(event: &str) -> Vec<Value> {
     schema["examples"].as_array().cloned().unwrap_or_default()
 }
 
+/// drive-store-profile's "Each event of version 3": through the profile
+/// opened speaking every version of the schema and through the fold, the
+/// examples of each event of a place, version 3's among them, then a
+/// change of priority, the begin of two waits, the end of one and the
+/// place's end, give the same places
+/// (each-event-of-a-place-holds-its-own-facts).
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
+            drive_store_speaking(
+                kit.state(),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                livestore::EVERY_VERSION,
+            )
+            .await
+            .expect("the store opens"),
         );
         // The examples of each event, in an order the fold reads: the
         // places launched first, then what changes them, and their ends.
         // Before the examples of a run, the run before the second's; before
-        // the examples of a run's end, the end before the second's.
+        // the examples of a run's end, the end before the second's. Version
+        // 3's launches are of places of their own, which version 1's do not
+        // launch.
         let read = |name: &str, json: Value| Event::read(name, json).expect("an event");
         let mut events = vec![];
-        for event in [
-            "PlaceLaunched",
-            "StageStarted",
-            "StageEnded",
-            "QuestionAsked",
-            "QuestionAnswered",
-            "QuestionHeld",
-            "QuestionHoldEnded",
-            "QuestionWordsChanged",
-            "QuestionMovesChanged",
-            "MoveMade",
-            "MoveAnswered",
-            "PlaceEnded",
-            "LaunchOffered",
-            "LeaseTaken",
-            "LiveControlAsked",
-            "LiveControlAnswered",
+        for (version, event) in [
+            (1, "PlaceLaunched"),
+            (3, "PlaceLaunched"),
+            (1, "StageStarted"),
+            (1, "StageEnded"),
+            (1, "QuestionAsked"),
+            (1, "QuestionAnswered"),
+            (1, "QuestionHeld"),
+            (1, "QuestionHoldEnded"),
+            (1, "QuestionWordsChanged"),
+            (1, "QuestionMovesChanged"),
+            (1, "MoveMade"),
+            (1, "MoveAnswered"),
+            (3, "PlacePriorityChanged"),
+            (3, "RoomWaitBegan"),
+            (3, "RoomWaitEnded"),
+            (1, "PlaceEnded"),
+            (1, "LaunchOffered"),
+            (1, "LeaseTaken"),
+            (1, "LiveControlAsked"),
+            (1, "LiveControlAnswered"),
         ] {
-            let mut examples = examples(event);
-            match event {
-                "StageStarted" => {
+            let mut examples = examples_in(version, event);
+            match (version, event) {
+                (1, "StageStarted") => {
                     let mut first = examples[1].clone();
                     first["run"] = 1.into();
                     first["run_id"] = "019ad4b0-0000-7c3d-9e4f-5a6b7c8d9e0f".into();
                     examples.insert(1, first);
                 }
-                "StageEnded" => {
+                (1, "StageEnded") => {
                     let mut first = examples[1].clone();
                     first["end"] = 1.into();
                     examples.insert(1, first);
                 }
+                (3, "PlaceLaunched") => {
+                    for (example, place) in examples.iter_mut().zip(STREAMED) {
+                        example["place"] = place.into();
+                    }
+                }
                 _ => {}
             }
             for example in examples {
-                events.push(read(&format!("v1.{event}"), example));
+                events.push(read(&format!("v{version}.{event}"), example));
             }
         }
+        // The first place of version 3 changes its priority, waits on two
+        // stages, ends the first wait, and ends; the second ends.
+        let streamed = |name: &str, fields: Value| {
+            let mut fields = fields;
+            fields["place"] = STREAMED[0].into();
+            fields["lease"] = Value::Null;
+            read(name, fields)
+        };
+        events.extend([
+            streamed(
+                "v3.PlacePriorityChanged",
+                serde_json::json!({ "priority": 9, "changed_at": "2026-12-08T09:30:00Z" }),
+            ),
+            streamed(
+                "v3.RoomWaitBegan",
+                serde_json::json!({ "stage": "code", "began_at": "2026-12-08T09:31:00Z" }),
+            ),
+            streamed(
+                "v3.RoomWaitBegan",
+                serde_json::json!({ "stage": "verify", "began_at": "2026-12-08T09:32:00Z" }),
+            ),
+            streamed(
+                "v3.RoomWaitEnded",
+                serde_json::json!({ "stage": "code", "ended_at": "2026-12-08T09:35:00Z" }),
+            ),
+            streamed(
+                "v1.PlaceEnded",
+                serde_json::json!({ "outcome": "dropped", "commit": null,
+                                    "ended_at": "2026-12-08T09:40:00Z" }),
+            ),
+        ]);
+        let mut second = examples_in(1, "PlaceEnded")[1].clone();
+        second["place"] = STREAMED[1].into();
+        events.push(read("v1.PlaceEnded", second));
         // An answer to a question never asked, which the store refuses.
         let never = read(
             "v1.QuestionAnswered",
@@ -625,7 +721,7 @@ fn the_tables_give_what_the_events_mean() {
                     .map(|stage| stage.runs.len())
                     .sum::<usize>())
                 .collect::<Vec<_>>(),
-            vec![1, 2],
+            vec![1, 2, 0, 0],
             "each place's runs"
         );
         assert_eq!(
@@ -633,12 +729,49 @@ fn the_tables_give_what_the_events_mean() {
                 .iter()
                 .map(|place| (place.questions.len(), place.moves.len()))
                 .collect::<Vec<_>>(),
-            vec![(2, 2), (1, 2)],
+            vec![(2, 2), (1, 2), (0, 0), (0, 0)],
             "each place's questions and moves"
+        );
+        assert_eq!(
+            folded
+                .iter()
+                .map(|place| (
+                    place.launch.stream.as_deref(),
+                    place.priority,
+                    place.waits.len()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (None, Some(7), 1),
+                (None, Some(-2), 1),
+                (Some("default"), Some(9), 2),
+                (Some("work"), Some(5), 0)
+            ],
+            "each place's stream, priority and waits"
+        );
+        let waits: Vec<(&str, Option<&str>)> = folded[2]
+            .waits
+            .iter()
+            .map(|wait| (wait.stage.as_str(), wait.ended_at.as_deref()))
+            .collect();
+        assert_eq!(
+            waits,
+            [
+                ("code", Some("2026-12-08T09:35:00Z")),
+                ("verify", Some("2026-12-08T09:40:00Z"))
+            ],
+            "the first wait ended at its own end, the second at its place's"
         );
         assert_eq!(places, folded, "the tables and the fold");
     });
 }
+
+/// The places that version 3's examples launch, in place of the examples'
+/// own, which version 1's examples launch.
+const STREAMED: [&str; 2] = [
+    "8d2f6c1e9a7b4c3d8e5f6a7b8c9d0e1f",
+    "9e3a7d2f0b8c4d5e9f6a7b8c9d0e1f2a",
+];
 
 #[test]
 fn a_place_reads_as_places_gives_it() {

@@ -474,6 +474,8 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
         branch: place.branch.clone(),
         base: place.base.clone(),
         launched_at: rfc3339_of(trace.from),
+        stream: None,
+        priority: None,
     };
     let mut facts = PlaceFacts::launched(&trace.trace, None, launch);
     facts.ended = ended_of_phase(&held.phase);
@@ -485,12 +487,30 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     Some(facts)
 }
 
+/// The version of flume's store that holds a place's stream and priority
+/// at its launch, each change of its priority, and each wait for room of
+/// its stages. flume makes an event of it only for a store that speaks it
+/// (flumes-store-records-each-wait-for-room-and-each-priority,
+/// flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+pub const WAITS: u32 = 3;
+
 /// `PlaceLaunched` of a place, from the launch that its joined held state
 /// gives. Its lease is none
-/// (each-leased-event-names-its-lease-and-each-act-runs-once). It is none
-/// for a state with no trace.
-pub fn launched_of(held: &HeldState) -> Option<Event> {
-    facts_of_held(held).map(|facts| facts.launched_event())
+/// (each-leased-event-names-its-lease-and-each-act-runs-once). Where the
+/// place's store speaks version 3, `speaks_waits`, the launch holds the
+/// place's stream and its priority, whoever launched it, and is
+/// `v3.PlaceLaunched`; otherwise it holds neither and is
+/// `v1.PlaceLaunched`
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+/// It is none for a state with no trace.
+pub fn launched_of(held: &HeldState, speaks_waits: bool) -> Option<Event> {
+    facts_of_held(held).map(|mut facts| {
+        if speaks_waits {
+            facts.launch.stream = Some(held.place.stream.name.clone());
+            facts.launch.priority = Some(held.priority);
+        }
+        facts.launched_event()
+    })
 }
 
 /// `PlaceEnded` of the place that the joined held state names. It has the
@@ -550,6 +570,28 @@ pub fn started_of(
 ) -> Option<Event> {
     let facts = facts_of_held(held)?;
     Some(facts.started_event(stage, &run_facts(run_id, run, at)))
+}
+
+/// `PlacePriorityChanged` of the place to `priority`, taken at `at`
+/// (flumes-store-records-each-wait-for-room-and-each-priority). Its lease
+/// is none, as a start's is. It is none for a state with no trace.
+pub fn priority_changed_of(held: &HeldState, priority: i64, at: Seconds) -> Option<Event> {
+    let facts = facts_of_held(held)?;
+    Some(facts.priority_changed_event(priority, &rfc3339_of(at)))
+}
+
+/// `RoomWaitBegan` of the place's stage `stage`, whose wait flume first
+/// read at `at`. Its lease is none. It is none for a state with no trace.
+pub fn wait_began_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event> {
+    let facts = facts_of_held(held)?;
+    Some(facts.wait_began_event(stage, &rfc3339_of(at)))
+}
+
+/// `RoomWaitEnded` of the place's stage `stage`, whose wait's end flume
+/// read at `at`. Its lease is none. It is none for a state with no trace.
+pub fn wait_ended_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event> {
+    let facts = facts_of_held(held)?;
+    Some(facts.wait_ended_event(stage, &rfc3339_of(at)))
 }
 
 /// `StageEnded` of the end `end` of the run `run_id`, read at `at`

@@ -228,6 +228,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             start: None,
             since: None,
             room: None,
+            wait_recorded: None,
             made_from: None,
             counts: None,
             session: None,

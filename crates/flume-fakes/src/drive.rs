@@ -11,12 +11,13 @@ const LOCAL: &str = "flume_local";
 
 /// The drive store seam: its events kept in order in memory, its places
 /// the fold of them, each commit logged with the names of its events, each
-/// event held to its version's file by `Event::fits`, as the profile holds
-/// it, and the batch held against the places it names by the guard of a
-/// repeated commit, before a commit is taken. A test scripts the next commit's
-/// refusal, makes the store unreadable, sets the store's sync, and reads back
-/// every commit, those refused among them
-/// (each-tool-keeps-its-own-store-for-each-drive).
+/// event's version held to the versions the store speaks and each event
+/// held to its version's file by `Event::fits`, as the profile holds it,
+/// and the batch held against the places it names by the guard of a
+/// repeated commit, before a commit is taken. A test gives the versions the
+/// store speaks, scripts the next commit's refusal, makes the store
+/// unreadable, sets the store's sync, and reads back every commit, those
+/// refused among them (each-tool-keeps-its-own-store-for-each-drive).
 pub struct FakeDriveStore {
     id: String,
     state: Mutex<DriveState>,
@@ -26,6 +27,9 @@ pub struct FakeDriveStore {
 #[derive(Default)]
 struct DriveState {
     events: Vec<Event>,
+    /// The versions of flume's store the store speaks, where a test gave
+    /// them; flume-events' spoken versions otherwise.
+    spoken: Option<Vec<u32>>,
     /// The words the next commit is refused in, where a test scripted it.
     refuse_next: Option<String>,
     /// The words every commit is refused in, until a test lets them be
@@ -57,6 +61,13 @@ impl FakeDriveStore {
             state: Mutex::default(),
             log: Log::default(),
         }
+    }
+
+    /// The store speaks the versions `versions` of flume's store from now,
+    /// and refuses a commit holding an event of any other; it speaks
+    /// flume-events' spoken versions until a test calls it.
+    pub fn speak(&self, versions: &[u32]) {
+        lock(&self.state).spoken = Some(versions.to_vec());
     }
 
     /// The next commit is refused in `words`, and takes nothing.
@@ -166,8 +177,10 @@ impl DriveStore for FakeDriveStore {
             .or_else(|| state.refuse_every.clone())
             .or(holding);
         let held = Places::of(&state.events).places();
-        let admitted = match scripted.or_else(|| events.iter().find_map(|event| event.fits().err()))
-        {
+        let refused = scripted
+            .or_else(|| state.unspoken(&self.id, events))
+            .or_else(|| events.iter().find_map(|event| event.fits().err()));
+        let admitted = match refused {
             Some(words) => Err(words),
             None => Places::admit(events, &held),
         };
@@ -178,6 +191,10 @@ impl DriveStore for FakeDriveStore {
         Ok(count)
     }
 
+    fn speaks(&self, version: u32) -> bool {
+        lock(&self.state).speaks(version)
+    }
+
     fn sync(&self) -> Result<StoreSync, String> {
         self.log.push("sync");
         let state = lock(&self.state);
@@ -185,6 +202,32 @@ impl DriveStore for FakeDriveStore {
             return Err(reason.clone());
         }
         Ok(state.sync.clone().unwrap_or(StoreSync::NoBackend))
+    }
+}
+
+impl DriveState {
+    /// Whether the store speaks the version `version`.
+    fn speaks(&self, version: u32) -> bool {
+        match &self.spoken {
+            Some(spoken) => spoken.contains(&version),
+            None => flume_seams::SPOKEN.contains(&version),
+        }
+    }
+
+    /// The words that refuse `events`, naming the first of a version the
+    /// store `id` does not speak and its place in the commit, as
+    /// weir-resident's commit refuses it; none where the store speaks each.
+    fn unspoken(&self, id: &str, events: &[Event]) -> Option<String> {
+        let (at, event) = events
+            .iter()
+            .enumerate()
+            .find(|(_, event)| !self.speaks(event.version()))?;
+        Some(format!(
+            "the store `{id}` refused the commit, as its event `{}`, `{}`, is of version {} of the store's schema, which it does not speak; it took none of its events",
+            at + 1,
+            event.name(),
+            event.version()
+        ))
     }
 }
 
