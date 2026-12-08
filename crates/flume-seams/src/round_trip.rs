@@ -6351,6 +6351,9 @@ fn the_terminal_seams_answers() {
     round_trips(Sent::Refused {
         reason: "cannot send".into(),
     });
+    round_trips(Sent::Unknown {
+        why: "the terminal did not answer within 10 seconds".into(),
+    });
     round_trips(ToSession::Sent);
     round_trips(ToSession::NotFound);
     round_trips(ToSession::Refused {

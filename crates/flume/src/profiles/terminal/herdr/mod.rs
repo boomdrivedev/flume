@@ -63,6 +63,13 @@
 //! hand-off, never again after herdr took it, as a program may read a
 //! second ctrl+c as its exit
 //! (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+//! A prompt herdr gave no answer to within its bound may have been typed,
+//! as herdr holds what it was handed whether or not its answer comes in
+//! time: send answers it unknown, naming the bound, and the core reads its
+//! receipt as it reads a taken one's. A hand-off that ends before its
+//! prompt, its pane not found or its clearing refused or not answered, is
+//! refused, as nothing of it was typed
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 //! state reads herdr's working as working,
 //! idle and done as waiting, blocked as asking, which the core takes as
 //! asking only with the agent's mark, and herdr's unknown as unknown;
@@ -151,9 +158,11 @@
 //! --timeout <ms>` within the bound it is given and past it: an answer is
 //! the turn seen; `agent_prompt_stalled`, which herdr answers where the
 //! agent shows neither working nor blocked within 5000 milliseconds of the
-//! submission, and `timeout` the turn not seen, in herdr's words; an
-//! `agent_not_ready` made again as send makes it; any other refusal, a
-//! pane gone, or no answer within the bound a refusal in herdr's words
+//! submission, and `timeout` the turn not seen, in herdr's words, and a
+//! prompt herdr gave no answer to within the bound the turn not seen,
+//! naming the bound; an `agent_not_ready` made again as send makes it;
+//! any other refusal, a pane gone, or a hand-off that ends before its
+//! prompt a refusal in herdr's words
 //! (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
 //!
 //! starts starts every kind herdr 0.9.5 reads on its own with no call to
@@ -419,7 +428,25 @@ pub struct HerdrCall<'a> {
 /// Whether it succeeded, and its output and its errors; or why it gave no
 /// answer.
 pub trait Runs: Send + Sync + std::fmt::Debug {
-    fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), String>;
+    fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer>;
+}
+
+/// Why a call of herdr's gave no answer, in words naming it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoAnswer {
+    /// herdr ran and gave no answer within the call's bound, or could not
+    /// be waited on: what it was asked may have been done.
+    Late(String),
+    /// herdr could not be run: nothing was asked of it.
+    NotRun(String),
+}
+
+impl From<NoAnswer> for String {
+    fn from(answer: NoAnswer) -> String {
+        match answer {
+            NoAnswer::Late(words) | NoAnswer::NotRun(words) => words,
+        }
+    }
 }
 
 /// herdr run as a process of its program, every `HERDR_*` of the
@@ -702,32 +729,42 @@ impl Herdr {
     /// herdr run with `args` on the server at `socket`, under `bound`:
     /// its JSON `result`, its refusal, or no answer.
     pub fn call(&self, socket: &Path, args: &[&str], bound: Duration) -> Call {
+        self.reply(socket, args, bound)
+            .unwrap_or_else(Call::Unanswered)
+    }
+
+    /// herdr's answer as `call` reads it; or, where herdr ran and gave no
+    /// answer within `bound`, so that it may have done what it was asked,
+    /// its words, apart from a call herdr could not be run for, which
+    /// asked nothing of it.
+    fn reply(&self, socket: &Path, args: &[&str], bound: Duration) -> Result<Call, String> {
         let (success, stdout, stderr) = match self.run(Some(socket), args, bound) {
             Ok(output) => output,
-            Err(words) => return Call::Unanswered(words),
+            Err(NoAnswer::Late(words)) => return Err(words),
+            Err(NoAnswer::NotRun(words)) => return Ok(Call::Unanswered(words)),
         };
         for text in [&stdout, &stderr] {
             let Ok(answer) = serde_json::from_str::<Value>(text.trim()) else {
                 continue;
             };
             if let Some(error) = answer.get("error") {
-                return Call::Refused {
+                return Ok(Call::Refused {
                     code: field(error, "code"),
                     words: field(error, "message"),
-                };
+                });
             }
             if let Some(result) = answer.get("result") {
-                return Call::Answered(result.clone());
+                return Ok(Call::Answered(result.clone()));
             }
         }
-        if success {
+        Ok(if success {
             Call::Answered(Value::String(stdout))
         } else {
             Call::Refused {
                 code: "failed".into(),
                 words: format!("herdr {}: {}", unvalued(args), stderr.trim()),
             }
-        }
+        })
     }
 
     /// herdr run with `args`, every `HERDR_*` of the caller's stripped and
@@ -738,7 +775,7 @@ impl Herdr {
         socket: Option<&Path>,
         args: &[&str],
         bound: Duration,
-    ) -> Result<(bool, String, String), String> {
+    ) -> Result<(bool, String, String), NoAnswer> {
         self.runs.run(&HerdrCall {
             program: &self.program,
             args,
@@ -756,7 +793,7 @@ impl Herdr {
         env: &BTreeMap<String, String>,
         args: &[&str],
         bound: Duration,
-    ) -> Result<(bool, String, String), String> {
+    ) -> Result<(bool, String, String), NoAnswer> {
         self.runs.run(&HerdrCall {
             program: &self.program,
             args,
@@ -1260,8 +1297,9 @@ impl Herdr {
     /// id, under `bound`: herdr's answer, made again while herdr answers
     /// that the agent is not ready and the agent still runs in its pane,
     /// found again first, until `deadline`. Past it, or once the agent has
-    /// ended, herdr's refusal with what ended it. `pane` is the pane found
-    /// last.
+    /// ended, herdr's refusal with what ended it. Where herdr gave the
+    /// call no answer within `bound`, so that it may have done it, its
+    /// words. `pane` is the pane found last.
     fn when_ready(
         &self,
         agent: &Identity,
@@ -1269,34 +1307,34 @@ impl Herdr {
         deadline: Instant,
         bound: Duration,
         args: impl Fn(&str) -> Vec<String>,
-    ) -> Call {
+    ) -> Result<Call, String> {
         loop {
             let words = args(&pane.id);
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let (code, words) = match self.call(&pane.socket, &words, bound) {
+            let (code, words) = match self.reply(&pane.socket, &words, bound)? {
                 Call::Refused { code, words } if code == NOT_READY => (code, words),
-                answer => return answer,
+                answer => return Ok(answer),
             };
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Call::Refused {
+                return Ok(Call::Refused {
                     words: format!(
                         "{words}; handed off again for {:?}, the time a start gives its agent to come up",
                         self.start_timeout
                     ),
                     code,
-                };
+                });
             }
             std::thread::sleep(READY_BEAT.min(left));
             match self.found(agent) {
                 Found::At(found) if self.pane_state(&found) != AgentState::Stopped => *pane = found,
                 Found::At(_) | Found::Gone => {
-                    return Call::Refused {
+                    return Ok(Call::Refused {
                         words: format!("{words}; the agent has since ended"),
                         code,
-                    }
+                    })
                 }
-                Found::Unknown(reason) => return Call::Unanswered(reason),
+                Found::Unknown(reason) => return Ok(Call::Unanswered(reason)),
             }
         }
     }
@@ -1317,10 +1355,12 @@ impl Herdr {
                 .map(String::from)
                 .into()
         });
+        // A clearing herdr gave no answer to hands off no prompt, so the
+        // send it began is refused.
         match cleared {
-            Call::Answered(_) => Ok((pane, deadline)),
-            Call::Refused { code, words } => Err(format!("herdr refused ({code}): {words}")),
-            Call::Unanswered(words) => Err(words),
+            Ok(Call::Answered(_)) => Ok((pane, deadline)),
+            Ok(Call::Refused { code, words }) => Err(format!("herdr refused ({code}): {words}")),
+            Ok(Call::Unanswered(words)) | Err(words) => Err(words),
         }
     }
 
@@ -2547,8 +2587,8 @@ impl Terminal for Herdr {
     }
 
     /// As the module's doc says: the turn seen on herdr's answer, not seen
-    /// on `agent_prompt_stalled` or `timeout`, made again on
-    /// `agent_not_ready`, and refused otherwise.
+    /// on `agent_prompt_stalled` or `timeout` or on no answer within its
+    /// bound, made again on `agent_not_ready`, and refused otherwise.
     fn send_watching(&self, agent: &Identity, text: &str, within: Duration) -> SentWatching {
         let (mut pane, deadline) = match self.cleared(agent) {
             Ok(cleared) => cleared,
@@ -2573,16 +2613,17 @@ impl Terminal for Herdr {
             .into()
         });
         match prompted {
-            Call::Answered(_) => SentWatching::Began,
-            Call::Refused { code, words } if code == STALLED || code == "timeout" => {
+            Ok(Call::Answered(_)) => SentWatching::Began,
+            Ok(Call::Refused { code, words }) if code == STALLED || code == "timeout" => {
                 SentWatching::NotSeen {
                     why: format!("herdr answered ({code}): {words}"),
                 }
             }
-            Call::Refused { code, words } => SentWatching::Refused {
+            Ok(Call::Refused { code, words }) => SentWatching::Refused {
                 reason: format!("herdr refused ({code}): {words}"),
             },
-            Call::Unanswered(reason) => SentWatching::Refused { reason },
+            Ok(Call::Unanswered(reason)) => SentWatching::Refused { reason },
+            Err(why) => SentWatching::NotSeen { why },
         }
     }
 
@@ -2595,11 +2636,12 @@ impl Terminal for Herdr {
             ["agent", "prompt", id, text].map(String::from).into()
         });
         match prompted {
-            Call::Answered(_) => Sent::Sent,
-            Call::Refused { code, words } => Sent::Refused {
+            Ok(Call::Answered(_)) => Sent::Sent,
+            Ok(Call::Refused { code, words }) => Sent::Refused {
                 reason: format!("herdr refused ({code}): {words}"),
             },
-            Call::Unanswered(reason) => Sent::Refused { reason },
+            Ok(Call::Unanswered(reason)) => Sent::Refused { reason },
+            Err(why) => Sent::Unknown { why },
         }
     }
 
@@ -3185,7 +3227,7 @@ impl Herdr {
 }
 
 impl Runs for Process {
-    fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), String> {
+    fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer> {
         let mut command = Command::new(call.program);
         command
             .args(call.args)
@@ -3210,7 +3252,7 @@ impl Runs for Process {
         }
         let mut child = command
             .spawn()
-            .map_err(|error| format!("herdr could not be run: {error}"))?;
+            .map_err(|error| NoAnswer::NotRun(format!("herdr could not be run: {error}")))?;
         let read = |pipe: Option<Box<dyn Read + Send>>| {
             std::thread::spawn(move || {
                 let mut text = String::new();
@@ -3232,13 +3274,17 @@ impl Runs for Process {
                 Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!(
+                    return Err(NoAnswer::Late(format!(
                         "herdr {} did not answer within {} seconds",
                         call.args.first().copied().unwrap_or_default(),
                         call.bound.as_secs_f32()
-                    ));
+                    )));
                 }
-                Err(error) => return Err(format!("herdr could not be waited on: {error}")),
+                Err(error) => {
+                    return Err(NoAnswer::Late(format!(
+                        "herdr could not be waited on: {error}"
+                    )))
+                }
             }
         };
         Ok((
@@ -3406,7 +3452,7 @@ mod tests {
 
     /// What a test's herdr answers a call: success, output and errors, or
     /// why no answer came.
-    type Answer = Result<(bool, String, String), String>;
+    type Answer = Result<(bool, String, String), NoAnswer>;
 
     /// herdr's recorded answers to the profile's calls, each call logged
     /// first as its words and the socket it was passed.
@@ -3593,11 +3639,11 @@ mod tests {
         // Process words a call it ended at its bound.
         let (herdr, _, scratch) = over_answers("slow", |call| match &call.args[..2] {
             ["pane", "get"] => pane_got(call),
-            _ => Err(format!(
+            _ => Err(NoAnswer::Late(format!(
                 "herdr {} did not answer within {} seconds",
                 call.args[0],
                 call.bound.as_secs_f32()
-            )),
+            ))),
         });
         let mut relay = herdr.relay(&identity()).expect("the pane is found");
         match relay.screen() {
@@ -4001,8 +4047,9 @@ mod tests {
             .map(|line| {
                 let line: Value = serde_json::from_str(line).expect("a recorded call");
                 let args = serde_json::from_value(line["args"].clone()).expect("its words");
-                let answer = serde_json::from_value(line["answer"].clone()).expect("its answer");
-                (args, answer)
+                let answer: Result<_, String> =
+                    serde_json::from_value(line["answer"].clone()).expect("its answer");
+                (args, answer.map_err(NoAnswer::Late))
             })
             .collect();
         let left = std::sync::Mutex::new(recorded);

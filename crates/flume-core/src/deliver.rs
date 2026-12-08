@@ -18,13 +18,20 @@
 //! time is then the time the terminal answered that it took it, as the
 //! terminal may hand it off again while the agent is not ready, and its
 //! receipt is read within 60 seconds of then; a watched sending keeps the
-//! time it was made, as the terminal's watch reads its turn. While the command
-//! opening a start's agent lives, the terminal may still be bringing its
-//! program up, so nothing else is sent to it or answered in it. A start
-//! whose opener is gone is read as opened. A dialog that the agent's
-//! program shows a person before it takes its prompt holds the start,
-//! and its words are kept with it. The place waits on a person, and the
-//! start is never read never begun while the dialog shows
+//! time it was made, as the terminal's watch reads its turn. A plain
+//! sending whose terminal gave no answer within its bound has an unknown
+//! outcome, as the terminal may have taken it: it is held at the time
+//! flume stopped waiting on the terminal, and its receipt read within 60
+//! seconds of then, as a taken one's, before it is sent again or its start
+//! read never begun. Only a sending the terminal refused is failed, and
+//! its start read never begun at once
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//! While the command opening a start's agent lives, the terminal may still
+//! be bringing its program up, so nothing else is sent to it or answered
+//! in it. A start whose opener is gone is read as opened. A dialog that
+//! the agent's program shows a person before it takes its prompt holds
+//! the start, and its words are kept with it. The place waits on a
+//! person, and the start is never read never begun while the dialog shows
 //! (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place). A
 //! stage read never begun whose agent is still live, and then says it
 //! started or received its prompt, goes on as begun: its start is the
@@ -246,7 +253,10 @@ impl Engine {
             // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
             let answer = if agent.parts().builds(Part::Received) {
                 let answer = self.agent_on(&start).send(&prompt.text);
-                if answer == Sent::Sent {
+                // A sending whose terminal did not answer may have been
+                // taken: its receipt is read over the same 60 seconds as
+                // a taken one's, from when flume stopped waiting on it.
+                if matches!(answer, Sent::Sent | Sent::Unknown { .. }) {
                     self.taken_at(id, identity, prompt.sendings.len(), self.host.now());
                 }
                 answer
@@ -272,7 +282,7 @@ impl Engine {
                 }
             };
             match answer {
-                Sent::Sent => sent = true,
+                Sent::Sent | Sent::Unknown { .. } => sent = true,
                 Sent::Refused { reason } => {
                     let failure =
                         format!("the terminal did not send {identity} its prompt: {reason}");
@@ -499,7 +509,8 @@ impl Engine {
     /// Records the sending made after the start's first `made` as taken by
     /// the terminal at `now`, where it is still the start's last: a plain
     /// send answers once the terminal took the text, which it may have
-    /// handed off again while the agent was not ready to take it, and its
+    /// handed off again while the agent was not ready to take it, or once
+    /// its bound passed with no answer, the text perhaps taken, and its
     /// receipt is read within 60 seconds of then.
     fn taken_at(&self, id: &PlaceId, identity: &Identity, made: usize, now: Seconds) {
         self.update(id, |held| {

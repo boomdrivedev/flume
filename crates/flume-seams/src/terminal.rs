@@ -91,11 +91,16 @@ pub struct SessionHeld {
 }
 
 /// send: the text delivered as input, or a refusal; never left typed.
+/// Unknown where the terminal gave no answer within its bound once the
+/// text was handed to it, so that it may have taken it, in the
+/// terminal's words: a sending whose outcome is unknown, never a failed
+/// one (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sent {
     Sent,
     Refused { reason: String },
+    Unknown { why: String },
 }
 
 /// send to a recipient's session by its name: the text delivered as
@@ -582,7 +587,9 @@ pub trait Terminal: Send + Sync {
     }
 
     /// `text` delivered as input the agent receives, any text it holds
-    /// typed cleared first, so no answer leaves text typed.
+    /// typed cleared first, so no answer leaves text typed. Unknown where
+    /// the terminal gave no answer within its bound once it was handed
+    /// the text, which it may then have taken.
     fn send(&self, agent: &crate::Identity, text: &str) -> Sent;
 
     /// Whether the terminal delivers text to a running agent at all, as a

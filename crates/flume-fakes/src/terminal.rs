@@ -991,6 +991,7 @@ impl Terminal for FakeTerminal {
         }
         match self.deliver(agent, text) {
             Sent::Refused { reason } => SentWatching::Refused { reason },
+            Sent::Unknown { why } => SentWatching::NotSeen { why },
             Sent::Sent => scripted.unwrap_or(SentWatching::Began),
         }
     }
