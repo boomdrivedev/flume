@@ -2544,11 +2544,12 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
 }
 
 /// A frame of the cloud's that flume host does not take, a binary frame, a
-/// message it does not take, a `v2.Drives` its schema refuses and a
-/// `v3.DriveRepositories` its schema refuses, is left unread in one line
-/// naming the account and the check, and no more of the frame than its
-/// message's name; the socket stays open, and a `v2.Drives` and a
-/// `v3.DriveRepositories` after them are read
+/// message it does not take, a `v2.Drives` its schema refuses, a
+/// `v3.DriveRepositories` its schema refuses and a `v4.Spoken` its schema
+/// refuses, is left unread in one line naming the account and the check,
+/// and no more of the frame than its message's name; the socket stays
+/// open, and a `v2.Drives`, a `v3.DriveRepositories` and a `v4.Spoken`
+/// after them are read
 /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_frame_flume_host_does_not_take_is_left_unread() {
@@ -2620,6 +2621,22 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
             .all(|line| !line.contains("a-marker-of-the-frame")),
         "a line holds the frame's text: {:?}",
         host.said()
+    );
+
+    // Spoken versions that do not read, then ones that do.
+    cloud.act(Act::Send(spoken_frame(&[0])));
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4])));
+    until("the v4.Capacity", Duration::from_secs(5), || {
+        listed_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 5, "{unread:?}");
+    assert!(
+        unread[4].contains("the account acct-1")
+            && starts_with_its_time(&unread[4])
+            && unread[4].contains("`v4.Spoken` is not of its schema: /versions/0 fails `minimum`"),
+        "{unread:?}"
     );
     pass(Duration::from_secs(1)).await;
     assert!(
