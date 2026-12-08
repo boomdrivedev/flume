@@ -509,6 +509,54 @@ fn a_capacity_of_version_four_names_only_the_accounts_stages() {
     );
 }
 
+/// host-socket's "Each room a stage lacks": the room status names a
+/// waiting stage short of reads in the decision's words, status's
+/// `kept-free` as `label`
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+/// a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+#[test]
+fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
+    let capacity = waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(
+            2,
+            "atlas",
+            RoomWanted::Stream {
+                stream: "work".into(),
+                bound: 2,
+            },
+        ),
+        waiting_stage(
+            3,
+            "atlas",
+            RoomWanted::KeptFree {
+                stream: "work".into(),
+                labels: vec!["review".into()],
+            },
+        ),
+        waiting_stage(
+            4,
+            "atlas",
+            RoomWanted::Pool {
+                pool: "claude".into(),
+                until: None,
+            },
+        ),
+    ]);
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    let lacks: Vec<String> = lines_of(&args, "work")
+        .into_iter()
+        .map(|(_, _, lacks)| lacks)
+        .collect();
+    assert_eq!(lacks, ["host", "stream", "label", "pool"]);
+    assert_eq!(
+        flume_host_socket::check("v4.Capacity", &args),
+        Ok(()),
+        "{args}"
+    );
+}
+
 /// A store of hosts' keys in memory, `Send` and `Sync`, that records each
 /// read and the time of tokio's clock it came at; one that refuses fails
 /// the test at any read.
