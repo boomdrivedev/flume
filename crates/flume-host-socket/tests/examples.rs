@@ -952,3 +952,59 @@ fn the_spoken_versions_take_their_forms() {
         assert_eq!(failed, [failure(at, keyword)], "{case}");
     }
 }
+
+/// host-socket-schema's "A field beside a message's, a stream's or a
+/// stage's": version 4's messages, their streams and their waiting stages
+/// are closed, and refuse one that lacks a field it requires.
+#[test]
+fn version_four_is_closed() {
+    let one = waiting(vec![stage(1, "host")]);
+    let mut host = one.clone();
+    host["host"] = "deneb".into();
+    let mut labels = one.clone();
+    labels["streams"][0]["labels"] = json!(["fast"]);
+    let mut label = one.clone();
+    label["streams"][0]["waiting"][0]["label"] = "fast".into();
+    let mut no_waiting = one.clone();
+    no_waiting["streams"][0]
+        .as_object_mut()
+        .expect("a stream")
+        .remove("waiting");
+    let mut no_line = one.clone();
+    no_line["streams"][0]["waiting"][0]
+        .as_object_mut()
+        .expect("a waiting stage")
+        .remove("line");
+    for (case, instance) in [
+        ("a field `host` beside the capacity's", host),
+        ("a field `labels` beside a stream's", labels),
+        ("a field `label` beside a waiting stage's", label),
+        ("a stream that lacks `waiting`", no_waiting),
+        ("a waiting stage that lacks `line`", no_line),
+    ] {
+        assert!(
+            !fails_in("v4", "Capacity", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v4::Capacity>(instance).is_err(),
+            "v4.Capacity takes {case}"
+        );
+    }
+
+    let account = json!({ "versions": [4], "account": "acct-1" });
+    let no_versions = json!({});
+    for (case, instance) in [
+        ("a field `account` beside the versions'", account),
+        ("versions that lack `versions`", no_versions),
+    ] {
+        assert!(
+            !fails_in("v4", "Spoken", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v4::Spoken>(instance).is_err(),
+            "v4.Spoken takes {case}"
+        );
+    }
+}
