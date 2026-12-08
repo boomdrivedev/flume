@@ -1020,3 +1020,56 @@ fn a_places_stream_priority_and_waits_fold() {
     assert_eq!(place.priority, None);
     assert!(place.waits.is_empty());
 }
+
+/// Each event of version 3 that a place's facts make holds its name and
+/// version, and folds back to the same fact; a launch with no stream and no
+/// priority makes version 1's (each-event-of-a-place-holds-its-own-facts).
+#[test]
+fn a_places_stream_priority_and_waits_make_their_events() {
+    let place = the_place(&Places::of([&launched_v3("work", 5)]));
+
+    let launched = place.launched_event();
+    assert_eq!(
+        (launched.name(), launched.version()),
+        ("v3.PlaceLaunched", 3)
+    );
+    assert_eq!(the_place(&Places::of([&launched])), place);
+
+    let mut v1 = place.clone();
+    v1.launch.stream = None;
+    v1.launch.priority = None;
+    v1.priority = None;
+    let launched_v1 = v1.launched_event();
+    assert_eq!(
+        (launched_v1.name(), launched_v1.version()),
+        ("v1.PlaceLaunched", 1)
+    );
+    assert_eq!(the_place(&Places::of([&launched_v1])), v1);
+
+    let changed = place.priority_changed_event(7, "2026-12-08T09:16:00Z");
+    assert_eq!(
+        (changed.name(), changed.version()),
+        ("v3.PlacePriorityChanged", 3)
+    );
+    let began = place.wait_began_event("code", "2026-12-08T09:17:00Z");
+    assert_eq!((began.name(), began.version()), ("v3.RoomWaitBegan", 3));
+    let ended = place.wait_ended_event("code", "2026-12-08T09:20:00Z");
+    assert_eq!((ended.name(), ended.version()), ("v3.RoomWaitEnded", 3));
+    for event in [&launched, &changed, &began, &ended] {
+        assert_eq!(event.place(), Some(PLACE), "{}", event.name());
+        assert_eq!(event.check(), Ok(()), "{}", event.name());
+    }
+
+    let mut places = Places::of([&launched, &changed]);
+    assert_eq!(the_place(&places).priority, Some(7));
+    places.apply(&began);
+    assert_eq!(
+        waits(&the_place(&places)),
+        [("code", "2026-12-08T09:17:00Z", None)]
+    );
+    places.apply(&ended);
+    assert_eq!(
+        waits(&the_place(&places)),
+        [("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z"))]
+    );
+}

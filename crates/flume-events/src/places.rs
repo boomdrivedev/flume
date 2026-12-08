@@ -259,18 +259,59 @@ impl PlaceFacts {
 
 /// The events that state a place's facts. Each method builds the event of
 /// one fact of the place as it stands now. The fold of that event gives the
-/// same fact back. Each event is of version 1, except a failed run's end.
+/// same fact back. Each event is of version 1, except a failed run's end,
+/// which is of version 2, and a launch with its stream and priority, a
+/// change of priority and a wait for room's begin and end, which are of
+/// version 3.
 impl PlaceFacts {
-    /// `PlaceLaunched` of the place's launch and lease.
+    /// `PlaceLaunched` of the place's launch and lease. A launch that holds
+    /// a stream and a priority takes `v3.PlaceLaunched`, because only
+    /// version 3 holds them. A launch that holds neither takes
+    /// `v1.PlaceLaunched`.
     pub fn launched_event(&self) -> Event {
         let launch = &self.launch;
-        self.event::<v1::PlaceLaunched>(json!({
+        let mut fields = json!({
             "name": launch.name,
             "kind": launch.kind,
             "repository": launch.repository,
             "branch": launch.branch,
             "base": launch.base,
             "launched_at": launch.launched_at,
+        });
+        match (&launch.stream, launch.priority) {
+            (Some(stream), Some(priority)) => {
+                fields["stream"] = json!(stream);
+                fields["priority"] = json!(priority);
+                self.event::<v3::PlaceLaunched>(fields)
+            }
+            _ => self.event::<v1::PlaceLaunched>(fields),
+        }
+    }
+
+    /// `PlacePriorityChanged` of the place to `priority`, which flume took
+    /// at `at`.
+    pub fn priority_changed_event(&self, priority: i64, at: &str) -> Event {
+        self.event::<v3::PlacePriorityChanged>(json!({
+            "priority": priority,
+            "changed_at": at,
+        }))
+    }
+
+    /// `RoomWaitBegan` of the place's stage `stage`, whose wait flume first
+    /// read at `at`.
+    pub fn wait_began_event(&self, stage: &str, at: &str) -> Event {
+        self.event::<v3::RoomWaitBegan>(json!({
+            "stage": stage,
+            "began_at": at,
+        }))
+    }
+
+    /// `RoomWaitEnded` of the place's stage `stage`, whose wait's end flume
+    /// read at `at`.
+    pub fn wait_ended_event(&self, stage: &str, at: &str) -> Event {
+        self.event::<v3::RoomWaitEnded>(json!({
+            "stage": stage,
+            "ended_at": at,
         }))
     }
 
