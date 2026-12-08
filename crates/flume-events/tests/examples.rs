@@ -318,6 +318,42 @@ fn version_three_place_launched_holds_its_stream_and_priority() {
     assert!(!fails("PlaceLaunched", &streamed).is_empty(), "{streamed}");
 }
 
+/// The fields of `instance` with the field `from` named `to` instead.
+fn renamed(instance: &Value, from: &str, to: &str) -> Value {
+    let mut renamed = instance.clone();
+    let value = renamed
+        .as_object_mut()
+        .unwrap()
+        .remove(from)
+        .unwrap_or_else(|| panic!("{instance} holds no {from}"));
+    renamed[to] = value;
+    renamed
+}
+
+/// drive-store-schema's "A change of priority": `PlacePriorityChanged`
+/// holds the place, its lease, its new priority and when flume took it, and
+/// no other field (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn place_priority_changed_holds_the_new_priority() {
+    let mut facts = ["place", "lease", "priority", "changed_at"];
+    facts.sort_unstable();
+    assert_eq!(required_in(3, "PlacePriorityChanged"), facts);
+    let examples = each_example_passes_in(3, "PlacePriorityChanged");
+    let example = &examples[0];
+
+    let mut worded = example.clone();
+    worded["priority"] = json!("high");
+    let mut streamed = example.clone();
+    streamed["stream"] = json!("default");
+    let at = renamed(example, "changed_at", "at");
+    for refused in [&worded, &streamed, &at] {
+        assert!(
+            !fails_in(3, "PlacePriorityChanged", refused).is_empty(),
+            "{refused}"
+        );
+    }
+}
+
 #[test]
 fn place_launched_holds_the_launchs_facts_alone() {
     let mut facts = [

@@ -96,6 +96,24 @@ pub struct PlaceLaunched {
     ///The name of the stream the place's agents run in, fixed at the launch.
     pub stream: ::std::string::String,
 }
+///A caller changed a place's priority: the new priority, and when flume took the change. flume commits it before it writes the change.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v3.PlacePriorityChanged")]
+#[serde(deny_unknown_fields)]
+pub struct PlacePriorityChanged {
+    ///When flume took the change.
+    pub changed_at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The place's new priority. A higher priority starts first, and a priority may be below zero.
+    pub priority: i64,
+}
 ///A moment, in RFC 3339 in UTC.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -155,6 +173,10 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         (
             "PlaceLaunched",
             "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A place was launched: its name, its kind's identity, its repository, its branch and base, when it was launched, the stream its agents run in and its priority at the launch. A place launches once, whoever launched it.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"place\",\n    \"lease\",\n    \"name\",\n    \"kind\",\n    \"repository\",\n    \"branch\",\n    \"base\",\n    \"launched_at\",\n    \"stream\",\n    \"priority\"\n  ],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"name\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"kind\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 300,\n      \"description\": \"The kind's identity as its source spells it, `<source>/<name>@<version>`.\"\n    },\n    \"repository\": {\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 200,\n      \"pattern\": \"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$\",\n      \"description\": \"The repository by its `owner/name` on its forge alone, or null where its clone has no forge origin.\"\n    },\n    \"branch\": {\n      \"type\": \"string\",\n      \"maxLength\": 300,\n      \"description\": \"The place's branch, or empty for a standing role's place, which works on no branch of its own.\"\n    },\n    \"base\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 300\n    },\n    \"launched_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\",\n      \"description\": \"The launch's time.\"\n    },\n    \"stream\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 64,\n      \"description\": \"The name of the stream the place's agents run in, fixed at the launch.\"\n    },\n    \"priority\": {\n      \"type\": \"integer\",\n      \"minimum\": -9007199254740991,\n      \"maximum\": 9007199254740991,\n      \"description\": \"The place's priority at the launch. A higher priority starts first, and a priority may be below zero.\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"name\": \"store-drives\",\n      \"kind\": \"flume/fix@2\",\n      \"repository\": \"madswan/atlas\",\n      \"branch\": \"fix/store-drives\",\n      \"base\": \"main\",\n      \"launched_at\": \"2026-12-08T09:15:00Z\",\n      \"stream\": \"default\",\n      \"priority\": 0\n    },\n    {\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"name\": \"keeps-a-store\",\n      \"kind\": \"madswan/change@5\",\n      \"repository\": null,\n      \"branch\": \"change/keeps-a-store\",\n      \"base\": \"bolt/stores\",\n      \"launched_at\": \"2026-12-08T09:20:00Z\",\n      \"stream\": \"work\",\n      \"priority\": 5\n    }\n  ]\n}\n",
+        ),
+        (
+            "PlacePriorityChanged",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A caller changed a place's priority: the new priority, and when flume took the change. flume commits it before it writes the change.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"priority\", \"changed_at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"priority\": {\n      \"type\": \"integer\",\n      \"minimum\": -9007199254740991,\n      \"maximum\": 9007199254740991,\n      \"description\": \"The place's new priority. A higher priority starts first, and a priority may be below zero.\"\n    },\n    \"changed_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\",\n      \"description\": \"When flume took the change.\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"priority\": 7,\n      \"changed_at\": \"2026-12-08T09:30:00Z\"\n    },\n    {\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"priority\": -2,\n      \"changed_at\": \"2026-12-08T09:35:00Z\"\n    }\n  ]\n}\n",
         ),
     ],
 };

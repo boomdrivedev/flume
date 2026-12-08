@@ -26,6 +26,7 @@ pub const NAMES: &[&str] = &[
     "v1.StageStarted",
     "v2.StageEnded",
     "v3.PlaceLaunched",
+    "v3.PlacePriorityChanged",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
@@ -64,6 +65,7 @@ pub enum Event {
     StageStarted(v1::StageStarted),
     V2StageEnded(v2::StageEnded),
     V3PlaceLaunched(v3::PlaceLaunched),
+    PlacePriorityChanged(v3::PlacePriorityChanged),
 }
 impl ::std::convert::From<v1::LaunchOffered> for Event {
     fn from(event: v1::LaunchOffered) -> Self {
@@ -155,6 +157,11 @@ impl ::std::convert::From<v3::PlaceLaunched> for Event {
         Event::V3PlaceLaunched(event)
     }
 }
+impl ::std::convert::From<v3::PlacePriorityChanged> for Event {
+    fn from(event: v3::PlacePriorityChanged) -> Self {
+        Event::PlacePriorityChanged(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -180,6 +187,7 @@ impl Event {
             Event::StageStarted(_) => "v1.StageStarted",
             Event::V2StageEnded(_) => "v2.StageEnded",
             Event::V3PlaceLaunched(_) => "v3.PlaceLaunched",
+            Event::PlacePriorityChanged(_) => "v3.PlacePriorityChanged",
         }
     }
     /// The number of the event's version.
@@ -203,6 +211,7 @@ impl Event {
             Event::StageStarted(_) => 1,
             Event::V2StageEnded(_) => 2,
             Event::V3PlaceLaunched(_) => 3,
+            Event::PlacePriorityChanged(_) => 3,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -227,6 +236,7 @@ impl Event {
             Event::StageStarted(event) => ::serde_json::to_value(event),
             Event::V2StageEnded(event) => ::serde_json::to_value(event),
             Event::V3PlaceLaunched(event) => ::serde_json::to_value(event),
+            Event::PlacePriorityChanged(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -334,6 +344,11 @@ impl Event {
                     .map(Event::V3PlaceLaunched)
                     .map_err(|_| unread())
             }
+            "v3.PlacePriorityChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PlacePriorityChanged)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -403,6 +418,9 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V3PlaceLaunched(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PlacePriorityChanged(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },
