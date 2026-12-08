@@ -188,14 +188,16 @@ fn version_four_holds_the_capacity_and_the_spoken_versions() {
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_sockets_versions_and_names_are_weirs() {
-    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3]);
+    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3, 4]);
     assert_eq!(
         flume_host_socket::NAMES,
         [
             "v1.Capacity",
             "v2.Drives",
             "v2.Repositories",
-            "v3.DriveRepositories"
+            "v3.DriveRepositories",
+            "v4.Capacity",
+            "v4.Spoken"
         ]
     );
 }
