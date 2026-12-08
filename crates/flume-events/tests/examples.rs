@@ -5,7 +5,7 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::{v1, v2, Failure, Refused};
+use flume_events::{v1, v2, v3, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -149,6 +149,28 @@ fn each_example_reads_through_its_type_and_its_schema() {
     let held = [("StageEnded", holds_in::<v2::StageEnded>(2, "StageEnded"))];
     let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     assert_eq!(event_files(2), names);
+
+    // And every event file of version 3.
+    let held = [
+        (
+            "PlaceLaunched",
+            holds_in::<v3::PlaceLaunched>(3, "PlaceLaunched"),
+        ),
+        (
+            "PlacePriorityChanged",
+            holds_in::<v3::PlacePriorityChanged>(3, "PlacePriorityChanged"),
+        ),
+        (
+            "RoomWaitBegan",
+            holds_in::<v3::RoomWaitBegan>(3, "RoomWaitBegan"),
+        ),
+        (
+            "RoomWaitEnded",
+            holds_in::<v3::RoomWaitEnded>(3, "RoomWaitEnded"),
+        ),
+    ];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(3), names);
 }
 
 /// drive-store-schema's "Each example passes the check, and a value past
