@@ -906,7 +906,8 @@ impl Places {
             | Event::LiveControlAsked(_)
             | Event::LiveControlAnswered(_)
             | Event::V3PlaceLaunched(_)
-            | Event::PlacePriorityChanged(_) => {}
+            | Event::PlacePriorityChanged(_)
+            | Event::RoomWaitBegan(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
                     return;

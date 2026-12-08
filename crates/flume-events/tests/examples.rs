@@ -354,6 +354,36 @@ fn place_priority_changed_holds_the_new_priority() {
     }
 }
 
+/// drive-store-schema's "A wait's begin": `RoomWaitBegan` holds the place,
+/// its lease, the stage and when flume first read the wait, and neither the
+/// place's stream nor its priority, nor the stage's place among the stages
+/// that wait (flumes-store-records-each-wait-for-room-and-each-priority,
+/// the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn room_wait_began_holds_its_stage_and_its_time() {
+    let mut facts = ["place", "lease", "stage", "began_at"];
+    facts.sort_unstable();
+    assert_eq!(required_in(3, "RoomWaitBegan"), facts);
+    let examples = each_example_passes_in(3, "RoomWaitBegan");
+    let example = &examples[0];
+
+    let mut stageless = example.clone();
+    stageless["stage"] = json!("");
+    assert_eq!(
+        fails_in(3, "RoomWaitBegan", &stageless),
+        [failure("/stage", "minLength")]
+    );
+    for (field, value) in [
+        ("stream", json!("default")),
+        ("priority", json!(5)),
+        ("line", json!(1)),
+    ] {
+        let mut more = example.clone();
+        more[field] = value;
+        assert!(!fails_in(3, "RoomWaitBegan", &more).is_empty(), "{more}");
+    }
+}
+
 #[test]
 fn place_launched_holds_the_launchs_facts_alone() {
     let mut facts = [

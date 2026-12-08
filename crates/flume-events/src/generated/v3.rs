@@ -114,6 +114,24 @@ pub struct PlacePriorityChanged {
     ///The place's new priority. A higher priority starts first, and a priority may be below zero.
     pub priority: i64,
 }
+///A stage of a place waits for room: the stage by its name, and when flume first read the wait. It holds neither the place's stream nor its priority, which are the place's, nor the stage's place among the stages that wait, which moves at every start. The write that leaves the stage waiting commits it first.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v3.RoomWaitBegan")]
+#[serde(deny_unknown_fields)]
+pub struct RoomWaitBegan {
+    ///When flume first read the wait.
+    pub began_at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name, unique within its place.
+    pub stage: ::std::string::String,
+}
 ///A moment, in RFC 3339 in UTC.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -177,6 +195,10 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         (
             "PlacePriorityChanged",
             "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A caller changed a place's priority: the new priority, and when flume took the change. flume commits it before it writes the change.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"priority\", \"changed_at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"priority\": {\n      \"type\": \"integer\",\n      \"minimum\": -9007199254740991,\n      \"maximum\": 9007199254740991,\n      \"description\": \"The place's new priority. A higher priority starts first, and a priority may be below zero.\"\n    },\n    \"changed_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\",\n      \"description\": \"When flume took the change.\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"priority\": 7,\n      \"changed_at\": \"2026-12-08T09:30:00Z\"\n    },\n    {\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"priority\": -2,\n      \"changed_at\": \"2026-12-08T09:35:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "RoomWaitBegan",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A stage of a place waits for room: the stage by its name, and when flume first read the wait. It holds neither the place's stream nor its priority, which are the place's, nor the stage's place among the stages that wait, which moves at every start. The write that leaves the stage waiting commits it first.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"stage\", \"began_at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"stage\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 300,\n      \"description\": \"The stage's name, unique within its place.\"\n    },\n    \"began_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\",\n      \"description\": \"When flume first read the wait.\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"stage\": \"code\",\n      \"began_at\": \"2026-12-08T09:16:00Z\"\n    },\n    {\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"stage\": \"verify\",\n      \"began_at\": \"2026-12-08T10:05:00Z\"\n    }\n  ]\n}\n",
         ),
     ],
 };
