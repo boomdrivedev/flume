@@ -884,11 +884,35 @@ the cloud's drives make the file name another drive. A drive no
 repositories sends none. On a connection where the cloud sent no
 `v2.Drives`, flume host sends `v1.Capacity` alone.
 
+The cloud can name the versions of the socket it speaks, as
+`{"id": …, "name": "v4.Spoken", "args": {"versions": […]}}`. A version
+it names stays spoken for the rest of the connection, and flume host
+writes no file for it. Where the cloud names version 4, flume host
+sends the account's capacity as `v4.Capacity` in place of
+`v1.Capacity`, at once and again at each change of it, each under a new
+id. It holds the same host and streams, and for each stream the
+account's stages that wait for room, in the order `flume status` gives
+them. Each stage has its place's id in flume's store, its stage, its
+place in line among every stage that waits in the stream, and the room
+it lacks: `host`, `stream`, `label` for the room the stream's other
+labels hold reserved, or `pool`. A stage is the account's where its
+place's drive is one that the account's `host.toml` names. A stage of
+another drive, or of `local`, counts in the line of each stage behind
+it, and no account's capacity names it, so an account's lines can skip
+a number. A stream lists the account's first 64 stages, and flume host
+says in one line, naming the account, each stream that leaves stages
+out and how many. After a reconnect, the capacity goes again at the
+cloud's `v4.Spoken`, under the id it last went with where it did not
+change. On a connection where the cloud does not name version 4, flume
+host sends `v1.Capacity` alone, and a change of the waiting stages alone
+sends it nothing.
+
 flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
-`name` and `args`, one that names a message other than `v2.Drives` or
-`v3.DriveRepositories`, or one whose `args` its schema refuses. It says one line for each, naming
-the account and the check it failed, and the socket stays open.
+`name` and `args`, one that names a message other than `v2.Drives`,
+`v3.DriveRepositories` or `v4.Spoken`, or one whose `args` its schema
+refuses. It says one line for each, naming the account and the check it
+failed, and the socket stays open.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
 no message of its own to keep it. A socket that gives no frame within

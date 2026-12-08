@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A caller changed a place's priority: the new priority, and when flume took the change. flume commits it before it writes the change.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "priority", "changed_at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "The place's new priority. A higher priority starts first, and a priority may be below zero."
+    },
+    "changed_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When flume took the change."
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "priority": 7,
+      "changed_at": "2026-12-08T09:30:00Z"
+    },
+    {
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "priority": -2,
+      "changed_at": "2026-12-08T09:35:00Z"
+    }
+  ]
+}

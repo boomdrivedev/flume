@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A stage of a place waits for room: the stage by its name, and when flume first read the wait. It holds neither the place's stream nor its priority, which are the place's, nor the stage's place among the stages that wait, which moves at every start. The write that leaves the stage waiting commits it first.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "stage", "began_at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "stage": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "The stage's name, unique within its place."
+    },
+    "began_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When flume first read the wait."
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "stage": "code",
+      "began_at": "2026-12-08T09:16:00Z"
+    },
+    {
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "stage": "verify",
+      "began_at": "2026-12-08T10:05:00Z"
+    }
+  ]
+}

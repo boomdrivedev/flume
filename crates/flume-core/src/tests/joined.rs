@@ -62,7 +62,7 @@ fn join(states: &[HeldState], events: &[Event]) -> (Joined, Arc<FakeStore>) {
 
 /// The place's launch and its end, as the acts that make them commit them.
 fn launch_and_end(state: &HeldState) -> Vec<Event> {
-    let mut events = vec![launched_of(state).expect("a place with a trace")];
+    let mut events = vec![launched_of(state, false).expect("a place with a trace")];
     events.extend(ended_of(
         state,
         "landed",
@@ -116,7 +116,7 @@ fn a_document_the_store_lacks_reads_as_no_place() {
     unended.place.id = PlaceId::new("/home/someone/r/places/fix--two");
     let mut whole = landed("ffffffffffffffffffffffffffffffff");
     whole.place.id = PlaceId::new("/home/someone/r/places/fix--three");
-    let mut events = vec![launched_of(&unended).expect("a launch")];
+    let mut events = vec![launched_of(&unended, false).expect("a launch")];
     events.extend(launch_and_end(&whole));
     let (joined, store) = join(&[lacking.clone(), unended.clone(), whole.clone()], &events);
     assert!(joined.read(&lacking.place.id).is_none());
@@ -146,7 +146,7 @@ fn a_joined_read_gives_no_blank() {
     live.phase = Phase::Live;
     let mut over = landed("4bf92f3577b34da6a3ce929d0e0e4736");
     over.place.id = PlaceId::new("/home/someone/r/places/fix--two");
-    let mut events = vec![launched_of(&live).expect("a launch")];
+    let mut events = vec![launched_of(&live, false).expect("a launch")];
     events.extend(launch_and_end(&over));
     let (joined, _) = join(&[live.clone(), over.clone()], &events);
     assert_eq!(
@@ -208,7 +208,7 @@ fn a_read_joins_a_stages_runs_from_the_store() {
     // with: the read gives the store's.
     let put = two_runs(100);
     let stored = two_runs(1_764_494_400);
-    let mut events = vec![launched_of(&put).expect("a launch")];
+    let mut events = vec![launched_of(&put, false).expect("a launch")];
     events.extend(crate::tests::runs_of(&stored));
     let (joined, _) = join(std::slice::from_ref(&put), &events);
     let read = joined.read(&put.place.id).expect("the place reads").state;
@@ -254,7 +254,7 @@ fn a_failed_end_joins_as_failed() {
     stored.ends = vec![code_end(1, StageState::Failed, 0, at)];
     let mut put = stored.clone();
     put.ends = vec![code_end(1, StageState::Failed, 0, 100)];
-    let mut events = vec![launched_of(&put).expect("a launch")];
+    let mut events = vec![launched_of(&put, false).expect("a launch")];
     events.extend(crate::tests::runs_of(&stored));
     assert!(
         events.iter().any(|event| event.name() == "v2.StageEnded"),
@@ -281,7 +281,7 @@ fn a_document_with_an_end_the_store_lacks_reads_as_no_place() {
     let state = two_runs(1_764_494_400);
     let mut unended = state.clone();
     unended.ends.pop();
-    let mut events = vec![launched_of(&state).expect("a launch")];
+    let mut events = vec![launched_of(&state, false).expect("a launch")];
     events.extend(crate::tests::runs_of(&unended));
     let mut other = landed("ffffffffffffffffffffffffffffffff");
     other.place.id = PlaceId::new("/home/someone/r/places/fix--three");

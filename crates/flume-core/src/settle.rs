@@ -400,7 +400,7 @@ impl Engine {
             return self.chart_step(id, &held, ticked);
         }
         let Some(index) = held.current else {
-            return false;
+            return self.first_start(id, &held);
         };
         // A hibernation claimed on the current start, its agent not yet
         // recorded ended, is carried on before anything else reads the
@@ -424,6 +424,49 @@ impl Engine {
             // resume, a message or its caller's act.
             StageState::Hibernating => false,
             _ => false,
+        }
+    }
+
+    /// Starts a live place's first stage that never started, as its launch
+    /// would have: its launch's start wrote nothing, because flume's store
+    /// refused the start's run or its wait for room, so no stage is current
+    /// and the first stands not reached. A hold that names it, or its
+    /// waiting on its caller, holds it instead. So the settle after the
+    /// store takes commits again reads the start, or the wait, again
+    /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start,
+    /// flume-confirms-an-outcome-only-once-it-acted-on-it,
+    /// an-act-is-done-only-after-its-event-is-committed,
+    /// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+    /// It answers whether it changed the place.
+    fn first_start(&self, id: &PlaceId, held: &HeldState) -> bool {
+        if held
+            .stages
+            .first()
+            .is_none_or(|first| first.state != StageState::NotReached)
+        {
+            return false;
+        }
+        let first = self.update(id, |held| {
+            let unstarted = held.phase == Phase::Live
+                && held.current.is_none()
+                && held
+                    .stages
+                    .first()
+                    .is_some_and(|first| first.state == StageState::NotReached);
+            if !unstarted {
+                return Step::Keep(None);
+            }
+            let declared = held.declared(0);
+            if held.hold_on(&declared.name).is_some() || declared.waits {
+                held.stages[0].state = StageState::OnHold;
+                return Step::Write(Some(false));
+            }
+            Step::Keep(Some(true))
+        });
+        match first.flatten() {
+            Some(true) => !matches!(self.start_stage(id, 0, None), crate::start::Start::NoPlace),
+            Some(false) => true,
+            None => false,
         }
     }
 

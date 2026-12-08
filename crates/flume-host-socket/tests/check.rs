@@ -52,7 +52,9 @@ fn check_holds_a_message_to_its_schema() {
             "v1.Capacity",
             "v2.Drives",
             "v2.Repositories",
-            "v3.DriveRepositories"
+            "v3.DriveRepositories",
+            "v4.Capacity",
+            "v4.Spoken"
         ]
     );
     for (name, examples) in &messages {
@@ -103,6 +105,44 @@ fn check_holds_a_message_to_its_schema() {
             && words.contains("pattern"),
         "{refused}"
     );
+
+    let line_of_none = json!({
+        "running": 1,
+        "bound": 1,
+        "room": 0,
+        "streams": [{
+            "name": "work",
+            "priority": 0,
+            "running": 1,
+            "bound": null,
+            "room": null,
+            "waiting": [{
+                "place": "0af7651916cd43dd8448eb211c80319c",
+                "stage": "code",
+                "line": 0,
+                "lacks": "host"
+            }]
+        }]
+    });
+    let refused = check("v4.Capacity", &line_of_none).expect_err("a line of 0 is refused");
+    assert_eq!(
+        refused,
+        Refused::Failed {
+            name: "v4.Capacity".into(),
+            failures: vec![Failure {
+                at: "/streams/0/waiting/0/line".into(),
+                keyword: "minimum".into(),
+            }],
+        }
+    );
+    let words = refused.to_string();
+    assert!(
+        words.contains("v4.Capacity")
+            && words.contains("/streams/0/waiting/0/line")
+            && words.contains("minimum"),
+        "{refused}"
+    );
+    assert!(!words.contains("0af76519"), "{refused}");
 
     let refused = check("v3.Drives", &json!({ "drives": [] })).expect_err("v3 is refused");
     assert_eq!(

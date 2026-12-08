@@ -334,7 +334,7 @@ fn stage_end(start: u32, state: StageState, end: StageEnd, read_at: Seconds) -> 
 
 /// The store holding the place of `document` as its launch made it.
 fn launched_store(document: &HeldState) -> Vec<PlaceFacts> {
-    Places::of(&[launched_of(document).expect("a launch")]).places()
+    Places::of(&[launched_of(document, false).expect("a launch")]).places()
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn a_run_id_is_a_uuid_version_7() {
     let mut document = held();
     document.trace = Some(a_trace(ONE));
     let drive = flume_fakes::FakeDriveStore::default();
-    let mut events = vec![launched_of(&document).expect("a launch")];
+    let mut events = vec![launched_of(&document, false).expect("a launch")];
     events.extend(started_of(&document, "code", 1, &first, 1_764_494_400));
     events.extend(started_of(&document, "code", 2, &second, 1_764_494_500));
     assert_eq!(drive.commit(&events), Ok(3));
@@ -439,7 +439,7 @@ fn a_failed_end_is_committed_as_version_two() {
     // The fake drive store holds each to its version's schema, and takes
     // the run's start and its failed end.
     let drive = flume_fakes::FakeDriveStore::default();
-    let mut events = vec![launched_of(&document).expect("a launch")];
+    let mut events = vec![launched_of(&document, false).expect("a launch")];
     events.extend(started_of(
         &document,
         "main.move#1/1",
@@ -759,7 +759,7 @@ fn a_hold_on_a_question_is_an_event_of_its_own() {
     let mut document = waiting(Waits::Lost, None);
     document.stages[0].state = StageState::Lost;
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document).expect("a launch")]);
+    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     let (_, id, _, _) = first[0].clone();
     // A hold on the wait: its hold, by the question's id, and the moves
@@ -844,7 +844,7 @@ fn a_hold_on_a_question_is_an_event_of_its_own() {
 fn a_waits_new_words_are_an_event_of_their_own() {
     let mut document = waiting(Waits::Unready, Some("install: exit 1"));
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document).expect("a launch")]);
+    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     let (_, id, _, _) = first[0].clone();
     // The same wait, read failing at another step: one change of its
@@ -1002,7 +1002,7 @@ fn a_questions_id_is_kept_as_its_moves_change() {
     let key = "stage/code/1/ended-short";
     let mut document = stopped_short();
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document).expect("a launch")]);
+    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
     let first = bring_into_line(&store, &document);
     let asked = asked_of(&first);
     assert_eq!(asked.len(), 1, "{first:?}");
@@ -1056,7 +1056,7 @@ fn a_wait_that_moved_on_takes_no_move() {
     let mut document = waiting(Waits::Lost, None);
     document.stages[0].state = StageState::Lost;
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document).expect("a launch")]);
+    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     assert_eq!(first.len(), 1);
     let (_, id, _, _) = first[0].clone();

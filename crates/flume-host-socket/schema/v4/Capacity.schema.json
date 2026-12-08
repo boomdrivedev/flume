@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume host's capacity, as the account sees it: the host's agents running, its bound and its room, and each of its streams with the account's stages that wait for room in it, in the order flume starts them.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["running", "bound", "room", "streams"],
+  "properties": {
+    "running": {
+      "description": "The host's agents running.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "bound": {
+      "description": "How many agents may run at once on the host, or null where the host has no bound.",
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "room": {
+      "description": "How many more agents may start on the host: its bound less its agents running, 0 at the least, or null where the host has no bound.",
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "streams": {
+      "description": "Each stream of the host.",
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/stream"
+      }
+    }
+  },
+  "examples": [
+    {
+      "running": 3,
+      "bound": 4,
+      "room": 1,
+      "streams": [
+        {
+          "name": "default",
+          "priority": 0,
+          "running": 1,
+          "bound": null,
+          "room": null,
+          "waiting": []
+        },
+        {
+          "name": "work",
+          "priority": 10,
+          "running": 2,
+          "bound": 2,
+          "room": 0,
+          "waiting": []
+        }
+      ]
+    },
+    {
+      "running": 4,
+      "bound": 4,
+      "room": 0,
+      "streams": [
+        {
+          "name": "work",
+          "priority": 10,
+          "running": 4,
+          "bound": null,
+          "room": null,
+          "waiting": [
+            {
+              "place": "0af7651916cd43dd8448eb211c80319c",
+              "stage": "code",
+              "line": 1,
+              "lacks": "host"
+            },
+            {
+              "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "stage": "design",
+              "line": 2,
+              "lacks": "stream"
+            },
+            {
+              "place": "a3ce929d0e0e47364bf92f3577b34da6",
+              "stage": "verify",
+              "line": 4,
+              "lacks": "label"
+            },
+            {
+              "place": "8448eb211c80319c0af7651916cd43dd",
+              "stage": "plan",
+              "line": 5,
+              "lacks": "pool"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

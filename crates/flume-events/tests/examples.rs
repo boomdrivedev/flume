@@ -5,7 +5,7 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::{v1, v2, Failure, Refused};
+use flume_events::{v1, v2, v3, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -149,6 +149,28 @@ fn each_example_reads_through_its_type_and_its_schema() {
     let held = [("StageEnded", holds_in::<v2::StageEnded>(2, "StageEnded"))];
     let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     assert_eq!(event_files(2), names);
+
+    // And every event file of version 3.
+    let held = [
+        (
+            "PlaceLaunched",
+            holds_in::<v3::PlaceLaunched>(3, "PlaceLaunched"),
+        ),
+        (
+            "PlacePriorityChanged",
+            holds_in::<v3::PlacePriorityChanged>(3, "PlacePriorityChanged"),
+        ),
+        (
+            "RoomWaitBegan",
+            holds_in::<v3::RoomWaitBegan>(3, "RoomWaitBegan"),
+        ),
+        (
+            "RoomWaitEnded",
+            holds_in::<v3::RoomWaitEnded>(3, "RoomWaitEnded"),
+        ),
+    ];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(3), names);
 }
 
 /// drive-store-schema's "Each example passes the check, and a value past
@@ -232,7 +254,13 @@ fn the_schema_refuses_what_no_event_may_carry() {
 
 /// The fields the event `name`'s schema requires, sorted.
 fn required(name: &str) -> Vec<String> {
-    let mut required: Vec<String> = read(&format!("{name}.schema.json"))["required"]
+    required_in(1, name)
+}
+
+/// The fields the event `name`'s schema of version `version` requires,
+/// sorted.
+fn required_in(version: u32, name: &str) -> Vec<String> {
+    let mut required: Vec<String> = read_in(version, &format!("{name}.schema.json"))["required"]
         .as_array()
         .expect("the fields it requires")
         .iter()
@@ -240,6 +268,164 @@ fn required(name: &str) -> Vec<String> {
         .collect();
     required.sort_unstable();
     required
+}
+
+/// Each example of the event `name` of version `version`, each passing its
+/// schema.
+fn each_example_passes_in(version: u32, name: &str) -> Vec<Value> {
+    let examples = read_in(version, &format!("{name}.schema.json"))["examples"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(examples.len() >= 2, "v{version}.{name} gives two examples");
+    for example in &examples {
+        assert_eq!(
+            fails_in(version, name, example),
+            Vec::<Failure>::new(),
+            "v{version}.{name}: {example}"
+        );
+    }
+    assert!(
+        examples.iter().any(|example| example["lease"].is_null())
+            && examples.iter().any(|example| !example["lease"].is_null()),
+        "v{version}.{name} gives an example with a lease and one without"
+    );
+    examples
+}
+
+/// drive-store-schema's "A launch with its stream and priority": version
+/// 3's `PlaceLaunched` holds version 1's eight fields, the place's stream
+/// and its priority, and no other; a priority may be below zero
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn version_three_place_launched_holds_its_stream_and_priority() {
+    let mut facts = required("PlaceLaunched");
+    facts.extend(["stream".to_string(), "priority".to_string()]);
+    facts.sort_unstable();
+    assert_eq!(facts.len(), 10);
+    assert_eq!(required_in(3, "PlaceLaunched"), facts);
+    let examples = each_example_passes_in(3, "PlaceLaunched");
+    let example = &examples[0];
+
+    let mut below = example.clone();
+    below["priority"] = json!(-3);
+    assert_eq!(
+        fails_in(3, "PlaceLaunched", &below),
+        Vec::<Failure>::new(),
+        "{below}"
+    );
+
+    let mut streamless = example.clone();
+    streamless.as_object_mut().unwrap().remove("stream");
+    let mut empty = example.clone();
+    empty["stream"] = json!("");
+    let mut long = example.clone();
+    long["stream"] = json!("s".repeat(65));
+    let mut lowest = example.clone();
+    lowest["priority"] = json!(-9_007_199_254_740_992_i64);
+    for refused in [&streamless, &empty, &long, &lowest] {
+        assert!(
+            !fails_in(3, "PlaceLaunched", refused).is_empty(),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        fails_in(3, "PlaceLaunched", &lowest),
+        [failure("/priority", "minimum")]
+    );
+
+    // Version 1's launch still refuses a stream.
+    let mut streamed = read("PlaceLaunched.schema.json")["examples"][0].clone();
+    streamed["stream"] = json!("default");
+    assert!(!fails("PlaceLaunched", &streamed).is_empty(), "{streamed}");
+}
+
+/// The fields of `instance` with the field `from` named `to` instead.
+fn renamed(instance: &Value, from: &str, to: &str) -> Value {
+    let mut renamed = instance.clone();
+    let value = renamed
+        .as_object_mut()
+        .unwrap()
+        .remove(from)
+        .unwrap_or_else(|| panic!("{instance} holds no {from}"));
+    renamed[to] = value;
+    renamed
+}
+
+/// drive-store-schema's "A change of priority": `PlacePriorityChanged`
+/// holds the place, its lease, its new priority and when flume took it, and
+/// no other field (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn place_priority_changed_holds_the_new_priority() {
+    let mut facts = ["place", "lease", "priority", "changed_at"];
+    facts.sort_unstable();
+    assert_eq!(required_in(3, "PlacePriorityChanged"), facts);
+    let examples = each_example_passes_in(3, "PlacePriorityChanged");
+    let example = &examples[0];
+
+    let mut worded = example.clone();
+    worded["priority"] = json!("high");
+    let mut streamed = example.clone();
+    streamed["stream"] = json!("default");
+    let at = renamed(example, "changed_at", "at");
+    for refused in [&worded, &streamed, &at] {
+        assert!(
+            !fails_in(3, "PlacePriorityChanged", refused).is_empty(),
+            "{refused}"
+        );
+    }
+}
+
+/// drive-store-schema's "A wait's begin": `RoomWaitBegan` holds the place,
+/// its lease, the stage and when flume first read the wait, and neither the
+/// place's stream nor its priority, nor the stage's place among the stages
+/// that wait (flumes-store-records-each-wait-for-room-and-each-priority,
+/// the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn room_wait_began_holds_its_stage_and_its_time() {
+    let mut facts = ["place", "lease", "stage", "began_at"];
+    facts.sort_unstable();
+    assert_eq!(required_in(3, "RoomWaitBegan"), facts);
+    let examples = each_example_passes_in(3, "RoomWaitBegan");
+    let example = &examples[0];
+
+    let mut stageless = example.clone();
+    stageless["stage"] = json!("");
+    assert_eq!(
+        fails_in(3, "RoomWaitBegan", &stageless),
+        [failure("/stage", "minLength")]
+    );
+    for (field, value) in [
+        ("stream", json!("default")),
+        ("priority", json!(5)),
+        ("line", json!(1)),
+    ] {
+        let mut more = example.clone();
+        more[field] = value;
+        assert!(!fails_in(3, "RoomWaitBegan", &more).is_empty(), "{more}");
+    }
+}
+
+/// drive-store-schema's "A wait's end": `RoomWaitEnded` holds the place,
+/// its lease, the stage and when flume read the end, and no other field
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+#[test]
+fn room_wait_ended_holds_its_stage_and_its_time() {
+    let mut facts = ["place", "lease", "stage", "ended_at"];
+    facts.sort_unstable();
+    assert_eq!(required_in(3, "RoomWaitEnded"), facts);
+    let examples = each_example_passes_in(3, "RoomWaitEnded");
+    let example = &examples[0];
+
+    let mut begun = example.clone();
+    begun["began_at"] = json!("2026-12-08T09:16:00Z");
+    assert!(!fails_in(3, "RoomWaitEnded", &begun).is_empty(), "{begun}");
+    let mut stageless = example.clone();
+    stageless["stage"] = json!("");
+    assert_eq!(
+        fails_in(3, "RoomWaitEnded", &stageless),
+        [failure("/stage", "minLength")]
+    );
 }
 
 #[test]
@@ -617,7 +803,7 @@ fn integers(schema: &Value, at: &str, found: &mut Vec<(String, Option<u64>)>) {
 #[test]
 fn each_integer_is_at_most_the_greatest_javascript_holds() {
     // Each integer of each file of each version gives the maximum.
-    for (version, count) in [(1, 7), (2, 2)] {
+    for (version, count) in [(1, 7), (2, 2), (3, 3)] {
         let mut found = Vec::new();
         let mut files = event_files(version);
         files.push("shared".to_string());
@@ -649,8 +835,8 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
         "{greatest}"
     );
 
-    // A lease, a lease's number, a run and version 2's end past it are
-    // each refused where they stand.
+    // A lease, a lease's number, a run, version 2's end and version 3's
+    // priority past it are each refused where they stand.
     let past = json!(GREATEST + 1);
     let leased = |version: u32| {
         read_in(version, "StageEnded.schema.json")["examples"]
@@ -683,6 +869,24 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
             "/run",
         ),
         (2, "StageEnded", with(&leased(2), "/end"), "/end"),
+        (
+            3,
+            "PlaceLaunched",
+            with(
+                &read_in(3, "PlaceLaunched.schema.json")["examples"][0],
+                "/priority",
+            ),
+            "/priority",
+        ),
+        (
+            3,
+            "PlacePriorityChanged",
+            with(
+                &read_in(3, "PlacePriorityChanged.schema.json")["examples"][0],
+                "/priority",
+            ),
+            "/priority",
+        ),
     ] {
         let failed = fails_in(version, event, &instance);
         assert_eq!(

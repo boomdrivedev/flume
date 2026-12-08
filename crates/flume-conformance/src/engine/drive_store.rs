@@ -250,6 +250,56 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "102", "224"],
             run: a_command_stage_fails_then_delivers,
         },
+        Scenario {
+            name: "drive store: a caller's launch and a role's run each commit v3.PlaceLaunched with the place's stream and priority before its first write, where the store speaks version 3",
+            cites: &["2", "7", "56", "102", "193"],
+            run: a_callers_launch_and_a_roles_run,
+        },
+        Scenario {
+            name: "drive store: a priority raised commits PlacePriorityChanged before the write of the priority, and the same priority again commits nothing",
+            cites: &["7", "70", "102"],
+            run: a_priority_raised,
+        },
+        Scenario {
+            name: "drive store: a priority the store refuses is refused with the store's words, and the place keeps its priority",
+            cites: &["7", "70", "102"],
+            run: a_priority_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a stage that comes to wait for room commits RoomWaitBegan at the since status gives it before the write of its wait, and the store holds the wait open",
+            cites: &["46", "70", "102"],
+            run: a_stage_that_comes_to_wait,
+        },
+        Scenario {
+            name: "drive store: a wait for room that ends in its stage's start commits StageStarted and RoomWaitEnded before the write of the start, and the store holds the wait ended",
+            cites: &["31", "46", "70", "102"],
+            run: a_wait_that_ends_in_a_start,
+        },
+        Scenario {
+            name: "drive store: a wait for room that ends in a caller's hold ends at the hold, and the stage retried waits again under a wait of its own, begun at the retry",
+            cites: &["46", "47", "70", "102"],
+            run: a_wait_that_ends_in_a_hold_and_a_wait_again,
+        },
+        Scenario {
+            name: "drive store: a drop of a fix whose code stage waits for room ends the place dropped and the stage's wait",
+            cites: &["46", "52", "63", "102"],
+            run: a_wait_that_ends_with_its_place,
+        },
+        Scenario {
+            name: "drive store: a wait for room's begin the store refuses writes nothing of its write, and the next settle once the store takes it records the wait",
+            cites: &["46", "70", "102", "133"],
+            run: a_begin_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a store that speaks versions 1 and 2 is given v1.PlaceLaunched and no event of version 3 through a wait for room, a priority raised and a start",
+            cites: &["7", "46", "70", "102"],
+            run: a_store_of_versions_one_and_two,
+        },
+        Scenario {
+            name: "drive store: status and the store agree on a waiting place's stream, priority and open waits at each step of its life",
+            cites: &["7", "46", "56", "70", "102"],
+            run: through_a_waiting_places_life,
+        },
     ]
 }
 
@@ -370,8 +420,9 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
 /// answer gives of the place, by its `store_id`, so a reader of `flume
 /// status` and of the store can hold the two alike: each stage with a run
 /// for each of its starts, and each run's ends from status's ends of its
-/// stage and start whose state ends a run, in order; none for a place
-/// status gives no `store_id`. Status gives no time and no run's id, so
+/// stage and start whose state ends a run, in order; its stream, its
+/// priority, and each stage that waits for room while the place is making
+/// or live, as an open wait; none for a place status gives no `store_id`. Status gives no time and no run's id, so
 /// those stay blank here and out of [`agreeing`]. The facts come with the
 /// drive status gives the place, whose store holds it
 /// (a-place-is-named-in-flumes-store-by-its-trace,
@@ -388,9 +439,25 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         branch: status.branch.clone(),
         base: status.base.clone(),
         launched_at: String::new(),
+        stream: Some(status.stream.name.clone()),
+        priority: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.ended = drive::ended_of_phase(&status.phase);
+    facts.priority = Some(status.priority);
+    if matches!(status.phase, Phase::Making { .. } | Phase::Live) {
+        facts.waits = status
+            .stages
+            .iter()
+            .filter(|stage| stage.state == StageState::WaitingForRoom)
+            .map(|stage| RoomWaitFacts {
+                stage: stage.name.clone(),
+                began_at: String::new(),
+                ended_at: None,
+            })
+            .collect();
+        facts.waits.sort_by(|a, b| a.stage.cmp(&b.stage));
+    }
     let mut stages: Vec<StageFacts> = status
         .stages
         .iter()
@@ -506,11 +573,12 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, its runs' ids, and its questions' ids and moves, which
-/// status does not give; no question of a wait that moved on, which the
-/// store keeps with no move and status, which gives the move the place
-/// waits on now, does not; no hold that ended, which the store keeps with
-/// its end and status gives no more once an act ended it; and no member's
+/// but its times, its runs' ids, its launch's priority, and its questions'
+/// ids and moves, which status does not give; no question of a wait that
+/// moved on, which the store keeps with no move and status, which gives
+/// the move the place waits on now, does not; no hold that ended, which the
+/// store keeps with its end and status gives no more once an act ended it;
+/// no wait for room that ended, which status gives no more; and no member's
 /// move, which is the store's alone. A question's stage and words are
 /// compared, an answered one's among them; [`agreeing_with`] leaves out
 /// only those status no longer gives, an applied decision's
@@ -535,6 +603,11 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         }
     }
     facts.launch.launched_at.clear();
+    facts.launch.priority = None;
+    facts.waits.retain(|wait| wait.ended_at.is_none());
+    for wait in &mut facts.waits {
+        wait.began_at.clear();
+    }
     if let Some(ended) = &mut facts.ended {
         ended.ended_at.clear();
     }
@@ -562,10 +635,34 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     facts
 }
 
+/// The facts of a place with no stream, no priority and no wait for room,
+/// as a store whose launch of the place is of version 1 holds them: the
+/// agreement compares none of them for such a place
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+fn unstreamed(mut facts: PlaceFacts) -> PlaceFacts {
+    facts.launch.stream = None;
+    facts.priority = None;
+    facts.waits.clear();
+    facts
+}
+
+/// Status's place `status` as [`agreeing`] compares it with `stored`, the
+/// same place as the store holds it: its stream, its priority and its waits
+/// for room left out where the store's launch of it holds no stream.
+pub fn status_agreeing_with(status: &PlaceFacts, stored: &PlaceFacts) -> PlaceFacts {
+    let status = agreeing(status);
+    if stored.launch.stream.is_none() {
+        return unstreamed(status);
+    }
+    status
+}
+
 /// The store's place `stored` as [`agreeing`] compares it with `status`,
 /// the same place as status gives it: the stage and words of each answered
 /// question that status gives with neither, an applied decision's, which
-/// the held state keeps no more and the store keeps as asked, left out.
+/// the held state keeps no more and the store keeps as asked, left out;
+/// and its stream, its priority and its waits for room left out where its
+/// launch holds no stream.
 pub fn agreeing_with(stored: &PlaceFacts, status: &PlaceFacts) -> PlaceFacts {
     let mut stored = stored.clone();
     for question in &mut stored.questions {
@@ -579,6 +676,9 @@ pub fn agreeing_with(stored: &PlaceFacts, status: &PlaceFacts) -> PlaceFacts {
             question.stage = None;
             question.words = None;
         }
+    }
+    if stored.launch.stream.is_none() {
+        return unstreamed(agreeing(&stored));
     }
     agreeing(&stored)
 }
@@ -612,22 +712,37 @@ fn status_places(world: &World) -> Result<Vec<(String, PlaceFacts)>, String> {
 fn kept_and_agreeing(world: &World, step: &str) -> Outcome {
     keep(world).map_err(|why| format!("{step}: {why}"))?;
     let given = status_places(world)?;
+    let mut stores: Vec<(String, PlaceFacts)> = vec![];
+    for (drive, open) in world.drives.open_stores() {
+        stores.extend(
+            open.places()?
+                .into_iter()
+                .map(|place| (drive.clone(), place)),
+        );
+    }
     let mut status: Vec<(String, PlaceFacts)> = given
         .iter()
-        .map(|(drive, facts)| (drive.clone(), agreeing(facts)))
+        .map(|(drive, facts)| {
+            let stored = stores
+                .iter()
+                .find(|(of, stored)| of == drive && stored.id == facts.id);
+            let agreed = match stored {
+                Some((_, stored)) => status_agreeing_with(facts, stored),
+                None => agreeing(facts),
+            };
+            (drive.clone(), agreed)
+        })
         .collect();
     status.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
     let mut store: Vec<(String, PlaceFacts)> = vec![];
-    for (drive, open) in world.drives.open_stores() {
-        for place in open.places()? {
-            let Some((_, held)) = given
-                .iter()
-                .find(|(of, held)| *of == drive && held.id == place.id)
-            else {
-                continue;
-            };
-            store.push((drive.clone(), agreeing_with(&place, held)));
-        }
+    for (drive, place) in &stores {
+        let Some((_, held)) = given
+            .iter()
+            .find(|(of, held)| of == drive && held.id == place.id)
+        else {
+            continue;
+        };
+        store.push((drive.clone(), agreeing_with(place, held)));
     }
     ensure_eq!(
         store,
@@ -2448,4 +2563,565 @@ fn each_drives_places(_: &()) -> Outcome {
         );
     }
     kept_and_agreeing(&world, "once each stopped short")
+}
+
+/// The world's fake drive store speaks every version of flume's store's
+/// schema, as a store will once the cloud speaks version 3
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+fn speaking_every_version(world: &World) {
+    world.drive.speak(VERSIONS);
+}
+
+/// The store's place whose launch names `name`.
+fn named(drive: &FakeDriveStore, name: &str) -> Result<PlaceFacts, String> {
+    drive
+        .places()?
+        .into_iter()
+        .find(|place| place.launch.name == name)
+        .ok_or_else(|| format!("the store holds no place {name}"))
+}
+
+/// Of the writes `seen` watched of the place it names, the events of its
+/// name the store took before the first write that made its document.
+fn taken_at_the_first_write(seen: &Seen) -> Result<usize, String> {
+    let seen = seen.lock().expect("the seen");
+    let made = seen
+        .iter()
+        .position(|(_, _, held)| held.is_some())
+        .unwrap_or(seen.len());
+    made.checked_sub(1)
+        .and_then(|first| seen.get(first))
+        .map(|(taken, ..)| *taken)
+        .ok_or_else(|| "no write made the place's document".to_string())
+}
+
+/// drive-stores' "A caller's launch and a role's run": where the store
+/// speaks version 3, a fix launched in the stream `work` at priority 5 and
+/// a standing role's run woken each commit `v3.PlaceLaunched` before the
+/// first write of their place, the fix's with its stream and priority, the
+/// role's run's with those status gives it
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+fn a_callers_launch_and_a_roles_run(_: &()) -> Outcome {
+    use super::standing_roles::{declares, ops_id, ops_run, OPS};
+    let world = World::new();
+    speaking_every_version(&world);
+    world.blueprints();
+    declares(&world, vec![super::world::desk()], ops_run());
+    world.host.set_stream("work", Some(Stream::default()));
+    let fix = World::id("fix", "one");
+    let fix_writes = watch_writes(&world, &fix, "v3.PlaceLaunched");
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        priority: 5,
+        recipients: vec![OPS.into()],
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    ensure_eq!(
+        taken_at_the_first_write(&fix_writes)?,
+        1,
+        "the launches of version 3 in the store at the fix's first write"
+    );
+    world.settle(&fix);
+    super::settling::deliver_fix(&world, &fix);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let ops = ops_id();
+    let ops_writes = watch_writes(&world, &ops, "v3.PlaceLaunched");
+    world.settle(&fix);
+    ensure_eq!(
+        taken_at_the_first_write(&ops_writes)?,
+        2,
+        "the launches of version 3 in the store at the role's run's first write"
+    );
+    ensure!(
+        world
+            .drive
+            .events()
+            .iter()
+            .all(|event| event.name() != "v1.PlaceLaunched"),
+        "the store took a launch of version 1: {:?}",
+        names(&world.drive.taken())
+    );
+    let stored = named(&world.drive, "one")?;
+    ensure_eq!(
+        (stored.launch.stream.as_deref(), stored.launch.priority),
+        (Some("work"), Some(5)),
+        "the fix's stream and priority in the store"
+    );
+    ensure_eq!(stored.priority, Some(5), "the fix's priority now");
+    let status = world.status(&ops)?;
+    let stored = named(&world.drive, "east-ops")?;
+    ensure_eq!(
+        (stored.launch.stream.clone(), stored.priority),
+        (Some(status.stream.name.clone()), Some(status.priority)),
+        "the role's run's stream and priority in the store and in status"
+    );
+    Ok(())
+}
+
+/// Whether, of the writes `seen` watched, one came after the store took an
+/// event of its name while the place's document did not yet hold what the
+/// write made, `made`: the event committed before that write.
+fn committed_before_written(seen: &Seen, made: impl Fn(&HeldState) -> bool) -> bool {
+    seen.lock()
+        .expect("the seen")
+        .iter()
+        .any(|(taken, _, held)| *taken == 1 && held.as_ref().is_some_and(|held| !made(held)))
+}
+
+/// drive-stores' "A priority raised": a caller raises a live fix's priority
+/// from 0 to 7, then sets it to 7 again: the store takes one
+/// `PlacePriorityChanged` 7, before the write of the priority, and the
+/// store and status give the place the priority 7
+/// (an-act-is-done-only-after-its-event-is-committed,
+/// flumes-store-records-each-wait-for-room-and-each-priority).
+fn a_priority_raised(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    let fix = super::settling::fix_begun(&world, "one")?;
+    ensure_eq!(world.status(&fix)?.priority, 0, "the fix's priority");
+    let seen = watch_writes(&world, &fix, "v3.PlacePriorityChanged");
+    for again in [false, true] {
+        let raised = world.engine.priority(&fix, 7);
+        ensure!(
+            raised.refusal().is_none(),
+            "the priority 7, again {again}, was refused: {raised:?}"
+        );
+    }
+    ensure!(
+        committed_before_written(&seen, |held| held.priority == 7),
+        "the priority was written before its event was committed"
+    );
+    let changed: Vec<Event> = world
+        .drive
+        .taken()
+        .into_iter()
+        .flatten()
+        .filter(|event| event.name() == "v3.PlacePriorityChanged")
+        .collect();
+    ensure_eq!(changed.len(), 1, "the changes of priority the store took");
+    ensure_eq!(
+        changed[0].args()["priority"],
+        serde_json::json!(7),
+        "the priority the store took"
+    );
+    ensure_eq!(
+        world
+            .drive
+            .commits()
+            .iter()
+            .filter(|(events, _)| events
+                .iter()
+                .any(|event| event.name() == "v3.PlacePriorityChanged"))
+            .count(),
+        1,
+        "the commits of a change of priority asked"
+    );
+    ensure_eq!(
+        named(&world.drive, "one")?.priority,
+        Some(7),
+        "the store's priority"
+    );
+    ensure_eq!(world.status(&fix)?.priority, 7, "status's priority");
+    Ok(())
+}
+
+/// drive-stores' "A priority the store refuses": a caller's change of
+/// priority the store refuses is refused with the store's words, and the
+/// place keeps its priority (an-act-is-done-only-after-its-event-is-committed).
+fn a_priority_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    let fix = super::settling::fix_begun(&world, "one")?;
+    world.drive.refuse_every(Some(FULL));
+    let reason = refused(&world.engine.priority(&fix, 7))?;
+    ensure!(
+        reason.contains(FULL) && reason.contains(&fix.0),
+        "the refusal names not the store's words and the place: {reason}"
+    );
+    world.drive.refuse_every(None);
+    ensure_eq!(world.status(&fix)?.priority, 0, "status's priority");
+    ensure_eq!(
+        named(&world.drive, "one")?.priority,
+        Some(0),
+        "the store's priority"
+    );
+    Ok(())
+}
+
+/// The state of the stage `stage` of the held state `held`.
+fn state_of(held: &HeldState, stage: &str) -> Option<StageState> {
+    held.stages
+        .iter()
+        .find(|held| held.name == stage)
+        .map(|held| held.state)
+}
+
+/// When status's host queue gives the stage `stage` of the place `id`
+/// waiting since.
+fn queued_since(world: &World, id: &PlaceId, stage: &str) -> Result<Seconds, String> {
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered otherwise".into());
+    };
+    host.queue
+        .iter()
+        .find(|queued| &queued.place == id && queued.stage == stage)
+        .and_then(|queued| queued.since)
+        .ok_or_else(|| format!("status's queue gives no {id}'s {stage} waiting since a time"))
+}
+
+/// The wait for room of the stage `stage`, begun at `began` and ended at
+/// `ended` where it ended.
+fn room_wait(stage: &str, began: Seconds, ended: Option<Seconds>) -> RoomWaitFacts {
+    RoomWaitFacts {
+        stage: stage.into(),
+        began_at: rfc3339_of(began),
+        ended_at: ended.map(rfc3339_of),
+    }
+}
+
+/// Two fixes on a host of one agent whose store speaks version 3: the
+/// first runs, and the second's code stage waits for room. The second,
+/// and what stood before each write of it, with how many `name` events
+/// the store took.
+fn a_second_fix_waits(world: &World, name: &'static str) -> Result<(PlaceId, Seen), String> {
+    speaking_every_version(world);
+    world.host.set_bound(Some(1));
+    super::settling::fix_begun(world, "one")?;
+    let two = World::id("fix", "two");
+    let seen = watch_writes(world, &two, name);
+    super::settling::fix_begun(world, "two")?;
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code"
+    );
+    Ok((two, seen))
+}
+
+/// drive-stores' "A stage that comes to wait": the write that leaves the
+/// second fix's code stage waiting for room commits `RoomWaitBegan` first,
+/// at the `since` status gives the stage, and the store holds the wait
+/// open (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_stage_that_comes_to_wait(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, seen) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    ensure!(
+        committed_before_written(&seen, |held| state_of(held, "code")
+            == Some(StageState::WaitingForRoom)),
+        "two's code was written waiting before its wait was committed"
+    );
+    let since = queued_since(&world, &two, "code")?;
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![room_wait("code", since, None)],
+        "the store's waits of two"
+    );
+    ensure_eq!(
+        named(&world.drive, "one")?.waits,
+        vec![],
+        "the store's waits of one"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait that ends in a start": once the first fix lands,
+/// the write of the second's start commits `StageStarted` and
+/// `RoomWaitEnded` of its code stage first, and the store holds the stage's
+/// one wait ended at the start
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_wait_that_ends_in_a_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    let ended = watch_writes(&world, &two, "v3.RoomWaitEnded");
+    let started = watch_writes(&world, &two, "v1.StageStarted");
+    let one = World::id("fix", "one");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code did not start"
+    );
+    let left_the_wait =
+        |held: &HeldState| state_of(held, "code") != Some(StageState::WaitingForRoom);
+    ensure!(
+        committed_before_written(&ended, left_the_wait),
+        "two's code was written started before its wait's end was committed"
+    );
+    ensure!(
+        started
+            .lock()
+            .expect("the seen")
+            .iter()
+            .any(|(taken, _, held)| *taken == 2
+                && held.as_ref().is_some_and(|held| !left_the_wait(held))),
+        "two's code was written started before its run was committed"
+    );
+    let waits = named(&world.drive, "two")?.waits;
+    ensure_eq!(waits.len(), 1, "the store's waits of two: {waits:?}");
+    ensure!(
+        waits[0].began_at == rfc3339_of(since) && waits[0].ended_at.is_some(),
+        "the store's wait of two's code is not the one wait, ended: {waits:?}"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait that ends in a hold, and a wait again": on a full
+/// host, a caller's hold on a code stage that waits for room ends its wait
+/// at the hold's time, and its retry, which leaves it waiting again, begins
+/// a wait of its own at the retry's time
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_wait_that_ends_in_a_hold_and_a_wait_again(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    world.host.advance(60);
+    let held_at = world.host.now();
+    let hold = world.engine.hold(
+        &two,
+        HoldOn::Stage {
+            stage: "code".into(),
+        },
+        "after one lands",
+        None,
+        None,
+    );
+    ensure!(hold.refusal().is_none(), "the hold was refused: {hold:?}");
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::OnHold),
+        "two's code held"
+    );
+    world.host.advance(60);
+    let retried_at = world.host.now();
+    let retried = world
+        .engine
+        .retry(&two, Retry::Stage("code".into()), None, false);
+    ensure!(
+        retried.refusal().is_none(),
+        "the retry was refused: {retried:?}"
+    );
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code once retried on a full host"
+    );
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![
+            room_wait("code", since, Some(held_at)),
+            room_wait("code", retried_at, None),
+        ],
+        "the store's waits of two's code"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait that ends with its place": on a full host, a
+/// caller's drop of a fix whose code stage waits for room ends the place
+/// dropped and the stage's wait, so no wait outlives its place
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+fn a_wait_that_ends_with_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    world.host.advance(60);
+    let dropped = world.engine.drop_place(&two, false);
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop was refused: {dropped:?}"
+    );
+    let place = named(&world.drive, "two")?;
+    ensure_eq!(ended(&place), Some("dropped"), "the store's end of two");
+    ensure_eq!(place.waits.len(), 1, "the store's waits of two");
+    ensure!(
+        place.waits[0].began_at == rfc3339_of(since) && place.waits[0].ended_at.is_some(),
+        "the store's wait of two's code is not ended: {:?}",
+        place.waits
+    );
+    Ok(())
+}
+
+/// drive-stores' "A begin the store refuses": where the store refuses each
+/// commit holding `v3.RoomWaitBegan`, the second fix's code stage is
+/// written waiting by no write and the store holds no wait of it; the
+/// settle once the store takes the commits again records the wait, and
+/// status gives the stage waiting for room
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+fn a_begin_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    world.host.set_bound(Some(1));
+    world.drive.refuse_holding("v3.RoomWaitBegan", Some(FULL));
+    super::settling::fix_begun(&world, "one")?;
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let two = World::id("fix", "two");
+    world.settle(&two);
+    ensure!(
+        world.stage_state(&two, "code") != Some(StageState::WaitingForRoom),
+        "two's code was written waiting while the store refused its wait"
+    );
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![],
+        "the store's waits of two once it refused the begin"
+    );
+    ensure!(
+        world.drive.commits().iter().any(|(events, taken)| !taken
+            && events
+                .iter()
+                .any(|event| event.name() == "v3.RoomWaitBegan")),
+        "no begin of a wait was asked of the store"
+    );
+    world.drive.refuse_holding("v3.RoomWaitBegan", None);
+    world.settle(&two);
+    ensure_eq!(
+        world.status(&two)?.stages[0].state,
+        StageState::WaitingForRoom,
+        "two's code as status gives it once the store takes the begin"
+    );
+    let since = queued_since(&world, &two, "code")?;
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![room_wait("code", since, None)],
+        "the store's waits of two once it takes the begin"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A store that speaks versions 1 and 2": on a host of one
+/// agent whose store speaks the cloud's versions, a second fix waits for
+/// room, its priority is raised and its code stage starts once the first
+/// lands, and the store is given `v1.PlaceLaunched` of each, no event of
+/// version 3, and refuses no commit
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+fn a_store_of_versions_one_and_two(_: &()) -> Outcome {
+    let world = World::new();
+    ensure!(
+        world.drive.speaks(2) && !world.drive.speaks(drive::WAITS),
+        "the world's store speaks version 3"
+    );
+    world.host.set_bound(Some(1));
+    let one = super::settling::fix_begun(&world, "one")?;
+    let two = super::settling::fix_begun(&world, "two")?;
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code"
+    );
+    let raised = world.engine.priority(&two, 7);
+    ensure!(
+        raised.refusal().is_none(),
+        "the priority was refused: {raised:?}"
+    );
+    ensure_eq!(world.status(&two)?.priority, 7, "two's priority");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code did not start"
+    );
+    let commits = world.drive.commits();
+    ensure!(
+        commits.iter().all(|(_, taken)| *taken),
+        "the store refused a commit: {:?}",
+        commits
+            .iter()
+            .filter(|(_, taken)| !taken)
+            .map(|(events, _)| names(std::slice::from_ref(events)))
+            .collect::<Vec<_>>()
+    );
+    let asked: Vec<&Event> = commits.iter().flat_map(|(events, _)| events).collect();
+    ensure!(
+        asked.iter().all(|event| event.version() < drive::WAITS),
+        "an event of version 3 was asked of the store: {:?}",
+        asked.iter().map(|event| event.name()).collect::<Vec<_>>()
+    );
+    ensure_eq!(
+        taken_of(&world.drive, "v1.PlaceLaunched"),
+        2,
+        "the launches of version 1 the store took"
+    );
+    for name in ["one", "two"] {
+        let place = named(&world.drive, name)?;
+        ensure!(
+            place.launch.stream.is_none() && place.priority.is_none() && place.waits.is_empty(),
+            "the store holds {name}'s stream, priority or waits: {place:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A place's stream, its priority, and the stages of its open waits.
+type Streamed = (Option<String>, Option<i64>, Vec<String>);
+
+/// The stream, the priority and the stages of the open waits that status
+/// gives the place named `name`, read for the store.
+fn status_waits(world: &World, name: &str) -> Result<Streamed, String> {
+    let (_, facts) = status_places(world)?
+        .into_iter()
+        .find(|(_, facts)| facts.launch.name == name)
+        .ok_or_else(|| format!("status gives no place {name}"))?;
+    Ok((
+        facts.launch.stream,
+        facts.priority,
+        facts.waits.into_iter().map(|wait| wait.stage).collect(),
+    ))
+}
+
+/// drive-stores' "Through a waiting place's life over the fakes": on a
+/// host of one agent whose store speaks version 3, status and the store
+/// give the same stream, priority and open waits once a second fix waits
+/// for room, once its priority is raised, and once the first lands and the
+/// second's code stage starts (each-event-of-a-place-holds-its-own-facts,
+/// the-cloud-learns-flumes-status-from-flumes-store).
+fn through_a_waiting_places_life(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    kept_and_agreeing(&world, "once two waits for room")?;
+    ensure_eq!(
+        status_waits(&world, "two")?,
+        (
+            Some(DEFAULT_STREAM.to_string()),
+            Some(0),
+            vec!["code".to_string()]
+        ),
+        "two's stream, priority and open waits as status gives them"
+    );
+    let raised = world.engine.priority(&two, 7);
+    ensure!(
+        raised.refusal().is_none(),
+        "the priority was refused: {raised:?}"
+    );
+    kept_and_agreeing(&world, "once two's priority is raised")?;
+    ensure_eq!(
+        status_waits(&world, "two")?.1,
+        Some(7),
+        "two's priority as status gives it"
+    );
+    let one = World::id("fix", "one");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code did not start"
+    );
+    kept_and_agreeing(&world, "once one landed and two's code started")?;
+    ensure_eq!(
+        status_waits(&world, "two")?.2,
+        Vec::<String>::new(),
+        "two's open waits as status gives them"
+    );
+    ensure_eq!(
+        named(&world.drive, "two")?.waits.len(),
+        1,
+        "the store's waits of two, the one ended"
+    );
+    Ok(())
 }

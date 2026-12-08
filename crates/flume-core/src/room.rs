@@ -574,7 +574,8 @@ pub struct HostCapacity {
 
 /// One stream of the host's capacity: its name, its priority, its agents
 /// running, its bound and its room, none of the last two when it states
-/// no bound.
+/// no bound, and each stage that waits for room in it, in the order they
+/// would start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamCapacity {
     pub name: String,
@@ -582,11 +583,33 @@ pub struct StreamCapacity {
     pub running: u32,
     pub bound: Option<u32>,
     pub room: Option<u32>,
+    /// Each stage that waits for room in the stream, of every drive, in
+    /// the order of its stream's queue in status. A stage's place in line
+    /// is its position here, from 1.
+    pub waiting: Vec<WaitingStage>,
+}
+
+/// A stage that waits for room in a stream of the host's capacity: its
+/// place, its place's id in flume's store, none where its document names
+/// no trace, its place's drive, its stage, and the room it is short of as
+/// status gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaitingStage {
+    pub place: PlaceId,
+    pub store_id: Option<String>,
+    pub drive: String,
+    pub stage: String,
+    pub wants: RoomWanted,
 }
 
 /// A stage waiting for room.
 pub(crate) struct Waiting {
     pub place: PlaceId,
+    /// Its place's id in flume's store, none where its document names no
+    /// trace.
+    pub store_id: Option<String>,
+    /// Its place's drive.
+    pub drive: String,
     pub index: usize,
     pub stage: String,
     pub stream: String,
@@ -1038,6 +1061,8 @@ impl Engine {
                             .is_err();
                         Waiting {
                             place: held.place.id.clone(),
+                            store_id: crate::drive::store_id(held.trace.as_ref()),
+                            drive: crate::drive::drive_of(&held.place).to_string(),
                             index,
                             stage: stage.name.clone(),
                             stream: stream.clone(),
@@ -1283,6 +1308,15 @@ impl Engine {
     /// room, and each stream's name, priority, agents running, bound and
     /// room, in status's order of streams
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    /// Each stream gives its stages that wait for room, of every drive, in
+    /// the order of its queue in status, read from the same queue, each
+    /// with its place's id in flume's store, its drive, its stage and the
+    /// room status names it short of; a stage's place in line is its
+    /// position, from 1. It names no account and no version of the socket
+    /// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+    /// a-label-is-a-share-of-its-streams-agents-and-nothing-more,
+    /// a-places-drive-is-the-one-its-launch-names,
+    /// a-place-is-named-in-flumes-store-by-its-trace).
     pub fn capacity(&self) -> HostCapacity {
         let queue = self.queue();
         let mut streams: Vec<StreamCapacity> = queue
@@ -1294,6 +1328,18 @@ impl Engine {
                 running: stream.running,
                 bound: stream.bound,
                 room: stream.room(),
+                waiting: queue
+                    .waiting
+                    .iter()
+                    .filter(|waiting| &waiting.stream == name)
+                    .map(|waiting| WaitingStage {
+                        place: waiting.place.clone(),
+                        store_id: waiting.store_id.clone(),
+                        drive: waiting.drive.clone(),
+                        stage: waiting.stage.clone(),
+                        wants: waiting.wants(&queue).unwrap_or(RoomWanted::Host),
+                    })
+                    .collect(),
             })
             .collect();
         streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
@@ -1306,7 +1352,14 @@ impl Engine {
     }
 
     /// Sets the place's priority, which orders only what has not started;
-    /// refused once its work is over. flume assigns none itself.
+    /// refused once its work is over. flume assigns none itself. A change
+    /// is a caller's request, so where the place's store speaks version 3
+    /// it commits `PlacePriorityChanged` first, and sets the priority only
+    /// once the store takes it; where the store refuses, it keeps the
+    /// state and answers the store's words, naming the place. The place's
+    /// own priority writes and commits nothing
+    /// (an-act-is-done-only-after-its-event-is-committed,
+    /// flumes-store-records-each-wait-for-room-and-each-priority).
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -1317,14 +1370,45 @@ impl Engine {
         }
         let set = self.update(place, |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(false);
+                return Step::Keep(Err(format!("the work of the place {place} is over")));
+            }
+            if held.priority == priority {
+                return Step::Keep(Ok(()));
+            }
+            if let Err(why) = self.commit_priority(held, priority) {
+                return Step::Keep(Err(why));
             }
             held.priority = priority;
-            Step::Write(true)
+            Step::Write(Ok(()))
         });
-        if set != Some(true) {
-            return Answer::refused(format!("the work of the place {place} is over"));
+        match set {
+            Some(Ok(())) => self.acted(Act::Priority, place),
+            Some(Err(why)) => Answer::refused(why),
+            None => Answer::refused(format!("the work of the place {place} is over")),
         }
-        self.acted(Act::Priority, place)
+    }
+
+    /// Commits `PlacePriorityChanged` of the place `held` to `priority`, at
+    /// the host's time, where the place's store speaks version 3; commits
+    /// nothing to a store that does not, or for a place that names no trace
+    /// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+    /// When the store refuses, it answers the store's words and names the
+    /// place.
+    fn commit_priority(&self, held: &HeldState, priority: i64) -> Result<(), String> {
+        let drive = self.drive_of(&held.place);
+        if !drive.speaks(crate::drive::WAITS) {
+            return Ok(());
+        }
+        let Some(changed) = crate::drive::priority_changed_of(held, priority, self.host.now())
+        else {
+            return Ok(());
+        };
+        drive.commit(&[changed]).map(|_| ()).map_err(|why| {
+            format!(
+                "flume's store {} refused the priority of the place {}: {why}",
+                drive.id(),
+                held.place.id
+            )
+        })
     }
 }

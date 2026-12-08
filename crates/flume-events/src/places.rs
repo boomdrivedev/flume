@@ -8,7 +8,7 @@
 //! - [`Places::admit`]: the guard that checks the launches, ends, runs and
 //!   ends of runs in a commit against the places that a store holds.
 
-use crate::{v1, v2, Event};
+use crate::{v1, v2, v3, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -23,7 +23,9 @@ pub struct LeaseFacts {
 /// A place's launch, as `PlaceLaunched` gives it. It holds the place's name
 /// and the kind's identity, as the kind's source spells it. It also holds
 /// the repository, the branch, the base and `launched_at`, the launch's
-/// time.
+/// time. A launch of version 3 also holds the place's stream and its
+/// priority at the launch, and one of version 1 holds neither
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchFacts {
     pub name: String,
@@ -34,6 +36,15 @@ pub struct LaunchFacts {
     pub branch: String,
     pub base: String,
     pub launched_at: String,
+    /// The name of the stream the place's agents run in, fixed at the
+    /// launch. It is none for a launch of version 1, and read as none from
+    /// facts that lack it.
+    #[serde(default)]
+    pub stream: Option<String>,
+    /// The place's priority at the launch. It is none for a launch of
+    /// version 1, and read as none from facts that lack it.
+    #[serde(default)]
+    pub priority: Option<i64>,
 }
 
 /// A place's end, as `PlaceEnded` gives it. It holds the outcome, the commit
@@ -63,6 +74,18 @@ pub struct RunFacts {
     pub run: i64,
     pub started_at: String,
     pub ends: Vec<RunEndFacts>,
+}
+
+/// A wait for room of a stage of a place, as `RoomWaitBegan` and
+/// `RoomWaitEnded` give it. It holds the stage's name, `began_at`, the time
+/// flume first read the wait, and `ended_at`, the time flume read its end.
+/// `ended_at` is none while the wait stands open. A stage that waits again
+/// has a wait of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomWaitFacts {
+    pub stage: String,
+    pub began_at: String,
+    pub ended_at: Option<String>,
 }
 
 /// An end of a run, as `StageEnded` of either version gives it. It holds
@@ -161,11 +184,12 @@ pub struct MoveFacts {
 }
 
 /// What flume's store gives of a place. It holds the place's id, lease and
-/// launch, and its end once it ended. It holds each stage with its runs, in
-/// order of the stage's name. It holds each question with its answer, in
-/// order of key. It holds each move made on the questions with its answer,
-/// in order of id. The store keeps a place from its launch on, and keeps
-/// its end too.
+/// launch, and its end once it ended. It holds its priority now. It holds
+/// each stage with its runs, in order of the stage's name. It holds each
+/// question with its answer, in order of key. It holds each move made on
+/// the questions with its answer, in order of id. It holds each wait for
+/// room of its stages, in order of stage and then of its begin. The store
+/// keeps a place from its launch on, and keeps its end too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceFacts {
     pub id: String,
@@ -175,21 +199,58 @@ pub struct PlaceFacts {
     pub stages: Vec<StageFacts>,
     pub questions: Vec<QuestionFacts>,
     pub moves: Vec<MoveFacts>,
+    /// The place's priority now: its newest change's, else its launch's. It
+    /// is none for a launch of version 1 whose priority never changed, and
+    /// read as none from facts that lack it.
+    #[serde(default)]
+    pub priority: Option<i64>,
+    /// Each wait for room of the place's stages, in order of stage and then
+    /// of `began_at`, read as none from facts that lack them.
+    #[serde(default)]
+    pub waits: Vec<RoomWaitFacts>,
 }
 
 impl PlaceFacts {
     /// A place as its `PlaceLaunched` alone makes it. It has no end, no
-    /// stage and no question.
+    /// stage, no question and no wait, and its priority is its launch's.
     pub fn launched(id: &str, lease: Option<LeaseFacts>, launch: LaunchFacts) -> PlaceFacts {
         PlaceFacts {
             id: id.to_string(),
             lease,
+            priority: launch.priority,
             launch,
             ended: None,
             stages: vec![],
             questions: vec![],
             moves: vec![],
+            waits: vec![],
         }
+    }
+
+    /// Whether `launch` under `lease` repeats the place's launch, whatever
+    /// its time. The guard refuses a launch that differs, naming the place,
+    /// since a place launches once.
+    fn launched_again(
+        &self,
+        mut launch: LaunchFacts,
+        lease: Option<LeaseFacts>,
+    ) -> Result<bool, String> {
+        launch.launched_at.clone_from(&self.launch.launched_at);
+        if self.launch == launch && self.lease == lease {
+            return Ok(true);
+        }
+        Err(format!(
+            "the place {} was launched as {} on {} from {}, and launches once",
+            self.id, self.launch.name, self.launch.branch, self.launch.base
+        ))
+    }
+
+    /// The wait for room of the stage `stage` that stands open, when the
+    /// place holds one.
+    pub fn open_wait(&self, stage: &str) -> Option<&RoomWaitFacts> {
+        self.waits
+            .iter()
+            .find(|wait| wait.stage == stage && wait.ended_at.is_none())
     }
 
     /// The stage called `name`, when the place holds a run of it.
@@ -216,18 +277,59 @@ impl PlaceFacts {
 
 /// The events that state a place's facts. Each method builds the event of
 /// one fact of the place as it stands now. The fold of that event gives the
-/// same fact back. Each event is of version 1, except a failed run's end.
+/// same fact back. Each event is of version 1, except a failed run's end,
+/// which is of version 2, and a launch with its stream and priority, a
+/// change of priority and a wait for room's begin and end, which are of
+/// version 3.
 impl PlaceFacts {
-    /// `PlaceLaunched` of the place's launch and lease.
+    /// `PlaceLaunched` of the place's launch and lease. A launch that holds
+    /// a stream and a priority takes `v3.PlaceLaunched`, because only
+    /// version 3 holds them. A launch that holds neither takes
+    /// `v1.PlaceLaunched`.
     pub fn launched_event(&self) -> Event {
         let launch = &self.launch;
-        self.event::<v1::PlaceLaunched>(json!({
+        let mut fields = json!({
             "name": launch.name,
             "kind": launch.kind,
             "repository": launch.repository,
             "branch": launch.branch,
             "base": launch.base,
             "launched_at": launch.launched_at,
+        });
+        match (&launch.stream, launch.priority) {
+            (Some(stream), Some(priority)) => {
+                fields["stream"] = json!(stream);
+                fields["priority"] = json!(priority);
+                self.event::<v3::PlaceLaunched>(fields)
+            }
+            _ => self.event::<v1::PlaceLaunched>(fields),
+        }
+    }
+
+    /// `PlacePriorityChanged` of the place to `priority`, which flume took
+    /// at `at`.
+    pub fn priority_changed_event(&self, priority: i64, at: &str) -> Event {
+        self.event::<v3::PlacePriorityChanged>(json!({
+            "priority": priority,
+            "changed_at": at,
+        }))
+    }
+
+    /// `RoomWaitBegan` of the place's stage `stage`, whose wait flume first
+    /// read at `at`.
+    pub fn wait_began_event(&self, stage: &str, at: &str) -> Event {
+        self.event::<v3::RoomWaitBegan>(json!({
+            "stage": stage,
+            "began_at": at,
+        }))
+    }
+
+    /// `RoomWaitEnded` of the place's stage `stage`, whose wait's end flume
+    /// read at `at`.
+    pub fn wait_ended_event(&self, stage: &str, at: &str) -> Event {
+        self.event::<v3::RoomWaitEnded>(json!({
+            "stage": stage,
+            "ended_at": at,
         }))
     }
 
@@ -500,6 +602,14 @@ impl Places {
     ///   whatever its time.
     /// - `MoveMade` of a move that its place holds.
     /// - `MoveAnswered` of a move that has an answer, whatever its words.
+    /// - `v3.PlaceLaunched` of a place held with the same lease and launch,
+    ///   its stream and priority among it, whatever its time.
+    /// - `PlacePriorityChanged` of the priority that its place holds now,
+    ///   whatever its time.
+    /// - `RoomWaitBegan` of a stage whose wait stands open, whatever its
+    ///   time. A write that reads again after a moved version stamps a later
+    ///   time, and must not be refused.
+    /// - `RoomWaitEnded` of a stage with no wait open.
     ///
     /// These events refuse the whole batch:
     ///
@@ -517,6 +627,11 @@ impl Places {
     /// - `QuestionHoldEnded` of a question with no hold.
     /// - `MoveMade` under an id that a move of another place holds.
     /// - `MoveAnswered` of a move that is not held.
+    /// - `v3.PlaceLaunched` of a held place with another stream or priority,
+    ///   as any launch that differs from the launch held.
+    /// - `RoomWaitBegan` of a place that is not held, or that ended.
+    /// - `RoomWaitEnded` or `PlacePriorityChanged` of a place that is not
+    ///   held.
     ///
     /// The error names the place, the stage and run, the run, the question
     /// or the move. Every other event passes.
@@ -527,15 +642,18 @@ impl Places {
             match event {
                 Event::PlaceLaunched(launched) => {
                     if let Some(place) = working.get(&launched.place) {
-                        let mut again = launch_of(launched);
-                        again.launched_at.clone_from(&place.launch.launched_at);
-                        if place.launch == again && place.lease == lease_of(&launched.lease) {
+                        if place.launched_again(launch_of(launched), lease_of(&launched.lease))? {
                             continue;
                         }
-                        return Err(format!(
-                            "the place {} was launched as {} on {} from {}, and launches once",
-                            place.id, place.launch.name, place.launch.branch, place.launch.base
-                        ));
+                    }
+                }
+                Event::V3PlaceLaunched(launched) => {
+                    if let Some(place) = working.get(&launched.place) {
+                        if place
+                            .launched_again(launch_of_v3(launched), lease_of_v3(&launched.lease))?
+                        {
+                            continue;
+                        }
                     }
                 }
                 Event::PlaceEnded(ended) => {
@@ -614,6 +732,45 @@ impl Places {
                         ));
                     };
                     if made.answer.is_some() {
+                        continue;
+                    }
+                }
+                Event::PlacePriorityChanged(changed) => {
+                    let id = changed.place.as_str();
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so its priority cannot change"
+                        ));
+                    };
+                    if place.priority == Some(changed.priority) {
+                        continue;
+                    }
+                }
+                Event::RoomWaitBegan(began) => {
+                    let (id, stage) = (began.place.as_str(), &began.stage);
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so its stage {stage} cannot wait for room"
+                        ));
+                    };
+                    if let Some(ended) = &place.ended {
+                        return Err(format!(
+                            "the place {id} ended {}, so its stage {stage} cannot wait for room",
+                            ended.outcome
+                        ));
+                    }
+                    if place.open_wait(stage).is_some() {
+                        continue;
+                    }
+                }
+                Event::RoomWaitEnded(ended) => {
+                    let (id, stage) = (ended.place.as_str(), &ended.stage);
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so no wait of its stage {stage} can end"
+                        ));
+                    };
+                    if place.open_wait(stage).is_none() {
                         continue;
                     }
                 }
@@ -760,6 +917,15 @@ impl Places {
     /// - `QuestionMovesChanged` sets the question's moves.
     /// - `MoveMade` of a place that exists pushes its move once, by its id.
     /// - `MoveAnswered` sets the first answer of the move that its id names.
+    /// - `v3.PlaceLaunched` makes the place as version 1's does, with its
+    ///   stream and its priority.
+    /// - `PlacePriorityChanged` sets the place's priority.
+    /// - `RoomWaitBegan` opens a wait of its stage, where the place stands
+    ///   with no end and the stage has no wait open.
+    /// - `RoomWaitEnded` ends the stage's open wait at its time.
+    /// - The first `PlaceEnded` also ends each open wait of its place at the
+    ///   end's time, so no wait outlives its place
+    ///   (flumes-store-records-each-wait-for-room-and-each-priority).
     ///
     /// Any other run or end, and any event of a place that does not exist,
     /// changes nothing. An offer, a lease and a live control change no
@@ -777,9 +943,57 @@ impl Places {
                     self.places.insert(place.id.clone(), place);
                 }
             }
+            Event::V3PlaceLaunched(launched) => {
+                if !self.places.contains_key(launched.place.as_str()) {
+                    let place = PlaceFacts::launched(
+                        &launched.place,
+                        lease_of_v3(&launched.lease),
+                        launch_of_v3(launched),
+                    );
+                    self.places.insert(place.id.clone(), place);
+                }
+            }
             Event::PlaceEnded(ended) => {
                 if let Some(place) = self.places.get_mut(ended.place.as_str()) {
-                    place.ended.get_or_insert_with(|| ended_of(ended));
+                    if place.ended.is_none() {
+                        let end = ended_of(ended);
+                        for wait in &mut place.waits {
+                            wait.ended_at.get_or_insert_with(|| end.ended_at.clone());
+                        }
+                        place.ended = Some(end);
+                    }
+                }
+            }
+            Event::PlacePriorityChanged(changed) => {
+                if let Some(place) = self.places.get_mut(changed.place.as_str()) {
+                    place.priority = Some(changed.priority);
+                }
+            }
+            Event::RoomWaitBegan(began) => {
+                let Some(place) = self.places.get_mut(began.place.as_str()) else {
+                    return;
+                };
+                if place.ended.is_some() || place.open_wait(&began.stage).is_some() {
+                    return;
+                }
+                let wait = RoomWaitFacts {
+                    stage: began.stage.clone(),
+                    began_at: began.began_at.0.clone(),
+                    ended_at: None,
+                };
+                let at = place.waits.partition_point(|held| {
+                    (&held.stage, &held.began_at) <= (&wait.stage, &wait.began_at)
+                });
+                place.waits.insert(at, wait);
+            }
+            Event::RoomWaitEnded(ended) => {
+                if let Some(wait) = self.places.get_mut(ended.place.as_str()).and_then(|place| {
+                    place
+                        .waits
+                        .iter_mut()
+                        .find(|wait| wait.stage == ended.stage && wait.ended_at.is_none())
+                }) {
+                    wait.ended_at = Some(ended.ended_at.0.clone());
                 }
             }
             Event::StageStarted(started) => {
@@ -1003,6 +1217,13 @@ fn lease_of(lease: &v1::Lease) -> Option<LeaseFacts> {
     })
 }
 
+fn lease_of_v3(lease: &v3::Lease) -> Option<LeaseFacts> {
+    lease.0.as_ref().map(|lease| LeaseFacts {
+        launch: lease.launch.0.clone(),
+        number: lease.number,
+    })
+}
+
 fn launch_of(launched: &v1::PlaceLaunched) -> LaunchFacts {
     LaunchFacts {
         name: launched.name.clone(),
@@ -1011,6 +1232,21 @@ fn launch_of(launched: &v1::PlaceLaunched) -> LaunchFacts {
         branch: launched.branch.clone(),
         base: launched.base.clone(),
         launched_at: launched.launched_at.0.clone(),
+        stream: None,
+        priority: None,
+    }
+}
+
+fn launch_of_v3(launched: &v3::PlaceLaunched) -> LaunchFacts {
+    LaunchFacts {
+        name: launched.name.clone(),
+        kind: launched.kind.clone(),
+        repository: launched.repository.clone(),
+        branch: launched.branch.clone(),
+        base: launched.base.clone(),
+        launched_at: launched.launched_at.0.clone(),
+        stream: Some(launched.stream.clone()),
+        priority: Some(launched.priority),
     }
 }
 

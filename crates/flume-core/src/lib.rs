@@ -81,7 +81,7 @@ pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use question_moves::{MemberMove, MovesDone};
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
-pub use room::{HostCapacity, StreamCapacity};
+pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use start_record::{
     variable_digest, AGENT_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
@@ -381,7 +381,8 @@ mod tests {
                 ended: None,
             });
         }
-        let mut events = vec![crate::drive::launched_of(&held).expect("a launch")];
+        let speaks = flume_seams::DriveStore::speaks(drive, crate::drive::WAITS);
+        let mut events = vec![crate::drive::launched_of(&held, speaks).expect("a launch")];
         if let Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } =
             &held.phase
         {

@@ -222,6 +222,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
             running: 1,
             bound: Some(4),
             room: Some(3),
+            waiting: vec![],
         }],
     });
     let runtime = weir_resident::tasks::runtime(8).expect("a runtime");

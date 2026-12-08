@@ -1,6 +1,9 @@
 //! The schema of flume's store and the store's events. The JSON Schema of
 //! each version is under `schema/`, in weir's form
-//! (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+//! (each-stores-schema-is-closed-json-schema-one-folder-per-version):
+//! version 1, every event of a place; version 2, a run's end that failed;
+//! and version 3, a place's stream and priority and each wait for room of
+//! its stages (flumes-store-records-each-wait-for-room-and-each-priority).
 //! weir's generator writes Rust from it
 //! (each-stores-events-have-one-schema-and-one-generator). This crate also
 //! says what the events mean.
@@ -12,7 +15,7 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, Event, NAMES, VERSIONS};
+pub use generated::{check, v1, v2, v3, Event, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};
 
 /// The versions of flume's store that the cloud speaks, as the cloud's pin
@@ -33,5 +36,5 @@ mod places;
 
 pub use places::{
     unanswered_of, AnswerFacts, EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
-    MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
+    MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts,
 };

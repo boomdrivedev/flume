@@ -15,7 +15,8 @@
 //! (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach,
 //! weir-attach-forms-the-address-of-each-socket-at-the-clouds-origin). Each
 //! frame is text holding one message of a version of the socket's schema
-//! that flume host speaks, `v1.Capacity` or `v2.Repositories`
+//! that flume host speaks, `v1.Capacity`, `v2.Repositories` or
+//! `v4.Capacity`
 //! (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema,
 //! flume-hosts-socket-schema-is-a-crate-of-its-own). The capacity goes
 //! first on each connection, and again only when it changes, under a new
@@ -35,7 +36,7 @@
 //!
 //! Each frame the cloud sends is checked against its version before it is
 //! read (each-stores-schema-is-closed-json-schema-one-folder-per-version),
-//! and flume host takes two messages of it. `v2.Drives` gives the account's
+//! and flume host takes three messages of it. `v2.Drives` gives the account's
 //! drives whole: flume host keeps them in the account's `host.toml`, where
 //! they differ from the file's, every other key as written, and drops the
 //! registered repositories of each drive they leave out
@@ -52,8 +53,10 @@
 //! flume-host-keeps-each-drives-registered-repositories-in-host-toml,
 //! flume-host-keeps-only-the-repositories-its-drives-name). It leaves as it
 //! is a `host.toml` that a person wrote, at either message
-//! (flume-host-attach-writes-only-host-toml). Any other frame is left unread
-//! and said in one line, and the socket stays open. Once the cloud has
+//! (flume-host-attach-writes-only-host-toml). `v4.Spoken` names the versions
+//! of the socket that the cloud speaks, which the connection takes as
+//! spoken for the rest of it, writing no file. Any other frame is left
+//! unread and said in one line, and the socket stays open. Once the cloud has
 //! sent a `v2.Drives` on a connection, and only then, the connection sends
 //! each drive that the account's `host.toml` names the repositories a
 //! client gave it ([`super::repositories`]), when it reads the drives and
@@ -61,6 +64,26 @@
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
 //! each-tool-offers-only-schema-versions-the-cloud-speaks). So a cloud that
 //! speaks version 1 alone reads `v1.Capacity` alone.
+//!
+//! Version 4 carries the host and the streams that version 1 carries, and
+//! for each stream the account's stages that wait for room, in flume's
+//! start order, each with its place's id in flume's store, its stage, its
+//! place in line among every stage that waits in the stream, of any drive
+//! or of none, and the room it lacks; a stage is the account's where its
+//! place's drive is one that the account's `host.toml` names, which each
+//! connection reads as it opens and after each `v2.Drives`, and a stream
+//! lists the first [`WAITING_LIMIT`] of them, the rest said in one line
+//! (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+//! flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+//! A connection sends no `v4.Capacity` until the cloud names version 4 in a
+//! `v4.Spoken` on it. At the first such `v4.Spoken` it sends the account's
+//! `v4.Capacity`, under the id it was last sent the account with where it
+//! is the same and under a new id where not, and from then on sends the
+//! account's `v4.Capacity` under a new id at each change of it, and no
+//! `v1.Capacity` (each-tool-offers-only-schema-versions-the-cloud-speaks).
+//! A connection that speaks version 1 sends a `v1.Capacity` only where what
+//! version 1 carries changed, so a change of the waiting stages alone sends
+//! it nothing.
 //!
 //! Its tasks are weir-resident's, its waits tokio's, and the core's calls
 //! run through [`Tasks::core`]
@@ -74,8 +97,8 @@ use super::repositories::{Held, Repositories};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
-use flume_core::HostCapacity;
-use flume_host_socket::{v1, v2, v3};
+use flume_core::{HostCapacity, RoomWanted, StreamCapacity};
+use flume_host_socket::{v1, v2, v3, v4};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -102,6 +125,10 @@ pub const NAME_LIMIT: usize = 64;
 
 /// The most streams that version 1 carries.
 pub const STREAMS_LIMIT: usize = 16;
+
+/// The most of the account's waiting stages that version 4 lists in a
+/// stream.
+pub const WAITING_LIMIT: usize = 64;
 
 /// How often each socket sends a WebSocket ping, and how long it waits for
 /// a frame after one before it takes the socket as dropped
@@ -132,12 +159,12 @@ pub struct Carried {
     pub left_out: Vec<String>,
 }
 
-/// The message of version 1 of the host's capacity: each stream whose name
-/// is longer than [`NAME_LIMIT`] characters left out, then each stream
-/// past the first [`STREAMS_LIMIT`], in the order the capacity gives them,
-/// status's. The cloud then shows no room in a stream left out, so no
-/// launch goes to it on this host, and the words name it.
-pub fn carried(capacity: &HostCapacity) -> Carried {
+/// The streams of `capacity` that the socket carries, in its order,
+/// status's: each stream whose name is longer than [`NAME_LIMIT`]
+/// characters left out, then each stream past the first
+/// [`STREAMS_LIMIT`]; and the words naming each stream left out and why.
+/// Version 4 carries the streams that version 1 carries.
+fn streams_carried(capacity: &HostCapacity) -> (Vec<&StreamCapacity>, Vec<String>) {
     let mut left_out = vec![];
     let named: Vec<_> = capacity
         .streams
@@ -159,9 +186,19 @@ pub fn carried(capacity: &HostCapacity) -> Carried {
             stream.name
         ));
     }
-    let streams = named
+    let carried = named.into_iter().take(STREAMS_LIMIT).collect();
+    (carried, left_out)
+}
+
+/// The message of version 1 of the host's capacity: each stream whose name
+/// is longer than [`NAME_LIMIT`] characters left out, then each stream
+/// past the first [`STREAMS_LIMIT`], in the order the capacity gives them,
+/// status's. The cloud then shows no room in a stream left out, so no
+/// launch goes to it on this host, and the words name it.
+pub fn carried(capacity: &HostCapacity) -> Carried {
+    let (streams, left_out) = streams_carried(capacity);
+    let streams = streams
         .into_iter()
-        .take(STREAMS_LIMIT)
         .map(|stream| v1::Stream {
             name: stream.name.clone(),
             priority: stream.priority,
@@ -181,6 +218,95 @@ pub fn carried(capacity: &HostCapacity) -> Carried {
     }
 }
 
+/// The account's capacity of version 4, and the words naming each stream
+/// that leaves some of the account's waiting stages out and how many, none
+/// where it leaves none out.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub capacity: v4::Capacity,
+    pub left_out: Option<String>,
+}
+
+/// The room a waiting stage lacks in the words of
+/// `the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`: the
+/// host's, its stream's, `label` for the room its stream's other labels
+/// hold reserved past its label's share, which status names `kept-free`,
+/// or its pool's.
+pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
+    match wants {
+        RoomWanted::Host => v4::WaitingStageLacks::Host,
+        RoomWanted::Stream { .. } => v4::WaitingStageLacks::Stream,
+        RoomWanted::KeptFree { .. } => v4::WaitingStageLacks::Label,
+        RoomWanted::Pool { .. } => v4::WaitingStageLacks::Pool,
+    }
+}
+
+/// The capacity of version 4 that the account `account`, whose `host.toml`
+/// names the drives `drives`, reads of the reading `capacity`: the host
+/// and the streams that version 1 carries, each stream's `waiting` the
+/// stages whose place's drive `drives` names and whose place has an id in
+/// flume's store, each with the place in line that the core gave it, so
+/// every stage that waits before it counts, the first [`WAITING_LIMIT`] of
+/// them, and the words naming each stream that leaves some out and how
+/// many. A stage of another drive, of `local` or of a place with no id in
+/// the store is never named
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+/// a-places-drive-is-the-one-its-launch-names).
+pub fn listed(capacity: &HostCapacity, drives: &BTreeSet<String>, account: &str) -> Listed {
+    let (streams, _) = streams_carried(capacity);
+    let mut left_out = vec![];
+    let streams = streams
+        .into_iter()
+        .map(|stream| {
+            let mut waiting: Vec<v4::WaitingStage> = stream
+                .waiting
+                .iter()
+                .zip(1i64..)
+                .filter(|(waiting, _)| drives.contains(&waiting.drive))
+                .filter_map(|(waiting, line)| {
+                    let place = waiting.store_id.clone()?;
+                    Some(v4::WaitingStage {
+                        place,
+                        stage: waiting.stage.clone(),
+                        line,
+                        lacks: lacks(&waiting.wants),
+                    })
+                })
+                .collect();
+            if waiting.len() > WAITING_LIMIT {
+                left_out.push(format!(
+                    "{} of its stages waiting in the stream {}, past the {WAITING_LIMIT} version 4 lists",
+                    waiting.len() - WAITING_LIMIT,
+                    stream.name
+                ));
+                waiting.truncate(WAITING_LIMIT);
+            }
+            v4::Stream {
+                name: stream.name.clone(),
+                priority: stream.priority,
+                running: i64::from(stream.running),
+                bound: stream.bound.map(i64::from),
+                room: stream.room.map(i64::from),
+                waiting,
+            }
+        })
+        .collect();
+    Listed {
+        capacity: v4::Capacity {
+            running: i64::from(capacity.running),
+            bound: capacity.bound.map(i64::from),
+            room: capacity.room.map(i64::from),
+            streams,
+        },
+        left_out: (!left_out.is_empty()).then(|| {
+            format!(
+                "the capacity sent to the cloud of the account {account} leaves out {}",
+                left_out.join("; ")
+            )
+        }),
+    }
+}
+
 /// One frame of the socket: its id, the message's full name and its args.
 #[derive(serde::Serialize)]
 struct Frame<'a, T> {
@@ -195,6 +321,17 @@ pub fn frame(id: &str, capacity: &v1::Capacity) -> String {
     serde_json::to_string(&Frame {
         id,
         name: v1::Capacity::NAME,
+        args: capacity,
+    })
+    .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))
+}
+
+/// The frame `{"id", "name": "v4.Capacity", "args"}` of `capacity` under
+/// the id `id`, as its JSON.
+pub fn listed_frame(id: &str, capacity: &v4::Capacity) -> String {
+    serde_json::to_string(&Frame {
+        id,
+        name: v4::Capacity::NAME,
         args: capacity,
     })
     .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))
@@ -236,14 +373,17 @@ pub enum Told {
         drive: String,
         repositories: BTreeSet<String>,
     },
+    /// `v4.Spoken`: the versions of the socket that the cloud speaks, taken
+    /// as a set.
+    Spoken(BTreeSet<i64>),
 }
 
 /// What a frame of the cloud's tells, where flume host takes it: text
 /// holding one JSON object with exactly `id`, `name` and `args`, its id a
-/// string of 1 to 128 characters, its name `v2.Drives` or
-/// `v3.DriveRepositories`, and its args passing its version's file. Else
-/// the words of the check it failed, which hold none of the frame's text
-/// but its message's name.
+/// string of 1 to 128 characters, its name `v2.Drives`,
+/// `v3.DriveRepositories` or `v4.Spoken`, and its args passing its
+/// version's file. Else the words of the check it failed, which hold none
+/// of the frame's text but its message's name.
 pub fn told_of(text: &str) -> Result<Told, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|_| "it is not one JSON object".to_string())?;
@@ -263,15 +403,20 @@ pub fn told_of(text: &str) -> Result<Told, String> {
     let name = object["name"]
         .as_str()
         .ok_or_else(|| "its name is no string".to_string())?;
-    if name != v2::Drives::NAME && name != v3::DriveRepositories::NAME {
+    if name != v2::Drives::NAME && name != v3::DriveRepositories::NAME && name != v4::Spoken::NAME {
         return Err(format!(
-            "it names {name}, and flume host takes only {} and {} from the cloud",
+            "it names {name}, and flume host takes only {}, {} and {} from the cloud",
             v2::Drives::NAME,
-            v3::DriveRepositories::NAME
+            v3::DriveRepositories::NAME,
+            v4::Spoken::NAME
         ));
     }
     flume_host_socket::check(name, &object["args"]).map_err(|refused| refused.to_string())?;
     let unread = |error: serde_json::Error| format!("its {name} does not read: {error}");
+    if name == v4::Spoken::NAME {
+        let spoken: v4::Spoken = serde_json::from_value(object["args"].clone()).map_err(unread)?;
+        return Ok(Told::Spoken(spoken.versions.into_iter().collect()));
+    }
     if name == v3::DriveRepositories::NAME {
         let registered: v3::DriveRepositories =
             serde_json::from_value(object["args"].clone()).map_err(unread)?;
@@ -488,13 +633,16 @@ pub fn keep_registered(
 
 /// What one connection has read of the cloud and sent of the
 /// repositories: whether the cloud sent a `v2.Drives` that flume host read,
-/// the drives of the account's `host.toml` after the last, each drive's
-/// repositories last sent, and the words it said once.
+/// the drives of the account's `host.toml` as the connection read them when
+/// it opened and after each `v2.Drives`, each drive's repositories last
+/// sent, the versions that each `v4.Spoken` named, and the words it said
+/// once.
 #[derive(Debug, Default)]
 pub struct Reported {
     spoke: bool,
     drives: Vec<String>,
     sent: BTreeMap<String, Vec<String>>,
+    spoken: BTreeSet<i64>,
     said: BTreeSet<String>,
 }
 
@@ -504,11 +652,35 @@ impl Reported {
         Reported::default()
     }
 
+    /// The account's `host.toml` names `drives`, as the connection read it
+    /// when it opened.
+    pub fn named(&mut self, drives: Vec<String>) {
+        self.drives = drives;
+    }
+
     /// The cloud sent a `v2.Drives`, after which the account's `host.toml`
     /// names `drives`.
     pub fn spoke(&mut self, drives: Vec<String>) {
         self.spoke = true;
         self.drives = drives;
+    }
+
+    /// The cloud sent a `v4.Spoken` naming `versions`, which it speaks for
+    /// the rest of the connection, with those named before: the cloud
+    /// drops no version it speaks.
+    pub fn speaks(&mut self, versions: BTreeSet<i64>) {
+        self.spoken.extend(versions);
+    }
+
+    /// Whether the cloud named version 4 in a `v4.Spoken` on this
+    /// connection.
+    pub fn speaks_four(&self) -> bool {
+        self.spoken.contains(&4)
+    }
+
+    /// The drives of the account's `host.toml`, as a set.
+    fn drives(&self) -> BTreeSet<String> {
+        self.drives.iter().cloned().collect()
     }
 
     /// The frames due of `held`: none before the cloud sent a `v2.Drives`
@@ -540,17 +712,53 @@ impl Reported {
     }
 }
 
-/// A capacity as each socket sends it: its id and its frame.
+/// The account's `v4.Capacity` last sent, kept across the connections of
+/// its socket: its args and its id.
+#[derive(Clone, Debug, Default)]
+pub struct LastListed(Option<(Value, String)>);
+
+impl LastListed {
+    /// The frame due of the account's `listed`: on a connection that has
+    /// sent none (`first`), the capacity under the id it was last sent with
+    /// where it is the same, else under a new id, a random UUID of version
+    /// 4; on one that has sent one, nothing where it is the same as the one
+    /// last sent, else the capacity under a new id. Each frame then taken as
+    /// sent, and with it whether its id is new.
+    pub fn due(&mut self, listed: &v4::Capacity, first: bool) -> Option<(String, bool)> {
+        let args = serde_json::to_value(listed)
+            .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"));
+        let same = self
+            .0
+            .as_ref()
+            .filter(|(last, _)| *last == args)
+            .map(|(_, id)| id.clone());
+        let (id, new) = match (same, first) {
+            (Some(_), false) => return None,
+            (Some(id), true) => (id, false),
+            (None, _) => (uuid::Uuid::new_v4().to_string(), true),
+        };
+        let frame = listed_frame(&id, listed);
+        self.0 = Some((args, id));
+        Some((frame, new))
+    }
+}
+
+/// A capacity as each socket sends it: the id and the frame of its
+/// `v1.Capacity`, and the reading it was formed from, of which each socket
+/// that speaks version 4 forms its account's `v4.Capacity`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
     pub id: String,
     pub frame: String,
+    pub reading: HostCapacity,
 }
 
-/// The capacity that each socket follows: the last one read, and the
-/// channel that holds it as it is sent, under its id.
+/// The capacity that each socket follows: the last one read, what version 1
+/// carries of it, and the channel that holds it as it is sent, under its
+/// id.
 pub struct Capacities {
     last: Option<HostCapacity>,
+    carried: Option<Value>,
     sender: watch::Sender<Option<Sent>>,
 }
 
@@ -565,6 +773,7 @@ impl Capacities {
     pub fn new() -> Capacities {
         Capacities {
             last: None,
+            carried: None,
             sender: watch::Sender::new(None),
         }
     }
@@ -575,21 +784,41 @@ impl Capacities {
     }
 
     /// Takes a reading of the host's capacity. One that differs from the
-    /// one before goes into the channel under a new id, a random UUID of
-    /// version 4, and gives the words of each stream it leaves out; one
-    /// equal to the one before changes nothing and gives none. flume host
-    /// compares only its own readings, to find a change, and sends nothing
-    /// for the cloud to compare.
+    /// one before goes into the channel: under a new id, a random UUID of
+    /// version 4, where what version 1 carries of it differs too, giving the
+    /// words of each stream it leaves out; under the id and with the frame
+    /// before where it differs only in what version 1 does not carry, its
+    /// waiting stages, giving no words. One equal to the one before changes
+    /// nothing and gives none. flume host compares only its own readings,
+    /// to find a change, and sends nothing for the cloud to compare.
     pub fn read(&mut self, capacity: HostCapacity) -> Option<Vec<String>> {
         if self.last.as_ref() == Some(&capacity) {
             return None;
         }
         let carried = carried(&capacity);
-        let id = uuid::Uuid::new_v4().to_string();
-        let frame = frame(&id, &carried.capacity);
-        self.sender.send_replace(Some(Sent { id, frame }));
+        let args = serde_json::to_value(&carried.capacity)
+            .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"));
+        let kept = self
+            .sender
+            .borrow()
+            .clone()
+            .filter(|_| self.carried.as_ref() == Some(&args));
+        let (id, frame, words) = match kept {
+            Some(sent) => (sent.id, sent.frame, vec![]),
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                let frame = frame(&id, &carried.capacity);
+                (id, frame, carried.left_out)
+            }
+        };
+        self.sender.send_replace(Some(Sent {
+            id,
+            frame,
+            reading: capacity.clone(),
+        }));
         self.last = Some(capacity);
-        Some(carried.left_out)
+        self.carried = Some(args);
+        Some(words)
     }
 }
 
@@ -852,8 +1081,9 @@ impl Talk<'_> {
 
     /// Reads one frame of the cloud's: a `v2.Drives` or a
     /// `v3.DriveRepositories` kept in the account's `host.toml` through the
-    /// core's calls, the time a write left known as flume host's own; any
-    /// other frame left unread and said in one line.
+    /// core's calls, the time a write left known as flume host's own; a
+    /// `v4.Spoken` kept by the connection alone, writing no file; any other
+    /// frame left unread and said in one line.
     async fn read(&self, reported: &mut Reported, frame: &Message) {
         let told = match frame {
             Message::Text(text) => told_of(text.as_str()),
@@ -865,6 +1095,7 @@ impl Talk<'_> {
                 drive,
                 repositories,
             }) => self.registered(reported, drive, repositories).await,
+            Ok(Told::Spoken(versions)) => reported.speaks(versions),
             Err(why) => (self.say)(&line(
                 self.clock,
                 &format!(
@@ -872,6 +1103,39 @@ impl Talk<'_> {
                     self.attached.account
                 ),
             )),
+        }
+    }
+
+    /// Reads the drives that the account's `host.toml` names, through weir's
+    /// attachment crate in a call of the core, as the connection opens: none
+    /// where there is no file, and a file that cannot be read said once on
+    /// the connection, naming none.
+    async fn named(&self, reported: &mut Reported) {
+        let path = self.attached.host_toml.clone();
+        let read = crate::resident::core(self.tasks, move || {
+            weir_attach::read_attachment(&path).map_err(|error| error.to_string())
+        })
+        .await
+        .and_then(|read| read);
+        match read {
+            Ok(attachment) => reported.named(
+                attachment
+                    .map(|attachment| {
+                        attachment
+                            .drives
+                            .into_iter()
+                            .map(|drive| drive.id)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ),
+            Err(why) => self.once(
+                reported,
+                &format!(
+                    "the drives of the account {}'s host.toml are not read: {why}",
+                    self.attached.account
+                ),
+            ),
         }
     }
 
@@ -953,28 +1217,60 @@ async fn send_all(socket: &mut Socket, frames: Vec<String>) -> Result<(), String
     Ok(())
 }
 
-/// One connection of the account's socket: the capacity the channel holds
-/// first, then again at each change of the channel; each frame of the
-/// cloud's read, and once the cloud has sent a `v2.Drives`, the
-/// repositories due ([`Reported::due`]) after each `v2.Drives` and at each
-/// change of `repositories`; a ping every [`PING_EVERY`], until it drops,
-/// the cloud closes it, or `stop` is cancelled, when it sends a close with
-/// `1001` and waits no longer than [`TRY_FOR`] for the cloud's.
+/// The account's `v4.Capacity` due on a connection where the cloud spoke
+/// version 4, formed from `reading` with the drives `reported` names: its
+/// frame, as [`LastListed::due`] gives it, and, where its id is new and it
+/// leaves stages out, the line that says so, starting with its time.
+fn listed_due(
+    talk: &Talk<'_>,
+    reported: &Reported,
+    reading: Option<&HostCapacity>,
+    last: &mut LastListed,
+    first: bool,
+) -> Option<String> {
+    let reading = reading.filter(|_| reported.speaks_four())?;
+    let listed = listed(reading, &reported.drives(), &talk.attached.account);
+    let (frame, new) = last.due(&listed.capacity, first)?;
+    if let Some(words) = listed.left_out.filter(|_| new) {
+        (talk.say)(&line(talk.clock, &words));
+    }
+    Some(frame)
+}
+
+/// One connection of the account's socket: the drives of the account's
+/// `host.toml` read as it opens; the capacity of version 1 the channel
+/// holds first, then again at each change of the channel that changes what
+/// version 1 carries, until the cloud names version 4 in a `v4.Spoken`; from
+/// then on the account's `v4.Capacity` ([`listed_due`]) at that `v4.Spoken`
+/// and at each change of it, and no `v1.Capacity`; each frame of the cloud's
+/// read, and once the cloud has sent a `v2.Drives`, the repositories due
+/// ([`Reported::due`]) after each `v2.Drives` and at each change of
+/// `repositories`; a ping every [`PING_EVERY`], until it drops, the cloud
+/// closes it, or `stop` is cancelled, when it sends a close with `1001` and
+/// waits no longer than [`TRY_FOR`] for the cloud's.
 async fn connection(
     talk: &Talk<'_>,
     socket: &mut Socket,
     capacity: &mut watch::Receiver<Option<Sent>>,
     repositories: &mut watch::Receiver<Option<Held>>,
+    last: &mut LastListed,
     stop: &tokio_util::sync::CancellationToken,
 ) -> Closed {
     let attached = talk.attached;
+    let mut reported = Reported::new();
+    talk.named(&mut reported).await;
     let first = capacity.borrow_and_update().clone();
+    // The id of the `v1.Capacity` this connection last sent: a reading that
+    // keeps it changed only what version 1 does not carry.
+    let mut sent_v1: Option<String> = None;
     if let Some(sent) = first {
         if let Err(why) = send(socket, Message::text(sent.frame)).await {
             return Closed::Dropped(why);
         }
+        sent_v1 = Some(sent.id);
     }
-    let mut reported = Reported::new();
+    // Whether this connection has sent a `v4.Capacity`.
+    let mut listed_here = false;
     repositories.borrow_and_update();
     let mut pings = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
     pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -1019,7 +1315,14 @@ async fn connection(
                 Some(Ok(frame @ (Message::Text(_) | Message::Binary(_)))) => {
                     awaiting = None;
                     talk.read(&mut reported, &frame).await;
-                    let due = reported.due(repositories.borrow_and_update().as_ref());
+                    let mut due = reported.due(repositories.borrow_and_update().as_ref());
+                    let reading = capacity.borrow().as_ref().map(|sent| sent.reading.clone());
+                    if let Some(frame) =
+                        listed_due(talk, &reported, reading.as_ref(), last, !listed_here)
+                    {
+                        listed_here = true;
+                        due.push(frame);
+                    }
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);
                     }
@@ -1038,8 +1341,21 @@ async fn connection(
             moved = capacity.changed(), if following => match moved {
                 Ok(()) => {
                     let newest = capacity.borrow_and_update().clone();
-                    if let Some(sent) = newest {
-                        if let Err(why) = send(socket, Message::text(sent.frame)).await {
+                    let reading = newest.as_ref().map(|sent| &sent.reading);
+                    let frame = if reported.speaks_four() {
+                        let frame = listed_due(talk, &reported, reading, last, !listed_here);
+                        listed_here |= frame.is_some();
+                        frame
+                    } else {
+                        newest
+                            .filter(|sent| sent_v1.as_ref() != Some(&sent.id))
+                            .map(|sent| {
+                                sent_v1 = Some(sent.id);
+                                sent.frame
+                            })
+                    };
+                    if let Some(frame) = frame {
+                        if let Err(why) = send(socket, Message::text(frame)).await {
                             return Closed::Dropped(why);
                         }
                     }
@@ -1075,7 +1391,8 @@ async fn connection(
 /// cloud's frames, keeps its drives and their registered repositories in
 /// the account's `host.toml` through the core's calls of `tasks`, and sends
 /// the repositories that
-/// `repositories` holds once the cloud has spoken version 2.
+/// `repositories` holds once the cloud has spoken version 2. It keeps the
+/// account's `v4.Capacity` last sent, and its id, across its connections.
 pub async fn hold(
     attached: Attached,
     mut capacity: watch::Receiver<Option<Sent>>,
@@ -1087,6 +1404,8 @@ pub async fn hold(
     let stop = tasks.token().clone();
     let mut pauses = backoff();
     let mut gone = false;
+    // The account's `v4.Capacity` last sent, across its connections.
+    let mut last = LastListed::default();
     loop {
         if stop.is_cancelled() {
             return Ended::Stopped;
@@ -1116,8 +1435,15 @@ pub async fn hold(
                     say: &say,
                     clock: &clock,
                 };
-                let closed =
-                    connection(&talk, &mut socket, &mut capacity, &mut repositories, &stop).await;
+                let closed = connection(
+                    &talk,
+                    &mut socket,
+                    &mut capacity,
+                    &mut repositories,
+                    &mut last,
+                    &stop,
+                )
+                .await;
                 match closed {
                     Closed::Stopped => return Ended::Stopped,
                     Closed::Refused(words) => {

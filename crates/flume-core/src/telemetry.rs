@@ -749,6 +749,7 @@ pub(crate) mod tests {
                 start: None,
                 since: None,
                 room: None,
+                wait_recorded: None,
                 made_from: None,
                 counts: None,
                 session: None,

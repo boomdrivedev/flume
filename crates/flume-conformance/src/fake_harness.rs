@@ -1339,10 +1339,21 @@ impl DriveStoreHarness for FakeDriveStoreHarness {
     fn open_again(&self) {
         let mut store = self.store.lock().expect("the fake drive store");
         let again = Arc::new(FakeDriveStore::new(store.id()));
+        let spoken: Vec<u32> = flume_seams::VERSIONS
+            .iter()
+            .copied()
+            .filter(|version| store.speaks(*version))
+            .collect();
+        again.speak(&spoken);
         again
             .commit(&store.events())
             .expect("the events the store took are taken again");
         *store = again;
+    }
+
+    fn speak_every_version(&self) {
+        let store = self.store.lock().expect("the fake drive store").clone();
+        store.speak(flume_seams::VERSIONS);
     }
 }
 
