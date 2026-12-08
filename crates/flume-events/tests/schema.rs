@@ -18,7 +18,7 @@ fn version(number: u32) -> Vec<Event> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2], "the schema's versions");
+    assert_eq!(numbers, [1, 2, 3], "the schema's versions");
     schema
         .versions
         .into_iter()
@@ -203,9 +203,10 @@ fn the_store_as_the_cloud_speaks_it() {
 }
 
 /// drive-store-schema's "The versions and the names": the versions that
-/// flume-events gives are the folders of `schema/`, and its names are
-/// `v<N>.<Name>` of each file of each version but its shared definitions,
-/// by version and then by name, as weir's generator writes them
+/// flume-events gives are the folders of `schema/`, 1, 2 and 3, and its
+/// names are `v<N>.<Name>` of each file of each version but its shared
+/// definitions, by version and then by name, as weir's generator writes
+/// them, version 3's four events among them
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_schemas_versions_and_names_are_weirs() {
@@ -218,7 +219,7 @@ fn the_schemas_versions_and_names_are_weirs() {
         })
         .collect();
     versions.sort_unstable();
-    assert_eq!(versions, [1, 2]);
+    assert_eq!(versions, [1, 2, 3]);
     assert_eq!(flume_events::VERSIONS, versions.as_slice());
     let mut names = vec![];
     for version in versions {
@@ -235,4 +236,12 @@ fn the_schemas_versions_and_names_are_weirs() {
     }
     assert_eq!(flume_events::NAMES, names.as_slice());
     assert_eq!(flume_events::Event::NAMES, flume_events::NAMES);
+    for name in [
+        "v3.PlaceLaunched",
+        "v3.PlacePriorityChanged",
+        "v3.RoomWaitBegan",
+        "v3.RoomWaitEnded",
+    ] {
+        assert!(flume_events::NAMES.contains(&name), "{name}");
+    }
 }
