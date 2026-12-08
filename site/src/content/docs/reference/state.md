@@ -11,7 +11,10 @@ when the place is tidied. Each account's spent time and reading, and
 each intent's affinity, is a document of the host's own beside them.
 Everything else a reader needs, a stage's deliverable, a change's
 tasks, a submission's outcome, flume reads where it lives each time it
-is asked, and keeps no copy between asks.
+is asked, and keeps no copy between asks. The one exception is
+OpenSpec's reading of whether a change's planning is complete. flume
+keeps it in its cache, made once for the files that `openspec status`
+reads.
 
 ## On the host
 
@@ -481,6 +484,8 @@ launched, keeps no `chart` and no `session`.
 | `$XDG_DATA_HOME/flume/kinds/<source>/` | where a program that fetches a source's packages may put them, each at `<name>@<version>/`; flume reads them and never writes them |
 | `$XDG_DATA_HOME/flume/plugins/claude/<version>-<digest>/` | the Claude Code plugin flume hands its agents, written once per version and binary |
 | `$XDG_DATA_HOME/flume/places/<id>/<kind>--<name>/` | a place, a worktree of its repository outside the repository's own directory; `<id>` is the repository's, as its agents' identities carry it. A base place, whose kind lands with no stages, takes its name from its location, and nothing stands there |
+| `$XDG_CACHE_HOME/flume/openspec/readings/<key>` | OpenSpec's reading of whether a change's planning is complete, `true`, `false` or `none`. Its key is the files that `openspec status --change` reads at the revision, by their objects: the change's folder, `openspec/config.yaml` or `config.yml`, each project schema's `schema.yaml`, the store marks, and whether `openspec/specs/` stands. It also takes in the `openspec` that read them and the user's own schemas. A read of the same files at any revision takes it and runs no `openspec`. Each reading goes 7 days after it was made, and removing the folder loses nothing |
+| `$XDG_CACHE_HOME/flume/openspec/checkouts/<id>/` | a checkout of those files alone, made for one making of a reading, beside its lock `<id>.lock`, which the reading's process holds. The read removes both after it. The next read removes those that a killed read left, whose lock no process holds |
 | `$XDG_STATE_HOME/herdr/plugins/agentplot.flume/` | the herdr plugin's `setup.json`, its server's socket and what herdr's configuration lacks for the plugin, and `startup.log`, one directory per herdr server |
 
 ## In the repository
