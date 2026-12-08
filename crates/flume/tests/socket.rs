@@ -3571,3 +3571,77 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     );
     host.stop().await;
 }
+
+/// host-socket's "A reconnect with no change" and "A reconnect after a
+/// change": at the `v4.Spoken` of a connection opened again, the account's
+/// whole `v4.Capacity` goes, under the id it was last sent with where its
+/// waiting stages did not change while the socket was closed, and under a
+/// new id where they did
+/// (flume-host-keeps-its-socket-alive-with-websocket-pings).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whole() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("four-reconnect");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
+    let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host,
+    )]));
+    let _held = host.hold("acct-1", follow);
+    let first = until("the v4.Capacity", Duration::from_secs(5), || {
+        listed_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+
+    // A reconnect with no change.
+    cloud.act(Act::Drop);
+    let again = until(
+        "the v4.Capacity of the next socket",
+        Duration::from_secs(5),
+        || listed_of(&cloud.texts_of(1)).first().cloned(),
+    )
+    .await;
+    assert_eq!(again, first, "the capacity last sent, under the same id");
+
+    // A reconnect after a change: a stage of the account comes to wait
+    // while the socket is closed.
+    cloud.act(Act::Drop);
+    until("the drop said", Duration::from_secs(5), || {
+        (host
+            .said_of("acct-1")
+            .iter()
+            .filter(|line| line.contains("dropped"))
+            .count()
+            >= 2)
+            .then_some(())
+    })
+    .await;
+    capacities.read(waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(2, "atlas", RoomWanted::Host),
+    ]));
+    let changed = until(
+        "the v4.Capacity of the third socket",
+        Duration::from_secs(5),
+        || listed_of(&cloud.texts_of(2)).first().cloned(),
+    )
+    .await;
+    assert_ne!(changed.0, first.0, "a new id");
+    assert_eq!(
+        lines_of(&changed.1, "work"),
+        [
+            (format!("{:032x}", 1), 1, "host".to_string()),
+            (format!("{:032x}", 2), 2, "host".to_string()),
+        ],
+        "work's waiting stages"
+    );
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(2)),
+        ["v1.Capacity", "v4.Capacity"],
+        "the third socket's frames"
+    );
+    host.stop().await;
+}
