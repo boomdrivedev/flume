@@ -1124,3 +1124,48 @@ fn a_repeated_wait_or_priority_is_dropped() {
         Ok(vec![])
     );
 }
+
+/// drive-stores' "A wait of no place and of an ended place": a wait's
+/// begin of a place the store does not hold, or holds ended, a wait's end
+/// and a change of priority of a place it does not hold, and a launch of a
+/// held place in another stream or at another priority, each refuse the
+/// whole batch, naming the place.
+#[test]
+fn a_wait_or_priority_out_of_turn_is_refused() {
+    let launch = launched_v3("work", 5);
+    let held = Places::of([&launch]).places();
+    let refused = |events: &[Event], held: &[PlaceFacts]| {
+        Places::admit(events, held).expect_err("the guard refuses the batch")
+    };
+
+    for unheld in [
+        wait_began("code", "2026-12-08T09:17:00Z"),
+        wait_ended("code", "2026-12-08T09:20:00Z"),
+        priority_changed(7, "2026-12-08T09:23:00Z"),
+    ] {
+        let words = refused(std::slice::from_ref(&unheld), &[]);
+        assert!(words.contains(PLACE), "{}: {words}", unheld.name());
+    }
+
+    // A batch of the place's end and a wait's begin after it.
+    let words = refused(
+        &[
+            ended("dropped", None, "2026-12-08T09:30:00Z"),
+            wait_began("code", "2026-12-08T09:31:00Z"),
+        ],
+        &held,
+    );
+    assert!(words.contains(PLACE) && words.contains("code"), "{words}");
+    let ended_held = Places::of([&launch, &ended("dropped", None, "2026-12-08T09:30:00Z")]);
+    let words = refused(
+        &[wait_began("code", "2026-12-08T09:31:00Z")],
+        &ended_held.places(),
+    );
+    assert!(words.contains(PLACE), "{words}");
+
+    // A launch in another stream, or at another priority.
+    for other in [launched_v3("default", 5), launched_v3("work", 6)] {
+        let words = refused(std::slice::from_ref(&other), &held);
+        assert!(words.contains(PLACE), "{words}");
+    }
+}

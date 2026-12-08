@@ -627,6 +627,11 @@ impl Places {
     /// - `QuestionHoldEnded` of a question with no hold.
     /// - `MoveMade` under an id that a move of another place holds.
     /// - `MoveAnswered` of a move that is not held.
+    /// - `v3.PlaceLaunched` of a held place with another stream or priority,
+    ///   as any launch that differs from the launch held.
+    /// - `RoomWaitBegan` of a place that is not held, or that ended.
+    /// - `RoomWaitEnded` or `PlacePriorityChanged` of a place that is not
+    ///   held.
     ///
     /// The error names the place, the stage and run, the run, the question
     /// or the move. Every other event passes.
@@ -731,20 +736,41 @@ impl Places {
                     }
                 }
                 Event::PlacePriorityChanged(changed) => {
-                    let held = working.get(changed.place.as_str());
-                    if held.is_some_and(|place| place.priority == Some(changed.priority)) {
+                    let id = changed.place.as_str();
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so its priority cannot change"
+                        ));
+                    };
+                    if place.priority == Some(changed.priority) {
                         continue;
                     }
                 }
                 Event::RoomWaitBegan(began) => {
-                    let held = working.get(began.place.as_str());
-                    if held.is_some_and(|place| place.open_wait(&began.stage).is_some()) {
+                    let (id, stage) = (began.place.as_str(), &began.stage);
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so its stage {stage} cannot wait for room"
+                        ));
+                    };
+                    if let Some(ended) = &place.ended {
+                        return Err(format!(
+                            "the place {id} ended {}, so its stage {stage} cannot wait for room",
+                            ended.outcome
+                        ));
+                    }
+                    if place.open_wait(stage).is_some() {
                         continue;
                     }
                 }
                 Event::RoomWaitEnded(ended) => {
-                    let held = working.get(ended.place.as_str());
-                    if held.is_some_and(|place| place.open_wait(&ended.stage).is_none()) {
+                    let (id, stage) = (ended.place.as_str(), &ended.stage);
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so no wait of its stage {stage} can end"
+                        ));
+                    };
+                    if place.open_wait(stage).is_none() {
                         continue;
                     }
                 }
