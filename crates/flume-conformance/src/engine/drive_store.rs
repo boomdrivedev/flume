@@ -265,6 +265,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["7", "70", "102"],
             run: a_priority_the_store_refuses,
         },
+        Scenario {
+            name: "drive store: a stage that comes to wait for room commits RoomWaitBegan at the since status gives it before the write of its wait, and the store holds the wait open",
+            cites: &["46", "70", "102"],
+            run: a_stage_that_comes_to_wait,
+        },
+        Scenario {
+            name: "drive store: a wait for room that ends in its stage's start commits StageStarted and RoomWaitEnded before the write of the start, and the store holds the wait ended",
+            cites: &["31", "46", "70", "102"],
+            run: a_wait_that_ends_in_a_start,
+        },
     ]
 }
 
@@ -2646,6 +2656,126 @@ fn a_priority_the_store_refuses(_: &()) -> Outcome {
         named(&world.drive, "one")?.priority,
         Some(0),
         "the store's priority"
+    );
+    Ok(())
+}
+
+/// The state of the stage `stage` of the held state `held`.
+fn state_of(held: &HeldState, stage: &str) -> Option<StageState> {
+    held.stages
+        .iter()
+        .find(|held| held.name == stage)
+        .map(|held| held.state)
+}
+
+/// When status's host queue gives the stage `stage` of the place `id`
+/// waiting since.
+fn queued_since(world: &World, id: &PlaceId, stage: &str) -> Result<Seconds, String> {
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered otherwise".into());
+    };
+    host.queue
+        .iter()
+        .find(|queued| &queued.place == id && queued.stage == stage)
+        .and_then(|queued| queued.since)
+        .ok_or_else(|| format!("status's queue gives no {id}'s {stage} waiting since a time"))
+}
+
+/// The wait for room of the stage `stage`, begun at `began` and ended at
+/// `ended` where it ended.
+fn room_wait(stage: &str, began: Seconds, ended: Option<Seconds>) -> RoomWaitFacts {
+    RoomWaitFacts {
+        stage: stage.into(),
+        began_at: rfc3339_of(began),
+        ended_at: ended.map(rfc3339_of),
+    }
+}
+
+/// Two fixes on a host of one agent whose store speaks version 3: the
+/// first runs, and the second's code stage waits for room. The second,
+/// and what stood before each write of it, with how many `name` events
+/// the store took.
+fn a_second_fix_waits(world: &World, name: &'static str) -> Result<(PlaceId, Seen), String> {
+    speaking_every_version(world);
+    world.host.set_bound(Some(1));
+    super::settling::fix_begun(world, "one")?;
+    let two = World::id("fix", "two");
+    let seen = watch_writes(world, &two, name);
+    super::settling::fix_begun(world, "two")?;
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code"
+    );
+    Ok((two, seen))
+}
+
+/// drive-stores' "A stage that comes to wait": the write that leaves the
+/// second fix's code stage waiting for room commits `RoomWaitBegan` first,
+/// at the `since` status gives the stage, and the store holds the wait
+/// open (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_stage_that_comes_to_wait(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, seen) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    ensure!(
+        committed_before_written(&seen, |held| state_of(held, "code")
+            == Some(StageState::WaitingForRoom)),
+        "two's code was written waiting before its wait was committed"
+    );
+    let since = queued_since(&world, &two, "code")?;
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![room_wait("code", since, None)],
+        "the store's waits of two"
+    );
+    ensure_eq!(
+        named(&world.drive, "one")?.waits,
+        vec![],
+        "the store's waits of one"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A wait that ends in a start": once the first fix lands,
+/// the write of the second's start commits `StageStarted` and
+/// `RoomWaitEnded` of its code stage first, and the store holds the stage's
+/// one wait ended at the start
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_wait_that_ends_in_a_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    let ended = watch_writes(&world, &two, "v3.RoomWaitEnded");
+    let started = watch_writes(&world, &two, "v1.StageStarted");
+    let one = World::id("fix", "one");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code did not start"
+    );
+    let left_the_wait =
+        |held: &HeldState| state_of(held, "code") != Some(StageState::WaitingForRoom);
+    ensure!(
+        committed_before_written(&ended, left_the_wait),
+        "two's code was written started before its wait's end was committed"
+    );
+    ensure!(
+        started
+            .lock()
+            .expect("the seen")
+            .iter()
+            .any(|(taken, _, held)| *taken == 2
+                && held.as_ref().is_some_and(|held| !left_the_wait(held))),
+        "two's code was written started before its run was committed"
+    );
+    let waits = named(&world.drive, "two")?.waits;
+    ensure_eq!(waits.len(), 1, "the store's waits of two: {waits:?}");
+    ensure!(
+        waits[0].began_at == rfc3339_of(since) && waits[0].ended_at.is_some(),
+        "the store's wait of two's code is not the one wait, ended: {waits:?}"
     );
     Ok(())
 }
