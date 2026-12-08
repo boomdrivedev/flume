@@ -96,7 +96,10 @@ command names, the folder-trust dialog it answers, the `--settings`
 option, the order Claude Code reads its settings in, each key flume
 reserves for another setting, `effortLevel` among them, and
 `attribution`'s two texts. It checks the `--effort` option and its five
-words there, and the variable Claude Code reads over it.
+words there, and the variable Claude Code reads over it. It checks the
+escape Claude Code puts on a prompt's text too. Bun runs the release's
+own code that finds its paste tag, and each character it reads as part
+of one must be one flume reads.
 
 ## What each hook does
 
@@ -108,7 +111,7 @@ own](#a-session-of-your-own)).
 | Hook | What flume does with it |
 |---|---|
 | SessionStart | the **started ack**: the session, its transcript, the transcript's length when the start's first ack came, and the plugin's version, taken only with the start's secret. flume takes it only where the agent's program and environment match its start's record, and, for a start that resumes a session, only in that session ([the start check](/flume/guides/agent-settings/#the-start-check)) |
-| UserPromptSubmit | the **received ack**: a digest of the prompt the agent took, the tags Claude Code may wrap a pasted prompt in taken off and its whitespace collapsed. At the start's first prompt it first compares the mode the session runs in with the one its start passed, and blocks the prompt where it differs ([the start check](/flume/guides/agent-settings/#the-start-check)) |
+| UserPromptSubmit | the **received ack**: a digest of the prompt the agent took, the tags Claude Code may wrap a pasted prompt in taken off and its whitespace collapsed. flume compares it with the prompt it sent as Claude Code delivers it. Claude Code writes a backslash after the `<` of any text in a prompt that starts its paste tag. A prompt that quotes `<pasted_content id="ab12">` reaches the agent as `<\pasted_content id="ab12">`, and flume reads its own prompt with the same escape. At the start's first prompt it first compares the mode the session runs in with the one its start passed, and blocks the prompt where it differs ([the start check](/flume/guides/agent-settings/#the-start-check)) |
 | PreToolUse, for Bash | the **guard**: refuses `git push`, `sluice submit`, and worktrunk's `wt submit` and `wt merge`, wherever the line runs them, and records each refusal |
 | PreToolUse, for AskUserQuestion and ExitPlanMode | the **asking mark**: the agent is asking a person, until its transcript holds the answer |
 | PermissionRequest | the asking mark, for a permission prompt |
