@@ -290,6 +290,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["46", "70", "102", "133"],
             run: a_begin_the_store_refuses,
         },
+        Scenario {
+            name: "drive store: a store that speaks versions 1 and 2 is given v1.PlaceLaunched and no event of version 3 through a wait for room, a priority raised and a start",
+            cites: &["7", "46", "70", "102"],
+            run: a_store_of_versions_one_and_two,
+        },
     ]
 }
 
@@ -2915,5 +2920,70 @@ fn a_begin_the_store_refuses(_: &()) -> Outcome {
         vec![room_wait("code", since, None)],
         "the store's waits of two once it takes the begin"
     );
+    Ok(())
+}
+
+/// drive-stores' "A store that speaks versions 1 and 2": on a host of one
+/// agent whose store speaks the cloud's versions, a second fix waits for
+/// room, its priority is raised and its code stage starts once the first
+/// lands, and the store is given `v1.PlaceLaunched` of each, no event of
+/// version 3, and refuses no commit
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+fn a_store_of_versions_one_and_two(_: &()) -> Outcome {
+    let world = World::new();
+    ensure!(
+        world.drive.speaks(2) && !world.drive.speaks(drive::WAITS),
+        "the world's store speaks version 3"
+    );
+    world.host.set_bound(Some(1));
+    let one = super::settling::fix_begun(&world, "one")?;
+    let two = super::settling::fix_begun(&world, "two")?;
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code"
+    );
+    let raised = world.engine.priority(&two, 7);
+    ensure!(
+        raised.refusal().is_none(),
+        "the priority was refused: {raised:?}"
+    );
+    ensure_eq!(world.status(&two)?.priority, 7, "two's priority");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code did not start"
+    );
+    let commits = world.drive.commits();
+    ensure!(
+        commits.iter().all(|(_, taken)| *taken),
+        "the store refused a commit: {:?}",
+        commits
+            .iter()
+            .filter(|(_, taken)| !taken)
+            .map(|(events, _)| names(std::slice::from_ref(events)))
+            .collect::<Vec<_>>()
+    );
+    let asked: Vec<&Event> = commits.iter().flat_map(|(events, _)| events).collect();
+    ensure!(
+        asked.iter().all(|event| event.version() < drive::WAITS),
+        "an event of version 3 was asked of the store: {:?}",
+        asked.iter().map(|event| event.name()).collect::<Vec<_>>()
+    );
+    ensure_eq!(
+        taken_of(&world.drive, "v1.PlaceLaunched"),
+        2,
+        "the launches of version 1 the store took"
+    );
+    for name in ["one", "two"] {
+        let place = named(&world.drive, name)?;
+        ensure!(
+            place.launch.stream.is_none() && place.priority.is_none() && place.waits.is_empty(),
+            "the store holds {name}'s stream, priority or waits: {place:?}"
+        );
+    }
     Ok(())
 }
