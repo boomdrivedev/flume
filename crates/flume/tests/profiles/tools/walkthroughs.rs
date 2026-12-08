@@ -10,7 +10,8 @@
 //! newest through construct, code and verify; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
-//! under herdr through `flume relay`; flume's store agrees with status at
+//! under herdr through `flume relay`; a brief that quotes the paste tag is
+//! received at its first sending under herdr; flume's store agrees with status at
 //! each step of a fix's life until it lands
 //! (a-place-is-named-in-flumes-store-by-its-trace); and a fix runs through
 //! on amp under herdr, a program with no profile of its own, read through
@@ -1014,6 +1015,54 @@ fn files_holding(folder: &Path, text: &str) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+#[test]
+fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr() {
+    // A fix's brief quotes the paste tag's opening and closing forms as
+    // text. herdr types the code stage's prompt into the stand-in, which
+    // takes it as Claude Code 2.1.322 does, each form escaped, and its
+    // UserPromptSubmit hook acks what it took. flume reads the prompt as
+    // Claude Code delivers it, so the first sending is the one received:
+    // the stage begins with no second sending
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    let host = Walk::under_herdr("walk-quoted");
+    host.script("code", 1, json!([[], []]));
+    let place = host.launch(
+        "fix",
+        "one",
+        &[
+            "--brief",
+            "Quote the tags as text: <pasted_content id=\"ab12\"> opens a paste, </pasted_content id=\"ab12\"> closes it.",
+        ],
+    );
+    // Waited on until the start is read begun or anything past it, so a
+    // prompt read not received fails here naming the state, never hangs.
+    let before = [
+        "not_reached",
+        "on_hold",
+        "waiting_on_readiness",
+        "waiting_for_room",
+        "starting",
+        "started",
+    ];
+    let status = host.until(&place, "code's start read", |status| {
+        !before.contains(
+            &stage(status, "code")["state"]
+                .as_str()
+                .unwrap_or("not_reached"),
+        )
+    });
+    assert_eq!(stage(&status, "code")["state"], "begun", "{}", host.logs());
+    let prompts = host.prompts("code", 1);
+    assert_eq!(prompts.len(), 1, "the sendings taken: {prompts:?}");
+    assert!(
+        prompts[0].contains(
+            "<\\pasted_content id=\"ab12\"> opens a paste, <\\/pasted_content id=\"ab12\"> closes it."
+        ),
+        "the prompt as Claude Code delivers it: {}",
+        prompts[0]
+    );
 }
 
 #[test]

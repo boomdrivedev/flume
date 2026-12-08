@@ -604,6 +604,31 @@ fn a_prompt_submitted_as_a_paste_is_acked_as_sent() {
 }
 
 #[test]
+fn a_prompt_that_quotes_a_paste_tag_is_acked_as_flume_reads_it() {
+    // Claude Code 2.1.322 writes a backslash after each open bracket that
+    // starts its paste tag's name in a prompt's text, so a brief that
+    // quotes the tag's forms reaches the hook so: the ack is the digest
+    // flume reads the brief by, as Claude Code delivers it
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    let host = Host::new("quoted-tag-acks");
+    let agent = host.launch("fix");
+    host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    host.hook(
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": "\n\n<pasted_content id=\"fad0\">\nquote <\\pasted_content id=\"ab12\">\nand <\\/pasted_content id=\"ab12\">\n</pasted_content id=\"fad0\">\n" }),
+    );
+    let sent = "quote <pasted_content id=\"ab12\">\nand </pasted_content id=\"ab12\">";
+    let claude = |text: &str| flume::profiles::agent::claude::digest(text);
+    assert_eq!(
+        host.record(&agent)
+            .received(&claude(&flume::profiles::agent::claude::as_sent(sent))),
+        Some(true),
+        "the brief's digest as Claude Code delivers it"
+    );
+}
+
+#[test]
 fn a_subagents_input_acks_nothing() {
     let host = Host::new("subagent-acks");
     let agent = host.launch("fix");
