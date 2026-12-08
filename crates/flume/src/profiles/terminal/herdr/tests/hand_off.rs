@@ -1,14 +1,18 @@
 //! A hand-off that herdr answers `agent_not_ready`: nothing typed, so no
 //! sending, and made again while the agent runs in its pane, within the
 //! start's bound; past it, or once the agent has ended, refused in herdr's
-//! words. The profile's calls over herdr's recorded answers, then a fix's
-//! code stage driven through the core with the profile handing its prompt
-//! off (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+//! words. A prompt herdr gives no answer to within its bound may have been
+//! typed, so its sending's outcome is unknown, and the core reads its
+//! receipt as a taken one's. The profile's calls over herdr's recorded
+//! answers, then a fix's code stage driven through the core with the
+//! profile handing its prompt off
+//! (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt,
+//! the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
 use super::*;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::Engine;
-use flume_fakes::{FakeAgent, FakeResolver, FakeTerminal};
+use flume_fakes::{FakeAgent, FakeHost, FakeResolver, FakeTerminal};
 use flume_seams::{
     Agent, Binding, Change, Host, Kinds, MergeQueue, Part, Place, PlaceId, Resolver, Seconds,
     StageState, Window,
@@ -62,6 +66,16 @@ fn calls_of(answers: &Answers, words: &str) -> usize {
 /// herdr's answer to a prompt it took.
 fn taken(_: &HerdrCall<'_>) -> Answer {
     printed(json!({ "result": {} }))
+}
+
+/// No answer from herdr to `call` within its bound, in the words the
+/// profile's process gives a call it ended at its bound.
+fn late(call: &HerdrCall<'_>) -> Answer {
+    Err(NoAnswer::Late(format!(
+        "herdr {} did not answer within {} seconds",
+        call.args[0],
+        call.bound.as_secs_f32()
+    )))
 }
 
 #[test]
@@ -157,6 +171,60 @@ fn a_prompt_to_an_agent_that_ended_while_not_ready_is_refused_naming_it() {
         other => panic!("the watched send gave {other:?}"),
     }
     assert_eq!(calls_of(&answers, "agent prompt"), 1);
+    let _ = fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn a_prompt_herdr_does_not_answer_within_its_bound_is_unknown_naming_it() {
+    // herdr was handed the prompt and gave no answer within the call's
+    // bound, so it may have typed it: the send answers unknown and the
+    // watched send the turn not seen, each naming the bound, with the
+    // prompt made once and never again.
+    let (herdr, answers, scratch) = not_ready_for("late-plain", 0, late);
+    match herdr.send(&identity(), "go") {
+        Sent::Unknown { why } => assert_eq!(why, "herdr agent did not answer within 10 seconds"),
+        other => panic!("the send gave {other:?}"),
+    }
+    assert_eq!(calls_of(&answers, "agent prompt w1:p2 go"), 1);
+    let _ = fs::remove_dir_all(scratch);
+    let (herdr, answers, scratch) = not_ready_for("late-watched", 0, late);
+    match herdr.send_watching(&identity(), "go", Duration::from_secs(60)) {
+        SentWatching::NotSeen { why } => {
+            assert_eq!(why, "herdr agent did not answer within 70 seconds")
+        }
+        other => panic!("the watched send gave {other:?}"),
+    }
+    assert_eq!(calls_of(&answers, "agent prompt w1:p2 go --wait"), 1);
+    let _ = fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn a_hand_off_that_ends_before_its_prompt_is_refused() {
+    // A clearing herdr gives no answer to hands off no prompt, and a
+    // prompt herdr could not be run for asked nothing of it: each send is
+    // refused in its words, as nothing of the prompt was typed.
+    let (herdr, answers, scratch) = over_answers("late-clearing", |call| match call.args {
+        ["pane", "get", id, ..] => pane_listed(id),
+        ["agent", "send-keys", ..] => late(call),
+        _ => taken(call),
+    });
+    assert_eq!(
+        herdr.send(&identity(), "go"),
+        Sent::Refused {
+            reason: "herdr agent did not answer within 10 seconds".into()
+        }
+    );
+    assert_eq!(calls_of(&answers, "agent prompt"), 0, "a prompt was made");
+    let _ = fs::remove_dir_all(scratch);
+    let (herdr, _, scratch) = not_ready_for("not-run", 0, |_| {
+        Err(NoAnswer::NotRun("herdr could not be run: gone".into()))
+    });
+    assert_eq!(
+        herdr.send(&identity(), "go"),
+        Sent::Refused {
+            reason: "herdr could not be run: gone".into()
+        }
+    );
     let _ = fs::remove_dir_all(scratch);
 }
 
@@ -494,6 +562,85 @@ fn a_stage_whose_prompt_herdr_reads_not_ready_past_the_start_bound_is_never_begu
     assert!(
         world.terminal.sent_to(&code).is_empty(),
         "something was typed"
+    );
+    let _ = fs::remove_dir_all(scratch);
+}
+
+/// `then` run at the `n`th sleep on `host`'s clock from now, as another
+/// process acts while a settle sleeps.
+fn at_sleep(host: Arc<FakeHost>, n: usize, then: impl FnOnce() + Send + 'static) {
+    if n <= 1 {
+        host.at_next_sleep(then);
+        return;
+    }
+    let again = host.clone();
+    host.at_next_sleep(move || at_sleep(again, n - 1, then));
+}
+
+#[test]
+fn a_stage_whose_plain_prompt_herdr_answers_late_begins_on_its_receipt() {
+    // As on deneb under load: herdr takes the plain send's prompt but
+    // gives no answer within its bound, 47 seconds having passed since
+    // the sending was made, and the agent records the prompt 20 seconds
+    // after flume stopped waiting on herdr, 67 seconds after the sending
+    // was made. The sending's outcome is unknown, never failed: its
+    // receipt is read over the 60 seconds from the late answer, and code
+    // begins on that one sending, with no never-begun end recorded or
+    // delivered and no failure.
+    let world = World::new();
+    let host = world.host.clone();
+    let agent = world.agent.clone();
+    let code = World::identity("fix", "one", "code", 1);
+    let (herdr, answers, scratch) = over_answers("stage-late", move |call| match call.args {
+        ["pane", "get", id, ..] => pane_listed(id),
+        ["agent", "prompt", _, text, ..] => {
+            host.advance(47);
+            let (agent, code, text) = (agent.clone(), code.clone(), text.to_string());
+            at_sleep(host.clone(), 4, move || agent.submits(&code, &text));
+            late(call)
+        }
+        _ => taken(call),
+    });
+    let (engine, id, _) = launched_through(&world, herdr);
+    let at = world.host.now();
+    engine.settle(Some(&id));
+    assert_eq!(world.stage_state(&id, "code"), Some(StageState::Begun));
+    assert_eq!(sendings(&world, &id), vec![at + 47], "the sendings held");
+    let held = world.held(&id).expect("the place");
+    let start = held.stages[0].start.clone().expect("code's start");
+    assert_eq!(start.prompt.received_at, Some(at + 67), "the receipt read");
+    assert_eq!(held.stages[0].end, None, "an end was recorded");
+    assert!(held.failures.is_empty(), "failures: {:?}", held.failures);
+    let deliveries = format!("{:?}", world.deliveries());
+    assert!(
+        !deliveries.contains("never-begun"),
+        "a never-begun end was delivered: {deliveries}"
+    );
+    assert_eq!(
+        calls_of(&answers, "agent prompt"),
+        1,
+        "the prompts herdr was given"
+    );
+    let _ = fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn a_stage_whose_plain_prompt_herdr_refuses_is_never_begun() {
+    // herdr refuses the plain send's prompt outright: the sending failed,
+    // and code is never begun at once, its failure in herdr's words.
+    let world = World::new();
+    let (herdr, _, scratch) = not_ready_for("stage-refused", 0, |_| {
+        refused("agent_pane_busy", "herdr's words")
+    });
+    let (engine, id, code) = launched_through(&world, herdr);
+    engine.settle(Some(&id));
+    assert_eq!(world.stage_state(&id, "code"), Some(StageState::NeverBegun));
+    let failures = world.held(&id).expect("the place").failures;
+    assert_eq!(
+        failures,
+        vec![format!(
+            "the terminal did not send {code} its prompt: herdr refused (agent_pane_busy): herdr's words"
+        )]
     );
     let _ = fs::remove_dir_all(scratch);
 }
