@@ -25,7 +25,7 @@ unknown or refused in herdr's words (98, core.29; record 0016).
 
 #### Scenario: A herdr call that never answers
 
-- **WHEN** herdr does not answer a send within its bound
+- **WHEN** herdr's server answers no call of a send within its bound
 - **THEN** the send is refused in words naming the bound, and nothing waits on herdr (98, core.29)
 
 #### Scenario: A quiet pane with nothing delivered
@@ -1388,7 +1388,7 @@ herdr's watched send SHALL clear the pane's held input with `agent send-keys <pa
 
 ### Requirement: herdr reads the turn from its answer
 
-herdr's watched send SHALL answer the turn seen on herdr's answer; the turn not seen, in herdr's words, on `agent_prompt_stalled` or `timeout`; its call made again on `agent_not_ready`, as herdr's hand-off makes it while its agent is not ready; and a refusal, in herdr's words, on any other refusal, on a pane gone, or on no answer within its bound (`flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`).
+herdr's watched send SHALL answer the turn seen on herdr's answer; the turn not seen, in herdr's words, on `agent_prompt_stalled` or `timeout`, or on no answer to its prompt within its bound, naming the bound; its call made again on `agent_not_ready`, as herdr's hand-off makes it while its agent is not ready; and a refusal, in herdr's words, on any other refusal, on a pane gone, or on a hand-off that ends before its prompt (`flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`).
 
 #### Scenario: No turn seen
 
@@ -1437,3 +1437,21 @@ Past the start's bound from the hand-off's first call, the time a start gives it
 
 - **WHEN** the unit test `a_stage_whose_prompt_herdr_reads_not_ready_past_the_start_bound_is_never_begun` settles the same stage with herdr's recorded answers answering every `agent prompt` `agent_not_ready`, and the start's bound cut to 10 milliseconds
 - **THEN** code is never begun, its failure naming herdr's refusal in herdr's words, and nothing is typed
+
+### Requirement: herdr's send reads a prompt it does not answer as unknown
+
+herdr's send SHALL answer unknown, in words naming the bound, where herdr gave its `agent prompt` no answer within its bound, as herdr may have typed the prompt; its watched send SHALL answer the turn not seen in those words. Neither SHALL make the prompt again for that answer (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`, `flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`).
+
+#### Scenario: A prompt herdr does not answer
+
+- **WHEN** the unit test `a_prompt_herdr_does_not_answer_within_its_bound_is_unknown_naming_it` hands `go` off by the send, and then by the watched send, to herdr's recorded answers, which give `agent prompt` no answer within its bound
+- **THEN** the send answers unknown naming 10 seconds and the watched send the turn not seen naming 70, each with the prompt made once
+
+### Requirement: herdr refuses a hand-off that ends before its prompt
+
+herdr's send SHALL refuse, in its words, a hand-off that ends before its prompt: its pane not found, its held input's clearing refused or not answered within its bound, or herdr not run for its prompt, as nothing of the prompt was typed (`flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`).
+
+#### Scenario: A hand-off that ends before its prompt
+
+- **WHEN** the unit test `a_hand_off_that_ends_before_its_prompt_is_refused` sends `go` to herdr's recorded answers, which give the clearing no answer within its bound, and then to answers whose `agent prompt` herdr could not be run for
+- **THEN** each send is refused in its words, the first with no prompt made
