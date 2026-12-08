@@ -557,6 +557,46 @@ fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
     );
 }
 
+/// host-socket's "Sixty-six stages wait": the account's `v4.Capacity` lists
+/// the first 64 of a stream's stages, its words name the account, the
+/// stream and the 2 left out, and its frame passes version 4's schema.
+#[test]
+fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
+    let capacity = waiting_in_work(
+        (1..=66)
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .collect(),
+    );
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    let lines: Vec<i64> = lines_of(&args, "work")
+        .into_iter()
+        .map(|(_, line, _)| line)
+        .collect();
+    assert_eq!(lines, (1..=64).collect::<Vec<i64>>(), "work's lines");
+    let words = listed.left_out.expect("the words of the stages left out");
+    assert!(
+        words.contains("the account acct-1")
+            && words.contains("2 of its stages waiting in the stream work"),
+        "{words}"
+    );
+    let frame = socket::listed_frame("4d7e3c1a-0b8e-4a6f-9d2c-7e5f1a3b9c08", &listed.capacity);
+    assert_eq!(
+        frame_fails_as(&frame, "v4", "Capacity"),
+        Vec::<String>::new(),
+        "{frame}"
+    );
+
+    // Sixty-four stages leave none out, and say nothing.
+    let capacity = waiting_in_work(
+        (1..=64)
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .collect(),
+    );
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    assert_eq!(listed.left_out, None);
+}
+
 /// A store of hosts' keys in memory, `Send` and `Sync`, that records each
 /// read and the time of tokio's clock it came at; one that refuses fails
 /// the test at any read.
