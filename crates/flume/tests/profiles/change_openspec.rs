@@ -4,50 +4,39 @@
 //! (a-changes-planning-is-complete-as-openspec-reads-it), a change that
 //! skips specs among them, and the other facts read from the files, all
 //! held to `openspec` at five revisions of one change
-//! (a-fact-of-a-change-agrees-with-the-changes-own-reader).
+//! (a-fact-of-a-change-agrees-with-the-changes-own-reader). A change is
+//! read through `openspec` once for the files its `status` reads, and what
+//! a read killed before its end left is gone by the next read.
 
 use crate::common::*;
 use flume::git::Git;
-use flume::profiles::change::openspec::{status, OpenSpec};
+use flume::profiles::change::openspec::OpenSpec;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::change::{self, ChangeHarness};
 use flume_seams::*;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::process::Command;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::process::{Command, Stdio};
 
-/// Held by every test here that reads a change through the profile,
-/// shared among them and alone by the one that looks for a checkout left:
-/// every read makes a checkout of its own in the temporary directory, so
-/// one read beside another would be counted as left.
-static READS: RwLock<()> = RwLock::new(());
-
-/// A read's share of `READS`, taken beside the other reads.
-fn reading() -> RwLockReadGuard<'static, ()> {
-    READS
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The profile keeping its readings and checkouts in a cache folder of
+/// the test's own, in the scratch it is given with.
+fn profile() -> (Scratch, OpenSpec) {
+    let cache = Scratch::new("openspec-cache");
+    let openspec = OpenSpec::cached_in(cache.path("cache"));
+    (cache, openspec)
 }
 
-/// `READS` alone, no other read of this process running beside it.
-fn alone() -> RwLockWriteGuard<'static, ()> {
-    READS
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// This process's checkouts standing in the temporary directory, each by
-/// its name: another process's, a run of flume's or another test
-/// binary's, is no read of this one's.
-fn checkouts() -> BTreeSet<String> {
-    let prefix = format!("flume-openspec-{}-", std::process::id());
-    std::fs::read_dir(std::env::temp_dir())
-        .expect("the temporary directory")
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with(&prefix))
-        .collect()
+/// What stands in the checkouts of the profile's cache folder in `cache`,
+/// each by its name.
+fn checkouts(cache: &Scratch) -> BTreeSet<String> {
+    std::fs::read_dir(cache.path("cache/checkouts"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Writes the change `name` so that it stands as `facts` say: its folder
@@ -101,10 +90,21 @@ fn tasks_file(facts: &ChangeFacts) -> String {
     text
 }
 
-#[derive(Default)]
 struct Harness {
+    _cache: Scratch,
     seam: OpenSpec,
     kept: RefCell<Vec<Repository>>,
+}
+
+impl Harness {
+    fn new() -> Harness {
+        let (_cache, seam) = profile();
+        Harness {
+            _cache,
+            seam,
+            kept: RefCell::default(),
+        }
+    }
 }
 
 impl ChangeHarness for Harness {
@@ -126,18 +126,17 @@ impl ChangeHarness for Harness {
 
 #[test]
 fn the_change_profile_passes_the_change_scenarios() {
-    let _reading = reading();
-    pass_all("change", &change::scenarios(), Harness::default);
+    pass_all("change", &change::scenarios(), Harness::new);
 }
 
 #[test]
 fn the_change_lies_at_its_folder() {
-    assert_eq!(OpenSpec.path("plan"), "openspec/changes/plan");
+    assert_eq!(OpenSpec::default().path("plan"), "openspec/changes/plan");
 }
 
 #[test]
 fn reading_writes_nothing() {
-    let _reading = reading();
+    let (_cache, openspec) = profile();
     let repository = Repository::new("untouched");
     write_change(
         &repository,
@@ -161,7 +160,7 @@ fn reading_writes_nothing() {
     let before = repository.git(&["status", "--porcelain", "--ignored"]);
     let refs = repository.git(&["for-each-ref"]);
     let worktrees = repository.git(&["worktree", "list", "--porcelain"]);
-    OpenSpec.read_change(&repository.name(), &revision, "plan");
+    openspec.read_change(&repository.name(), &revision, "plan");
     assert_eq!(
         repository.git(&["status", "--porcelain", "--ignored"]),
         before
@@ -212,7 +211,7 @@ fn openspec_reads(dir: &std::path::Path, name: &str) -> (bool, bool, Vec<(String
 
 #[test]
 fn the_file_reading_agrees_with_openspec_at_five_revisions() {
-    let _reading = reading();
+    let (_cache, openspec) = profile();
     let repository = Repository::new("agreement");
     repository.write("openspec/config.yaml", "schema: spec-driven\n");
     repository.write("openspec/specs/.keep", "");
@@ -250,7 +249,7 @@ fn the_file_reading_agrees_with_openspec_at_five_revisions() {
     revisions.push(repository.commit("archived"));
 
     for (n, revision) in revisions.iter().enumerate() {
-        let read = match OpenSpec.read_change(&repository.name(), &Revision::new(revision), "plan")
+        let read = match openspec.read_change(&repository.name(), &Revision::new(revision), "plan")
         {
             ChangeRead::Read { facts } => facts,
             other => panic!("revision {n} read as {other:?}"),
@@ -283,22 +282,21 @@ fn the_file_reading_agrees_with_openspec_at_five_revisions() {
 
 #[test]
 fn a_change_of_another_schema_is_read_through_openspec() {
-    let _alone = alone();
+    let (cache, openspec) = profile();
     let repository = Repository::new("other-schema");
     let git = Git::at(&repository.name());
     let folder = "openspec/changes/plan";
     repository.write(&format!("{folder}/.openspec.yaml"), "schema: spec-driven\n");
     repository.write(&format!("{folder}/proposal.md"), "# Proposal\n");
     let revision = Revision::new(repository.commit("created"));
-    assert_eq!(status(&git, &revision, "plan"), Ok(Some(false)));
-    assert_eq!(status(&git, &revision, "absent"), Ok(None));
-    let before = checkouts();
+    assert_eq!(openspec.status(&git, &revision, "plan"), Ok(Some(false)));
+    assert_eq!(openspec.status(&git, &revision, "absent"), Ok(None));
     repository.write(
         &format!("{folder}/.openspec.yaml"),
         "schema: a-schema-of-its-own\n",
     );
     let revision = Revision::new(repository.commit("another schema"));
-    let read = OpenSpec.read_change(&repository.name(), &revision, "plan");
+    let read = openspec.read_change(&repository.name(), &revision, "plan");
     match read {
         ChangeRead::Read { facts } => assert!(facts.exists, "{facts:?}"),
         ChangeRead::CouldNotRead { reason } => assert!(
@@ -306,7 +304,7 @@ fn a_change_of_another_schema_is_read_through_openspec() {
             "a change of another schema not read through openspec: {reason}"
         ),
     }
-    let left = checkouts().difference(&before).cloned().collect::<Vec<_>>();
+    let left = checkouts(&cache);
     assert!(
         left.is_empty(),
         "a checkout for the read was left: {left:?}"
@@ -315,7 +313,7 @@ fn a_change_of_another_schema_is_read_through_openspec() {
 
 #[test]
 fn a_change_that_skips_specs_is_planned_as_openspec_reads_it() {
-    let _reading = reading();
+    let (_cache, openspec) = profile();
     let repository = Repository::new("skips-specs");
     repository.write("openspec/config.yaml", "schema: spec-driven\n");
     repository.write("openspec/specs/.keep", "");
@@ -333,7 +331,7 @@ fn a_change_that_skips_specs_is_planned_as_openspec_reads_it() {
     ] {
         repository.write(&format!("{folder}/.openspec.yaml"), marker);
         let revision = repository.commit(marker);
-        let read = match OpenSpec.read_change(&repository.name(), &Revision::new(&revision), "plan")
+        let read = match openspec.read_change(&repository.name(), &Revision::new(&revision), "plan")
         {
             ChangeRead::Read { facts } => facts,
             other => panic!("{marker:?} read as {other:?}"),
@@ -351,4 +349,123 @@ fn a_change_that_skips_specs_is_planned_as_openspec_reads_it() {
             "planning complete with {marker:?}"
         );
     }
+}
+
+/// Whether `openspec` reads the change `plan` planned at `revision`.
+fn planned(openspec: &OpenSpec, repository: &Repository, revision: &Revision) -> bool {
+    match openspec.read_change(&repository.name(), revision, "plan") {
+        ChangeRead::Read { facts } => facts.planning_complete,
+        other => panic!("read as {other:?}"),
+    }
+}
+
+/// Sets the mode of `folder`, so that a file can be made in it or not.
+fn mode(folder: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).expect("its mode");
+}
+
+#[test]
+fn a_change_is_read_through_openspec_once_for_the_files_its_status_reads() {
+    let (cache, openspec) = profile();
+    let repository = Repository::new("read-once");
+    repository.write("openspec/config.yaml", "schema: spec-driven\n");
+    repository.write("openspec/specs/one/spec.md", "# One\n");
+    let folder = "openspec/changes/plan";
+    repository.write(&format!("{folder}/.openspec.yaml"), "schema: spec-driven\n");
+    repository.write(&format!("{folder}/proposal.md"), "# Proposal\n");
+    let created = Revision::new(repository.commit("created"));
+    assert!(
+        !planned(&openspec, &repository, &created),
+        "openspec reads a change with its proposal alone not planned"
+    );
+
+    // The reading kept is given a word openspec never gave this change,
+    // and no checkout can be made: a read that gives that word ran no
+    // openspec, and a read that unpacked anything would be refused.
+    let readings: Vec<_> = std::fs::read_dir(cache.path("cache/readings"))
+        .expect("the readings")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    assert_eq!(readings.len(), 1, "one reading kept: {readings:?}");
+    std::fs::write(&readings[0], "true").expect("the reading");
+    let unpacking = cache.path("cache/checkouts");
+    mode(&unpacking, 0o555);
+    let again = planned(&openspec, &repository, &created);
+    // A revision whose change is the same and whose specs, other changes
+    // and archive are not: files `openspec status --change` does not read.
+    repository.write("openspec/specs/one/spec.md", "# One, again\n");
+    repository.write("openspec/specs/two/spec.md", "# Two\n");
+    repository.write("openspec/changes/other/proposal.md", "# Other\n");
+    repository.write(
+        "openspec/changes/archive/2026-10-28-old/proposal.md",
+        "# Old\n",
+    );
+    let elsewhere = Revision::new(repository.commit("elsewhere"));
+    let at_another_revision = planned(&openspec, &repository, &elsewhere);
+    mode(&unpacking, 0o755);
+    assert!(again, "a second read of the revision runs no openspec");
+    assert!(
+        at_another_revision,
+        "a read of the same files at another revision runs no openspec"
+    );
+
+    // A file of the change is read through openspec again.
+    repository.write(&format!("{folder}/design.md"), "# Design\n");
+    let designed = Revision::new(repository.commit("designed"));
+    assert!(
+        !planned(&openspec, &repository, &designed),
+        "a change whose files changed is read through openspec"
+    );
+    assert_eq!(checkouts(&cache), BTreeSet::new(), "no checkout left");
+}
+
+#[test]
+fn what_a_read_killed_before_its_end_left_is_gone_by_the_next_read() {
+    let (cache, openspec) = profile();
+    let repository = Repository::new("killed");
+    repository.write("openspec/changes/plan/proposal.md", "# Proposal\n");
+    let revision = Revision::new(repository.commit("created"));
+    planned(&openspec, &repository, &revision);
+    let unpacking = cache.path("cache/checkouts");
+    let checkout = |id: &str| {
+        let made = unpacking.join(id).join("openspec/changes/plan");
+        std::fs::create_dir_all(&made).expect("a checkout");
+        std::fs::write(made.join("proposal.md"), "# Proposal\n").expect("its file");
+    };
+
+    // A read that runs: its checkout and its lock, held by a process of
+    // its own until it is killed, which lets the lock go with it.
+    checkout("running");
+    let lock = std::fs::File::create(unpacking.join("running.lock")).expect("its lock");
+    lock.lock().expect("the lock taken");
+    let mut running = Command::new("sleep")
+        .arg("600")
+        .stdin(Stdio::from(lock))
+        .spawn()
+        .expect("a process to hold the lock");
+    // What reads cut short left: a checkout and its lock, which no process
+    // holds; a lock whose checkout was removed; and a checkout whose lock
+    // was removed.
+    checkout("killed");
+    std::fs::write(unpacking.join("killed.lock"), "").expect("its lock");
+    std::fs::write(unpacking.join("removed.lock"), "").expect("a lock alone");
+    checkout("cut-short");
+
+    planned(&openspec, &repository, &revision);
+    let left = checkouts(&cache);
+    running.kill().expect("the read killed");
+    running.wait().expect("the read ended");
+    assert_eq!(
+        left,
+        BTreeSet::from(["running".to_string(), "running.lock".to_string()]),
+        "the next read removes what reads cut short left, and no read that runs"
+    );
+    planned(&openspec, &repository, &revision);
+    assert_eq!(
+        checkouts(&cache),
+        BTreeSet::new(),
+        "the read killed left nothing past the next read"
+    );
 }

@@ -1989,6 +1989,13 @@ pub fn flume_state() -> Result<PathBuf, String> {
     xdg("XDG_STATE_HOME", ".local/state").map(|dir| dir.join("flume"))
 }
 
+/// flume's cache on the host, `$XDG_CACHE_HOME/flume`: what flume keeps
+/// between commands and could make again, so that removing it loses
+/// nothing.
+pub fn flume_cache() -> Result<PathBuf, String> {
+    xdg("XDG_CACHE_HOME", ".cache").map(|dir| dir.join("flume"))
+}
+
 /// flume's own data on the host, `$XDG_DATA_HOME/flume`.
 pub fn flume_data() -> Result<PathBuf, String> {
     xdg("XDG_DATA_HOME", ".local/share").map(|dir| dir.join("flume"))

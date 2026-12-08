@@ -239,7 +239,7 @@ impl Resolver for BuiltIn {
 
     fn change(&self, profile: &str) -> Option<Arc<dyn Change>> {
         match profile {
-            change::openspec::NAME => Some(Arc::new(change::openspec::OpenSpec)),
+            change::openspec::NAME => Some(Arc::new(change::openspec::OpenSpec::default())),
             _ => None,
         }
     }

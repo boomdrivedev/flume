@@ -1,18 +1,29 @@
 //! The change profile: a change read at a revision.
 //! Whether a standing change's planning is complete is OpenSpec's own
 //! reading of it, whatever its schema, through the pinned `openspec
-//! status --change <name> --json`, run in a checkout of the revision's
-//! `openspec/` made for the read and removed after it; whether it
-//! exists, its tasks and whether it is archived are read from its files
-//! with git alone. Reading writes nothing to the place or the repository
-//! (the-change-seam-reads-a-change-at-a-revision-and-writes-nothing). A
-//! change lies at `openspec/changes/<name>` in the place.
+//! status --change <name> --json`; whether it exists, its tasks and
+//! whether it is archived are read from its files with git alone. A change
+//! lies at `openspec/changes/<name>` in the place.
+//!
+//! OpenSpec reads a change once for the files its `status` reads of the
+//! revision, run in a checkout of those files alone made for that reading
+//! and removed after it, and its reading is kept in flume's cache folder:
+//! a read of the same files, at that revision or another, in any process,
+//! gives the kept reading and unpacks nothing and runs no `openspec`.
+//! Reading writes nothing to the place or the repository
+//! (the-change-seam-reads-a-change-at-a-revision-and-writes-nothing), and
+//! what a read killed before its end left in the cache folder is gone by
+//! the next read.
 
 use crate::git::Git;
+use crate::host::config;
 use flume_seams::{Change, ChangeFacts, ChangeRead, Revision, Task, TaskGroup};
+use sha2::{Digest as _, Sha256};
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
 
 /// The profile's name in a repository's binding, `change`.
 pub const NAME: &str = "openspec";
@@ -20,13 +31,17 @@ pub const NAME: &str = "openspec";
 const CHANGES: &str = "openspec/changes";
 const ARCHIVE: &str = "openspec/changes/archive";
 
-/// The change profile over OpenSpec.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct OpenSpec;
+/// The change profile over OpenSpec, which keeps OpenSpec's readings and
+/// the checkouts they are made in under its cache folder:
+/// `$XDG_CACHE_HOME/flume/openspec` unless it is given one.
+#[derive(Clone, Debug, Default)]
+pub struct OpenSpec {
+    cache: Option<PathBuf>,
+}
 
 impl Change for OpenSpec {
     fn read_change(&self, repository: &str, revision: &Revision, name: &str) -> ChangeRead {
-        match read(repository, revision, name) {
+        match self.read(repository, revision, name) {
             Ok(facts) => ChangeRead::Read { facts },
             Err(reason) => ChangeRead::CouldNotRead { reason },
         }
@@ -37,38 +52,111 @@ impl Change for OpenSpec {
     }
 }
 
-fn read(repository: &str, revision: &Revision, name: &str) -> Result<ChangeFacts, String> {
-    let git = Git::at(repository);
-    git.commit(&revision.0)?;
-    let directory = format!("{CHANGES}/{name}");
-    let exists = !git.files(&revision.0, &directory)?.is_empty();
-    let archived_as = archived(&git, revision, name)?;
-    let read_from = match (&archived_as, exists) {
-        (Some(archived), false) => archived.clone(),
-        _ => directory,
-    };
-    let (tasks, groups) = match git.file(&revision.0, &format!("{read_from}/tasks.md"))? {
-        Some(text) => tasks(&text),
-        None => (vec![], vec![]),
-    };
-    // A standing change's planning complete is OpenSpec's own reading,
-    // whatever its schema, and not planned where OpenSpec reads no such
-    // change (a-changes-planning-is-complete-as-openspec-reads-it). An
-    // archived change that no longer stands was planned before it was
-    // archived, and OpenSpec reads only a change that stands; a change
-    // neither standing nor archived is not planned, with no `openspec` run.
-    let planning_complete = if exists {
-        status(&git, revision, name)?.unwrap_or(false)
-    } else {
-        archived_as.is_some()
-    };
-    Ok(ChangeFacts {
-        exists,
-        planning_complete,
-        tasks,
-        archived: archived_as.is_some(),
-        groups,
-    })
+impl OpenSpec {
+    /// The profile keeping its readings and checkouts in `folder`.
+    pub fn cached_in(folder: impl Into<PathBuf>) -> OpenSpec {
+        OpenSpec {
+            cache: Some(folder.into()),
+        }
+    }
+
+    /// The folder the profile keeps its readings and checkouts in.
+    fn folder(&self) -> Result<PathBuf, String> {
+        match &self.cache {
+            Some(folder) => Ok(folder.clone()),
+            None => config::flume_cache().map(|cache| cache.join("openspec")),
+        }
+    }
+
+    fn read(
+        &self,
+        repository: &str,
+        revision: &Revision,
+        name: &str,
+    ) -> Result<ChangeFacts, String> {
+        let git = Git::at(repository);
+        git.commit(&revision.0)?;
+        let directory = format!("{CHANGES}/{name}");
+        let exists = !git.files(&revision.0, &directory)?.is_empty();
+        let archived_as = archived(&git, revision, name)?;
+        let read_from = match (&archived_as, exists) {
+            (Some(archived), false) => archived.clone(),
+            _ => directory,
+        };
+        let (tasks, groups) = match git.file(&revision.0, &format!("{read_from}/tasks.md"))? {
+            Some(text) => tasks(&text),
+            None => (vec![], vec![]),
+        };
+        // A standing change's planning complete is OpenSpec's own reading,
+        // whatever its schema, and not planned where OpenSpec reads no such
+        // change (a-changes-planning-is-complete-as-openspec-reads-it). An
+        // archived change that no longer stands was planned before it was
+        // archived, and OpenSpec reads only a change that stands; a change
+        // neither standing nor archived is not planned, with no `openspec` run.
+        let planning_complete = if exists {
+            self.status(&git, revision, name)?.unwrap_or(false)
+        } else {
+            archived_as.is_some()
+        };
+        Ok(ChangeFacts {
+            exists,
+            planning_complete,
+            tasks,
+            archived: archived_as.is_some(),
+            groups,
+        })
+    }
+
+    /// Whether OpenSpec reads the change's planning complete at the
+    /// revision, through the pinned `openspec status`; `None` where it
+    /// reads no such change.
+    ///
+    /// The reading is OpenSpec's for the files its `status --change` reads
+    /// of the revision ([`Inputs`]), made once for those files and the
+    /// `openspec` that reads them and kept in the folder's readings: a
+    /// read of the same files gives the kept reading, makes no checkout
+    /// and runs no `openspec`. One process at a time makes a reading of
+    /// the same files, and the others wait for it and take it. Each read
+    /// first removes what a read killed before its end left in the
+    /// folder's checkouts.
+    pub fn status(
+        &self,
+        git: &Git,
+        revision: &Revision,
+        name: &str,
+    ) -> Result<Option<bool>, String> {
+        let folder = self.folder()?;
+        let checkouts = folder.join(CHECKOUTS);
+        sweep(&checkouts);
+        let inputs = Inputs::of(git, revision, name)?;
+        if !inputs.stands {
+            // OpenSpec's `status --change` refuses a change whose folder
+            // does not stand (`validateChangeExists`): it reads no such
+            // change.
+            return Ok(None);
+        }
+        let readings = folder.join(READINGS);
+        let key = inputs.key(name);
+        if let Some(read) = kept(&readings, &key) {
+            return Ok(read);
+        }
+        std::fs::create_dir_all(&readings).map_err(|error| {
+            format!(
+                "the readings' folder {} could not be made: {error}",
+                readings.display()
+            )
+        })?;
+        let _making = Making::take(&readings, &key)?;
+        if let Some(read) = kept(&readings, &key) {
+            return Ok(read);
+        }
+        let read = run(
+            Checkout::of(&checkouts, git, revision, &inputs)?.path(),
+            name,
+        )?;
+        keep(&readings, &key, read);
+        Ok(read)
+    }
 }
 
 /// The archive's directory for the change, `<date>-<name>`, where the
@@ -153,34 +241,363 @@ fn checkbox(line: &str) -> Option<(String, bool)> {
     Some((text.to_string(), ticked))
 }
 
-static CHECKOUTS: AtomicUsize = AtomicUsize::new(0);
+/// The configuration OpenSpec reads at the root, `config.yaml` before
+/// `config.yml` (`resolveConfigFilePath`).
+const CONFIG_YAML: &str = "openspec/config.yaml";
+const CONFIG_YML: &str = "openspec/config.yml";
+/// The project's own schemas (`getProjectSchemasDir`).
+const SCHEMAS: &str = "openspec/schemas";
+/// The specs' folder, which OpenSpec reads only as standing or not.
+const SPECS: &str = "openspec/specs";
+/// A store's mark in `specs/` or `changes/`, which makes that folder no
+/// planning of the root's (`classifyOpenSpecDir`).
+const SPECS_STORE: &str = "openspec/specs/.openspec-store/store.yaml";
+const CHANGES_STORE: &str = "openspec/changes/.openspec-store/store.yaml";
 
-/// A checkout of a revision's `openspec/`, made for one read and
-/// removed when dropped.
-struct Checkout(PathBuf);
+/// The cache folder's readings, each `openspec status`'s by its key.
+const READINGS: &str = "readings";
+/// The cache folder's checkouts, each made for one making of a reading.
+const CHECKOUTS: &str = "checkouts";
+/// How long a reading is kept from its making: a reading no read has
+/// asked for since is made again by the next.
+const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// What the pinned `openspec status --change <name>` reads of a revision,
+/// as OpenSpec 1.14.3 reads it, and nothing else of the revision:
+/// - its root, the nearest `openspec/` holding `specs/` or `changes/`
+///   where neither is a store's, with no `.openspec-store/store.yaml`
+///   (`findQualifyingRootSync`, `classifyOpenSpecDir`);
+/// - the project's configuration, `openspec/config.yaml` or `config.yml`,
+///   for its store and its schema (`readStorePointer`,
+///   `resolveSchemaForChange`);
+/// - each project schema's `openspec/schemas/<schema>/schema.yaml`
+///   (`listSchemas`, `resolveSchema`), and none of its templates;
+/// - every file of the change's folder (`validateChangeExists`,
+///   `findNestedChangesIn`, `readChangeMetadata`, `detectCompleted`).
+///
+/// It reads no spec, no other change and nothing of the archive, which
+/// are most of a repository's `openspec/`.
+struct Inputs {
+    /// Whether the change's folder stands at the revision.
+    stands: bool,
+    /// Whether `openspec/specs/` stands at the revision.
+    specs: bool,
+    /// What a checkout writes: the change's folder and each other file
+    /// above that the revision holds.
+    paths: Vec<String>,
+    /// Each file above by its mode, object and path, and the specs'
+    /// folder by its path alone: what a reading is kept by.
+    listing: String,
+}
+
+impl Inputs {
+    fn of(git: &Git, revision: &Revision, name: &str) -> Result<Inputs, String> {
+        let change = format!("{CHANGES}/{name}");
+        let within = format!("{change}/");
+        // `-t` lists each folder on the way to a path, `openspec/specs`
+        // among them, and no file of it but the store's mark.
+        let listed = git.bytes(&[
+            "ls-tree",
+            "-r",
+            "-t",
+            "-z",
+            &revision.0,
+            "--",
+            CONFIG_YAML,
+            CONFIG_YML,
+            SCHEMAS,
+            SPECS_STORE,
+            CHANGES_STORE,
+            &change,
+        ])?;
+        let mut inputs = Inputs {
+            stands: false,
+            specs: false,
+            paths: vec![],
+            listing: String::new(),
+        };
+        for entry in listed
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+        {
+            let entry = String::from_utf8_lossy(entry);
+            let Some((object, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            let mut object = object.split(' ');
+            let (Some(mode), Some(kind), Some(id)) = (object.next(), object.next(), object.next())
+            else {
+                continue;
+            };
+            if kind == "tree" {
+                if path == SPECS {
+                    inputs.specs = true;
+                    inputs.listing.push_str(&format!("tree {path}\n"));
+                }
+                inputs.stands |= path == change;
+                continue;
+            }
+            let in_change = path.starts_with(&within);
+            if !(in_change
+                || [CONFIG_YAML, CONFIG_YML, SPECS_STORE, CHANGES_STORE].contains(&path)
+                || schema_file(path))
+            {
+                continue;
+            }
+            inputs.listing.push_str(&format!("{mode} {id} {path}\n"));
+            if !in_change {
+                inputs.paths.push(path.to_string());
+            }
+        }
+        if inputs.stands {
+            inputs.paths.push(change);
+        }
+        Ok(inputs)
+    }
+
+    /// What OpenSpec's reading of these files is kept by: the files, the
+    /// change's name, and what else the read takes from the host, the
+    /// `openspec` that reads them and the user's own schemas.
+    fn key(&self, name: &str) -> String {
+        let mut hash = Sha256::new();
+        hash.update(format!(
+            "flume openspec status 1\nprogram {}\nuser schemas {}\nchange {name}\n",
+            program(),
+            user_schemas()
+        ));
+        hash.update(&self.listing);
+        hash.finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+}
+
+/// Whether `path` is a project schema's `schema.yaml`.
+fn schema_file(path: &str) -> bool {
+    path.strip_prefix("openspec/schemas/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(schema, file)| !schema.is_empty() && file == "schema.yaml")
+}
+
+/// The `openspec` a read runs, as `PATH` finds it: its path with every
+/// link resolved, its length and when it was written.
+fn program() -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(path) = std::env::var_os("PATH") else {
+        return String::new();
+    };
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("openspec"))
+        .find_map(|candidate| {
+            let held = std::fs::metadata(&candidate).ok()?;
+            (held.is_file() && held.permissions().mode() & 0o111 != 0).then(|| {
+                let real = candidate.canonicalize().unwrap_or(candidate);
+                format!(
+                    "{} {} {:?}",
+                    real.display(),
+                    held.len(),
+                    held.modified().ok()
+                )
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// The schemas OpenSpec finds in the user's own folder,
+/// `$XDG_DATA_HOME/openspec/schemas` or `~/.local/share/openspec/schemas`
+/// (`getUserSchemasDir`), each by its name and its `schema.yaml`'s length
+/// and when it was written.
+fn user_schemas() -> String {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+    let Some(entries) = data.and_then(|data| std::fs::read_dir(data.join("openspec/schemas")).ok())
+    else {
+        return String::new();
+    };
+    let mut schemas: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let schema = std::fs::metadata(entry.path().join("schema.yaml")).ok()?;
+            Some(format!(
+                "{} {} {:?}",
+                entry.file_name().to_string_lossy(),
+                schema.len(),
+                schema.modified().ok()
+            ))
+        })
+        .collect();
+    schemas.sort();
+    schemas.join("; ")
+}
+
+/// The reading kept for `key`, where one is.
+fn kept(readings: &Path, key: &str) -> Option<Option<bool>> {
+    match std::fs::read_to_string(readings.join(key)).ok()?.as_str() {
+        "true" => Some(Some(true)),
+        "false" => Some(Some(false)),
+        "none" => Some(None),
+        _ => None,
+    }
+}
+
+/// Keeps `read` for `key`, written whole or not at all, then removes each
+/// reading made longer ago than [`KEPT_FOR`]. A reading that cannot be
+/// kept is made again by the next read.
+fn keep(readings: &Path, key: &str, read: Option<bool>) {
+    let words = match read {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "none",
+    };
+    let part = readings.join(format!(
+        "{key}.{}-{}.part",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    if std::fs::write(&part, words)
+        .and_then(|()| std::fs::rename(&part, readings.join(key)))
+        .is_err()
+    {
+        let _ = std::fs::remove_file(&part);
+    }
+    let Ok(entries) = std::fs::read_dir(readings) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|held| held.modified())
+            .ok()
+            .and_then(|made| now.duration_since(made).ok())
+            .is_some_and(|age| age > KEPT_FOR);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whether `file` is still the file at `path`, which another process
+/// has not removed since it was opened.
+fn still_linked(file: &File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    match (file.metadata(), std::fs::metadata(path)) {
+        (Ok(held), Ok(named)) => held.dev() == named.dev() && held.ino() == named.ino(),
+        _ => false,
+    }
+}
+
+/// The making of one key's reading, by one process at a time: a lock on
+/// `<key>.lock` in the readings, which goes with the process that holds
+/// it, and the file removed once the making ends.
+struct Making {
+    held: PathBuf,
+    lock: File,
+}
+
+impl Making {
+    fn take(readings: &Path, key: &str) -> Result<Making, String> {
+        let held = readings.join(format!("{key}.lock"));
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&held)
+            .and_then(|lock| lock.lock().map(|()| lock))
+            .map_err(|error| {
+                format!(
+                    "the reading's lock {} could not be taken: {error}",
+                    held.display()
+                )
+            })?;
+        Ok(Making { held, lock })
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        if still_linked(&self.lock, &self.held) {
+            let _ = std::fs::remove_file(&self.held);
+        }
+    }
+}
+
+/// Removes what each read killed before its end left in `checkouts`: a
+/// checkout whose lock no process holds, since a lock goes with the
+/// process that took it, and its lock with it; and a checkout whose lock
+/// is gone, which a removal cut short left.
+fn sweep(checkouts: &Path) {
+    let Ok(entries) = std::fs::read_dir(checkouts) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(id) = name.strip_suffix(".lock") {
+            let Ok(lock) = OpenOptions::new().write(true).open(&path) else {
+                continue;
+            };
+            if lock.try_lock().is_ok() && still_linked(&lock, &path) {
+                let _ = std::fs::remove_dir_all(checkouts.join(id));
+                let _ = std::fs::remove_file(&path);
+            }
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && !checkouts.join(format!("{name}.lock")).exists()
+        {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// A checkout of what OpenSpec reads of a revision, made for one making
+/// of a reading in the cache folder's checkouts and removed when dropped.
+/// It is `<id>` beside its lock `<id>.lock`, which it holds from before
+/// the folder is made until after it is removed, so a sweep removes no
+/// checkout whose read still runs.
+struct Checkout {
+    directory: PathBuf,
+    held: PathBuf,
+    _lock: File,
+}
 
 impl Drop for Checkout {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.directory);
+        let _ = std::fs::remove_file(&self.held);
     }
 }
 
 impl Checkout {
-    fn of(git: &Git, revision: &Revision) -> Result<Checkout, String> {
-        let directory = std::env::temp_dir().join(format!(
-            "flume-openspec-{}-{}",
-            std::process::id(),
-            CHECKOUTS.fetch_add(1, Ordering::Relaxed)
-        ));
-        let checkout = Checkout(directory);
-        let _ = std::fs::remove_dir_all(&checkout.0);
-        std::fs::create_dir_all(&checkout.0)
-            .map_err(|error| format!("a checkout for the read could not be made: {error}"))?;
-        let archive = git.bytes(&["archive", "--format=tar", &revision.0, "--", "openspec"])?;
+    fn of(
+        checkouts: &Path,
+        git: &Git,
+        revision: &Revision,
+        inputs: &Inputs,
+    ) -> Result<Checkout, String> {
+        let checkout = Checkout::made(checkouts).map_err(|error| {
+            format!(
+                "a checkout for the read could not be made in {}: {error}",
+                checkouts.display()
+            )
+        })?;
+        let mut archive = vec![
+            "--literal-pathspecs",
+            "archive",
+            "--format=tar",
+            &revision.0,
+            "--",
+        ];
+        archive.extend(inputs.paths.iter().map(String::as_str));
+        let archive = git.bytes(&archive)?;
         let mut tar = Command::new("tar")
             .arg("-x")
             .arg("-C")
-            .arg(&checkout.0)
+            .arg(&checkout.directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -202,22 +619,70 @@ impl Checkout {
                 String::from_utf8_lossy(&done.stderr).trim()
             ));
         }
+        if inputs.specs {
+            std::fs::create_dir_all(checkout.directory.join(SPECS))
+                .map_err(|error| format!("the checkout could not be written: {error}"))?;
+        }
         Ok(checkout)
     }
 
     fn path(&self) -> &Path {
-        &self.0
+        &self.directory
+    }
+
+    /// A checkout's folder, empty, and its lock, held. A sweep that took
+    /// the lock between its making and its taking removed it, and another
+    /// is made.
+    fn made(checkouts: &Path) -> std::io::Result<Checkout> {
+        std::fs::create_dir_all(checkouts)?;
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let id = format!(
+                "{}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+                SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_nanos())
+            );
+            let held = checkouts.join(format!("{id}.lock"));
+            let lock = match OpenOptions::new().write(true).create_new(true).open(&held) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => {
+                    continue
+                }
+                made => made?,
+            };
+            lock.lock()?;
+            if !still_linked(&lock, &held) {
+                if tries < 8 {
+                    continue;
+                }
+                return Err(std::io::Error::other(
+                    "each lock made for it was removed by a sweep",
+                ));
+            }
+            let directory = checkouts.join(&id);
+            if let Err(error) = std::fs::create_dir(&directory) {
+                let _ = std::fs::remove_file(&held);
+                return Err(error);
+            }
+            return Ok(Checkout {
+                directory,
+                held,
+                _lock: lock,
+            });
+        }
     }
 }
 
-/// Whether OpenSpec reads the change's planning complete at the
-/// revision, through the pinned `openspec status`; `None` where it reads
-/// no such change.
-pub fn status(git: &Git, revision: &Revision, name: &str) -> Result<Option<bool>, String> {
-    let checkout = Checkout::of(git, revision)?;
+/// What the pinned `openspec status --change <name> --json` reads in
+/// `checkout`: whether the change's planning is complete, `None` where it
+/// reads no such change.
+fn run(checkout: &Path, name: &str) -> Result<Option<bool>, String> {
     let output = Command::new("openspec")
         .args(["status", "--change", name, "--json"])
-        .current_dir(checkout.path())
+        .current_dir(checkout)
         .env("OPENSPEC_TELEMETRY", "0")
         .env("OPENSPEC_NO_UPDATE_CHECK", "1")
         .env("NO_COLOR", "1")
@@ -259,6 +724,206 @@ mod tests {
             number: Some(number.into()),
             title: Some(title.into()),
         }
+    }
+
+    /// A scratch repository of the test's own, removed when dropped.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Scratch {
+            let dir = std::env::temp_dir().join(format!(
+                "flume-openspec-unit-{label}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("the test's scratch");
+            let scratch = Scratch(dir.canonicalize().expect("the scratch's path"));
+            scratch.git(&["init", "--quiet", "--initial-branch=main"]);
+            scratch
+        }
+
+        /// Writes `files` and commits them, giving the commit.
+        fn commit(&self, files: &[(&str, &str)]) -> Revision {
+            for (path, text) in files {
+                let path = self.0.join("repository").join(path);
+                std::fs::create_dir_all(path.parent().expect("a folder")).expect("its folder");
+                std::fs::write(path, text).expect("the file");
+            }
+            self.git(&["add", "--all"]);
+            self.git(&["commit", "--quiet", "--allow-empty", "-m", "the files"]);
+            Revision::new(self.git(&["rev-parse", "HEAD"]).trim())
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            let repository = self.0.join("repository");
+            std::fs::create_dir_all(&repository).expect("the repository");
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&repository)
+                .args(["-c", "user.name=flume tests"])
+                .args(["-c", "user.email=tests@flume.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .output()
+                .expect("git runs");
+            assert!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).expect("git's words")
+        }
+
+        fn repository(&self) -> Git {
+            Git::at(&self.0.join("repository").to_string_lossy())
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Every file and folder under `dir`, by its path from it.
+    fn written(dir: &Path) -> Vec<String> {
+        let mut found = vec![];
+        let mut folders = vec![dir.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).expect("the folder").flatten() {
+                let path = entry.path();
+                let mut named = path
+                    .strip_prefix(dir)
+                    .expect("under the checkout")
+                    .to_string_lossy()
+                    .into_owned();
+                if entry.file_type().expect("its kind").is_dir() {
+                    folders.push(path);
+                    named.push('/');
+                }
+                found.push(named);
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// A repository's `openspec/` with more than one change: its specs,
+    /// its archive, another change named as the change's name begins and a
+    /// project schema with its templates.
+    const OPENSPEC: [(&str, &str); 11] = [
+        ("README", "a scratch repository\n"),
+        ("openspec/config.yaml", "schema: spec-driven\n"),
+        ("openspec/project.md", "# Project\n"),
+        ("openspec/specs/one/spec.md", "# One\n"),
+        ("openspec/schemas/own/schema.yaml", "name: own\n"),
+        ("openspec/schemas/own/templates/proposal.md", "# Proposal\n"),
+        (
+            "openspec/changes/plan/.openspec.yaml",
+            "schema: spec-driven\n",
+        ),
+        ("openspec/changes/plan/proposal.md", "# Proposal\n"),
+        ("openspec/changes/plan/specs/one/spec.md", "# One\n"),
+        ("openspec/changes/planned/proposal.md", "# Another\n"),
+        (
+            "openspec/changes/archive/2026-10-28-old/proposal.md",
+            "# Old\n",
+        ),
+    ];
+
+    #[test]
+    fn a_checkout_holds_only_what_openspec_status_reads() {
+        let scratch = Scratch::new("holds");
+        let revision = scratch.commit(&OPENSPEC);
+        let git = scratch.repository();
+        let inputs = Inputs::of(&git, &revision, "plan").expect("the inputs");
+        assert!(inputs.stands && inputs.specs);
+        let checkouts = scratch.0.join("checkouts");
+        let checkout = Checkout::of(&checkouts, &git, &revision, &inputs).expect("a checkout");
+        assert_eq!(
+            written(checkout.path()),
+            [
+                "openspec/",
+                "openspec/changes/",
+                "openspec/changes/plan/",
+                "openspec/changes/plan/.openspec.yaml",
+                "openspec/changes/plan/proposal.md",
+                "openspec/changes/plan/specs/",
+                "openspec/changes/plan/specs/one/",
+                "openspec/changes/plan/specs/one/spec.md",
+                "openspec/config.yaml",
+                "openspec/schemas/",
+                "openspec/schemas/own/",
+                "openspec/schemas/own/schema.yaml",
+                "openspec/specs/",
+            ],
+            "no spec, other change, archive, template or other file of the revision"
+        );
+        drop(checkout);
+        assert_eq!(
+            written(&checkouts),
+            Vec::<String>::new(),
+            "its checkout goes with it"
+        );
+        let absent = Inputs::of(&git, &revision, "absent").expect("the inputs");
+        assert!(!absent.stands, "a change whose folder is not there");
+    }
+
+    #[test]
+    fn a_reading_is_kept_by_the_files_openspec_status_reads() {
+        let scratch = Scratch::new("kept-by");
+        let git = scratch.repository();
+        let key = |revision: &Revision| {
+            Inputs::of(&git, revision, "plan")
+                .expect("the inputs")
+                .key("plan")
+        };
+        let first = key(&scratch.commit(&OPENSPEC));
+        for unread in [
+            ("README", "read by no one\n"),
+            ("openspec/project.md", "# Project, again\n"),
+            ("openspec/specs/one/spec.md", "# One, again\n"),
+            ("openspec/specs/two/spec.md", "# Two\n"),
+            ("openspec/schemas/own/templates/proposal.md", "# Again\n"),
+            ("openspec/changes/planned/proposal.md", "# Again\n"),
+            (
+                "openspec/changes/archive/2026-10-29-new/proposal.md",
+                "# New\n",
+            ),
+        ] {
+            assert_eq!(
+                key(&scratch.commit(&[unread])),
+                first,
+                "{} is no file openspec status reads",
+                unread.0
+            );
+        }
+        let mut seen = vec![first];
+        for read in [
+            ("openspec/changes/plan/design.md", "# Design\n"),
+            ("openspec/changes/plan/specs/one/spec.md", "# One, again\n"),
+            ("openspec/config.yaml", "schema: own\n"),
+            ("openspec/config.yml", "schema: own\n"),
+            ("openspec/schemas/own/schema.yaml", "name: own, again\n"),
+            ("openspec/schemas/new/schema.yaml", "name: new\n"),
+            ("openspec/changes/.openspec-store/store.yaml", "id: a\n"),
+            ("openspec/specs/.openspec-store/store.yaml", "id: a\n"),
+        ] {
+            let now = key(&scratch.commit(&[read]));
+            assert!(
+                !seen.contains(&now),
+                "{} is a file openspec status reads",
+                read.0
+            );
+            seen.push(now);
+        }
+        scratch.git(&["rm", "--quiet", "-r", "openspec/specs"]);
+        assert!(
+            !seen.contains(&key(&scratch.commit(&[]))),
+            "whether openspec/specs stands is read"
+        );
     }
 
     #[test]
