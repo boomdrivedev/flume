@@ -168,6 +168,44 @@ fn version_two_holds_a_failed_runs_end_alone() {
     );
 }
 
+/// drive-store-schema's "Version 3's events and their permission": version
+/// 3 holds a place's launch with its stream and priority, a change of its
+/// priority, and a wait for room's begin and end, each reported by the host
+/// and each naming its place and lease; versions 1 and 2 keep the events
+/// they held (flumes-store-records-each-wait-for-room-and-each-priority,
+/// a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it).
+#[test]
+fn version_three_holds_each_event_with_its_permission() {
+    let events = version(3);
+    let mut names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "PlaceLaunched",
+            "PlacePriorityChanged",
+            "RoomWaitBegan",
+            "RoomWaitEnded"
+        ]
+    );
+    for event in &events {
+        let name = &event.name;
+        assert_eq!(
+            event.permission.as_deref(),
+            Some("boomdrive.host.report"),
+            "{name}'s permission"
+        );
+        assert_eq!(event.event_name(), format!("v3.{name}"));
+        let required = required(event);
+        for field in ["place", "lease"] {
+            assert!(required.contains(&field), "{name} requires no {field}");
+        }
+    }
+    assert_eq!(version_one().len(), 16, "version 1's events");
+    let two: Vec<String> = version(2).into_iter().map(|event| event.name).collect();
+    assert_eq!(two, ["StageEnded"], "version 2's events");
+}
+
 /// drive-store-schema's "The spoken versions and the maker of a move": the
 /// cloud speaks versions 1 and 2, each one of the schema's, and the one
 /// event that names its maker is `v1.MoveMade`, by its field `by`, which
