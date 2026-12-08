@@ -890,3 +890,65 @@ fn a_waiting_stage_takes_its_forms() {
         assert_eq!(failed, [failure(&at, keyword)], "{case}");
     }
 }
+
+/// host-socket-schema's "Versions that read" and "Versions that do not
+/// read": the cloud names at most 64 versions of the socket, each a whole
+/// number from 1, and may name one twice
+/// (flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[test]
+fn the_spoken_versions_take_their_forms() {
+    let sixty_four: Vec<u64> = (1..=64).collect();
+    for (case, taken) in [
+        ("1, 2, 3 and 4", json!({ "versions": [1, 2, 3, 4] })),
+        ("none", json!({ "versions": [] })),
+        ("64 versions", json!({ "versions": sixty_four })),
+        // The schema says nothing of a version given twice: flume host
+        // takes the list as a set.
+        ("4 twice", json!({ "versions": [4, 4] })),
+    ] {
+        assert_eq!(
+            fails_in("v4", "Spoken", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v4::Spoken>(taken.clone())
+            .unwrap_or_else(|error| panic!("v4.Spoken refuses {case}: {error}"));
+    }
+
+    let sixty_five: Vec<u64> = (1..=65).collect();
+    for (case, instance, at, keyword) in [
+        (
+            "65 versions",
+            json!({ "versions": sixty_five }),
+            "/versions",
+            "maxItems",
+        ),
+        (
+            "a version of 0",
+            json!({ "versions": [0] }),
+            "/versions/0",
+            "minimum",
+        ),
+        (
+            "a version of 1.5",
+            json!({ "versions": [1.5] }),
+            "/versions/0",
+            "type",
+        ),
+        (
+            "a version of 2^53",
+            json!({ "versions": [GREATEST + 1] }),
+            "/versions/0",
+            "maximum",
+        ),
+        (
+            "a version given as the string \"4\"",
+            json!({ "versions": ["4"] }),
+            "/versions/0",
+            "type",
+        ),
+    ] {
+        let failed = fails_in("v4", "Spoken", &instance);
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
+    }
+}
