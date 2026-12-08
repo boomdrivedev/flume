@@ -318,6 +318,10 @@ fn the_pinned_rex_runs_at_api_revision_twelve_or_later() {
 /// its screen and a line it takes leaves the screen as it was. One `cat`
 /// drains its terminal into a pipe it reads, so a loaded host slows it by
 /// the chunk and not by the kilobyte.
+/// Under `STAND_IN_PASTE` it turns bracketed paste on before it reports
+/// `idle`, as Claude Code does, takes a paste's text as typed, its line
+/// feeds kept, and keeps each paste it took in its log's `pastes`, each
+/// ended by a NUL.
 /// A line `report <state>` reports that state alone, `print <n>` prints
 /// `n` numbered lines, `paint <n>` prints them each in a colour, and
 /// `exit` exits. As its environment asks, it shows the folder-trust
@@ -382,6 +386,7 @@ echo "the stand-in waits for a prompt"
 # a terminal past its line discipline, which in its first mode drops
 # what a line holds past its limit.
 stty -icanon -isig -echo -icrnl min 1 time 0 2>/dev/null
+if [ -n "$STAND_IN_PASTE" ]; then printf '\033[?2004h'; fi
 report idle
 if [ -n "$STAND_IN_SLOW" ]; then sleep "$STAND_IN_SLOW"; fi
 if [ -n "$STAND_IN_CAT" ]; then
@@ -396,6 +401,8 @@ if [ -n "$STAND_IN_CAT" ]; then
 fi
 ctrl_c=$(printf '\003')
 cr=$(printf '\r')
+paste_on=$(printf '\033[200~')
+paste_off=$(printf '\033[201~')
 ifs=$IFS
 pending=
 # What it holds typed, on the cursor's line, its controls left out.
@@ -416,6 +423,15 @@ while :; do
   pending=$pending$chunk
   while :; do
     case $pending in
+      *"$paste_on"*"$paste_off"*)
+        # A paste whole: its text taken as typed, and kept as one paste.
+        before=${pending%%"$paste_on"*}
+        rest=${pending#*"$paste_on"}
+        paste=${rest%%"$paste_off"*}
+        pending=$before$paste${rest#*"$paste_off"}
+        printf '%s\0' "$paste" >> "$log/pastes" ;;
+      # A paste begun and not yet ended waits for its end.
+      *"$paste_on"*) break ;;
       *"$cr"*)
         # The line before its first Enter and what follows, split at the
         # Enters at once: `#` and `%%` cost the shell a long text's square.
@@ -1492,6 +1508,48 @@ fn a_text_past_sixty_thousand_bytes_arrives_whole() {
         );
         std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+#[test]
+fn a_prompt_past_one_read_reaches_an_agent_that_takes_pastes_as_one_paste() {
+    // A prompt of about 4,000 bytes, longer than the kilobyte a terminal
+    // hands its program a read, sent to an agent that turned bracketed
+    // paste on, as Claude Code does: the agent takes it as one paste,
+    // whole, and as one prompt, never as a paste for each read cut
+    // mid-word (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    let block = opened(
+        &fixture,
+        &profile,
+        &who,
+        &fixture.command(&[("STAND_IN_PASTE", "1")]),
+    );
+    let mut prompt = String::new();
+    let mut row = 0;
+    while prompt.len() < 4_000 {
+        row += 1;
+        prompt.push_str(&format!("row {row}: run flume-test.c and count 60\n"));
+    }
+    prompt.push_str("the end");
+    assert_eq!(profile.send(&who, &prompt), Sent::Sent);
+    within("the agent did not take the prompt", || {
+        fixture
+            .kept_text(&block.id, "got")
+            .is_some_and(|got| got.ends_with("the end\n"))
+    });
+    assert_eq!(
+        fixture.kept_text(&block.id, "got"),
+        Some(format!("{prompt}\n")),
+        "the prompt as taken"
+    );
+    let pastes = fixture.kept_text(&block.id, "pastes").unwrap_or_default();
+    assert_eq!(
+        pastes.split_terminator('\0').collect::<Vec<_>>(),
+        vec![prompt.as_str()],
+        "the pastes the agent took"
+    );
 }
 
 /// `line` typed into the block and Enter pressed, as a person types it.

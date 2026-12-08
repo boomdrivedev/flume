@@ -429,7 +429,10 @@ checks that the block runs the program the settings name.
 A prompt, a message or a notice is typed into a block only while it
 waits, its held input cleared with ctrl+c first; a block at work is
 typed nothing, and a later settle hands it what is pending once it
-waits. A recipient in a Rex block is named `rex:<block>@<socket>`, the
+waits. Where the block's program takes pastes, as Claude Code does,
+the text goes in as one paste, as herdr gives it, so the agent reads it
+whole; a text over 60,000 bytes goes as several, each cut between
+words. A recipient in a Rex block is named `rex:<block>@<socket>`, the
 name a command run in that block gives its own session, from Rex's
 `REX_BLOCK` and `REX_SERVER`.
 

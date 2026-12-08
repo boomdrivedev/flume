@@ -44,7 +44,16 @@
 //! (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 //!
 //! send clears held input with one ctrl+c only while the agent waits, then
-//! types the text in pieces Rex takes and presses Enter. state is the
+//! hands the text over and presses Enter. Where the block's `modes` read
+//! bracketed paste on, as Claude Code turns it on, the text goes as Rex's
+//! paste, `block.event` of type `paste`, which Rex brackets: one paste
+//! where one request holds it, else as few as the requests hold, each cut
+//! after a whitespace. `send` writes its text as typed, and the program
+//! reads it a kilobyte at a time, so Claude Code reads each read as a
+//! paste of its own, cut mid-word. Where bracketed paste is off, Rex's
+//! paste turns each line feed into Enter, so the text is typed by `send`
+//! in pieces Rex takes
+//! (a-terminal-hands-an-agent-its-prompt-as-one-paste). state is the
 //! program's own report as Rex keeps it; screen the block's last lines, as
 //! many as it has rows; close closes the block and reads that it is gone.
 //! tidy closes a gone place's window in each server it made one in, and its
@@ -200,9 +209,12 @@ pub const SESSION: &str = "flume";
 /// release's.
 pub const API_REVISION: u64 = 12;
 
-/// The most of a text one `send` types, since Rex refuses a request over
-/// 64 KiB.
+/// The most of a text one `send` types, and the most one paste holds as
+/// JSON writes it, since Rex refuses a request over 64 KiB.
 pub const PIECE: usize = 60_000;
+
+/// The number of the terminal mode bracketed paste, as `modes` names it.
+pub const BRACKETED_PASTE: u64 = 2004;
 
 /// The longest path a socket may have, as macOS allows it.
 pub const SOCKET_LIMIT: usize = 104;
@@ -808,22 +820,63 @@ impl Rex {
         self.ask(&located.block.socket, &args).answer().map(|_| ())
     }
 
-    /// `text` typed into the block in pieces of at most [`PIECE`] bytes,
-    /// cut between characters, then Enter pressed; held input first
-    /// cleared with one ctrl+c where `clear`.
+    /// `text` handed to the block, then Enter pressed; held input first
+    /// cleared with one ctrl+c where `clear`. Where the block's program
+    /// turned bracketed paste on, the text goes as Rex's paste, in
+    /// [`paste_pieces`]; else it is typed by `send` in pieces of at most
+    /// [`PIECE`] bytes, cut between characters
+    /// (a-terminal-hands-an-agent-its-prompt-as-one-paste).
     fn typed(&self, located: &Located, text: &str, clear: bool) -> Result<(), String> {
+        let pastes = self.takes_pastes(located)?;
         if clear {
             self.keys(located, &["ctrl+c"])?;
         }
-        for piece in pieces(text, PIECE) {
-            let mut args = vec!["send"];
-            if let Some(session) = &located.session {
-                args.extend(["-s", session.as_str()]);
+        if pastes {
+            self.pasted(located, text)?;
+        } else {
+            for piece in pieces(text, PIECE) {
+                let mut args = vec!["send"];
+                if let Some(session) = &located.session {
+                    args.extend(["-s", session.as_str()]);
+                }
+                args.extend(["-b", located.block.id.as_str(), "--", piece]);
+                self.ask(&located.block.socket, &args).answer()?;
             }
-            args.extend(["-b", located.block.id.as_str(), "--", piece]);
-            self.ask(&located.block.socket, &args).answer()?;
         }
         self.keys(located, &["enter"])
+    }
+
+    /// Whether the block's program turned bracketed paste on, by its
+    /// `modes`.
+    fn takes_pastes(&self, located: &Located) -> Result<bool, String> {
+        let modes = self.block_call(located, "modes").answer()?;
+        Ok(modes["modes"].as_array().into_iter().flatten().any(|mode| {
+            mode["number"].as_u64() == Some(BRACKETED_PASTE) && mode["set"].as_bool() == Some(true)
+        }))
+    }
+
+    /// `text` as Rex's pastes, one `block.event` of type `paste` for each
+    /// of [`paste_pieces`], in the block's Rex session, found by its view
+    /// where its record names none.
+    fn pasted(&self, located: &Located, text: &str) -> Result<(), String> {
+        let session = match &located.session {
+            Some(session) => session.clone(),
+            None => self.session_holding(&located.block.socket, &located.block.id)?,
+        };
+        for piece in paste_pieces(text, PIECE) {
+            let event = json!({
+                "session_id": session,
+                "block_id": located.block.id,
+                "event": {"type": "paste", "payload": {"text": piece}},
+            })
+            .to_string();
+            self.ask(
+                &located.block.socket,
+                &["api", "call", "block.event", &event],
+            )
+            .answer()?;
+        }
+        Ok(())
     }
 
     /// The Rex session of the server at `socket` whose view holds
@@ -1508,6 +1561,50 @@ pub fn pieces(text: &str, most: usize) -> Vec<&str> {
         rest = after;
     }
     pieces
+}
+
+/// `text` cut into pastes, each at most `most` bytes as a JSON string
+/// writes it, in order: the whole text where it fits, else each paste
+/// cut after its last whitespace, between characters where it holds
+/// none. A cut at a whitespace leaves each word whole, and Claude Code's
+/// paste tags then stand where a whitespace stood.
+pub fn paste_pieces(text: &str, most: usize) -> Vec<&str> {
+    let mut pieces = vec![];
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut room = most;
+        let mut cut = rest.len();
+        for (at, one) in rest.char_indices() {
+            let cost = escaped_len(one);
+            if cost > room {
+                // One character at the least, so a paste is never empty.
+                cut = if at == 0 { one.len_utf8() } else { at };
+                break;
+            }
+            room -= cost;
+        }
+        if cut < rest.len() {
+            if let Some((at, space)) = rest[..cut]
+                .char_indices()
+                .rfind(|(_, one)| one.is_whitespace())
+            {
+                cut = at + space.len_utf8();
+            }
+        }
+        let (piece, after) = rest.split_at(cut);
+        pieces.push(piece);
+        rest = after;
+    }
+    pieces
+}
+
+/// The bytes `one` takes in a JSON string as `serde_json` writes it.
+fn escaped_len(one: char) -> usize {
+    match one {
+        '"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t' => 2,
+        '\0'..='\u{1f}' => 6,
+        _ => one.len_utf8(),
+    }
 }
 
 /// The last `rows` lines of `captured`, the screen and scrollback Rex's
@@ -3768,6 +3865,111 @@ mod tests {
         assert_eq!(last_rows("one\ntwo\nthree\nfour\n", 2), "three\nfour");
         assert_eq!(last_rows("one\ntwo", 24), "one\ntwo");
         assert_eq!(last_rows("", 24), "");
+    }
+
+    #[test]
+    fn a_paste_is_the_whole_text_or_cut_after_a_whitespace_within_a_request() {
+        // A text one request holds is one paste. A longer one is cut into
+        // pastes, each at most 60,000 bytes as JSON writes it, each cut
+        // after its last whitespace, together the text in order
+        // (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+        let prompt = "run flume-test.c and count 60\n".repeat(140);
+        assert!(prompt.len() > 4_000);
+        assert_eq!(paste_pieces(&prompt, PIECE), vec![prompt.as_str()]);
+        assert_eq!(paste_pieces("", PIECE), Vec::<&str>::new());
+        let text = "a \"quoted\" caf\u{e9}\u{1f600} word\tand\u{1}\n".repeat(4_000);
+        let cut = paste_pieces(&text, PIECE);
+        assert!(cut.len() >= 2, "{} pastes", cut.len());
+        assert_eq!(cut.concat(), text);
+        for piece in &cut {
+            assert!(!piece.is_empty());
+            assert!(
+                serde_json::to_string(piece).expect("a JSON string").len() <= PIECE + 2,
+                "a paste past what a request holds"
+            );
+        }
+        for piece in &cut[..cut.len() - 1] {
+            assert!(
+                piece.ends_with(char::is_whitespace),
+                "a paste cut mid-word: {:?}",
+                piece.chars().rev().take(20).collect::<String>()
+            );
+        }
+        assert_eq!(paste_pieces("one two three", 9), vec!["one two ", "three"]);
+        assert_eq!(paste_pieces("onetwothree", 6), vec!["onetwo", "three"]);
+        assert_eq!(paste_pieces("a\"b", 3), vec!["a\"", "b"]);
+    }
+
+    /// Rex's answers to a sending into the block `block:b1`, whose child
+    /// is the process 7 and reports idle, its bracketed paste on where the
+    /// mark `paste` is `on`; every other call succeeds printing nothing.
+    fn sending(call: &RexCall<'_>, marks: &BTreeMap<String, String>) -> Answer {
+        match call.args.iter().rev().find(|arg| !arg.starts_with('{')) {
+            Some(&"process") => printed(r#"{"child":{"pid":7},"last_exit":null}"#),
+            Some(&"program_status") => printed(
+                r#"{"records":[{"owner":{"pid":7},"state":"idle","updated_at":"2026-12-08T15:54:00Z"}]}"#,
+            ),
+            Some(&"modes") => printed(format!(
+                r#"{{"screen":"primary","modes":[{{"name":"insert","number":4,"ansi":true,"set":false}},{{"name":"bracketed_paste","number":2004,"set":{}}}]}}"#,
+                marks.get("paste").is_some_and(|paste| paste == "on")
+            )),
+            _ => printed(""),
+        }
+    }
+
+    #[test]
+    fn a_prompt_goes_as_one_paste_where_the_program_takes_pastes() {
+        // A prompt of 4,200 bytes sent to a waiting agent whose program
+        // turned bracketed paste on, as Claude Code does: its held input
+        // cleared, the whole prompt one paste by `block.event`, and Enter.
+        // Where bracketed paste is off, it is typed by `send` as before
+        // (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+        let (rex, scratch, ran, socket) = over_relay("paste", sending);
+        let prompt = "run flume-test.c and count 60\n".repeat(140);
+        ran.mark("paste", "on");
+        assert_eq!(rex.send(&identity(), &prompt), Sent::Sent);
+        let calls = ran.calls(&socket);
+        assert_eq!(
+            calls
+                .iter()
+                .map(|call| call.split(" {").next().unwrap_or_default())
+                .collect::<Vec<_>>(),
+            [
+                "block call -s s1 -b block:b1 process",
+                "block call -s s1 -b block:b1 program_status",
+                "block call -s s1 -b block:b1 modes",
+                "send-key -s s1 -b block:b1 ctrl+c",
+                "api call block.event",
+                "send-key -s s1 -b block:b1 enter",
+            ]
+        );
+        let event: Value = serde_json::from_str(
+            calls[4]
+                .strip_prefix("api call block.event ")
+                .expect("the paste's event"),
+        )
+        .expect("the event as JSON");
+        assert_eq!(
+            event,
+            json!({
+                "session_id": "s1",
+                "block_id": "block:b1",
+                "event": {"type": "paste", "payload": {"text": prompt}},
+            })
+        );
+        ran.clear();
+        ran.mark("paste", "off");
+        assert_eq!(rex.send(&identity(), "go"), Sent::Sent);
+        assert_eq!(
+            ran.calls(&socket)[2..],
+            [
+                "block call -s s1 -b block:b1 modes",
+                "send-key -s s1 -b block:b1 ctrl+c",
+                "send -s s1 -b block:b1 -- go",
+                "send-key -s s1 -b block:b1 enter",
+            ]
+        );
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]
