@@ -617,6 +617,10 @@ impl Places {
                         continue;
                     }
                 }
+                Event::V3PlaceLaunched(_)
+                | Event::PlacePriorityChanged(_)
+                | Event::RoomWaitBegan(_)
+                | Event::RoomWaitEnded(_) => {}
                 _ => {}
             }
             working.apply(event);
