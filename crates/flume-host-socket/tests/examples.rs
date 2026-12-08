@@ -5,7 +5,7 @@
 //! its place and keyword, with the version's files alone and nothing
 //! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
-use flume_host_socket::{check, v1, v2, v3, Failure, Refused};
+use flume_host_socket::{check, v1, v2, v3, v4, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ fn schema() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema")
 }
 
-/// The file `file` of the version `version`, `v1`, `v2` or `v3`, as JSON.
+/// The file `file` of the version `version`, `v1` to `v4`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -119,6 +119,8 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "v3.DriveRepositories",
             holds::<v3::DriveRepositories>("v3", "DriveRepositories"),
         ),
+        ("v4.Capacity", holds::<v4::Capacity>("v4", "Capacity")),
+        ("v4.Spoken", holds::<v4::Spoken>("v4", "Spoken")),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
@@ -140,6 +142,42 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "{version}.{name} gives no example with no names"
         );
     }
+    // host-socket-schema's "Each example of version 4": the capacity gives
+    // two examples at least, one whose streams wait on no stage, and one
+    // whose stream waits on stages that lack each room.
+    let (_, capacities) = held[4];
+    assert!(capacities >= 2, "v4.Capacity gives {capacities} examples");
+    let examples = read("v4", "Capacity.schema.json")["examples"].clone();
+    let examples = examples.as_array().expect("v4.Capacity's examples");
+    let streams = |example: &Value| -> Vec<Value> {
+        example["streams"].as_array().cloned().unwrap_or_default()
+    };
+    assert!(
+        examples.iter().any(|example| streams(example)
+            .iter()
+            .all(|stream| stream["waiting"] == json!([]))),
+        "v4.Capacity gives no example whose streams wait on no stage"
+    );
+    assert!(
+        examples
+            .iter()
+            .any(|example| streams(example).iter().any(|stream| {
+                let lacks: Vec<&str> = stream["waiting"]
+                    .as_array()
+                    .map(|waiting| {
+                        waiting
+                            .iter()
+                            .filter_map(|stage| stage["lacks"].as_str())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                ["host", "stream", "label", "pool"]
+                    .iter()
+                    .all(|room| lacks.contains(room))
+            })),
+        "v4.Capacity gives no example whose stream waits on stages that lack each room"
+    );
+
     // Every version, and every message's file of it, is among them.
     let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
     assert_eq!(on_disk(), names, "the schema's messages");
