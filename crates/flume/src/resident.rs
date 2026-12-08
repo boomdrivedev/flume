@@ -2552,12 +2552,24 @@ mod tests {
             let held = read(drive.clone(), place.clone()).await;
             let made = a_move(&place, &question, "drop");
             let event = held.made_event(&made);
+            // A member's move is the member's to push: the host's own
+            // commit of it is refused, and it reaches drv-a's store as the
+            // store's sync brings it from the page
+            // (an-event-that-names-its-maker-is-pushed-by-its-maker).
             let committing = drive.clone();
+            let pushed = event.clone();
+            let refused = kit
+                .tasks()
+                .core(move || committing.commit(&[pushed]))
+                .await
+                .expect_err("the host's commit of a member's move");
+            assert!(refused.contains("principal"), "{refused}");
+            let synced = keeps.drives.lock().await["drv-a"].store.clone();
             let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move || committing.commit(&[event]))
+                .core(move || synced.brought(&[event]))
                 .await
-                .expect("drv-a's store takes the move");
+                .expect("drv-a's store takes the move its sync brings");
             answered
                 .until(&stop, |unanswered| {
                     (!unanswered.contains(&made.id)).then_some(())

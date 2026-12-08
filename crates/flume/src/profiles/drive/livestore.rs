@@ -100,6 +100,27 @@ impl LiveStoreDrive {
         self.open.shut().await.map_err(|error| error.to_string())
     }
 
+    /// Writes `events`, each held to its version's file, into LiveStore's
+    /// store as the store's sync brings another's events from the cloud.
+    /// They pass by weir-resident's commit, which holds the host's own
+    /// events to their maker. The cloud's object took them from their maker
+    /// already (an-event-that-names-its-maker-is-pushed-by-its-maker). A
+    /// test stands in by it for the store's object, so a member's move
+    /// reaches the host's store as it does from the page.
+    #[cfg(test)]
+    pub(crate) fn brought(&self, events: &[Event]) -> Result<(), String> {
+        let inputs = events
+            .iter()
+            .map(|event| {
+                event.fits()?;
+                event.input().map_err(|refused| refused.to_string())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.store()?
+            .commit(inputs)
+            .map_err(|error| error.to_string())
+    }
+
     /// LiveStore's store, or words that say the store is shut.
     fn store(&self) -> Result<Store, String> {
         self.open
