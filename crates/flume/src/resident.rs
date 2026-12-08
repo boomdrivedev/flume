@@ -592,6 +592,10 @@ impl DriveStore for Moving {
         Ok(taken)
     }
 
+    fn speaks(&self, version: u32) -> bool {
+        self.drive.speaks(version)
+    }
+
     fn sync(&self) -> Result<flume_seams::StoreSync, String> {
         self.drive.sync()
     }

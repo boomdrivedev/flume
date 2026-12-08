@@ -11,8 +11,8 @@ use crate::Seconds;
 
 pub use flume_events::{
     unanswered_of, AnswerFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
-    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts,
-    StageFacts,
+    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
+    RunFacts, StageFacts, SPOKEN, VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -45,6 +45,17 @@ pub trait DriveStore: Send + Sync {
     /// answers why. The answer names the place whose launch, end or run the
     /// store refuses, or the run whose end it refuses.
     fn commit(&self, events: &[Event]) -> Result<u64, String>;
+
+    /// Whether the store's commit takes events of version `version` of
+    /// flume's store. A store speaks each version that flume-events lists
+    /// as spoken by the cloud, and no other, unless a test opened it
+    /// speaking more
+    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    /// flume makes an event of a version only for a store that speaks it.
+    /// A store that wraps another forwards it.
+    fn speaks(&self, version: u32) -> bool {
+        flume_events::SPOKEN.contains(&version)
+    }
 
     /// The store's sync, read at the ask with no call to the network: none
     /// where the store has no backend, or the cloud's, with whether its
