@@ -227,6 +227,24 @@ impl PlaceFacts {
         }
     }
 
+    /// Whether `launch` under `lease` repeats the place's launch, whatever
+    /// its time. The guard refuses a launch that differs, naming the place,
+    /// since a place launches once.
+    fn launched_again(
+        &self,
+        mut launch: LaunchFacts,
+        lease: Option<LeaseFacts>,
+    ) -> Result<bool, String> {
+        launch.launched_at.clone_from(&self.launch.launched_at);
+        if self.launch == launch && self.lease == lease {
+            return Ok(true);
+        }
+        Err(format!(
+            "the place {} was launched as {} on {} from {}, and launches once",
+            self.id, self.launch.name, self.launch.branch, self.launch.base
+        ))
+    }
+
     /// The wait for room of the stage `stage` that stands open, when the
     /// place holds one.
     pub fn open_wait(&self, stage: &str) -> Option<&RoomWaitFacts> {
@@ -584,6 +602,14 @@ impl Places {
     ///   whatever its time.
     /// - `MoveMade` of a move that its place holds.
     /// - `MoveAnswered` of a move that has an answer, whatever its words.
+    /// - `v3.PlaceLaunched` of a place held with the same lease and launch,
+    ///   its stream and priority among it, whatever its time.
+    /// - `PlacePriorityChanged` of the priority that its place holds now,
+    ///   whatever its time.
+    /// - `RoomWaitBegan` of a stage whose wait stands open, whatever its
+    ///   time. A write that reads again after a moved version stamps a later
+    ///   time, and must not be refused.
+    /// - `RoomWaitEnded` of a stage with no wait open.
     ///
     /// These events refuse the whole batch:
     ///
@@ -611,15 +637,18 @@ impl Places {
             match event {
                 Event::PlaceLaunched(launched) => {
                     if let Some(place) = working.get(&launched.place) {
-                        let mut again = launch_of(launched);
-                        again.launched_at.clone_from(&place.launch.launched_at);
-                        if place.launch == again && place.lease == lease_of(&launched.lease) {
+                        if place.launched_again(launch_of(launched), lease_of(&launched.lease))? {
                             continue;
                         }
-                        return Err(format!(
-                            "the place {} was launched as {} on {} from {}, and launches once",
-                            place.id, place.launch.name, place.launch.branch, place.launch.base
-                        ));
+                    }
+                }
+                Event::V3PlaceLaunched(launched) => {
+                    if let Some(place) = working.get(&launched.place) {
+                        if place
+                            .launched_again(launch_of_v3(launched), lease_of_v3(&launched.lease))?
+                        {
+                            continue;
+                        }
                     }
                 }
                 Event::PlaceEnded(ended) => {
@@ -701,10 +730,24 @@ impl Places {
                         continue;
                     }
                 }
-                Event::V3PlaceLaunched(_)
-                | Event::PlacePriorityChanged(_)
-                | Event::RoomWaitBegan(_)
-                | Event::RoomWaitEnded(_) => {}
+                Event::PlacePriorityChanged(changed) => {
+                    let held = working.get(changed.place.as_str());
+                    if held.is_some_and(|place| place.priority == Some(changed.priority)) {
+                        continue;
+                    }
+                }
+                Event::RoomWaitBegan(began) => {
+                    let held = working.get(began.place.as_str());
+                    if held.is_some_and(|place| place.open_wait(&began.stage).is_some()) {
+                        continue;
+                    }
+                }
+                Event::RoomWaitEnded(ended) => {
+                    let held = working.get(ended.place.as_str());
+                    if held.is_some_and(|place| place.open_wait(&ended.stage).is_none()) {
+                        continue;
+                    }
+                }
                 _ => {}
             }
             working.apply(event);

@@ -1073,3 +1073,54 @@ fn a_places_stream_priority_and_waits_make_their_events() {
         [("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z"))]
     );
 }
+
+/// drive-stores' "Each committed twice": a launch of version 3 again, a
+/// wait's begin of a stage whose wait stands open and an end of a stage
+/// with none open, whatever their times, and a change to the priority the
+/// place holds, are each dropped (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_repeated_wait_or_priority_is_dropped() {
+    let launch = launched_v3("work", 5);
+    let first = [
+        launch.clone(),
+        wait_began("code", "2026-12-08T09:17:00Z"),
+        wait_began("code", "2026-12-08T09:18:00Z"),
+        wait_ended("code", "2026-12-08T09:20:00Z"),
+        wait_ended("code", "2026-12-08T09:21:00Z"),
+        priority_changed(5, "2026-12-08T09:22:00Z"),
+        priority_changed(7, "2026-12-08T09:23:00Z"),
+        priority_changed(7, "2026-12-08T09:24:00Z"),
+    ];
+    let taken = Places::admit(&first, &[]).expect("the guard takes the batch");
+    assert_eq!(
+        taken,
+        [
+            first[0].clone(),
+            first[1].clone(),
+            first[3].clone(),
+            first[6].clone()
+        ]
+    );
+    let held = Places::of(&taken).places();
+    let place = &held[0];
+    assert_eq!(place.priority, Some(7));
+    assert_eq!(
+        waits(place),
+        [("code", "2026-12-08T09:17:00Z", Some("2026-12-08T09:20:00Z"))]
+    );
+
+    // Each again, against what the store holds, at later times.
+    let mut relaunched = launch.args();
+    relaunched["launched_at"] = json!("2026-12-08T10:15:00Z");
+    let again = [
+        Event::read("v3.PlaceLaunched", relaunched).unwrap(),
+        wait_ended("code", "2026-12-08T10:20:00Z"),
+        priority_changed(7, "2026-12-08T10:23:00Z"),
+    ];
+    assert_eq!(Places::admit(&again, &held), Ok(vec![]));
+    let open = Places::of(&[launch, wait_began("code", "2026-12-08T09:17:00Z")]).places();
+    assert_eq!(
+        Places::admit(&[wait_began("code", "2026-12-08T10:17:00Z")], &open),
+        Ok(vec![])
+    );
+}
