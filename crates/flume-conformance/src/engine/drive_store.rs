@@ -250,6 +250,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "102", "224"],
             run: a_command_stage_fails_then_delivers,
         },
+        Scenario {
+            name: "drive store: a caller's launch and a role's run each commit v3.PlaceLaunched with the place's stream and priority before its first write, where the store speaks version 3",
+            cites: &["2", "7", "56", "102", "193"],
+            run: a_callers_launch_and_a_roles_run,
+        },
     ]
 }
 
@@ -2450,4 +2455,97 @@ fn each_drives_places(_: &()) -> Outcome {
         );
     }
     kept_and_agreeing(&world, "once each stopped short")
+}
+
+/// The world's fake drive store speaks every version of flume's store's
+/// schema, as a store will once the cloud speaks version 3
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+fn speaking_every_version(world: &World) {
+    world.drive.speak(VERSIONS);
+}
+
+/// The store's place whose launch names `name`.
+fn named(drive: &FakeDriveStore, name: &str) -> Result<PlaceFacts, String> {
+    drive
+        .places()?
+        .into_iter()
+        .find(|place| place.launch.name == name)
+        .ok_or_else(|| format!("the store holds no place {name}"))
+}
+
+/// Of the writes `seen` watched of the place it names, the events of its
+/// name the store took before the first write that made its document.
+fn taken_at_the_first_write(seen: &Seen) -> Result<usize, String> {
+    let seen = seen.lock().expect("the seen");
+    let made = seen
+        .iter()
+        .position(|(_, _, held)| held.is_some())
+        .unwrap_or(seen.len());
+    made.checked_sub(1)
+        .and_then(|first| seen.get(first))
+        .map(|(taken, ..)| *taken)
+        .ok_or_else(|| "no write made the place's document".to_string())
+}
+
+/// drive-stores' "A caller's launch and a role's run": where the store
+/// speaks version 3, a fix launched in the stream `work` at priority 5 and
+/// a standing role's run woken each commit `v3.PlaceLaunched` before the
+/// first write of their place, the fix's with its stream and priority, the
+/// role's run's with those status gives it
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
+fn a_callers_launch_and_a_roles_run(_: &()) -> Outcome {
+    use super::standing_roles::{declares, ops_id, ops_run, OPS};
+    let world = World::new();
+    speaking_every_version(&world);
+    world.blueprints();
+    declares(&world, vec![super::world::desk()], ops_run());
+    world.host.set_stream("work", Some(Stream::default()));
+    let fix = World::id("fix", "one");
+    let fix_writes = watch_writes(&world, &fix, "v3.PlaceLaunched");
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        priority: 5,
+        recipients: vec![OPS.into()],
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    ensure_eq!(
+        taken_at_the_first_write(&fix_writes)?,
+        1,
+        "the launches of version 3 in the store at the fix's first write"
+    );
+    world.settle(&fix);
+    super::settling::deliver_fix(&world, &fix);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let ops = ops_id();
+    let ops_writes = watch_writes(&world, &ops, "v3.PlaceLaunched");
+    world.settle(&fix);
+    ensure_eq!(
+        taken_at_the_first_write(&ops_writes)?,
+        2,
+        "the launches of version 3 in the store at the role's run's first write"
+    );
+    ensure!(
+        world
+            .drive
+            .events()
+            .iter()
+            .all(|event| event.name() != "v1.PlaceLaunched"),
+        "the store took a launch of version 1: {:?}",
+        names(&world.drive.taken())
+    );
+    let stored = named(&world.drive, "one")?;
+    ensure_eq!(
+        (stored.launch.stream.as_deref(), stored.launch.priority),
+        (Some("work"), Some(5)),
+        "the fix's stream and priority in the store"
+    );
+    ensure_eq!(stored.priority, Some(5), "the fix's priority now");
+    let status = world.status(&ops)?;
+    let stored = named(&world.drive, "east-ops")?;
+    ensure_eq!(
+        (stored.launch.stream.clone(), stored.priority),
+        (Some(status.stream.name.clone()), Some(status.priority)),
+        "the role's run's stream and priority in the store and in status"
+    );
+    Ok(())
 }

@@ -487,12 +487,30 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     Some(facts)
 }
 
+/// The version of flume's store that holds a place's stream and priority
+/// at its launch, each change of its priority, and each wait for room of
+/// its stages. flume makes an event of it only for a store that speaks it
+/// (flumes-store-records-each-wait-for-room-and-each-priority,
+/// flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+pub const WAITS: u32 = 3;
+
 /// `PlaceLaunched` of a place, from the launch that its joined held state
 /// gives. Its lease is none
-/// (each-leased-event-names-its-lease-and-each-act-runs-once). It is none
-/// for a state with no trace.
-pub fn launched_of(held: &HeldState) -> Option<Event> {
-    facts_of_held(held).map(|facts| facts.launched_event())
+/// (each-leased-event-names-its-lease-and-each-act-runs-once). Where the
+/// place's store speaks version 3, `speaks_waits`, the launch holds the
+/// place's stream and its priority, whoever launched it, and is
+/// `v3.PlaceLaunched`; otherwise it holds neither and is
+/// `v1.PlaceLaunched`
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+/// It is none for a state with no trace.
+pub fn launched_of(held: &HeldState, speaks_waits: bool) -> Option<Event> {
+    facts_of_held(held).map(|mut facts| {
+        if speaks_waits {
+            facts.launch.stream = Some(held.place.stream.name.clone());
+            facts.launch.priority = Some(held.priority);
+        }
+        facts.launched_event()
+    })
 }
 
 /// `PlaceEnded` of the place that the joined held state names. It has the

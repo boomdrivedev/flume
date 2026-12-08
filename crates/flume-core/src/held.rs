@@ -34,8 +34,10 @@ impl Engine {
     /// Writes a new place's first held state and answers its version. The
     /// state names the place's trace, the place's span and the launch's
     /// time (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
-    /// It commits `PlaceLaunched` to flume's store first
-    /// (an-act-is-done-only-after-its-event-is-committed). Then it writes
+    /// It commits `PlaceLaunched` to flume's store first, with the place's
+    /// stream and priority where the store speaks version 3
+    /// (an-act-is-done-only-after-its-event-is-committed,
+    /// flume-commits-version-three-of-its-store-only-where-the-store-speaks-it). Then it writes
     /// the document, only if the place has none. When the store refuses
     /// the launch, it writes nothing and answers the store's words. When a
     /// held state already exists, it commits the launch's end, `refused`,
@@ -44,7 +46,8 @@ impl Engine {
     pub fn create(&self, state: &HeldState) -> Result<u64, String> {
         let mut first = state.clone();
         let signals = self.trace(None, &mut first);
-        let launched = crate::drive::launched_of(&first)
+        let speaks = self.drive_of(&first.place).speaks(crate::drive::WAITS);
+        let launched = crate::drive::launched_of(&first, speaks)
             .ok_or_else(|| format!("the launch of {} named no trace", state.place.id))?;
         self.commit(&first, launched)?;
         match self.store.write(&state.place.id, None, Some(&first)) {

@@ -1767,7 +1767,8 @@ mod tests {
             let run = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
             let open = Arc::new(flume_fakes::FakeDriveStore::default());
             open.seed(&[
-                flume_core::drive::launched_of(&held).expect("a launch"),
+                flume_core::drive::launched_of(&held, open.speaks(flume_core::drive::WAITS))
+                    .expect("a launch"),
                 flume_core::drive::started_of(&held, "code", 1, run, 1_764_494_200).expect("a run"),
                 flume_core::drive::stage_ended_of(
                     &held,
@@ -1829,7 +1830,7 @@ mod tests {
                 from: 1_764_494_100,
                 ended: None,
             });
-            let launch = flume_core::drive::launched_of(&held).expect("a launch");
+            let launch = flume_core::drive::launched_of(&held, false).expect("a launch");
             let store = Arc::new(flume_fakes::FakeStore::default());
             store.put(&id, held);
             // Each status read builds the core once.
