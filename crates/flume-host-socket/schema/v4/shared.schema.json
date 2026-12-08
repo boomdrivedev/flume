@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The definitions that version 4's messages share: version 1's stream, with the account's stages that wait for room in it.",
+  "$defs": {
+    "stream": {
+      "description": "One stream of the host: its name, its priority, its agents running, its bound and its room, and the account's stages that wait for room in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "priority", "running", "bound", "room", "waiting"],
+      "properties": {
+        "name": {
+          "description": "The stream's name, as the host's configuration declares it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "priority": {
+          "description": "The stream's priority.",
+          "type": "integer",
+          "maximum": 9007199254740991
+        },
+        "running": {
+          "description": "The stream's agents running.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bound": {
+          "description": "How many of the stream's agents may run at once, or null where the stream has no bound.",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "room": {
+          "description": "How many more of the stream's agents may start: its bound less its agents running, 0 at the least, or null where the stream has no bound.",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "waiting": {
+          "description": "The account's stages that wait for room in the stream, in the order flume starts them, the first 64 of them at most. A stage of a drive that is not the account's counts in the line of each stage behind it, and is never named.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/waiting_stage"
+          }
+        }
+      }
+    },
+    "waiting_stage": {
+      "description": "One of the account's stages that wait for room: its place, its stage, its place in line in its stream and the room it lacks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place", "stage", "line", "lacks"],
+      "properties": {
+        "place": {
+          "description": "Its place's id in flume's store: the 32 hexadecimal digits of its launch's trace.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "stage": {
+          "description": "The stage's name, unique within its place.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "line": {
+          "description": "Its place in line in its stream: one more than the stages that wait before it there, of any drive or of none.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "lacks": {
+          "description": "The room it lacks: the host's, its stream's, the room its stream's other labels hold reserved past its label's share, or its pool's.",
+          "type": "string",
+          "enum": ["host", "stream", "label", "pool"]
+        }
+      }
+    }
+  }
+}
