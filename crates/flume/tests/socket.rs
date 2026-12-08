@@ -1389,13 +1389,21 @@ async fn the_capacity_goes_first_in_a_frame_of_version_one() {
 
 /// A reading that differs from the one before goes once under a new id; a
 /// reading equal to it sends nothing; a capacity that returns to an earlier
-/// one goes under an id of its own.
-/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once)
+/// one goes under an id of its own; and on a cloud that sends no
+/// `v4.Spoken`, a stage of the account that comes to wait for room on a
+/// full host sends nothing, since version 1 carries no waiting stage
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
+/// each-tool-offers-only-schema-versions-the-cloud-speaks).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_capacity_goes_again_once_on_each_change() {
     let cloud = StandIn::start().await;
     let host = ScratchHost::new("change");
-    host.attach("acct-1", &cloud.origin());
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas"))],
+        toml::Table::new(),
+    );
     let (mut capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
     until("the first frame", Duration::from_secs(5), || {
@@ -1431,6 +1439,27 @@ async fn the_capacity_goes_again_once_on_each_change() {
     assert_eq!(ids.len(), 3, "each under an id of its own");
     pass(Duration::from_secs(5)).await;
     assert_eq!(cloud.texts_of(0).len(), 3, "three frames");
+
+    // A stage comes to wait on a cloud of version 1: the host is full, and
+    // a stage of the account comes to wait for room.
+    assert!(capacities.read(running(4)).is_some(), "a change goes");
+    until("the full host's capacity", Duration::from_secs(5), || {
+        (cloud.texts_of(0).len() >= 4).then_some(())
+    })
+    .await;
+    let mut waits = running(4);
+    waits.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    assert_eq!(
+        capacities.read(waits),
+        Some(vec![]),
+        "the reading goes, and says nothing"
+    );
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity"; 4],
+        "no frame for a stage that comes to wait"
+    );
     host.stop().await;
 }
 

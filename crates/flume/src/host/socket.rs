@@ -654,17 +654,22 @@ impl Reported {
     }
 }
 
-/// A capacity as each socket sends it: its id and its frame.
+/// A capacity as each socket sends it: the id and the frame of its
+/// `v1.Capacity`, and the reading it was formed from, of which each socket
+/// that speaks version 4 forms its account's `v4.Capacity`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
     pub id: String,
     pub frame: String,
+    pub reading: HostCapacity,
 }
 
-/// The capacity that each socket follows: the last one read, and the
-/// channel that holds it as it is sent, under its id.
+/// The capacity that each socket follows: the last one read, what version 1
+/// carries of it, and the channel that holds it as it is sent, under its
+/// id.
 pub struct Capacities {
     last: Option<HostCapacity>,
+    carried: Option<Value>,
     sender: watch::Sender<Option<Sent>>,
 }
 
@@ -679,6 +684,7 @@ impl Capacities {
     pub fn new() -> Capacities {
         Capacities {
             last: None,
+            carried: None,
             sender: watch::Sender::new(None),
         }
     }
@@ -689,21 +695,41 @@ impl Capacities {
     }
 
     /// Takes a reading of the host's capacity. One that differs from the
-    /// one before goes into the channel under a new id, a random UUID of
-    /// version 4, and gives the words of each stream it leaves out; one
-    /// equal to the one before changes nothing and gives none. flume host
-    /// compares only its own readings, to find a change, and sends nothing
-    /// for the cloud to compare.
+    /// one before goes into the channel: under a new id, a random UUID of
+    /// version 4, where what version 1 carries of it differs too, giving the
+    /// words of each stream it leaves out; under the id and with the frame
+    /// before where it differs only in what version 1 does not carry, its
+    /// waiting stages, giving no words. One equal to the one before changes
+    /// nothing and gives none. flume host compares only its own readings,
+    /// to find a change, and sends nothing for the cloud to compare.
     pub fn read(&mut self, capacity: HostCapacity) -> Option<Vec<String>> {
         if self.last.as_ref() == Some(&capacity) {
             return None;
         }
         let carried = carried(&capacity);
-        let id = uuid::Uuid::new_v4().to_string();
-        let frame = frame(&id, &carried.capacity);
-        self.sender.send_replace(Some(Sent { id, frame }));
+        let args = serde_json::to_value(&carried.capacity)
+            .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"));
+        let kept = self
+            .sender
+            .borrow()
+            .clone()
+            .filter(|_| self.carried.as_ref() == Some(&args));
+        let (id, frame, words) = match kept {
+            Some(sent) => (sent.id, sent.frame, vec![]),
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                let frame = frame(&id, &carried.capacity);
+                (id, frame, carried.left_out)
+            }
+        };
+        self.sender.send_replace(Some(Sent {
+            id,
+            frame,
+            reading: capacity.clone(),
+        }));
         self.last = Some(capacity);
-        Some(carried.left_out)
+        self.carried = Some(args);
+        Some(words)
     }
 }
 
@@ -1083,10 +1109,14 @@ async fn connection(
 ) -> Closed {
     let attached = talk.attached;
     let first = capacity.borrow_and_update().clone();
+    // The id of the `v1.Capacity` this connection last sent: a reading that
+    // keeps it changed only what version 1 does not carry.
+    let mut sent_v1: Option<String> = None;
     if let Some(sent) = first {
         if let Err(why) = send(socket, Message::text(sent.frame)).await {
             return Closed::Dropped(why);
         }
+        sent_v1 = Some(sent.id);
     }
     let mut reported = Reported::new();
     repositories.borrow_and_update();
@@ -1152,10 +1182,11 @@ async fn connection(
             moved = capacity.changed(), if following => match moved {
                 Ok(()) => {
                     let newest = capacity.borrow_and_update().clone();
-                    if let Some(sent) = newest {
+                    if let Some(sent) = newest.filter(|sent| sent_v1.as_ref() != Some(&sent.id)) {
                         if let Err(why) = send(socket, Message::text(sent.frame)).await {
                             return Closed::Dropped(why);
                         }
+                        sent_v1 = Some(sent.id);
                     }
                 }
                 Err(_) => following = false,
