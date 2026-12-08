@@ -19,7 +19,7 @@ fn versions() -> Vec<Version> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2, 3], "the schema's versions");
+    assert_eq!(numbers, [1, 2, 3, 4], "the schema's versions");
     schema.versions
 }
 
@@ -140,20 +140,64 @@ fn version_three_holds_the_drives_repositories() {
     );
 }
 
+/// host-socket-schema's "The two messages and their permissions": version 4
+/// holds the capacity, each stream with the account's stages that wait for
+/// room in it, which flume host sends, and the versions that the cloud
+/// speaks, which the cloud sends
+/// (flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[test]
+fn version_four_holds_the_capacity_and_the_spoken_versions() {
+    let version = version(4);
+    let names: Vec<String> = version.events.iter().map(Event::event_name).collect();
+    assert_eq!(names, ["v4.Capacity", "v4.Spoken"], "version 4's messages");
+
+    let capacity = message(&version, "Capacity");
+    assert_eq!(
+        capacity.permission.as_deref(),
+        Some("boomdrive.host.report"),
+        "Capacity's permission"
+    );
+    assert_eq!(
+        required(&capacity.schema),
+        ["running", "bound", "room", "streams"],
+        "Capacity's required fields"
+    );
+    let shared = version.shared.as_ref().expect("version 4's shared file");
+    assert_eq!(
+        required(&shared["$defs"]["stream"]),
+        ["name", "priority", "running", "bound", "room", "waiting"],
+        "a stream's required fields"
+    );
+
+    let spoken = message(&version, "Spoken");
+    assert_eq!(
+        spoken.permission.as_deref(),
+        Some("boomdrive.account.write"),
+        "Spoken's permission"
+    );
+    assert_eq!(
+        required(&spoken.schema),
+        ["versions"],
+        "Spoken's required fields"
+    );
+}
+
 /// host-socket-schema's "The socket's versions and names": the versions
 /// and the names that flume-host-socket gives are weir's generated ones,
 /// by version and then by name
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_sockets_versions_and_names_are_weirs() {
-    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3]);
+    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3, 4]);
     assert_eq!(
         flume_host_socket::NAMES,
         [
             "v1.Capacity",
             "v2.Drives",
             "v2.Repositories",
-            "v3.DriveRepositories"
+            "v3.DriveRepositories",
+            "v4.Capacity",
+            "v4.Spoken"
         ]
     );
 }

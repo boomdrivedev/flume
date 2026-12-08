@@ -14,7 +14,7 @@ use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
-use flume_core::{Answer, HostCapacity, HostStatus, StreamCapacity};
+use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
 use flume_seams::*;
 use futures::StreamExt as _;
 use serde_json::Value;
@@ -106,6 +106,7 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
                     running: 2,
                     bound: Some(2),
                     room: Some(0),
+                    waiting: vec![],
                 },
                 StreamCapacity {
                     name: DEFAULT_STREAM.into(),
@@ -113,6 +114,7 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
                     running: 1,
                     bound: None,
                     room: None,
+                    waiting: vec![],
                 },
             ],
         },
@@ -133,11 +135,136 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
             running: stream.running,
             bound: stream.bound,
             room: stream.room,
+            // Nothing waits for room on this host.
+            waiting: vec![],
         })
         .collect();
     assert_eq!(
         streams, capacity.streams,
         "each stream of status at the same reading"
+    );
+}
+
+/// Fixes of the drive `atlas`, launched as `names` in `stream`, each settled
+/// once, so each that finds room runs its first agent and each that does
+/// not waits for room.
+fn atlas_fixes_in(world: &World, stream: &str, names: &[&str]) {
+    for name in names {
+        launched(&world.engine.launch(&Launch {
+            stream: Some(stream.into()),
+            drive: Some("atlas".into()),
+            ..launch("fix", name, Some("x"))
+        }))
+        .unwrap_or_else(|error| panic!("the fix {name}: {error}"));
+        world.settle(&World::id("fix", name));
+    }
+}
+
+/// A host attached to the drive `atlas`, its store open, bounded at 2 and
+/// full: `work`, at priority 10 and bounded at 1, runs one fix of `local`,
+/// and `default` runs another.
+fn a_full_host_of_atlas() -> World {
+    let world = World::new();
+    world.host.set_attached_drives(&["atlas"]);
+    world.drives.open("atlas");
+    world.host.set_bound(Some(2));
+    declare(&world, "work", Some(1), 10);
+    fixes_in(&world, "work", &["one"]);
+    fixes_in(&world, DEFAULT_STREAM, &["two"]);
+    world
+}
+
+/// The core's capacity gives each stream's stages that wait for room in the
+/// order that status gives its stream's queue, from the same reading, each
+/// with its place's id in flume's store, its drive, its stage and the room
+/// status names it short of
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn the_capacity_gives_each_streams_waiting_stages_in_statuss_order() {
+    let world = a_full_host_of_atlas();
+    atlas_fixes_in(&world, "work", &["three", "four"]);
+    atlas_fixes_in(&world, DEFAULT_STREAM, &["five"]);
+    let capacity = world.engine().capacity();
+    let status = host_status(&world);
+    let waiting: usize = capacity
+        .streams
+        .iter()
+        .map(|stream| stream.waiting.len())
+        .sum();
+    assert_eq!(waiting, 3, "the stages that wait: {capacity:?}");
+    for stream in &status.streams {
+        let of = capacity
+            .streams
+            .iter()
+            .find(|capacity| capacity.name == stream.name)
+            .unwrap_or_else(|| panic!("the capacity gives no stream {}", stream.name));
+        let queued: Vec<(PlaceId, String, RoomWanted)> = stream
+            .queue
+            .iter()
+            .map(|queued| {
+                (
+                    queued.place.clone(),
+                    queued.stage.clone(),
+                    queued.wants.clone(),
+                )
+            })
+            .collect();
+        let given: Vec<(PlaceId, String, RoomWanted)> = of
+            .waiting
+            .iter()
+            .map(|waiting| {
+                (
+                    waiting.place.clone(),
+                    waiting.stage.clone(),
+                    waiting.wants.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            given, queued,
+            "{}'s waiting stages, in status's order",
+            stream.name
+        );
+        for waiting in &of.waiting {
+            let place = world
+                .status(&waiting.place)
+                .unwrap_or_else(|why| panic!("{}: {why}", waiting.place));
+            assert!(
+                place.store_id.is_some(),
+                "{} has no id in the store",
+                waiting.place
+            );
+            assert_eq!(
+                (waiting.store_id.as_deref(), waiting.drive.as_str()),
+                (place.store_id.as_deref(), "atlas"),
+                "{}'s id in the store and its drive",
+                waiting.place
+            );
+        }
+    }
+    let names = |stream: &str| -> Vec<PlaceId> {
+        capacity
+            .streams
+            .iter()
+            .find(|capacity| capacity.name == stream)
+            .map(|stream| {
+                stream
+                    .waiting
+                    .iter()
+                    .map(|waiting| waiting.place.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        names("work"),
+        [World::id("fix", "three"), World::id("fix", "four")],
+        "work's waiting places"
+    );
+    assert_eq!(
+        names(DEFAULT_STREAM),
+        [World::id("fix", "five")],
+        "default's waiting places"
     );
 }
 
@@ -189,6 +316,7 @@ fn stream(name: &str, priority: i64) -> StreamCapacity {
         running: 1,
         bound: Some(2),
         room: Some(1),
+        waiting: vec![],
     }
 }
 
@@ -260,6 +388,292 @@ fn a_capacity_holds_only_what_version_one_carries() {
         frame_fails(&socket::frame("x", &none.capacity)),
         Vec::<String>::new()
     );
+}
+
+/// The stage `code` of the place numbered `at`, of the drive `drive`,
+/// waiting short of `wants`, its id in flume's store `at` in 32 hexadecimal
+/// digits.
+fn waiting_stage(at: u64, drive: &str, wants: RoomWanted) -> WaitingStage {
+    WaitingStage {
+        place: PlaceId::new(format!("/places/fix--{at}")),
+        store_id: Some(format!("{at:032x}")),
+        drive: drive.into(),
+        stage: "code".into(),
+        wants,
+    }
+}
+
+/// A full host whose stream `work` waits on `waiting`, and whose stream
+/// `default` waits on none.
+fn waiting_in_work(waiting: Vec<WaitingStage>) -> HostCapacity {
+    HostCapacity {
+        running: 2,
+        bound: Some(2),
+        room: Some(0),
+        streams: vec![
+            StreamCapacity {
+                waiting,
+                ..stream("work", 10)
+            },
+            stream(DEFAULT_STREAM, 0),
+        ],
+    }
+}
+
+/// The drives `drives`, by their ids, as a `host.toml` names them.
+fn drives_of(drives: &[&str]) -> std::collections::BTreeSet<String> {
+    drives.iter().map(|drive| drive.to_string()).collect()
+}
+
+/// Each waiting stage of the stream `stream` of a `v4.Capacity`'s args, as
+/// its place, its line and the room it lacks.
+fn lines_of(args: &Value, stream: &str) -> Vec<(String, i64, String)> {
+    args["streams"]
+        .as_array()
+        .expect("the streams")
+        .iter()
+        .find(|of| of["name"] == stream)
+        .unwrap_or_else(|| panic!("no stream {stream}: {args}"))["waiting"]
+        .as_array()
+        .expect("the waiting stages")
+        .iter()
+        .map(|stage| {
+            (
+                stage["place"].as_str().expect("a place").to_string(),
+                stage["line"].as_i64().expect("a line"),
+                stage["lacks"].as_str().expect("a room").to_string(),
+            )
+        })
+        .collect()
+}
+
+/// `args` with each stream's waiting stages taken out: the host and the
+/// streams.
+fn without_waiting(args: &Value) -> Value {
+    let mut args = args.clone();
+    for stream in args["streams"].as_array_mut().expect("the streams") {
+        stream.as_object_mut().expect("a stream").remove("waiting");
+    }
+    args
+}
+
+/// host-socket's "Two accounts and a place of local": an account's
+/// `v4.Capacity` names only the waiting stages of its `host.toml`'s drives,
+/// each at its line among every stage that waits in its stream, and both
+/// accounts read the same host and streams
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+/// hosts-are-registered-per-account-and-a-drive-is-served-by-any-host-of-its-stream).
+#[test]
+fn a_capacity_of_version_four_names_only_the_accounts_stages() {
+    let capacity = waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(2, LOCAL_DRIVE, RoomWanted::Host),
+        waiting_stage(3, "boreas", RoomWanted::Host),
+        waiting_stage(4, "atlas", RoomWanted::Host),
+    ]);
+    let atlas = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let boreas = socket::listed(&capacity, &drives_of(&["boreas"]), "acct-2");
+    let (atlas, boreas) = (
+        serde_json::to_value(&atlas.capacity).unwrap(),
+        serde_json::to_value(&boreas.capacity).unwrap(),
+    );
+    let id = |at: u64| format!("{at:032x}");
+    assert_eq!(
+        lines_of(&atlas, "work"),
+        [(id(1), 1, "host".into()), (id(4), 4, "host".into())],
+        "atlas's stages"
+    );
+    assert_eq!(
+        lines_of(&boreas, "work"),
+        [(id(3), 3, "host".into())],
+        "boreas's stage"
+    );
+    for args in [&atlas, &boreas] {
+        assert!(
+            !args.to_string().contains(&id(2)),
+            "the stage of local is named: {args}"
+        );
+        assert_eq!(lines_of(args, DEFAULT_STREAM), [], "default's stages");
+        assert_eq!(
+            flume_host_socket::check("v4.Capacity", args),
+            Ok(()),
+            "{args}"
+        );
+    }
+    let carried = serde_json::to_value(socket::carried(&capacity).capacity).unwrap();
+    assert_eq!(without_waiting(&atlas), carried, "atlas's host and streams");
+    assert_eq!(
+        without_waiting(&boreas),
+        carried,
+        "boreas's host and streams"
+    );
+}
+
+/// host-socket's "Each room a stage lacks": the room status names a
+/// waiting stage short of reads in the decision's words, status's
+/// `kept-free` as `label`
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+/// a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+#[test]
+fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
+    let capacity = waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(
+            2,
+            "atlas",
+            RoomWanted::Stream {
+                stream: "work".into(),
+                bound: 2,
+            },
+        ),
+        waiting_stage(
+            3,
+            "atlas",
+            RoomWanted::KeptFree {
+                stream: "work".into(),
+                labels: vec!["review".into()],
+            },
+        ),
+        waiting_stage(
+            4,
+            "atlas",
+            RoomWanted::Pool {
+                pool: "claude".into(),
+                until: None,
+            },
+        ),
+    ]);
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    let lacks: Vec<String> = lines_of(&args, "work")
+        .into_iter()
+        .map(|(_, _, lacks)| lacks)
+        .collect();
+    assert_eq!(lacks, ["host", "stream", "label", "pool"]);
+    assert_eq!(
+        flume_host_socket::check("v4.Capacity", &args),
+        Ok(()),
+        "{args}"
+    );
+}
+
+/// host-socket's "Sixty-six stages wait": the account's `v4.Capacity` lists
+/// the first 64 of a stream's stages, its words name the account, the
+/// stream and the 2 left out, and its frame passes version 4's schema.
+#[test]
+fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
+    let capacity = waiting_in_work(
+        (1..=66)
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .collect(),
+    );
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    let lines: Vec<i64> = lines_of(&args, "work")
+        .into_iter()
+        .map(|(_, line, _)| line)
+        .collect();
+    assert_eq!(lines, (1..=64).collect::<Vec<i64>>(), "work's lines");
+    let words = listed.left_out.expect("the words of the stages left out");
+    assert!(
+        words.contains("the account acct-1")
+            && words.contains("2 of its stages waiting in the stream work"),
+        "{words}"
+    );
+    let frame = socket::listed_frame("4d7e3c1a-0b8e-4a6f-9d2c-7e5f1a3b9c08", &listed.capacity);
+    assert_eq!(
+        frame_fails_as(&frame, "v4", "Capacity"),
+        Vec::<String>::new(),
+        "{frame}"
+    );
+
+    // Sixty-four stages leave none out, and say nothing.
+    let capacity = waiting_in_work(
+        (1..=64)
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .collect(),
+    );
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    assert_eq!(listed.left_out, None);
+}
+
+/// host-socket's "Three stages wait in one stream": over the fakes, the
+/// account's `v4.Capacity` formed from the core's capacity lists the
+/// places of `atlas` that wait in `work` in the order status gives `work`'s
+/// queue, the place of the higher priority first, each with its place's
+/// id in flume's store and its stage, each lacking the host's room
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn three_stages_wait_in_one_stream() {
+    let world = World::new();
+    world.host.set_attached_drives(&["atlas"]);
+    world.drives.open("atlas");
+    world.host.set_bound(Some(2));
+    declare(&world, "work", None, 0);
+    fixes_in(&world, DEFAULT_STREAM, &["one", "two"]);
+    for (name, priority) in [("three", 0), ("four", 10), ("five", 0)] {
+        launched(&world.engine.launch(&Launch {
+            stream: Some("work".into()),
+            drive: Some("atlas".into()),
+            priority,
+            ..launch("fix", name, Some("x"))
+        }))
+        .unwrap_or_else(|error| panic!("the fix {name}: {error}"));
+        world.settle(&World::id("fix", name));
+    }
+    let listed = socket::listed(&world.engine().capacity(), &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    assert_eq!(
+        flume_host_socket::check("v4.Capacity", &args),
+        Ok(()),
+        "{args}"
+    );
+    let stage_of = |args: &Value, at: usize| -> String {
+        args["streams"]
+            .as_array()
+            .and_then(|streams| streams.iter().find(|stream| stream["name"] == "work"))
+            .and_then(|work| work["waiting"][at]["stage"].as_str())
+            .unwrap_or_else(|| panic!("no stage {at} in work: {args}"))
+            .to_string()
+    };
+    let status = host_status(&world);
+    let work = status
+        .streams
+        .iter()
+        .find(|stream| stream.name == "work")
+        .expect("work in status");
+    let queue: Vec<PlaceId> = work
+        .queue
+        .iter()
+        .map(|queued| queued.place.clone())
+        .collect();
+    let order = [
+        World::id("fix", "four"),
+        World::id("fix", "three"),
+        World::id("fix", "five"),
+    ];
+    assert_eq!(queue, order, "work's queue in status");
+    let expected: Vec<(String, i64, String)> = order
+        .iter()
+        .zip(1..)
+        .map(|(place, line)| {
+            let id = world
+                .status(place)
+                .unwrap_or_else(|why| panic!("{place}: {why}"))
+                .store_id
+                .unwrap_or_else(|| panic!("{place} has no id in the store"));
+            (id, line, "host".to_string())
+        })
+        .collect();
+    assert_eq!(lines_of(&args, "work"), expected, "work's waiting stages");
+    for (at, queued) in work.queue.iter().enumerate() {
+        assert_eq!(
+            stage_of(&args, at),
+            queued.stage,
+            "the stage at line {}",
+            at + 1
+        );
+    }
 }
 
 /// A store of hosts' keys in memory, `Send` and `Sync`, that records each
@@ -826,6 +1240,7 @@ fn running(running: u32) -> HostCapacity {
             running,
             bound: Some(4),
             room: Some(4 - running),
+            waiting: vec![],
         }],
     }
 }
@@ -974,13 +1389,21 @@ async fn the_capacity_goes_first_in_a_frame_of_version_one() {
 
 /// A reading that differs from the one before goes once under a new id; a
 /// reading equal to it sends nothing; a capacity that returns to an earlier
-/// one goes under an id of its own.
-/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once)
+/// one goes under an id of its own; and on a cloud that sends no
+/// `v4.Spoken`, a stage of the account that comes to wait for room on a
+/// full host sends nothing, since version 1 carries no waiting stage
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
+/// each-tool-offers-only-schema-versions-the-cloud-speaks).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_capacity_goes_again_once_on_each_change() {
     let cloud = StandIn::start().await;
     let host = ScratchHost::new("change");
-    host.attach("acct-1", &cloud.origin());
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas"))],
+        toml::Table::new(),
+    );
     let (mut capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
     until("the first frame", Duration::from_secs(5), || {
@@ -1016,6 +1439,27 @@ async fn the_capacity_goes_again_once_on_each_change() {
     assert_eq!(ids.len(), 3, "each under an id of its own");
     pass(Duration::from_secs(5)).await;
     assert_eq!(cloud.texts_of(0).len(), 3, "three frames");
+
+    // A stage comes to wait on a cloud of version 1: the host is full, and
+    // a stage of the account comes to wait for room.
+    assert!(capacities.read(running(4)).is_some(), "a change goes");
+    until("the full host's capacity", Duration::from_secs(5), || {
+        (cloud.texts_of(0).len() >= 4).then_some(())
+    })
+    .await;
+    let mut waits = running(4);
+    waits.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    assert_eq!(
+        capacities.read(waits),
+        Some(vec![]),
+        "the reading goes, and says nothing"
+    );
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity"; 4],
+        "no frame for a stage that comes to wait"
+    );
     host.stop().await;
 }
 
@@ -2100,11 +2544,12 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
 }
 
 /// A frame of the cloud's that flume host does not take, a binary frame, a
-/// message it does not take, a `v2.Drives` its schema refuses and a
-/// `v3.DriveRepositories` its schema refuses, is left unread in one line
-/// naming the account and the check, and no more of the frame than its
-/// message's name; the socket stays open, and a `v2.Drives` and a
-/// `v3.DriveRepositories` after them are read
+/// message it does not take, a `v2.Drives` its schema refuses, a
+/// `v3.DriveRepositories` its schema refuses and a `v4.Spoken` its schema
+/// refuses, is left unread in one line naming the account and the check,
+/// and no more of the frame than its message's name; the socket stays
+/// open, and a `v2.Drives`, a `v3.DriveRepositories` and a `v4.Spoken`
+/// after them are read
 /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_frame_flume_host_does_not_take_is_left_unread() {
@@ -2176,6 +2621,22 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
             .all(|line| !line.contains("a-marker-of-the-frame")),
         "a line holds the frame's text: {:?}",
         host.said()
+    );
+
+    // Spoken versions that do not read, then ones that do.
+    cloud.act(Act::Send(spoken_frame(&[0])));
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4])));
+    until("the v4.Capacity", Duration::from_secs(5), || {
+        listed_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 5, "{unread:?}");
+    assert!(
+        unread[4].contains("the account acct-1")
+            && starts_with_its_time(&unread[4])
+            && unread[4].contains("`v4.Spoken` is not of its schema: /versions/0 fails `minimum`"),
+        "{unread:?}"
     );
     pass(Duration::from_secs(1)).await;
     assert!(
@@ -2842,5 +3303,362 @@ async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     })
     .await;
     assert_eq!(reported(&texts), [report("drv-a", &["boomdrivedev/flume"])]);
+    host.stop().await;
+}
+
+/// A text frame of the cloud's, `v4.Spoken` naming `versions`, in their
+/// order.
+fn spoken_frame(versions: &[i64]) -> Message {
+    let frame = serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "v4.Spoken",
+        "args": { "versions": versions },
+    });
+    Message::text(frame.to_string())
+}
+
+/// The drive `atlas`, as a `host.toml` names it.
+const ATLAS: [(&str, Option<&str>); 1] = [("atlas", Some("atlas"))];
+
+/// A full host, bounded at 4 and running `running`, whose stream `default`
+/// waits on the stage of the place numbered 1, of `atlas`, short of the
+/// host's room.
+fn waits_on_atlas(running: u32) -> HostCapacity {
+    let mut capacity = self::running(running);
+    capacity.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    capacity
+}
+
+impl ScratchHost {
+    /// Whether every line that leaves a frame unread left a binary frame
+    /// unread, as [`ScratchHost::read_all`] sends: no frame of the cloud's
+    /// but those was left unread.
+    fn left_only_probes_unread(&self) -> bool {
+        self.unread()
+            .iter()
+            .all(|line| line.contains("it is not text"))
+    }
+}
+
+/// host-socket's "Versions spoken over a connection", "A cloud that speaks
+/// version 4", "A cloud that sends no v4.Spoken", "A v4.Spoken that does
+/// not name version 4" and "A frame of version 4 read by its schema": a
+/// connection sends the account's `v4.Capacity` only once the cloud named
+/// version 4 in a `v4.Spoken` on it, and from then on `v4.Capacity` alone;
+/// the versions each `v4.Spoken` names stay spoken for the rest of the
+/// connection, and none writes a file
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks,
+/// flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_capacity_of_version_four_goes_only_where_the_cloud_spoke_version_four() {
+    // Versions spoken over a connection.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("spoken");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
+    let files = files_under(&host.root);
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3])));
+    host.read_all(&cloud).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity"]);
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4])));
+    until_held("the first v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v4.Capacity"]);
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3])));
+    host.read_all(&cloud).await;
+    // An agent starts.
+    capacities.read(running(2));
+    until_held("the start's v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity", "v4.Capacity", "v4.Capacity"]
+    );
+    assert!(host.left_only_probes_unread(), "{:?}", host.unread());
+    assert_eq!(files_under(&host.root), files, "a file written");
+    host.stop().await;
+
+    // A cloud that speaks version 4, each frame of version 4 read by its
+    // schema.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("speaks-four");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![drives_frame(&ATLAS), spoken_frame(&[1, 2, 3, 4])]);
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    // An agent starts.
+    capacities.read(running(2));
+    until_held("the start's v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let texts = cloud.texts_of(0);
+    assert_eq!(
+        names_of(&texts),
+        ["v1.Capacity", "v4.Capacity", "v4.Capacity"]
+    );
+    for text in &texts[1..] {
+        assert_eq!(
+            frame_fails_as(text, "v4", "Capacity"),
+            Vec::<String>::new(),
+            "{text}"
+        );
+    }
+    let running_of = |text: &str| -> Value {
+        serde_json::from_str::<Value>(text).expect("a frame")["args"]["running"].clone()
+    };
+    assert_eq!(
+        (running_of(&texts[1]), running_of(&texts[2])),
+        (1.into(), 2.into()),
+        "the capacities before and after the start"
+    );
+    host.stop().await;
+
+    // A cloud that sends no v4.Spoken, while a stage of the account waits.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("no-spoken");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![
+        drives_frame(&ATLAS),
+        registered_frame("atlas", &["boomdrivedev/flume"]),
+    ]);
+    let (mut capacities, follow) = read_once(waits_on_atlas(4));
+    let _held = host.hold("acct-1", follow);
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
+    host.read_all(&cloud).await;
+    // The host's room changes once.
+    capacities.read(waits_on_atlas(3));
+    until_held("the changed capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v1.Capacity"]);
+    host.stop().await;
+
+    // A v4.Spoken that does not name version 4.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("spoken-three");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3])]);
+    let (mut capacities, follow) = read_once(waits_on_atlas(4));
+    let _held = host.hold("acct-1", follow);
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
+    host.read_all(&cloud).await;
+    capacities.read(waits_on_atlas(3));
+    until_held("the changed capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v1.Capacity"]);
+    assert!(host.left_only_probes_unread(), "{:?}", host.unread());
+    host.stop().await;
+}
+
+/// Each `v4.Capacity` of `texts`, held to version 4's
+/// `Capacity.schema.json`, as its id and its args.
+fn listed_of(texts: &[String]) -> Vec<(String, Value)> {
+    texts
+        .iter()
+        .filter(|text| text.contains("\"v4.Capacity\""))
+        .map(|text| {
+            assert_eq!(
+                frame_fails_as(text, "v4", "Capacity"),
+                Vec::<String>::new(),
+                "{text}"
+            );
+            let value: Value = serde_json::from_str(text).expect("a frame");
+            (
+                value["id"].as_str().expect("an id").to_string(),
+                value["args"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// host-socket's "A stage of the account starts" and "A stage of another
+/// drive comes to wait behind": where the cloud spoke version 4, each
+/// reading that changes the account's `v4.Capacity` sends it once under a
+/// new id, one that does not change it sends nothing, and one that leaves
+/// stages out is said in one line that starts with its time
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
+/// each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() {
+    // A stage of the account starts.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("four-starts");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
+    let (mut capacities, follow) = read_once(waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(2, "atlas", RoomWanted::Host),
+    ]));
+    let _held = host.hold("acct-1", follow);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    // Room frees for the first.
+    capacities.read(waiting_in_work(vec![waiting_stage(
+        2,
+        "atlas",
+        RoomWanted::Host,
+    )]));
+    until_held("one more v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let listed = listed_of(&cloud.texts_of(0));
+    assert_eq!(listed.len(), 2, "{:?}", cloud.texts_of(0));
+    assert_ne!(listed[1].0, listed[0].0, "an id not read before");
+    assert_eq!(
+        lines_of(&listed[1].1, "work"),
+        [(format!("{:032x}", 2), 1, "host".to_string())],
+        "work's waiting stage"
+    );
+    host.stop().await;
+
+    // A stage of another drive comes to wait behind.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("four-behind");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
+    let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host,
+    )]));
+    let _held = host.hold("acct-1", follow);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    assert_eq!(
+        capacities.read(waiting_in_work(vec![
+            waiting_stage(1, "atlas", RoomWanted::Host),
+            waiting_stage(2, "boreas", RoomWanted::Host),
+        ])),
+        Some(vec![]),
+        "the reading goes"
+    );
+    host.read_all(&cloud).await;
+    pass(Duration::from_secs(1)).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity", "v4.Capacity"],
+        "a frame for another drive's stage"
+    );
+
+    // Sixty-six stages of the account wait: the capacity goes, and one line
+    // says what it left out.
+    capacities.read(waiting_in_work(
+        (1..=66)
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .collect(),
+    ));
+    until_held("the v4.Capacity of 66 stages", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    let said: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("leaves out"))
+        .collect();
+    assert!(
+        said.len() == 1
+            && starts_with_its_time(&said[0])
+            && said[0].contains("2 of its stages waiting in the stream work"),
+        "{said:?}"
+    );
+    host.stop().await;
+}
+
+/// host-socket's "A reconnect with no change" and "A reconnect after a
+/// change": at the `v4.Spoken` of a connection opened again, the account's
+/// whole `v4.Capacity` goes, under the id it was last sent with where its
+/// waiting stages did not change while the socket was closed, and under a
+/// new id where they did
+/// (flume-host-keeps-its-socket-alive-with-websocket-pings).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whole() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("four-reconnect");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
+    let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host,
+    )]));
+    let _held = host.hold("acct-1", follow);
+    let first = until("the v4.Capacity", Duration::from_secs(5), || {
+        listed_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+
+    // A reconnect with no change.
+    cloud.act(Act::Drop);
+    let again = until(
+        "the v4.Capacity of the next socket",
+        Duration::from_secs(5),
+        || listed_of(&cloud.texts_of(1)).first().cloned(),
+    )
+    .await;
+    assert_eq!(again, first, "the capacity last sent, under the same id");
+
+    // A reconnect after a change: a stage of the account comes to wait
+    // while the socket is closed.
+    cloud.act(Act::Drop);
+    until("the drop said", Duration::from_secs(5), || {
+        (host
+            .said_of("acct-1")
+            .iter()
+            .filter(|line| line.contains("dropped"))
+            .count()
+            >= 2)
+            .then_some(())
+    })
+    .await;
+    capacities.read(waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(2, "atlas", RoomWanted::Host),
+    ]));
+    let changed = until(
+        "the v4.Capacity of the third socket",
+        Duration::from_secs(5),
+        || listed_of(&cloud.texts_of(2)).first().cloned(),
+    )
+    .await;
+    assert_ne!(changed.0, first.0, "a new id");
+    assert_eq!(
+        lines_of(&changed.1, "work"),
+        [
+            (format!("{:032x}", 1), 1, "host".to_string()),
+            (format!("{:032x}", 2), 2, "host".to_string()),
+        ],
+        "work's waiting stages"
+    );
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(2)),
+        ["v1.Capacity", "v4.Capacity"],
+        "the third socket's frames"
+    );
     host.stop().await;
 }

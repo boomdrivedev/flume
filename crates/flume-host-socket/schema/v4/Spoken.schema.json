@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The versions of the socket that the cloud speaks, which the cloud sends on the account's socket when it opens, naming each version it speaks. flume host takes the list as a set.",
+  "x-permission": "boomdrive.account.write",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["versions"],
+  "properties": {
+    "versions": {
+      "description": "Each version of the socket that the cloud speaks.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "description": "A version of the socket, by its number.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
+    }
+  },
+  "examples": [
+    {
+      "versions": [1, 2, 3, 4]
+    }
+  ]
+}

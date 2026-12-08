@@ -5,6 +5,11 @@
 //! it, each version's files held in the build
 //! (each-stores-schema-is-closed-json-schema-one-folder-per-version,
 //! each-stores-events-have-one-schema-and-one-generator).
+//!
+//! flume host sends `v1.Capacity`, `v2.Repositories` and `v4.Capacity`,
+//! under `boomdrive.host.report`; the cloud sends `v2.Drives`,
+//! `v3.DriveRepositories` and `v4.Spoken`, under `boomdrive.account.write`
+//! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
 // The Rust that `weir schema gen crates/flume-host-socket/schema --rust
 // crates/flume-host-socket/src/generated` writes, held byte for byte by
@@ -13,5 +18,5 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, v3, NAMES, VERSIONS};
+pub use generated::{check, v1, v2, v3, v4, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};

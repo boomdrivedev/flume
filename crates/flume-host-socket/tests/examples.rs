@@ -5,7 +5,7 @@
 //! its place and keyword, with the version's files alone and nothing
 //! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
-use flume_host_socket::{check, v1, v2, v3, Failure, Refused};
+use flume_host_socket::{check, v1, v2, v3, v4, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ fn schema() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema")
 }
 
-/// The file `file` of the version `version`, `v1`, `v2` or `v3`, as JSON.
+/// The file `file` of the version `version`, `v1` to `v4`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -119,6 +119,8 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "v3.DriveRepositories",
             holds::<v3::DriveRepositories>("v3", "DriveRepositories"),
         ),
+        ("v4.Capacity", holds::<v4::Capacity>("v4", "Capacity")),
+        ("v4.Spoken", holds::<v4::Spoken>("v4", "Spoken")),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
@@ -140,6 +142,42 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "{version}.{name} gives no example with no names"
         );
     }
+    // host-socket-schema's "Each example of version 4": the capacity gives
+    // two examples at least, one whose streams wait on no stage, and one
+    // whose stream waits on stages that lack each room.
+    let (_, capacities) = held[4];
+    assert!(capacities >= 2, "v4.Capacity gives {capacities} examples");
+    let examples = read("v4", "Capacity.schema.json")["examples"].clone();
+    let examples = examples.as_array().expect("v4.Capacity's examples");
+    let streams = |example: &Value| -> Vec<Value> {
+        example["streams"].as_array().cloned().unwrap_or_default()
+    };
+    assert!(
+        examples.iter().any(|example| streams(example)
+            .iter()
+            .all(|stream| stream["waiting"] == json!([]))),
+        "v4.Capacity gives no example whose streams wait on no stage"
+    );
+    assert!(
+        examples
+            .iter()
+            .any(|example| streams(example).iter().any(|stream| {
+                let lacks: Vec<&str> = stream["waiting"]
+                    .as_array()
+                    .map(|waiting| {
+                        waiting
+                            .iter()
+                            .filter_map(|stage| stage["lacks"].as_str())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                ["host", "stream", "label", "pool"]
+                    .iter()
+                    .all(|room| lacks.contains(room))
+            })),
+        "v4.Capacity gives no example whose stream waits on stages that lack each room"
+    );
+
     // Every version, and every message's file of it, is among them.
     let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
     assert_eq!(on_disk(), names, "the schema's messages");
@@ -650,6 +688,323 @@ fn version_three_is_closed() {
         assert!(
             serde_json::from_value::<v3::DriveRepositories>(instance).is_err(),
             "v3.DriveRepositories takes {case}"
+        );
+    }
+}
+
+/// A capacity of version 1 as version 4 gives it: each stream waiting on no
+/// stage.
+fn four(capacity: &Value) -> Value {
+    let mut four = capacity.clone();
+    for stream in four["streams"].as_array_mut().expect("the streams") {
+        stream["waiting"] = json!([]);
+    }
+    four
+}
+
+/// host-socket-schema's "Instances that read" and "Instances that do not
+/// read" of version 4's host and streams: they take version 1's forms and
+/// ranges, held with version 4's own files alone and nothing fetched
+/// (flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[test]
+fn version_fours_host_and_streams_take_version_ones_forms() {
+    let sixteen = four(&streams(16));
+    for (case, taken) in [
+        ("a full host", four(&full())),
+        ("an unbounded host", four(&unbounded())),
+        ("the greatest of each", four(&greatest())),
+        ("16 streams, one named in 64 characters", sixteen.clone()),
+    ] {
+        assert_eq!(
+            fails_in("v4", "Capacity", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v4::Capacity>(taken.clone())
+            .unwrap_or_else(|error| panic!("v4.Capacity refuses {case}: {error}"));
+    }
+
+    let mut seventeen = sixteen.clone();
+    seventeen["streams"]
+        .as_array_mut()
+        .expect("the streams")
+        .push(sixteen["streams"][1].clone());
+    for (case, instance, at, keyword) in [
+        (
+            "a bound of 0",
+            with(&four(&full()), "/bound", 0.into()),
+            "/bound",
+            "minimum",
+        ),
+        (
+            "a room of -1",
+            with(&four(&full()), "/room", (-1).into()),
+            "/room",
+            "minimum",
+        ),
+        (
+            "a priority of 1.5",
+            with(&four(&unbounded()), "/streams/0/priority", 1.5.into()),
+            "/streams/0/priority",
+            "type",
+        ),
+        (
+            "a running of 2^53",
+            with(&four(&full()), "/running", (GREATEST + 1).into()),
+            "/running",
+            "maximum",
+        ),
+        ("17 streams", seventeen, "/streams", "maxItems"),
+        (
+            "a stream named in 65 characters",
+            with(&sixteen, "/streams/0/name", "s".repeat(65).into()),
+            "/streams/0/name",
+            "maxLength",
+        ),
+        (
+            "a stream named by the empty string",
+            with(&four(&full()), "/streams/0/name", "".into()),
+            "/streams/0/name",
+            "minLength",
+        ),
+    ] {
+        let failed = fails_in("v4", "Capacity", &instance);
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
+    }
+}
+
+/// A stage that waits at line `line`, lacking `lacks`, of the place whose
+/// id is `line` in 32 hexadecimal digits.
+fn stage(line: u64, lacks: &str) -> Value {
+    json!({
+        "place": format!("{line:032x}"),
+        "stage": "code",
+        "line": line,
+        "lacks": lacks,
+    })
+}
+
+/// A full host of version 4 whose one stream waits on `waiting`.
+fn waiting(waiting: Vec<Value>) -> Value {
+    let mut capacity = four(&full());
+    capacity["streams"][0]["waiting"] = Value::Array(waiting);
+    capacity
+}
+
+/// host-socket-schema's "Waiting stages that read" and "Waiting stages that
+/// do not read": a stream waits on 64 stages at most, each with its
+/// place's id in flume's store, its stage, its line and the room it lacks
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn a_waiting_stage_takes_its_forms() {
+    let sixty_four = waiting((1..=64).map(|line| stage(line, "host")).collect());
+    let mut longest = stage(GREATEST, "stream");
+    longest["stage"] = "s".repeat(300).into();
+    for (case, taken) in [
+        ("64 stages", sixty_four.clone()),
+        (
+            "a stage of 300 characters at line 2^53 − 1",
+            waiting(vec![longest]),
+        ),
+        (
+            "a stage lacking each room",
+            waiting(vec![
+                stage(1, "host"),
+                stage(2, "stream"),
+                stage(3, "label"),
+                stage(4, "pool"),
+            ]),
+        ),
+    ] {
+        assert_eq!(
+            fails_in("v4", "Capacity", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v4::Capacity>(taken.clone())
+            .unwrap_or_else(|error| panic!("v4.Capacity refuses {case}: {error}"));
+    }
+
+    let mut sixty_five = sixty_four.clone();
+    sixty_five["streams"][0]["waiting"]
+        .as_array_mut()
+        .expect("the waiting stages")
+        .push(stage(65, "host"));
+    let one = waiting(vec![stage(1, "host")]);
+    let at = "/streams/0/waiting/0";
+    for (case, instance, at, keyword) in [
+        (
+            "65 stages",
+            sixty_five,
+            "/streams/0/waiting".to_string(),
+            "maxItems",
+        ),
+        (
+            "a place of 31 digits",
+            with(&one, &format!("{at}/place"), "0".repeat(31).into()),
+            format!("{at}/place"),
+            "pattern",
+        ),
+        (
+            "a place holding `A`",
+            with(
+                &one,
+                &format!("{at}/place"),
+                format!("{}A", "0".repeat(31)).into(),
+            ),
+            format!("{at}/place"),
+            "pattern",
+        ),
+        (
+            "an empty stage",
+            with(&one, &format!("{at}/stage"), "".into()),
+            format!("{at}/stage"),
+            "minLength",
+        ),
+        (
+            "a stage of 301 characters",
+            with(&one, &format!("{at}/stage"), "s".repeat(301).into()),
+            format!("{at}/stage"),
+            "maxLength",
+        ),
+        (
+            "a line of 0",
+            with(&one, &format!("{at}/line"), 0.into()),
+            format!("{at}/line"),
+            "minimum",
+        ),
+        (
+            "a line of 1.5",
+            with(&one, &format!("{at}/line"), 1.5.into()),
+            format!("{at}/line"),
+            "type",
+        ),
+        (
+            "a stage that lacks `kept-free`",
+            with(&one, &format!("{at}/lacks"), "kept-free".into()),
+            format!("{at}/lacks"),
+            "enum",
+        ),
+    ] {
+        let failed = fails_in("v4", "Capacity", &instance);
+        assert_eq!(failed, [failure(&at, keyword)], "{case}");
+    }
+}
+
+/// host-socket-schema's "Versions that read" and "Versions that do not
+/// read": the cloud names at most 64 versions of the socket, each a whole
+/// number from 1, and may name one twice
+/// (flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
+#[test]
+fn the_spoken_versions_take_their_forms() {
+    let sixty_four: Vec<u64> = (1..=64).collect();
+    for (case, taken) in [
+        ("1, 2, 3 and 4", json!({ "versions": [1, 2, 3, 4] })),
+        ("none", json!({ "versions": [] })),
+        ("64 versions", json!({ "versions": sixty_four })),
+        // The schema says nothing of a version given twice: flume host
+        // takes the list as a set.
+        ("4 twice", json!({ "versions": [4, 4] })),
+    ] {
+        assert_eq!(
+            fails_in("v4", "Spoken", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v4::Spoken>(taken.clone())
+            .unwrap_or_else(|error| panic!("v4.Spoken refuses {case}: {error}"));
+    }
+
+    let sixty_five: Vec<u64> = (1..=65).collect();
+    for (case, instance, at, keyword) in [
+        (
+            "65 versions",
+            json!({ "versions": sixty_five }),
+            "/versions",
+            "maxItems",
+        ),
+        (
+            "a version of 0",
+            json!({ "versions": [0] }),
+            "/versions/0",
+            "minimum",
+        ),
+        (
+            "a version of 1.5",
+            json!({ "versions": [1.5] }),
+            "/versions/0",
+            "type",
+        ),
+        (
+            "a version of 2^53",
+            json!({ "versions": [GREATEST + 1] }),
+            "/versions/0",
+            "maximum",
+        ),
+        (
+            "a version given as the string \"4\"",
+            json!({ "versions": ["4"] }),
+            "/versions/0",
+            "type",
+        ),
+    ] {
+        let failed = fails_in("v4", "Spoken", &instance);
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
+    }
+}
+
+/// host-socket-schema's "A field beside a message's, a stream's or a
+/// stage's": version 4's messages, their streams and their waiting stages
+/// are closed, and refuse one that lacks a field it requires.
+#[test]
+fn version_four_is_closed() {
+    let one = waiting(vec![stage(1, "host")]);
+    let mut host = one.clone();
+    host["host"] = "deneb".into();
+    let mut labels = one.clone();
+    labels["streams"][0]["labels"] = json!(["fast"]);
+    let mut label = one.clone();
+    label["streams"][0]["waiting"][0]["label"] = "fast".into();
+    let mut no_waiting = one.clone();
+    no_waiting["streams"][0]
+        .as_object_mut()
+        .expect("a stream")
+        .remove("waiting");
+    let mut no_line = one.clone();
+    no_line["streams"][0]["waiting"][0]
+        .as_object_mut()
+        .expect("a waiting stage")
+        .remove("line");
+    for (case, instance) in [
+        ("a field `host` beside the capacity's", host),
+        ("a field `labels` beside a stream's", labels),
+        ("a field `label` beside a waiting stage's", label),
+        ("a stream that lacks `waiting`", no_waiting),
+        ("a waiting stage that lacks `line`", no_line),
+    ] {
+        assert!(
+            !fails_in("v4", "Capacity", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v4::Capacity>(instance).is_err(),
+            "v4.Capacity takes {case}"
+        );
+    }
+
+    let account = json!({ "versions": [4], "account": "acct-1" });
+    let no_versions = json!({});
+    for (case, instance) in [
+        ("a field `account` beside the versions'", account),
+        ("versions that lack `versions`", no_versions),
+    ] {
+        assert!(
+            !fails_in("v4", "Spoken", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v4::Spoken>(instance).is_err(),
+            "v4.Spoken takes {case}"
         );
     }
 }

@@ -1,10 +1,11 @@
-// Written by `weir schema gen` from versions 1, 2 and 3 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 3 and 4 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
 pub mod v3;
+pub mod v4;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2, 3];
+pub const VERSIONS: &[u32] = &[1, 2, 3, 4];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -12,12 +13,15 @@ pub const NAMES: &[&str] = &[
     "v2.Drives",
     "v2.Repositories",
     "v3.DriveRepositories",
+    "v4.Capacity",
+    "v4.Spoken",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
     v1::SCHEMA,
     v2::SCHEMA,
     v3::SCHEMA,
+    v4::SCHEMA,
 ];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
@@ -36,6 +40,8 @@ pub enum Event {
     Drives(v2::Drives),
     Repositories(v2::Repositories),
     DriveRepositories(v3::DriveRepositories),
+    V4Capacity(v4::Capacity),
+    Spoken(v4::Spoken),
 }
 impl ::std::convert::From<v1::Capacity> for Event {
     fn from(event: v1::Capacity) -> Self {
@@ -57,6 +63,16 @@ impl ::std::convert::From<v3::DriveRepositories> for Event {
         Event::DriveRepositories(event)
     }
 }
+impl ::std::convert::From<v4::Capacity> for Event {
+    fn from(event: v4::Capacity) -> Self {
+        Event::V4Capacity(event)
+    }
+}
+impl ::std::convert::From<v4::Spoken> for Event {
+    fn from(event: v4::Spoken) -> Self {
+        Event::Spoken(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -68,6 +84,8 @@ impl Event {
             Event::Drives(_) => "v2.Drives",
             Event::Repositories(_) => "v2.Repositories",
             Event::DriveRepositories(_) => "v3.DriveRepositories",
+            Event::V4Capacity(_) => "v4.Capacity",
+            Event::Spoken(_) => "v4.Spoken",
         }
     }
     /// The number of the event's version.
@@ -77,6 +95,8 @@ impl Event {
             Event::Drives(_) => 2,
             Event::Repositories(_) => 2,
             Event::DriveRepositories(_) => 3,
+            Event::V4Capacity(_) => 4,
+            Event::Spoken(_) => 4,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -87,6 +107,8 @@ impl Event {
             Event::Drives(event) => ::serde_json::to_value(event),
             Event::Repositories(event) => ::serde_json::to_value(event),
             Event::DriveRepositories(event) => ::serde_json::to_value(event),
+            Event::V4Capacity(event) => ::serde_json::to_value(event),
+            Event::Spoken(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -122,6 +144,14 @@ impl Event {
                     .map(Event::DriveRepositories)
                     .map_err(|_| unread())
             }
+            "v4.Capacity" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V4Capacity)
+                    .map_err(|_| unread())
+            }
+            "v4.Spoken" => {
+                ::serde_json::from_value(args).map(Event::Spoken).map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -149,6 +179,12 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::DriveRepositories(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V4Capacity(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::Spoken(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

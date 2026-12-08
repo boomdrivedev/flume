@@ -50,13 +50,13 @@ fn the_generated_rust_is_what_weir_writes() {
     files.sort();
     assert_eq!(
         files,
-        ["mod.rs", "v1.rs", "v2.rs", "v3.rs"],
+        ["mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs"],
         "the generated files"
     );
 
     // A copy with one byte of a version's file changed is named, by that
     // file alone.
-    for changed in ["v1.rs", "v2.rs", "v3.rs"] {
+    for changed in ["v1.rs", "v2.rs", "v3.rs", "v4.rs"] {
         let copy = scratch(&format!("host-socket-generated-changed-{changed}"));
         for name in &files {
             std::fs::copy(generated.join(name), copy.join(name)).expect("a copy");
