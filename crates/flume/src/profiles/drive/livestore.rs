@@ -30,8 +30,8 @@
 
 use flume_seams::{
     AnswerFacts, CloudSync, DriveStore, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
-    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts,
-    StageFacts, StoreSync, SyncFailure,
+    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
+    RunFacts, StageFacts, StoreSync, SyncFailure,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -262,15 +262,15 @@ impl DriveStore for LiveStoreDrive {
         Ok(taken.len() as u64)
     }
 
-    /// weir-resident's health of the open store, part by part. weir answers
-    /// it at any time, at the store's shut and after it too, so the profile
-    /// never refuses it.
     /// The versions the store was opened speaking: those the cloud speaks
     /// through `profiles::drive_store`, or those a test opened it with.
     fn speaks(&self, version: u32) -> bool {
         self.spoken.contains(&version)
     }
 
+    /// weir-resident's health of the open store, part by part. weir answers
+    /// it at any time, at the store's shut and after it too, so the profile
+    /// never refuses it.
     fn sync(&self) -> Result<StoreSync, String> {
         Ok(sync_of(self.open.health()))
     }
@@ -297,7 +297,11 @@ fn sync_of(health: SyncHealth) -> StoreSync {
 
 // ---- the store's tables, and what each event makes of them ----
 
-/// A place's launch, and its end once the place ended.
+/// A place's launch, and its end once the place ended. A launch of version
+/// 3 also gives the place's stream and its priority at the launch,
+/// `launch_priority`; `priority` is the place's priority now, its newest
+/// change's, else its launch's. A launch of version 1 gives none of them
+/// (flumes-store-records-each-wait-for-room-and-each-priority).
 fn places_table() -> Table {
     Table::new("places")
         .column(Column::text("id").primary_key())
@@ -312,6 +316,22 @@ fn places_table() -> Table {
         .column(Column::text("ended_outcome").nullable())
         .column(Column::text("ended_commit").nullable())
         .column(Column::text("ended_at").nullable())
+        .column(Column::text("stream").nullable())
+        .column(Column::integer("launch_priority").nullable())
+        .column(Column::integer("priority").nullable())
+}
+
+/// Each wait for room of a place's stage: its place, its stage, when flume
+/// first read it, and when its end was read, null while it stands open. A
+/// wait is unique by its place, stage and begin, and a stage waits once at a
+/// time (flumes-store-records-each-wait-for-room-and-each-priority).
+fn room_waits_table() -> Table {
+    Table::new("room_waits")
+        .column(Column::text("place"))
+        .column(Column::text("stage"))
+        .column(Column::text("began_at"))
+        .column(Column::text("ended_at").nullable())
+        .unique_index("waits_of_a_stage", &["place", "stage", "began_at"])
 }
 
 /// Each run of a place's stage. A run is unique by its id, and by its
@@ -461,6 +481,13 @@ fn lease_of(lease: &flume_events::v1::Lease) -> (SqlValue, SqlValue) {
     }
 }
 
+fn lease_of_v3(lease: &flume_events::v3::Lease) -> (SqlValue, SqlValue) {
+    match &lease.0 {
+        Some(lease) => (text(&lease.launch), number(lease.number)),
+        None => (SqlValue::Null, SqlValue::Null),
+    }
+}
+
 /// The row that an end of a run takes, from either version's `StageEnded`.
 /// The end takes its row only where it is one past the run's last end and
 /// its run stands. Any other end changes nothing.
@@ -504,14 +531,16 @@ pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Sp
 };
 
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
-/// the generated events of each version, with version 2's `StageEnded`
-/// beside version 1's events. It also holds the tables and the
-/// materializer of each event. Each materializer writes what
-/// `Places::apply` gives for its event.
+/// the generated events of each version, with version 2's `StageEnded` and
+/// version 3's launch, change of priority and wait for room beside version
+/// 1's events. It also holds the tables and the materializer of each
+/// event. Each materializer writes what `Places::apply` gives for its
+/// event.
 pub fn schema() -> Arc<Schema> {
-    use flume_events::{v1, v2};
+    use flume_events::{v1, v2, v3};
     Schema::builder()
         .table(places_table())
+        .table(room_waits_table())
         .table(stage_starts_table())
         .table(stage_ends_table())
         .table(questions_table())
@@ -541,18 +570,89 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A place's first end sets the end in its row. An end again
-        // changes nothing.
-        .materialize::<v1::PlaceEnded, _>(|e, _| -> Made {
+        // A launch of version 3 makes the place's row as version 1's does,
+        // with its stream, and its priority as its launch's and its own.
+        .materialize::<v3::PlaceLaunched, _>(|e, _| -> Made {
+            let (launch, number_) = lease_of_v3(&e.lease);
             Ok(vec![statement(
-                r#"update "places" set "ended_outcome" = ?, "ended_commit" = ?, "ended_at" = ?
-                   where "id" = ? and "ended_outcome" is null"#,
+                r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
+                     "repository", "branch", "base", "launched_at", "stream",
+                     "launch_priority", "priority")
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   on conflict ("id") do nothing"#,
                 vec![
-                    word(&e.outcome),
-                    maybe(e.commit.as_deref()),
-                    text(&e.ended_at),
                     text(&e.place),
+                    launch,
+                    number_,
+                    text(&e.name),
+                    text(&e.kind),
+                    maybe(e.repository.as_deref()),
+                    text(&e.branch),
+                    text(&e.base),
+                    text(&e.launched_at),
+                    text(&e.stream),
+                    number(e.priority),
+                    number(e.priority),
                 ],
+            )])
+        })
+        // A place's first end sets the end in its row, and ends each of its
+        // waits that stands open at the end's time, so no wait outlives its
+        // place. An end again changes nothing.
+        .materialize::<v1::PlaceEnded, _>(|e, _| -> Made {
+            Ok(vec![
+                statement(
+                    r#"update "room_waits" set "ended_at" = ?
+                       where "place" = ? and "ended_at" is null
+                         and exists (select 1 from "places"
+                                     where "id" = ? and "ended_outcome" is null)"#,
+                    vec![text(&e.ended_at), text(&e.place), text(&e.place)],
+                ),
+                statement(
+                    r#"update "places" set "ended_outcome" = ?, "ended_commit" = ?, "ended_at" = ?
+                       where "id" = ? and "ended_outcome" is null"#,
+                    vec![
+                        word(&e.outcome),
+                        maybe(e.commit.as_deref()),
+                        text(&e.ended_at),
+                        text(&e.place),
+                    ],
+                ),
+            ])
+        })
+        // A change of a place's priority sets its priority now.
+        .materialize::<v3::PlacePriorityChanged, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "places" set "priority" = ? where "id" = ?"#,
+                vec![number(e.priority), text(&e.place)],
+            )])
+        })
+        // A wait's begin takes its row where its place stands with no end
+        // and its stage has no wait open. Any other begin changes nothing.
+        .materialize::<v3::RoomWaitBegan, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"insert into "room_waits" ("place", "stage", "began_at")
+                   select ?, ?, ? where exists (select 1 from "places"
+                                                where "id" = ? and "ended_outcome" is null)
+                     and not exists (select 1 from "room_waits"
+                                     where "place" = ? and "stage" = ? and "ended_at" is null)
+                   on conflict do nothing"#,
+                vec![
+                    text(&e.place),
+                    text(&e.stage),
+                    text(&e.began_at),
+                    text(&e.place),
+                    text(&e.place),
+                    text(&e.stage),
+                ],
+            )])
+        })
+        // A wait's end ends its stage's open wait at its time.
+        .materialize::<v3::RoomWaitEnded, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "room_waits" set "ended_at" = ?
+                   where "place" = ? and "stage" = ? and "ended_at" is null"#,
+                vec![text(&e.ended_at), text(&e.place), text(&e.stage)],
             )])
         })
         // A run of a place that stands takes its row only where it is one
@@ -892,10 +992,30 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
     Ok(stages)
 }
 
+/// The waits for room of the place `place`, in order of stage and then of
+/// begin, each with its end once it ended.
+fn waits_of(store: &Store, place: &[SqlValue]) -> Result<Vec<RoomWaitFacts>, String> {
+    rows(
+        store,
+        r#"select * from "room_waits" where "place" = ? order by "stage", "began_at""#,
+        place,
+    )?
+    .iter()
+    .map(|row| {
+        Ok(RoomWaitFacts {
+            stage: needed(row, "stage")?,
+            began_at: needed(row, "began_at")?,
+            ended_at: field(row, "ended_at"),
+        })
+    })
+    .collect()
+}
+
 /// Each place that the store's tables hold, in order of its id, or only
 /// the place with the id `id`. Each place comes with its launch, its end,
-/// and the runs of its stages with their ends. It also comes with its
-/// questions in order of their keys, and its moves in order of their ids.
+/// its priority, and the runs of its stages with their ends. It also comes
+/// with its questions in order of their keys, its moves in order of their
+/// ids, and its waits for room in order of stage and then of begin.
 fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
     let (sql, binds) = match id {
         Some(id) => (r#"select * from "places" where "id" = ?"#, vec![text(id)]),
@@ -912,8 +1032,8 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             branch: needed(&row, "branch")?,
             base: needed(&row, "base")?,
             launched_at: needed(&row, "launched_at")?,
-            stream: None,
-            priority: None,
+            stream: field(&row, "stream"),
+            priority: whole(&row, "launch_priority"),
         };
         let lease = match (field(&row, "lease_launch"), whole(&row, "lease_number")) {
             (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
@@ -988,8 +1108,8 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             stages,
             questions,
             moves,
-            priority: None,
-            waits: vec![],
+            priority: whole(&row, "priority"),
+            waits: waits_of(store, &place)?,
         });
     }
     Ok(places)
