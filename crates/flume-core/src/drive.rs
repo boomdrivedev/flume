@@ -572,6 +572,28 @@ pub fn started_of(
     Some(facts.started_event(stage, &run_facts(run_id, run, at)))
 }
 
+/// `PlacePriorityChanged` of the place to `priority`, taken at `at`
+/// (flumes-store-records-each-wait-for-room-and-each-priority). Its lease
+/// is none, as a start's is. It is none for a state with no trace.
+pub fn priority_changed_of(held: &HeldState, priority: i64, at: Seconds) -> Option<Event> {
+    let facts = facts_of_held(held)?;
+    Some(facts.priority_changed_event(priority, &rfc3339_of(at)))
+}
+
+/// `RoomWaitBegan` of the place's stage `stage`, whose wait flume first
+/// read at `at`. Its lease is none. It is none for a state with no trace.
+pub fn wait_began_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event> {
+    let facts = facts_of_held(held)?;
+    Some(facts.wait_began_event(stage, &rfc3339_of(at)))
+}
+
+/// `RoomWaitEnded` of the place's stage `stage`, whose wait's end flume
+/// read at `at`. Its lease is none. It is none for a state with no trace.
+pub fn wait_ended_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event> {
+    let facts = facts_of_held(held)?;
+    Some(facts.wait_ended_event(stage, &rfc3339_of(at)))
+}
+
 /// `StageEnded` of the end `end` of the run `run_id`, read at `at`
 /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). Its
 /// outcome is the stage's state `state`, and its lease is none. A failed

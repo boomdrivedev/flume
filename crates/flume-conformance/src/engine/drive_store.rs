@@ -255,6 +255,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["2", "7", "56", "102", "193"],
             run: a_callers_launch_and_a_roles_run,
         },
+        Scenario {
+            name: "drive store: a priority raised commits PlacePriorityChanged before the write of the priority, and the same priority again commits nothing",
+            cites: &["7", "70", "102"],
+            run: a_priority_raised,
+        },
+        Scenario {
+            name: "drive store: a priority the store refuses is refused with the store's words, and the place keeps its priority",
+            cites: &["7", "70", "102"],
+            run: a_priority_the_store_refuses,
+        },
     ]
 }
 
@@ -2546,6 +2556,96 @@ fn a_callers_launch_and_a_roles_run(_: &()) -> Outcome {
         (stored.launch.stream.clone(), stored.priority),
         (Some(status.stream.name.clone()), Some(status.priority)),
         "the role's run's stream and priority in the store and in status"
+    );
+    Ok(())
+}
+
+/// Whether, of the writes `seen` watched, one came after the store took an
+/// event of its name while the place's document did not yet hold what the
+/// write made, `made`: the event committed before that write.
+fn committed_before_written(seen: &Seen, made: impl Fn(&HeldState) -> bool) -> bool {
+    seen.lock()
+        .expect("the seen")
+        .iter()
+        .any(|(taken, _, held)| *taken == 1 && held.as_ref().is_some_and(|held| !made(held)))
+}
+
+/// drive-stores' "A priority raised": a caller raises a live fix's priority
+/// from 0 to 7, then sets it to 7 again: the store takes one
+/// `PlacePriorityChanged` 7, before the write of the priority, and the
+/// store and status give the place the priority 7
+/// (an-act-is-done-only-after-its-event-is-committed,
+/// flumes-store-records-each-wait-for-room-and-each-priority).
+fn a_priority_raised(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    let fix = super::settling::fix_begun(&world, "one")?;
+    ensure_eq!(world.status(&fix)?.priority, 0, "the fix's priority");
+    let seen = watch_writes(&world, &fix, "v3.PlacePriorityChanged");
+    for again in [false, true] {
+        let raised = world.engine.priority(&fix, 7);
+        ensure!(
+            raised.refusal().is_none(),
+            "the priority 7, again {again}, was refused: {raised:?}"
+        );
+    }
+    ensure!(
+        committed_before_written(&seen, |held| held.priority == 7),
+        "the priority was written before its event was committed"
+    );
+    let changed: Vec<Event> = world
+        .drive
+        .taken()
+        .into_iter()
+        .flatten()
+        .filter(|event| event.name() == "v3.PlacePriorityChanged")
+        .collect();
+    ensure_eq!(changed.len(), 1, "the changes of priority the store took");
+    ensure_eq!(
+        changed[0].args()["priority"],
+        serde_json::json!(7),
+        "the priority the store took"
+    );
+    ensure_eq!(
+        world
+            .drive
+            .commits()
+            .iter()
+            .filter(|(events, _)| events
+                .iter()
+                .any(|event| event.name() == "v3.PlacePriorityChanged"))
+            .count(),
+        1,
+        "the commits of a change of priority asked"
+    );
+    ensure_eq!(
+        named(&world.drive, "one")?.priority,
+        Some(7),
+        "the store's priority"
+    );
+    ensure_eq!(world.status(&fix)?.priority, 7, "status's priority");
+    Ok(())
+}
+
+/// drive-stores' "A priority the store refuses": a caller's change of
+/// priority the store refuses is refused with the store's words, and the
+/// place keeps its priority (an-act-is-done-only-after-its-event-is-committed).
+fn a_priority_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    let fix = super::settling::fix_begun(&world, "one")?;
+    world.drive.refuse_every(Some(FULL));
+    let reason = refused(&world.engine.priority(&fix, 7))?;
+    ensure!(
+        reason.contains(FULL) && reason.contains(&fix.0),
+        "the refusal names not the store's words and the place: {reason}"
+    );
+    world.drive.refuse_every(None);
+    ensure_eq!(world.status(&fix)?.priority, 0, "status's priority");
+    ensure_eq!(
+        named(&world.drive, "one")?.priority,
+        Some(0),
+        "the store's priority"
     );
     Ok(())
 }
