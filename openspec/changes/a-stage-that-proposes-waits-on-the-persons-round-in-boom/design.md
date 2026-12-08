@@ -173,13 +173,13 @@ Where the session cannot be carried, the start goes on afresh with the hibernate
 
 Each is caused by `a-stage-that-proposes-waits-on-the-persons-round-in-boom@1bb83d5e4340`, so the person takes them in one revision batch with `boom accept --cause a-stage-that-proposes-waits-on-the-persons-round-in-boom`.
 
-| Claim | What it is |
-|---|---|
-| `each-seam-is-bound-by-naming-one-profile-and-none-is-guessed` | New version: the claims seam is bound once for each repository, by its `[profiles]` table, and only a stage that proposes reaches it. |
-| `code-outside-a-profile-names-no-tool` | New version: the core names no store of claims either, and a `boom` command or flag outside a profile breaks the rule. |
-| `a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows` | New version: a stage that proposes waits on the person's round before it ends. |
-| `a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done` | New version: the person's drop of a round that a stage of the place proposed also ends its work. |
-| `flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam` | New decision: decisions 3, 4, 6 and 7, the origin's name, the read at each settle, the round a stage takes, and a stage with no round of its own ending short. |
+| Claim | Version | What it is |
+|---|---|---|
+| `each-seam-is-bound-by-naming-one-profile-and-none-is-guessed` | `5c00dee9bd46` | New version: the claims seam is bound once for each repository, by its `[profiles]` table, and only a stage that proposes reaches it. |
+| `code-outside-a-profile-names-no-tool` | `b5d4362bd9a3` | New version: the core names no store of claims either, and a `boom` command or flag outside a profile breaks the rule. |
+| `a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows` | `466cfc1948e7` | New version: a stage that proposes waits on the person's round before it ends. |
+| `a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done` | `1a3d8d804385` | New version: a round that a stage of the place proposed, ended dropped by the person or withdrawn by its author, also ends its work. |
+| `flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam` | `b9b502a05a4f` | New decision: decisions 3, 4, 6 and 7, the origin's name, the read at each settle, the round a stage takes, and a stage with no round of its own ending short. |
 
 ## Risks / Trade-offs
 
