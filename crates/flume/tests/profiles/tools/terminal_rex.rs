@@ -13,7 +13,8 @@ use flume::host::RealHost;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::common::quoted;
 use flume::profiles::terminal::rex::{
-    caller, rex_key, rex_name, Block, Rex, RexKey, NAME, PIECE, RUNTIME_ROOT, SEND_KEY_REFUSES,
+    caller, pasted_text, rex_key, rex_name, Block, Rex, RexKey, NAME, PASTE_END, PASTE_START,
+    PIECE, RUNTIME_ROOT, SEND_KEY_REFUSES,
 };
 use flume_conformance::engine::world::{kind, stage, World};
 use flume_conformance::scenario::pass_all_side_by_side;
@@ -318,6 +319,10 @@ fn the_pinned_rex_runs_at_api_revision_twelve_or_later() {
 /// its screen and a line it takes leaves the screen as it was. One `cat`
 /// drains its terminal into a pipe it reads, so a loaded host slows it by
 /// the chunk and not by the kilobyte.
+/// Under `STAND_IN_PASTE` it turns bracketed paste on before it reports
+/// `idle`, as Claude Code does, takes a paste's text as typed, its line
+/// feeds kept, and keeps each paste it took in its log's `pastes`, each
+/// ended by a NUL.
 /// A line `report <state>` reports that state alone, `print <n>` prints
 /// `n` numbered lines, `paint <n>` prints them each in a colour, and
 /// `exit` exits. As its environment asks, it shows the folder-trust
@@ -382,6 +387,7 @@ echo "the stand-in waits for a prompt"
 # a terminal past its line discipline, which in its first mode drops
 # what a line holds past its limit.
 stty -icanon -isig -echo -icrnl min 1 time 0 2>/dev/null
+if [ -n "$STAND_IN_PASTE" ]; then printf '\033[?2004h'; fi
 report idle
 if [ -n "$STAND_IN_SLOW" ]; then sleep "$STAND_IN_SLOW"; fi
 if [ -n "$STAND_IN_CAT" ]; then
@@ -396,6 +402,9 @@ if [ -n "$STAND_IN_CAT" ]; then
 fi
 ctrl_c=$(printf '\003')
 cr=$(printf '\r')
+esc=$(printf '\033')
+paste_on="$esc[200~"
+paste_off="$esc[201~"
 ifs=$IFS
 pending=
 # What it holds typed, on the cursor's line, its controls left out.
@@ -416,6 +425,31 @@ while :; do
   pending=$pending$chunk
   while :; do
     case $pending in
+      *"$paste_on"*"$paste_off"*)
+        # A paste whole: its text taken as typed, and kept as one paste. A
+        # paste holds no escape, so its text is the field after its start,
+        # split at the escapes at once: `#` and `%%` cost the shell a long
+        # text's square.
+        set -f
+        IFS=$esc
+        set -- ${pending}x
+        before=$1
+        shift
+        while :; do
+          case $1 in "[200~"*) break ;; esac
+          before=$before$esc$1
+          shift
+        done
+        paste=${1#"[200~"}
+        shift
+        after="$*"
+        IFS=$ifs
+        set +f
+        after=${after#"[201~"}
+        pending=$before$paste${after%x}
+        printf '%s\0' "$paste" >> "$log/pastes" ;;
+      # A paste begun and not yet ended waits for its end.
+      *"$paste_on"*) break ;;
       *"$cr"*)
         # The line before its first Enter and what follows, split at the
         # Enters at once: `#` and `%%` cost the shell a long text's square.
@@ -1492,6 +1526,158 @@ fn a_text_past_sixty_thousand_bytes_arrives_whole() {
         );
         std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+#[test]
+fn a_prompt_past_one_read_reaches_an_agent_that_takes_pastes_as_one_paste() {
+    // A prompt of about 4,000 bytes, longer than the kilobyte a terminal
+    // hands its program a read, sent to an agent that turned bracketed
+    // paste on, as Claude Code does: the agent takes it as one paste,
+    // whole, and as one prompt, never as a paste for each read cut
+    // mid-word (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    let block = opened(
+        &fixture,
+        &profile,
+        &who,
+        &fixture.command(&[("STAND_IN_PASTE", "1")]),
+    );
+    let mut prompt = String::new();
+    let mut row = 0;
+    while prompt.len() < 4_000 {
+        row += 1;
+        prompt.push_str(&format!("row {row}: run flume-test.c and count 60\n"));
+    }
+    prompt.push_str("the end");
+    assert_eq!(profile.send(&who, &prompt), Sent::Sent);
+    within("the agent did not take the prompt", || {
+        fixture
+            .kept_text(&block.id, "got")
+            .is_some_and(|got| got.ends_with("the end\n"))
+    });
+    assert_eq!(
+        fixture.kept_text(&block.id, "got"),
+        Some(format!("{prompt}\n")),
+        "the prompt as taken"
+    );
+    let pastes = fixture.kept_text(&block.id, "pastes").unwrap_or_default();
+    assert_eq!(
+        pastes.split_terminator('\0').collect::<Vec<_>>(),
+        vec![prompt.as_str()],
+        "the pastes the agent took"
+    );
+}
+
+#[test]
+fn a_prompt_past_sixty_thousand_bytes_reaches_an_agent_that_takes_pastes_as_one_paste() {
+    // A prompt of 150,000 bytes, more than one Rex request holds, tags,
+    // ampersands, quotes, non-ASCII and line feeds among them, sent to an
+    // agent that turned bracketed paste on: the agent takes it as one
+    // paste, whole and in order, and as one prompt
+    // (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    let block = opened(
+        &fixture,
+        &profile,
+        &who,
+        &fixture.command(&[("STAND_IN_PASTE", "1")]),
+    );
+    let mut prompt = String::new();
+    let mut row = 0;
+    while prompt.len() < 150_000 {
+        row += 1;
+        prompt.push_str(&format!(
+            "row {row}: <pasted_content> \"caf\u{e9}\" & \u{1f600} of the long prompt\n"
+        ));
+    }
+    prompt.push_str("the end");
+    assert!(prompt.len() > 2 * PIECE);
+    assert_eq!(profile.send(&who, &prompt), Sent::Sent);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let got = fixture.kept_text(&block.id, "got").unwrap_or_default();
+        if got.ends_with("the end\n") {
+            assert_eq!(got, format!("{prompt}\n"), "the prompt as taken");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the prompt never arrived whole: {} bytes",
+            got.len()
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let pastes = fixture.kept_text(&block.id, "pastes").unwrap_or_default();
+    let pastes: Vec<&str> = pastes.split_terminator('\0').collect();
+    assert_eq!(pastes.len(), 1, "the agent took {} pastes", pastes.len());
+    assert_eq!(pastes[0], prompt, "the paste the agent took");
+}
+
+#[test]
+fn flumes_paste_writes_each_control_as_rexs_own_paste_writes_it() {
+    // Every control, pasted by Rex's own paste into a program that turned
+    // bracketed paste on, reaches the program as flume's paste writes it:
+    // between the paste's brackets, a space for each control flume's
+    // paste writes as a space, and every other character as it is
+    // (a-terminal-hands-an-agent-its-prompt-as-one-paste).
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    let block = opened(
+        &fixture,
+        &profile,
+        &who,
+        &fixture.command(&[("STAND_IN_PASTE", "1"), ("STAND_IN_CAT", "1")]),
+    );
+    let log = fixture
+        .path("log")
+        .join(block.id.strip_prefix("block:").unwrap_or(&block.id));
+    fs::write(log.join("go"), "").expect("the stand-in told to run cat");
+    let cat = log.join("cat");
+    within("the block's cat did not run", || cat.exists());
+    let controls: String = ('\0'..='\u{1f}').chain(['\u{7f}']).collect();
+    let text = format!("a{controls}b caf\u{e9}");
+    let event = json!({
+        "session_id": session_holding(&block),
+        "block_id": block.id,
+        "event": {"type": "paste", "payload": {"text": text}},
+    });
+    rex(
+        &block.socket,
+        &["api", "call", "block.event", &event.to_string()],
+    );
+    let written = format!("{PASTE_START}{}{PASTE_END}", pasted_text(&text));
+    within("Rex's paste did not reach the program", || {
+        fs::read(&cat).is_ok_and(|bytes| bytes.len() >= written.len())
+    });
+    assert_eq!(
+        fs::read(&cat).expect("what cat read"),
+        written.as_bytes(),
+        "Rex's paste as the program read it"
+    );
+}
+
+/// The Rex session whose view holds `block`.
+fn session_holding(block: &Block) -> String {
+    rex(&block.socket, &["api", "call", "session.list"])["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|session| session["session_id"].as_str())
+        .find(|session| {
+            rex(
+                &block.socket,
+                &["api", "call", "-s", session, "session.view"],
+            )
+            .to_string()
+            .contains(&block.id)
+        })
+        .expect("the Rex session that holds the block")
+        .to_string()
 }
 
 /// `line` typed into the block and Enter pressed, as a person types it.
