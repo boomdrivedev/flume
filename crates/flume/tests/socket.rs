@@ -14,7 +14,7 @@ use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
-use flume_core::{Answer, HostCapacity, HostStatus, StreamCapacity};
+use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity};
 use flume_seams::*;
 use futures::StreamExt as _;
 use serde_json::Value;
@@ -106,6 +106,7 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
                     running: 2,
                     bound: Some(2),
                     room: Some(0),
+                    waiting: vec![],
                 },
                 StreamCapacity {
                     name: DEFAULT_STREAM.into(),
@@ -113,6 +114,7 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
                     running: 1,
                     bound: None,
                     room: None,
+                    waiting: vec![],
                 },
             ],
         },
@@ -133,11 +135,136 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
             running: stream.running,
             bound: stream.bound,
             room: stream.room,
+            // Nothing waits for room on this host.
+            waiting: vec![],
         })
         .collect();
     assert_eq!(
         streams, capacity.streams,
         "each stream of status at the same reading"
+    );
+}
+
+/// Fixes of the drive `atlas`, launched as `names` in `stream`, each settled
+/// once, so each that finds room runs its first agent and each that does
+/// not waits for room.
+fn atlas_fixes_in(world: &World, stream: &str, names: &[&str]) {
+    for name in names {
+        launched(&world.engine.launch(&Launch {
+            stream: Some(stream.into()),
+            drive: Some("atlas".into()),
+            ..launch("fix", name, Some("x"))
+        }))
+        .unwrap_or_else(|error| panic!("the fix {name}: {error}"));
+        world.settle(&World::id("fix", name));
+    }
+}
+
+/// A host attached to the drive `atlas`, its store open, bounded at 2 and
+/// full: `work`, at priority 10 and bounded at 1, runs one fix of `local`,
+/// and `default` runs another.
+fn a_full_host_of_atlas() -> World {
+    let world = World::new();
+    world.host.set_attached_drives(&["atlas"]);
+    world.drives.open("atlas");
+    world.host.set_bound(Some(2));
+    declare(&world, "work", Some(1), 10);
+    fixes_in(&world, "work", &["one"]);
+    fixes_in(&world, DEFAULT_STREAM, &["two"]);
+    world
+}
+
+/// The core's capacity gives each stream's stages that wait for room in the
+/// order that status gives its stream's queue, from the same reading, each
+/// with its place's id in flume's store, its drive, its stage and the room
+/// status names it short of
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn the_capacity_gives_each_streams_waiting_stages_in_statuss_order() {
+    let world = a_full_host_of_atlas();
+    atlas_fixes_in(&world, "work", &["three", "four"]);
+    atlas_fixes_in(&world, DEFAULT_STREAM, &["five"]);
+    let capacity = world.engine().capacity();
+    let status = host_status(&world);
+    let waiting: usize = capacity
+        .streams
+        .iter()
+        .map(|stream| stream.waiting.len())
+        .sum();
+    assert_eq!(waiting, 3, "the stages that wait: {capacity:?}");
+    for stream in &status.streams {
+        let of = capacity
+            .streams
+            .iter()
+            .find(|capacity| capacity.name == stream.name)
+            .unwrap_or_else(|| panic!("the capacity gives no stream {}", stream.name));
+        let queued: Vec<(PlaceId, String, RoomWanted)> = stream
+            .queue
+            .iter()
+            .map(|queued| {
+                (
+                    queued.place.clone(),
+                    queued.stage.clone(),
+                    queued.wants.clone(),
+                )
+            })
+            .collect();
+        let given: Vec<(PlaceId, String, RoomWanted)> = of
+            .waiting
+            .iter()
+            .map(|waiting| {
+                (
+                    waiting.place.clone(),
+                    waiting.stage.clone(),
+                    waiting.wants.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            given, queued,
+            "{}'s waiting stages, in status's order",
+            stream.name
+        );
+        for waiting in &of.waiting {
+            let place = world
+                .status(&waiting.place)
+                .unwrap_or_else(|why| panic!("{}: {why}", waiting.place));
+            assert!(
+                place.store_id.is_some(),
+                "{} has no id in the store",
+                waiting.place
+            );
+            assert_eq!(
+                (waiting.store_id.as_deref(), waiting.drive.as_str()),
+                (place.store_id.as_deref(), "atlas"),
+                "{}'s id in the store and its drive",
+                waiting.place
+            );
+        }
+    }
+    let names = |stream: &str| -> Vec<PlaceId> {
+        capacity
+            .streams
+            .iter()
+            .find(|capacity| capacity.name == stream)
+            .map(|stream| {
+                stream
+                    .waiting
+                    .iter()
+                    .map(|waiting| waiting.place.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        names("work"),
+        [World::id("fix", "three"), World::id("fix", "four")],
+        "work's waiting places"
+    );
+    assert_eq!(
+        names(DEFAULT_STREAM),
+        [World::id("fix", "five")],
+        "default's waiting places"
     );
 }
 
@@ -189,6 +316,7 @@ fn stream(name: &str, priority: i64) -> StreamCapacity {
         running: 1,
         bound: Some(2),
         room: Some(1),
+        waiting: vec![],
     }
 }
 
@@ -826,6 +954,7 @@ fn running(running: u32) -> HostCapacity {
             running,
             bound: Some(4),
             room: Some(4 - running),
+            waiting: vec![],
         }],
     }
 }

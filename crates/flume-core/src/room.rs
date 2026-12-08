@@ -574,7 +574,8 @@ pub struct HostCapacity {
 
 /// One stream of the host's capacity: its name, its priority, its agents
 /// running, its bound and its room, none of the last two when it states
-/// no bound.
+/// no bound, and each stage that waits for room in it, in the order they
+/// would start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamCapacity {
     pub name: String,
@@ -582,11 +583,33 @@ pub struct StreamCapacity {
     pub running: u32,
     pub bound: Option<u32>,
     pub room: Option<u32>,
+    /// Each stage that waits for room in the stream, of every drive, in
+    /// the order of its stream's queue in status. A stage's place in line
+    /// is its position here, from 1.
+    pub waiting: Vec<WaitingStage>,
+}
+
+/// A stage that waits for room in a stream of the host's capacity: its
+/// place, its place's id in flume's store, none where its document names
+/// no trace, its place's drive, its stage, and the room it is short of as
+/// status gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaitingStage {
+    pub place: PlaceId,
+    pub store_id: Option<String>,
+    pub drive: String,
+    pub stage: String,
+    pub wants: RoomWanted,
 }
 
 /// A stage waiting for room.
 pub(crate) struct Waiting {
     pub place: PlaceId,
+    /// Its place's id in flume's store, none where its document names no
+    /// trace.
+    pub store_id: Option<String>,
+    /// Its place's drive.
+    pub drive: String,
     pub index: usize,
     pub stage: String,
     pub stream: String,
@@ -1038,6 +1061,8 @@ impl Engine {
                             .is_err();
                         Waiting {
                             place: held.place.id.clone(),
+                            store_id: crate::drive::store_id(held.trace.as_ref()),
+                            drive: crate::drive::drive_of(&held.place).to_string(),
                             index,
                             stage: stage.name.clone(),
                             stream: stream.clone(),
@@ -1283,6 +1308,15 @@ impl Engine {
     /// room, and each stream's name, priority, agents running, bound and
     /// room, in status's order of streams
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    /// Each stream gives its stages that wait for room, of every drive, in
+    /// the order of its queue in status, read from the same queue, each
+    /// with its place's id in flume's store, its drive, its stage and the
+    /// room status names it short of; a stage's place in line is its
+    /// position, from 1. It names no account and no version of the socket
+    /// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+    /// a-label-is-a-share-of-its-streams-agents-and-nothing-more,
+    /// a-places-drive-is-the-one-its-launch-names,
+    /// a-place-is-named-in-flumes-store-by-its-trace).
     pub fn capacity(&self) -> HostCapacity {
         let queue = self.queue();
         let mut streams: Vec<StreamCapacity> = queue
@@ -1294,6 +1328,18 @@ impl Engine {
                 running: stream.running,
                 bound: stream.bound,
                 room: stream.room(),
+                waiting: queue
+                    .waiting
+                    .iter()
+                    .filter(|waiting| &waiting.stream == name)
+                    .map(|waiting| WaitingStage {
+                        place: waiting.place.clone(),
+                        store_id: waiting.store_id.clone(),
+                        drive: waiting.drive.clone(),
+                        stage: waiting.stage.clone(),
+                        wants: waiting.wants(&queue).unwrap_or(RoomWanted::Host),
+                    })
+                    .collect(),
             })
             .collect();
         streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
