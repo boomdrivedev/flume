@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-reports-what-waits-for-room",
+  "log": "sluice/log@1",
+  "base": "844ae4d5aa53de99530ef787cdf19d9ec6e1af2a",
+  "verified": true,
+  "covered_by": {
+    "at": "844ae4d5aa53de99530ef787cdf19d9ec6e1af2a",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 8
+  },
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "844ae4d5aa53de99530ef787cdf19d9ec6e1af2a",
+  "kept": "2026-12-08T13:19:24Z"
+}

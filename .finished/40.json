@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 40,
+  "branch": "bolt/flume-reports-what-waits-for-room",
+  "head": "108de5b068608a467fa46c948dff9186df7d8572",
+  "from": {
+    "agent": "change/flumes-store-records-each-wait-for-room-and-each-priority",
+    "worktree": "change/flumes-store-records-each-wait-for-room-and-each-priority",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-store-records-each-wait-for-room-and-each-priority",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T13:17:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "20731b5284a59adbfe26091c6caa9284744e41a3",
+    "on": "11ec976ad43f8d7b74176a221a29b1e7b33fe409",
+    "submissions": [
+      40
+    ]
+  },
+  "result": "passed",
+  "landed_as": "844ae4d5aa53de99530ef787cdf19d9ec6e1af2a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 63000
+}

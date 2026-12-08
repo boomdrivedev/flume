@@ -1,0 +1,5 @@
+{"format": "weir-known/1", "reader": "change/a-hosts-capacity-lists-its-waiting-stages-in-start-order", "known_at": "2026-12-08T13:05:07Z"}
+{"format": "weir-delivery/1", "key": "40:landed", "readers": ["change/flumes-store-records-each-wait-for-room-and-each-priority"], "message": "[sluice] #40 landed on bolt/flume-reports-what-waits-for-room as 844ae4d.", "recorded_at": "2026-12-08T13:18:52Z", "expires_at": "2026-12-15T13:18:52Z"}
+{"format": "weir-handover/1", "key": "40:landed", "reader": "change/flumes-store-records-each-wait-for-room-and-each-priority", "by": "inbox", "at": "2026-12-08T13:19:09Z"}
+{"format": "weir-confirmation/1", "key": "40:landed", "reader": "change/flumes-store-records-each-wait-for-room-and-each-priority", "at": "2026-12-08T13:19:23Z"}
+{"format": "weir-known/1", "reader": "change/flumes-store-records-each-wait-for-room-and-each-priority", "known_at": "2026-12-08T13:19:23Z"}
