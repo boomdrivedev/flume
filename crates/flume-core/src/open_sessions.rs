@@ -160,6 +160,7 @@ impl Engine {
                     start.answered += 1;
                     start.first_quiet = None;
                     start.past_limit = false;
+                    start.unread_since = None;
                 }
                 stage.state = StageState::Begun;
                 stage.end = None;

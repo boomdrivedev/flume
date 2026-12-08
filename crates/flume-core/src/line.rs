@@ -325,7 +325,7 @@ pub(crate) fn state_words(
     {
         return "waiting for room".into();
     }
-    if let Some((index, _)) = held.live_start() {
+    if let Some((index, start)) = held.live_start() {
         let state = held.stages[index].state;
         return if state == StageState::Starting {
             "starting"
@@ -335,6 +335,11 @@ pub(crate) fn state_words(
             "stuck"
         } else if held.declared(index).conversation {
             "in conversation"
+        } else if start.unread_since.is_some() {
+            // The last settle could not read the agent, which is then not
+            // quiet; the line says so rather than that it works
+            // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+            "agent unread"
         } else {
             "working"
         }

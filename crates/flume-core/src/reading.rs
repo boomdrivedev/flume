@@ -52,6 +52,16 @@ impl AgentReading {
             && self.own_record != Reading::Unknown
     }
 
+    /// Not quiet only for what flume could not read of it: neither read
+    /// working, asking, nor waiting on work of its own
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub fn unread_only(&self) -> bool {
+        !self.quiet()
+            && !matches!(self.state, AgentState::Working | AgentState::Asking)
+            && self.asking != Reading::Yes
+            && self.own_work != Reading::Yes
+    }
+
     /// What flume could not read of the agent.
     pub fn unread(&self) -> Vec<String> {
         let mut unread = vec![];

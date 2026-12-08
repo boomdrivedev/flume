@@ -284,7 +284,12 @@ when a settle first read its agent waiting, and `at`, when one last did,
 left out while none has, cleared at any other reading and at every
 sending to the agent; status, the list and a wait's own readings write
 nothing of it, and the settles a wait runs while no caller keeps watch
-record it as every settle does. A stage waiting
+record it as every settle does. A live start whose agent the settles
+read neither quiet nor working, asking or waiting on work of its own,
+a part of it unread, keeps `unread_since`, when a settle first read it
+so, left out while none has and cleared at any other reading or an
+answer handed to its session; such an agent is not quiet, so its stage
+is not read stuck, and its line says `agent unread`. A stage waiting
 to carry a conversation, or to start a lost one afresh, keeps in its
 `room` `carry`: `start`, the start whose conversation it carries,
 `cause`, `lost` for a conversation reported lost and left out for a

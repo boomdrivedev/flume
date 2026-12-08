@@ -2651,6 +2651,12 @@ pub struct StartHeld {
     /// work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_read: Option<WaitingRead>,
+    /// Since when the settles have read its agent neither quiet nor at
+    /// work, asking or waiting on work of its own, a part of it unread;
+    /// none while they read it otherwise
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_since: Option<Seconds>,
 }
 
 /// When settles read a start's agent waiting: `since`, the first that did

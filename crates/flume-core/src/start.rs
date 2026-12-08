@@ -1155,6 +1155,7 @@ impl Engine {
                 span: None,
                 asking_since: None,
                 waiting_read: None,
+                unread_since: None,
             });
             if !held
                 .terminals
@@ -1340,6 +1341,7 @@ impl Engine {
                 span: None,
                 asking_since: None,
                 waiting_read: None,
+                unread_since: None,
             });
             if !held
                 .terminals

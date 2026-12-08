@@ -128,6 +128,18 @@ impl Engine {
         let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
         let answered = last_answer(&held, index, &start);
         let asking = reading.asking == Reading::Yes;
+        // An agent flume cannot read is not quiet, so its stage is neither
+        // read stuck nor its agent working past its limit; flume says so,
+        // in its log once and in the place's line while it lasts, rather
+        // than reading it at work
+        // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+        let unread = reading.unread_only();
+        if unread && start.unread_since.is_none() {
+            self.log(&format!(
+                "flume cannot read {} of the agent {identity} of {id}: it is not quiet, so its stage is not read stuck",
+                reading.unread().join(", ")
+            ));
+        }
         self.with_start(id, &identity, |start, state| {
             // Since when a settle read the agent asking a person, so the
             // place's wait on a person opens and ends at the settles that
@@ -135,6 +147,11 @@ impl Engine {
             match (asking, start.asking_since) {
                 (true, None) => start.asking_since = Some(now),
                 (false, Some(_)) => start.asking_since = None,
+                _ => {}
+            }
+            match (unread, start.unread_since) {
+                (true, None) => start.unread_since = Some(now),
+                (false, Some(_)) => start.unread_since = None,
                 _ => {}
             }
             if start.last_head != facts.head {
