@@ -74,8 +74,8 @@ use super::repositories::{Held, Repositories};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
-use flume_core::HostCapacity;
-use flume_host_socket::{v1, v2, v3};
+use flume_core::{HostCapacity, RoomWanted, StreamCapacity};
+use flume_host_socket::{v1, v2, v3, v4};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -102,6 +102,10 @@ pub const NAME_LIMIT: usize = 64;
 
 /// The most streams that version 1 carries.
 pub const STREAMS_LIMIT: usize = 16;
+
+/// The most of the account's waiting stages that version 4 lists in a
+/// stream.
+pub const WAITING_LIMIT: usize = 64;
 
 /// How often each socket sends a WebSocket ping, and how long it waits for
 /// a frame after one before it takes the socket as dropped
@@ -132,12 +136,12 @@ pub struct Carried {
     pub left_out: Vec<String>,
 }
 
-/// The message of version 1 of the host's capacity: each stream whose name
-/// is longer than [`NAME_LIMIT`] characters left out, then each stream
-/// past the first [`STREAMS_LIMIT`], in the order the capacity gives them,
-/// status's. The cloud then shows no room in a stream left out, so no
-/// launch goes to it on this host, and the words name it.
-pub fn carried(capacity: &HostCapacity) -> Carried {
+/// The streams of `capacity` that the socket carries, in its order,
+/// status's: each stream whose name is longer than [`NAME_LIMIT`]
+/// characters left out, then each stream past the first
+/// [`STREAMS_LIMIT`]; and the words naming each stream left out and why.
+/// Version 4 carries the streams that version 1 carries.
+fn streams_carried(capacity: &HostCapacity) -> (Vec<&StreamCapacity>, Vec<String>) {
     let mut left_out = vec![];
     let named: Vec<_> = capacity
         .streams
@@ -159,9 +163,19 @@ pub fn carried(capacity: &HostCapacity) -> Carried {
             stream.name
         ));
     }
-    let streams = named
+    let carried = named.into_iter().take(STREAMS_LIMIT).collect();
+    (carried, left_out)
+}
+
+/// The message of version 1 of the host's capacity: each stream whose name
+/// is longer than [`NAME_LIMIT`] characters left out, then each stream
+/// past the first [`STREAMS_LIMIT`], in the order the capacity gives them,
+/// status's. The cloud then shows no room in a stream left out, so no
+/// launch goes to it on this host, and the words name it.
+pub fn carried(capacity: &HostCapacity) -> Carried {
+    let (streams, left_out) = streams_carried(capacity);
+    let streams = streams
         .into_iter()
-        .take(STREAMS_LIMIT)
         .map(|stream| v1::Stream {
             name: stream.name.clone(),
             priority: stream.priority,
@@ -181,6 +195,95 @@ pub fn carried(capacity: &HostCapacity) -> Carried {
     }
 }
 
+/// The account's capacity of version 4, and the words naming each stream
+/// that leaves some of the account's waiting stages out and how many, none
+/// where it leaves none out.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub capacity: v4::Capacity,
+    pub left_out: Option<String>,
+}
+
+/// The room a waiting stage lacks in the words of
+/// `the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`: the
+/// host's, its stream's, `label` for the room its stream's other labels
+/// hold reserved past its label's share, which status names `kept-free`,
+/// or its pool's.
+pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
+    match wants {
+        RoomWanted::Host => v4::WaitingStageLacks::Host,
+        RoomWanted::Stream { .. } => v4::WaitingStageLacks::Stream,
+        RoomWanted::KeptFree { .. } => v4::WaitingStageLacks::Label,
+        RoomWanted::Pool { .. } => v4::WaitingStageLacks::Pool,
+    }
+}
+
+/// The capacity of version 4 that the account `account`, whose `host.toml`
+/// names the drives `drives`, reads of the reading `capacity`: the host
+/// and the streams that version 1 carries, each stream's `waiting` the
+/// stages whose place's drive `drives` names and whose place has an id in
+/// flume's store, each with the place in line that the core gave it, so
+/// every stage that waits before it counts, the first [`WAITING_LIMIT`] of
+/// them, and the words naming each stream that leaves some out and how
+/// many. A stage of another drive, of `local` or of a place with no id in
+/// the store is never named
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+/// a-places-drive-is-the-one-its-launch-names).
+pub fn listed(capacity: &HostCapacity, drives: &BTreeSet<String>, account: &str) -> Listed {
+    let (streams, _) = streams_carried(capacity);
+    let mut left_out = vec![];
+    let streams = streams
+        .into_iter()
+        .map(|stream| {
+            let mut waiting: Vec<v4::WaitingStage> = stream
+                .waiting
+                .iter()
+                .zip(1i64..)
+                .filter(|(waiting, _)| drives.contains(&waiting.drive))
+                .filter_map(|(waiting, line)| {
+                    let place = waiting.store_id.clone()?;
+                    Some(v4::WaitingStage {
+                        place,
+                        stage: waiting.stage.clone(),
+                        line,
+                        lacks: lacks(&waiting.wants),
+                    })
+                })
+                .collect();
+            if waiting.len() > WAITING_LIMIT {
+                left_out.push(format!(
+                    "{} of its stages waiting in the stream {}, past the {WAITING_LIMIT} version 4 lists",
+                    waiting.len() - WAITING_LIMIT,
+                    stream.name
+                ));
+                waiting.truncate(WAITING_LIMIT);
+            }
+            v4::Stream {
+                name: stream.name.clone(),
+                priority: stream.priority,
+                running: i64::from(stream.running),
+                bound: stream.bound.map(i64::from),
+                room: stream.room.map(i64::from),
+                waiting,
+            }
+        })
+        .collect();
+    Listed {
+        capacity: v4::Capacity {
+            running: i64::from(capacity.running),
+            bound: capacity.bound.map(i64::from),
+            room: capacity.room.map(i64::from),
+            streams,
+        },
+        left_out: (!left_out.is_empty()).then(|| {
+            format!(
+                "the capacity sent to the cloud of the account {account} leaves out {}",
+                left_out.join("; ")
+            )
+        }),
+    }
+}
+
 /// One frame of the socket: its id, the message's full name and its args.
 #[derive(serde::Serialize)]
 struct Frame<'a, T> {
@@ -195,6 +298,17 @@ pub fn frame(id: &str, capacity: &v1::Capacity) -> String {
     serde_json::to_string(&Frame {
         id,
         name: v1::Capacity::NAME,
+        args: capacity,
+    })
+    .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))
+}
+
+/// The frame `{"id", "name": "v4.Capacity", "args"}` of `capacity` under
+/// the id `id`, as its JSON.
+pub fn listed_frame(id: &str, capacity: &v4::Capacity) -> String {
+    serde_json::to_string(&Frame {
+        id,
+        name: v4::Capacity::NAME,
         args: capacity,
     })
     .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))

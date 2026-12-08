@@ -14,7 +14,7 @@ use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
-use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity};
+use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
 use flume_seams::*;
 use futures::StreamExt as _;
 use serde_json::Value;
@@ -387,6 +387,125 @@ fn a_capacity_holds_only_what_version_one_carries() {
     assert_eq!(
         frame_fails(&socket::frame("x", &none.capacity)),
         Vec::<String>::new()
+    );
+}
+
+/// The stage `code` of the place numbered `at`, of the drive `drive`,
+/// waiting short of `wants`, its id in flume's store `at` in 32 hexadecimal
+/// digits.
+fn waiting_stage(at: u64, drive: &str, wants: RoomWanted) -> WaitingStage {
+    WaitingStage {
+        place: PlaceId::new(format!("/places/fix--{at}")),
+        store_id: Some(format!("{at:032x}")),
+        drive: drive.into(),
+        stage: "code".into(),
+        wants,
+    }
+}
+
+/// A full host whose stream `work` waits on `waiting`, and whose stream
+/// `default` waits on none.
+fn waiting_in_work(waiting: Vec<WaitingStage>) -> HostCapacity {
+    HostCapacity {
+        running: 2,
+        bound: Some(2),
+        room: Some(0),
+        streams: vec![
+            StreamCapacity {
+                waiting,
+                ..stream("work", 10)
+            },
+            stream(DEFAULT_STREAM, 0),
+        ],
+    }
+}
+
+/// The drives `drives`, by their ids, as a `host.toml` names them.
+fn drives_of(drives: &[&str]) -> std::collections::BTreeSet<String> {
+    drives.iter().map(|drive| drive.to_string()).collect()
+}
+
+/// Each waiting stage of the stream `stream` of a `v4.Capacity`'s args, as
+/// its place, its line and the room it lacks.
+fn lines_of(args: &Value, stream: &str) -> Vec<(String, i64, String)> {
+    args["streams"]
+        .as_array()
+        .expect("the streams")
+        .iter()
+        .find(|of| of["name"] == stream)
+        .unwrap_or_else(|| panic!("no stream {stream}: {args}"))["waiting"]
+        .as_array()
+        .expect("the waiting stages")
+        .iter()
+        .map(|stage| {
+            (
+                stage["place"].as_str().expect("a place").to_string(),
+                stage["line"].as_i64().expect("a line"),
+                stage["lacks"].as_str().expect("a room").to_string(),
+            )
+        })
+        .collect()
+}
+
+/// `args` with each stream's waiting stages taken out: the host and the
+/// streams.
+fn without_waiting(args: &Value) -> Value {
+    let mut args = args.clone();
+    for stream in args["streams"].as_array_mut().expect("the streams") {
+        stream.as_object_mut().expect("a stream").remove("waiting");
+    }
+    args
+}
+
+/// host-socket's "Two accounts and a place of local": an account's
+/// `v4.Capacity` names only the waiting stages of its `host.toml`'s drives,
+/// each at its line among every stage that waits in its stream, and both
+/// accounts read the same host and streams
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
+/// hosts-are-registered-per-account-and-a-drive-is-served-by-any-host-of-its-stream).
+#[test]
+fn a_capacity_of_version_four_names_only_the_accounts_stages() {
+    let capacity = waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(2, LOCAL_DRIVE, RoomWanted::Host),
+        waiting_stage(3, "boreas", RoomWanted::Host),
+        waiting_stage(4, "atlas", RoomWanted::Host),
+    ]);
+    let atlas = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let boreas = socket::listed(&capacity, &drives_of(&["boreas"]), "acct-2");
+    let (atlas, boreas) = (
+        serde_json::to_value(&atlas.capacity).unwrap(),
+        serde_json::to_value(&boreas.capacity).unwrap(),
+    );
+    let id = |at: u64| format!("{at:032x}");
+    assert_eq!(
+        lines_of(&atlas, "work"),
+        [(id(1), 1, "host".into()), (id(4), 4, "host".into())],
+        "atlas's stages"
+    );
+    assert_eq!(
+        lines_of(&boreas, "work"),
+        [(id(3), 3, "host".into())],
+        "boreas's stage"
+    );
+    for args in [&atlas, &boreas] {
+        assert!(
+            !args.to_string().contains(&id(2)),
+            "the stage of local is named: {args}"
+        );
+        assert_eq!(lines_of(args, DEFAULT_STREAM), [], "default's stages");
+        assert_eq!(
+            flume_host_socket::check("v4.Capacity", args),
+            Ok(()),
+            "{args}"
+        );
+    }
+    let carried = serde_json::to_value(socket::carried(&capacity).capacity).unwrap();
+    assert_eq!(without_waiting(&atlas), carried, "atlas's host and streams");
+    assert_eq!(
+        without_waiting(&boreas),
+        carried,
+        "boreas's host and streams"
     );
 }
 
