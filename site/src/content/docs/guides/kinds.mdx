@@ -29,7 +29,10 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt.
+words in its prompt. The newest `change`, `change@6`, runs the same
+three stages as a statechart kind, named `propose`, `apply` and
+`verify`, and goes back to `apply`
+([the versions of `change`](#where-kinds-come-from)).
 
 **Starts unready** says what happens when the place could not be made
 ready. A fix or a chore starts its first stage anyway, and the prompt
@@ -109,10 +112,10 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@5`. A bare name
-takes the newest, `change@5`, `chore@2` or `fix@2`, unless a lock
-records another. The versions of `change` share their stages and differ
-in how they code a change:
+`flume/chore@2` and `flume/change@1` to `flume/change@6`. A bare name
+takes the newest, `change@6`, `chore@2` or `fix@2`, unless a lock
+records another. `change@1` to `change@5` share their stages,
+`construct`, `code` and `verify`, and differ in how they code a change:
 
 - `change@1` codes the whole change with one agent.
 - `change@2` codes it with a fresh agent for each task group, one after
@@ -125,11 +128,31 @@ in how they code a change:
   OpenSpec's own commands, and hands its change to code only once
   OpenSpec's strict check, `openspec validate --strict`, passes.
 
+`change@6` is `change@5` as a
+[statechart kind](#statechart-kinds): its one region `main` runs the
+stages `propose`, `apply` and `verify`, where `change@5` runs
+construct, code and verify. Its `propose` commits a change only once it
+archives cleanly into a scratch copy of the specs, which its agent
+checks with OpenSpec's own commands: it copies the place's `openspec`
+folder to a scratch folder outside the place, runs `openspec archive
+<name> --yes` in the copy and `openspec validate <spec> --type spec
+--strict` there for each spec the change writes, and fixes each fault
+in the change itself. Its `apply` checks again wherever it writes the
+change's specs. flume runs none of this check and reads nothing of its
+outcome. A finding at `verify`, and a failed or conflicting submission,
+go back to `apply` with their words; a finding at `apply` goes back to
+`propose`; and a finding at `propose` runs `propose` again; each within
+a bound of three. Past the bound the place waits on one decision, `past
+the bound`, which you answer `retry` to run the stage again, as
+`flume answer change--<name> main retry`, or you drop the place. A
+repository that wants to stay on `change@5` locks `flume/change@5`
+([the version a launch takes](#the-version-a-launch-takes)).
+
 `change@4`, `chore@2` and `fix@2` are each the version before it, but
 that they give their agents `full`
 ([flume's own kinds](/flume/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` does both too.
+ask. `change@5` and `change@6` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`

@@ -31,8 +31,13 @@ const REPOSITORY: &str = "/repository";
 /// given `full`, appended after the five so a lookup by name alone still
 /// finds the oldest version; then change@5, change@4's stages each with a
 /// prompt of its own working the change through its change tool's own
-/// commands, naming no tool
+/// commands, naming no tool; then change@6, change@5 as a statechart kind
+/// with the statechart of [`CHANGE_6`], its stages propose, apply and
+/// verify each one agent in `full` sent back at most three times, propose
+/// committing the change only once it archives cleanly into a scratch copy
+/// of the specs
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+/// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
@@ -155,8 +160,124 @@ pub fn flumes_own() -> Vec<Kind> {
     through_its_tool.stages[1].prompt = "Build {{change}} as its change tool's apply instructions give it, every task of it, running each task's own check and ticking it once the check passes.\n\n{{needs}}{{#words}}\n\n{{words}}{{/words}}".into();
     through_its_tool.stages[2].prompt = "Verify {{change}} against the work, commit the report, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}".into();
     own.push(through_its_tool);
+    let chart_stage = |deliverable: Deliverable, prompt: &str| ChartStage {
+        command: None,
+        agents: ChartAgents::Entries(vec![full.clone()]),
+        join: Join::All,
+        deliverables: vec![deliverable],
+        prompt: Some(prompt.into()),
+        on_fail: None,
+        send_back_limit: Some(3),
+    };
+    own.push(Kind {
+        name: "change".into(),
+        version: 6,
+        branch_prefix: "change".into(),
+        starts_unready: false,
+        lands: true,
+        agents: KindSettings::default(),
+        label: None,
+        stages: vec![],
+        fix: None,
+        fix_limit: None,
+        statechart: Some(KindStatechart {
+            title: "Change".into(),
+            text: CHANGE_6.into(),
+            stages: BTreeMap::from([
+                (
+                    "main.propose".to_string(),
+                    chart_stage(
+                        Deliverable::ChangeWritten,
+                        "Write the change {{change}} through its change tool's own commands, committing it once its strict check passes and it archives cleanly into a scratch copy of the specs.\n\n{{brief}}\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+                    ),
+                ),
+                (
+                    "main.apply".to_string(),
+                    chart_stage(
+                        Deliverable::TasksTicked,
+                        "Build {{change}} as its change tool's apply instructions give it, every task of it, running each task's own check and ticking it once the check passes, and checking the archive again wherever it writes the change's specs.\n\n{{needs}}{{#words}}\n\n{{words}}{{/words}}",
+                    ),
+                ),
+                (
+                    "main.verify".to_string(),
+                    chart_stage(
+                        Deliverable::ChangeArchived,
+                        "Verify {{change}} against the work, commit the report, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+                    ),
+                ),
+            ]),
+        }),
+    });
     own
 }
+
+/// change@6's statechart, as flume's own declares it: one region `main`
+/// whose stages propose, apply and verify each go back within a bound of
+/// three, a finding at propose to propose again, bumping a counter so the
+/// engine takes a transition to the state its region holds, one at apply to
+/// propose and one at verify to apply, a
+/// failed or conflicting submission back to apply while the place was
+/// submitted at most three times, and past the bound a decision answered
+/// `retry`, `waiting-to-propose` for propose and `waiting` for the rest
+/// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+/// a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+pub const CHANGE_6: &str = r#"[kinds.change]
+version = 6
+title = "Change"
+branch = "change"
+lands = true
+
+[kinds.change.regions.main]
+initial = "propose"
+
+[kinds.change.regions.main.states.propose]
+machine = "stage"
+params = { agents = [{ mode = "full" }], max_send_backs = 3, deliverables = ["change"] }
+transitions = [
+  { when = { final = "passed" }, to = "apply" },
+  { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
+  { when = { final = "stopped" }, to = "waiting-to-propose" },
+]
+
+[kinds.change.regions.main.states.apply]
+machine = "stage"
+params = { agents = [{ mode = "full" }], max_send_backs = 3, deliverables = ["tasks"] }
+transitions = [
+  { when = { final = "passed" }, to = "verify" },
+  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "stopped" }, to = "waiting" },
+]
+
+[kinds.change.regions.main.states.verify]
+machine = "stage"
+params = { agents = [{ mode = "full" }], max_send_backs = 3, deliverables = ["archived"] }
+transitions = [
+  { when = { final = "passed" }, to = "landing" },
+  { when = { final = "sent-back" }, to = "apply" },
+  { when = { final = "stopped" }, to = "waiting" },
+]
+
+[kinds.change.regions.main.states.landing]
+final = true
+transitions = [
+  { when = { all = [
+    { ev = "place.submission", in = ["failed", "conflict"] },
+    { ev = "place.submissions", lte = 3 },
+  ] }, to = "apply" },
+  { when = { all = [
+    { ev = "place.submission", in = ["failed", "conflict"] },
+    { ev = "place.submissions", gt = 3 },
+  ] }, to = "waiting" },
+]
+
+[kinds.change.regions.main.states.waiting]
+decision = { kind = "past the bound", answers = ["retry"] }
+transitions = [{ when = { response = "retry" }, to = "apply" }]
+
+[kinds.change.regions.main.states.waiting-to-propose]
+decision = { kind = "past the bound", answers = ["retry"] }
+transitions = [{ when = { response = "retry" }, to = "propose" }]
+"#;
 
 pub struct FakePlaceHarness {
     pub git: Arc<FakeGit>,

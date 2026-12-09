@@ -45,9 +45,44 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s119_a_locked_change_3_codes_with_one_agent,
         },
         Scenario {
-            name: "run through: a bare change in a repository that locks nothing runs change@5, each stage's agent in full from the kind, its code stage one start of one agent for a change of four task groups, its line `change--plan · change@5 · code · run 1 · tasks 0/7 · working`, and the place submitted once verify archives the change",
-            cites: &["22", "154", "162", "S119"],
-            run: s119_a_bare_change_runs_change_5_through,
+            name: "run through: a bare change in a repository whose lock records flume/change@5 runs change@5, each stage's agent in full from the kind, its code stage one start of one agent for a change of four task groups, its line `change--plan · change@5 · code · run 1 · tasks 0/7 · working`, and the place submitted once verify archives the change",
+            cites: &["22", "154", "155", "162", "S119"],
+            run: s119_a_locked_change_5_runs_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository that locks nothing runs change@6, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "162"],
+            run: a_bare_change_runs_change_6_through,
+        },
+        Scenario {
+            name: "fix round: change@6's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
+            cites: &["22", "131"],
+            run: change_6s_verify_finding_goes_back_to_apply,
+        },
+        Scenario {
+            name: "fix round: change@6's apply finding work enters propose again, its session main.propose#2/1 prompted with the found words",
+            cites: &["22", "131"],
+            run: change_6s_apply_finding_goes_back_to_propose,
+        },
+        Scenario {
+            name: "fix round: change@6's failed first submission enters apply again, its session prompted with the merge queue's words, and the place is submitted again once verify delivers",
+            cites: &["112", "131"],
+            run: change_6s_failed_submission_goes_back_to_apply,
+        },
+        Scenario {
+            name: "fix round: change@6's verify finding work after it was sent back three times leaves the region main at the decision waiting, the place waiting on its caller naming the decision and its answer retry, and the caller's retry naming main enters apply again",
+            cites: &["22", "131"],
+            run: change_6s_finding_past_the_bound_waits,
+        },
+        Scenario {
+            name: "fix round: change@6's failed fourth submission leaves the region main at the decision waiting, apply not entered, and the caller's retry naming main enters apply again",
+            cites: &["112", "131"],
+            run: change_6s_failed_submission_past_the_bound_waits,
+        },
+        Scenario {
+            name: "fix round: change@6's propose stopped leaves the region main at the decision waiting-to-propose, and the caller's retry naming main enters propose again",
+            cites: &["22", "131"],
+            run: change_6s_propose_stopped_waits_to_propose,
         },
         Scenario {
             name: "run through: two fixes launched with notes as briefs each land with no further word",
@@ -223,8 +258,18 @@ fn s119_a_locked_change_3_codes_with_one_agent(_: &()) -> Outcome {
     one_agent_codes_the_change(&world, 3, None)
 }
 
-fn s119_a_bare_change_runs_change_5_through(_: &()) -> Outcome {
+fn s119_a_locked_change_5_runs_through(_: &()) -> Outcome {
     let world = World::with_every_own_version();
+    let hash = world
+        .kinds
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == "flume/change@5")
+        .map(|own| own.hash)
+        .ok_or("flume holds no change@5")?;
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", 5, &hash)]);
     one_agent_codes_the_change(
         &world,
         5,
@@ -234,6 +279,313 @@ fn s119_a_bare_change_runs_change_5_through(_: &()) -> Outcome {
             file: None,
         }),
     )
+}
+
+/// Settles the place until its session `session`, a statechart place's
+/// `<path>#<entry>/<n>`, is begun and live: a stage boundary of a
+/// statechart place takes a few settles.
+pub fn settled_to(world: &World, id: &PlaceId, session: &str) -> Outcome {
+    for _ in 0..12 {
+        if super::statecharts::session(world, id, session) == Some((StageState::Begun, true)) {
+            return Ok(());
+        }
+        world.settle(id);
+    }
+    Err(format!(
+        "the session {session} is not begun, the regions at {:?}",
+        super::statecharts::regions(world, id)
+    ))
+}
+
+/// The sessions a statechart place holds, by name, in the order it
+/// started them.
+fn sessions(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
+    Ok(world
+        .held(id)
+        .ok_or("no place")?
+        .stages
+        .into_iter()
+        .map(|stage| stage.name)
+        .collect())
+}
+
+/// The change place `plan` launched by its bare name in `world`, which
+/// holds every own version and locks none, run at change@6 to its apply's
+/// first session begun: propose writes a change of four task groups,
+/// none of their tasks ticked.
+pub fn change_6_at_apply(world: &World) -> Result<PlaceId, String> {
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    let id = World::id("change", "plan");
+    let status = world.status(&id)?;
+    ensure_eq!(
+        (status.version, status.identity.as_deref()),
+        (6, Some("flume/change@6")),
+        "the kind a bare change runs"
+    );
+    settled_to(world, &id, "main.propose#1/1")?;
+    world.tick_groups("change/plan", "plan", FOUR_GROUPS, 0);
+    settled_to(world, &id, "main.apply#1/1")?;
+    Ok(id)
+}
+
+/// The change@6 place `plan` run on from apply's session at `entry` to
+/// verify's next session begun, apply's agent ticking every task.
+pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
+    ensure_eq!(
+        super::statecharts::session(world, id, &format!("main.apply#{entry}/1")),
+        Some((StageState::Begun, true)),
+        format!("apply's session at entry {entry}")
+    );
+    let chart = world
+        .held(id)
+        .and_then(|held| held.chart)
+        .ok_or("the place holds no statechart")?;
+    let verify = chart
+        .stages
+        .get("main.verify")
+        .map_or(1, |stage| stage.entry + 1);
+    world.tick_groups("change/plan", "plan", FOUR_GROUPS, 7);
+    settled_to(world, id, &format!("main.verify#{verify}/1"))
+}
+
+fn a_bare_change_runs_change_6_through(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = change_6_at_apply(&world)?;
+    let full = Some(Given {
+        layer: Layer::Kind,
+        value: "full".into(),
+        file: None,
+    });
+    ensure_eq!(mode_from(&world, &id)?, full, "apply's mode");
+    change_6_to_verify(&world, &id, 1)?;
+    ensure_eq!(mode_from(&world, &id)?, full, "verify's mode");
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        0,
+        "submissions before verify delivers"
+    );
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 3);
+    ensure_eq!(
+        sessions(&world, &id)?,
+        vec![
+            "main.propose#1/1".to_string(),
+            "main.apply#1/1".to_string(),
+            "main.verify#1/1".to_string()
+        ],
+        "the sessions, each started once"
+    );
+    ensure_eq!(
+        super::statecharts::at(&world, &id, "main"),
+        Some("landing".to_string()),
+        "the region main"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    super::statecharts::settles(&world, &id, 2);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "submissions after two more settles"
+    );
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        3,
+        "agents opened: propose's, apply's one and verify's"
+    );
+    Ok(())
+}
+
+/// The prompt the statechart session `session` of the change place `plan`
+/// was opened with.
+fn chart_prompt(world: &World, id: &PlaceId, session: &str) -> Result<String, String> {
+    world
+        .prompt(id, &World::identity("change", "plan", session, 1))
+        .ok_or(format!("the session {session} was given no prompt"))
+}
+
+/// The session `session` of the change place `plan` stops short having
+/// found work, with `words`.
+fn finds(world: &World, session: &str, words: &str) -> Outcome {
+    super::statecharts::stops_short(
+        world,
+        ("change", "plan"),
+        session,
+        words,
+        StopKind::FoundWork,
+    )
+}
+
+/// The change@6 place's region `main` stands at the decision `decision`,
+/// the place waiting on its caller naming it and its answer `retry`; the
+/// caller's `retry` naming `main` then begins `session`.
+fn waits_and_retries(world: &World, id: &PlaceId, decision: &str, session: &str) -> Outcome {
+    ensure_eq!(
+        super::statecharts::at(world, id, "main"),
+        Some(decision.to_string()),
+        "the region main"
+    );
+    let waiting = world
+        .status(id)?
+        .waiting_on
+        .ok_or("the place waits on nobody")?;
+    ensure_eq!(
+        (waiting.act, waiting.stage.as_deref(), waiting.why),
+        (Act::Decide, Some("main"), Waits::Decision),
+        "the move the place waits on"
+    );
+    ensure!(
+        waiting
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains("past the bound") && words.contains("retry")),
+        "the wait names not the decision and its answer: {:?}",
+        waiting.words
+    );
+    let answer = world.engine.answer_decision(id, "main", "retry", "ops");
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    settled_to(world, id, session)
+}
+
+fn change_6s_verify_finding_goes_back_to_apply(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    let findings = "Task 2.1 is ticked and its test fails.";
+    finds(&world, "main.verify#1/1", findings)?;
+    settled_to(&world, &id, "main.apply#2/1")?;
+    let prompt = chart_prompt(&world, &id, "main.apply#2/1")?;
+    ensure!(
+        prompt.contains(findings),
+        "apply's second entry's prompt holds not the found words: {prompt}"
+    );
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.propose#2/1".to_string()),
+        "propose was entered again"
+    );
+    Ok(())
+}
+
+fn change_6s_apply_finding_goes_back_to_propose(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = change_6_at_apply(&world)?;
+    let findings = "Task 1.2 asks for a seam the design rules out.";
+    finds(&world, "main.apply#1/1", findings)?;
+    settled_to(&world, &id, "main.propose#2/1")?;
+    let prompt = chart_prompt(&world, &id, "main.propose#2/1")?;
+    ensure!(
+        prompt.contains(findings),
+        "propose's second entry's prompt holds not the found words: {prompt}"
+    );
+    Ok(())
+}
+
+fn change_6s_failed_submission_goes_back_to_apply(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let words = "check test-x failed";
+    world
+        .queue
+        .plan_submits(vec![Plan::Fail(words.into()), Plan::Hold]);
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    archive(&world, "plan");
+    settled_to(&world, &id, "main.apply#2/1")?;
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let prompt = chart_prompt(&world, &id, "main.apply#2/1")?;
+    ensure!(
+        prompt.contains(words),
+        "apply's second entry's prompt holds not the merge queue's words: {prompt}"
+    );
+    change_6_to_verify(&world, &id, 2)?;
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "submissions before verify delivers again"
+    );
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 3);
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    Ok(())
+}
+
+fn change_6s_finding_past_the_bound_waits(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    for entry in 1..=3 {
+        finds(
+            &world,
+            &format!("main.verify#{entry}/1"),
+            &format!("Finding {entry}."),
+        )?;
+        settled_to(&world, &id, &format!("main.apply#{}/1", entry + 1))?;
+        change_6_to_verify(&world, &id, entry + 1)?;
+    }
+    finds(&world, "main.verify#4/1", "Finding 4.")?;
+    super::statecharts::settles(&world, &id, 3);
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.apply#5/1".to_string()),
+        "apply was entered past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting", "main.apply#5/1")
+}
+
+fn change_6s_failed_submission_past_the_bound_waits(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    world.queue.plan_submits(
+        (1..=4)
+            .map(|n| Plan::Fail(format!("check test-{n} failed")))
+            .chain([Plan::Hold])
+            .collect(),
+    );
+    let id = change_6_at_apply(&world)?;
+    for entry in 1..=3 {
+        change_6_to_verify(&world, &id, entry)?;
+        archive(&world, "plan");
+        settled_to(&world, &id, &format!("main.apply#{}/1", entry + 1))?;
+    }
+    change_6_to_verify(&world, &id, 4)?;
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 4);
+    ensure_eq!(world.queue.log.count("submit"), 4, "submissions");
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.apply#5/1".to_string()),
+        "apply was entered past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting", "main.apply#5/1")
+}
+
+fn change_6s_propose_stopped_waits_to_propose(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    let id = World::id("change", "plan");
+    settled_to(&world, &id, "main.propose#1/1")?;
+    for entry in 1..=3 {
+        finds(
+            &world,
+            &format!("main.propose#{entry}/1"),
+            &format!("Finding {entry}."),
+        )?;
+        settled_to(&world, &id, &format!("main.propose#{}/1", entry + 1))?;
+    }
+    finds(&world, "main.propose#4/1", "Finding 4.")?;
+    super::statecharts::settles(&world, &id, 3);
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.propose#5/1".to_string()),
+        "propose was entered past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting-to-propose", "main.propose#5/1")
 }
 
 /// A bare change run through in `world` as change@`version`, its code

@@ -2169,7 +2169,12 @@ fn back_in_the_queue(_: &()) -> Outcome {
 
 fn a_retry_past_a_held_landing(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let mut own = crate::fake_harness::flumes_own();
+    // A bare change runs change@5 here, the newest simple version, whose
+    // code a send-back reaches: change@6 is left out.
+    let mut own: Vec<Kind> = crate::fake_harness::flumes_own()
+        .into_iter()
+        .filter(|kind| !kind.is_statechart())
+        .collect();
     for kind in own.iter_mut().filter(|kind| kind.name == "change") {
         if let Some(verify) = kind.stages.last_mut() {
             verify.send_back_limit = Some(1);
