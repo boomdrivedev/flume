@@ -137,7 +137,9 @@ events: a launch commits `PlaceLaunched` of version 1, with no stream
 and no priority, a change of priority commits nothing, and no wait for
 room reaches the store.
 
-Once flume's store speaks version 4 of its schema, it holds every
+flume's store speaks versions 1, 2 and 4 of its schema, as the cloud
+does, and not version 3. So every host records each end's delivery, its
+hand-overs and its confirms in its drive's store. Version 4 holds every
 delivery of an end, each hand-over of it, each confirm and each name a
 recipient has confirmed under, as the events `Delivery`, `Handover`,
 `Confirmation` and `Known`, each holding the fields that weir's delivery
@@ -172,15 +174,13 @@ readers_with_storage`](/flume/reference/configuration/) keeps its own
 position, and flume holds none for it. The store's log keeps every
 delivery event, and nothing is let go of.
 
-Until the store of a drive speaks version 4, a host records no delivery
-there: an end of a place of that drive reads owed to each recipient with
-no key, and nothing of it is handed over or confirmed. A store that
-cannot be read is read so too, its tidied documents kept, until it can
-be read again. The claims of the hand-overs in flight, which keep two
-settles from handing one delivery twice, are flume host's alone, in its
-memory, and go with it; no document of deliveries lies in the state
-folder, and a `deliveries.json` an earlier release left is read by
-nothing.
+A store that cannot be read gives no delivery: an end of a place of its
+drive reads owed to each recipient with no key, nothing of it is handed
+over or confirmed, and its tidied documents are kept until it can be read
+again. The claims of the hand-overs in flight, which keep two settles
+from handing one delivery twice, are flume host's alone, in its memory,
+and go with it; no document of deliveries lies in the state folder, and
+a `deliveries.json` an earlier release left is read by nothing.
 
 The store keeps a place once its document goes, its end with it. A
 commit that repeats a launch, an end, a run, an end of a run, a wait's

@@ -27,12 +27,16 @@ pub use weir_instance::{Failure, Refused};
 /// so flume commits no event that the cloud would refuse
 /// (a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub const SPOKEN: &[u32] = &[1, 2];
+/// The pin marks versions 1, 2 and 4 and not version 3, so every store
+/// that flume host opens takes a delivery and refuses a place's stream,
+/// priority and wait for room.
+pub const SPOKEN: &[u32] = &[1, 2, 4];
 
 /// The version of flume's store that holds a delivery's four events,
-/// `Delivery`, `Handover`, `Confirmation` and `Known`. flume commits an
-/// event of it only to a store that speaks it, and records no delivery in
-/// a store that does not
+/// `Delivery`, `Handover`, `Confirmation` and `Known`. The cloud's pin on
+/// main marks it spoken, so flume commits a delivery to each store that
+/// flume host opens. flume still commits an event of it only to a store
+/// that speaks it, and records no delivery in a store that does not
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 pub const DELIVERIES: u32 = 4;

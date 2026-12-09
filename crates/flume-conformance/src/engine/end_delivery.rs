@@ -4251,7 +4251,7 @@ fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     );
     ensure_eq!(end.delivery, None, "the key status names, unrecorded");
     ensure_eq!(end.expires_at, None, "the expiry, unrecorded");
-    world.drive.speak(&delivering());
+    world.drive.speak(SPOKEN);
     world.settle(&id);
     let key = world
         .delivery_key("fix--one", "stage/code/1/delivered")

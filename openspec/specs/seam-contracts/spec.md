@@ -1625,8 +1625,8 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 #### Scenario: A store as the cloud speaks it
 
-- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2 and 3
-- **THEN** the first speaks versions 1 and 2 and not 3, and the second speaks all three
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2, 3 and 4, and commits a `v4.Delivery` to the first
+- **THEN** the first speaks versions 1, 2 and 4 and not 3, takes the delivery and gives it among its delivery events after 0, and the second speaks all four
 
 ### Requirement: A start holds since when its agent was read unread
 

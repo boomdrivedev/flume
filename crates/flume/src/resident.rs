@@ -2057,16 +2057,6 @@ mod tests {
         refused("drv-a", "flume host has stopped");
     }
 
-    /// The world of the conformance suite, its stores speaking the
-    /// versions flume host's stores speak, so the host's store takes each
-    /// event the world's stores hold
-    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-    fn a_hosts_world() -> flume_conformance::engine::world::World {
-        let world = flume_conformance::engine::world::World::new();
-        world.drives.speak(flume_events::SPOKEN);
-        world
-    }
-
     /// A fix in the world of the conformance suite, settled after its code
     /// stage began and its agent was lost. It answers the world, the place
     /// and the place's id in the store.
@@ -2076,7 +2066,7 @@ mod tests {
         String,
     ) {
         use flume_conformance::engine::{settling::fix_begun, world::World};
-        let world = Arc::new(a_hosts_world());
+        let world = Arc::new(World::new());
         let id = fix_begun(&world, "one").expect("the fix begins");
         world
             .terminal
@@ -2133,10 +2123,17 @@ mod tests {
                 opened.clone(),
             );
             assert_eq!(keeps.open().await, Vec::<String>::new(), "the store opens");
-            // The open store holds the place's launch and its run, as the
-            // acts of the place committed them.
+            // The open store holds the place's launch, its run and the
+            // delivery of each of its ends, as the acts of the place
+            // committed them.
             let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
             let events = world.drive.events();
+            assert!(
+                events
+                    .iter()
+                    .any(|event| event.version() == flume_events::DELIVERIES),
+                "the world's store holds no delivery: {events:?}"
+            );
             let seeding = drive.clone();
             kit.tasks()
                 .core(move || seeding.commit(&events))
@@ -2520,7 +2517,7 @@ mod tests {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             // A fix in the world, on the attached drive, whose agent is lost.
-            let world = Arc::new(a_hosts_world());
+            let world = Arc::new(World::new());
             world.host.set_attached_drives(&["drv-a"]);
             let fakes = world.drives.open("drv-a");
             let named = flume_seams::Launch {
@@ -2559,6 +2556,12 @@ mod tests {
             );
             let drive = opened.store("drv-a");
             let events = fakes.events();
+            assert!(
+                events
+                    .iter()
+                    .any(|event| event.version() == flume_events::DELIVERIES),
+                "drv-a's store in the world holds no delivery: {events:?}"
+            );
             let seeding = drive.clone();
             kit.tasks()
                 .core(move || seeding.commit(&events))
