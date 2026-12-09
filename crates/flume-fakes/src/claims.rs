@@ -1,0 +1,268 @@
+use crate::{lock, Log};
+use flume_seams::{
+    Claims, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, Seconds, SelectedWords,
+};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+
+/// The repository the fake names every origin under where a test names
+/// none for the place.
+pub const CLAIMS_REPOSITORY: &str = "acme";
+
+/// The kinds of claims the fake keeps where a test gives none.
+pub const KEPT_KINDS: [&str; 7] = [
+    "invariant",
+    "decision",
+    "assumption",
+    "term",
+    "context",
+    "narrative",
+    "outline",
+];
+
+/// The claims seam as a test scripts it
+/// (a-fake-is-proved-by-its-seams-suite-alone). It names the origin a
+/// test gives for a place, else `elaboration:acme/<place>`, or refuses
+/// with the words it is given. It answers each origin's reads in turn
+/// with the rounds a test scripts, the last answered again, and an origin
+/// with none scripted as waiting on no version, as a store that holds no
+/// version of it answers; while told it cannot read, each read could not
+/// run, with its words. It keeps the kinds of claims a test gives, else
+/// [`KEPT_KINDS`]. Each call is logged in order: `origin <repository>
+/// <drive> <place>`, `round <origin> <drive>` and `kinds`.
+pub struct FakeClaims {
+    state: Mutex<ClaimsState>,
+    pub log: Log,
+}
+
+#[derive(Default)]
+struct ClaimsState {
+    origins: BTreeMap<String, OriginNamed>,
+    refused: Option<String>,
+    rounds: BTreeMap<String, VecDeque<RoundRead>>,
+    unreadable: Option<String>,
+    kinds: Option<Vec<String>>,
+}
+
+impl Default for FakeClaims {
+    fn default() -> Self {
+        FakeClaims::new()
+    }
+}
+
+impl FakeClaims {
+    pub fn new() -> FakeClaims {
+        FakeClaims {
+            state: Mutex::default(),
+            log: Log::default(),
+        }
+    }
+
+    /// The origin the fake names for `place` where a test names none.
+    pub fn origin_of(place: &str) -> String {
+        format!("elaboration:{CLAIMS_REPOSITORY}/{place}")
+    }
+
+    /// The fake names `origin` for `place` from now.
+    pub fn name_origin(&self, place: &str, origin: &str) {
+        lock(&self.state)
+            .origins
+            .insert(place.into(), OriginNamed::Named(origin.into()));
+    }
+
+    /// The fake refuses the origin of `place` with `reason` from now.
+    pub fn refuse_origin(&self, place: &str, reason: &str) {
+        lock(&self.state).origins.insert(
+            place.into(),
+            OriginNamed::Refused {
+                reason: reason.into(),
+            },
+        );
+    }
+
+    /// The fake refuses the origin of every place with `reason` until a
+    /// test clears it with `None`.
+    pub fn refuse_every_origin(&self, reason: Option<&str>) {
+        lock(&self.state).refused = reason.map(Into::into);
+    }
+
+    /// The reads of `origin` answer `rounds` in turn from now, the last
+    /// again.
+    pub fn script(&self, origin: &str, rounds: Vec<RoundRead>) {
+        lock(&self.state)
+            .rounds
+            .insert(origin.into(), rounds.into());
+    }
+
+    /// The reads of `origin` answer `round` from now, again and again.
+    pub fn answer(&self, origin: &str, round: RoundRead) {
+        self.script(origin, vec![round]);
+    }
+
+    /// Each read could not run with `reason` until a test lets it read
+    /// again with `None`; the scripted rounds wait meanwhile.
+    pub fn cannot_read(&self, reason: Option<&str>) {
+        lock(&self.state).unreadable = reason.map(Into::into);
+    }
+
+    /// The fake keeps `kinds` from now.
+    pub fn keep_kinds(&self, kinds: &[&str]) {
+        lock(&self.state).kinds = Some(kinds.iter().map(|kind| kind.to_string()).collect());
+    }
+
+    /// A round that waits on `versions`.
+    pub fn waiting(versions: &[&str]) -> RoundRead {
+        RoundRead::Waiting {
+            versions: versions.iter().map(|version| version.to_string()).collect(),
+        }
+    }
+
+    /// One act of a round: `act` by `person` in `entry` at `at`, closing
+    /// `versions`, with no reason and no note.
+    pub fn act(
+        act: &str,
+        person: Option<&str>,
+        entry: u64,
+        at: Seconds,
+        versions: &[&str],
+    ) -> RoundAct {
+        RoundAct {
+            act: act.into(),
+            entry,
+            person: person.map(Into::into),
+            at,
+            reason: None,
+            versions: versions.iter().map(|version| version.to_string()).collect(),
+            notes: vec![],
+        }
+    }
+
+    /// A round ended `end` by `acts`.
+    pub fn ended(end: RoundEnd, acts: Vec<RoundAct>) -> RoundRead {
+        RoundRead::Ended { end, acts }
+    }
+
+    /// A round ended accepted by `person`'s one accept of `versions` in
+    /// `entry` at `at`.
+    pub fn accepted(person: &str, entry: u64, at: Seconds, versions: &[&str]) -> RoundRead {
+        FakeClaims::ended(
+            RoundEnd::Accepted,
+            vec![FakeClaims::act(
+                "accepted",
+                Some(person),
+                entry,
+                at,
+                versions,
+            )],
+        )
+    }
+
+    /// A round ended sent back by `person`'s one send back of `versions`
+    /// in `entry` at `at`, naming `notes`.
+    pub fn sent_back(
+        person: &str,
+        entry: u64,
+        at: Seconds,
+        versions: &[&str],
+        notes: Vec<RoundNote>,
+    ) -> RoundRead {
+        let mut act = FakeClaims::act("sent_back", Some(person), entry, at, versions);
+        act.notes = notes;
+        FakeClaims::ended(RoundEnd::SentBack, vec![act])
+    }
+
+    /// A round ended dropped by `person`'s one drop of `versions` in
+    /// `entry` at `at`.
+    pub fn dropped(person: &str, entry: u64, at: Seconds, versions: &[&str]) -> RoundRead {
+        FakeClaims::ended(
+            RoundEnd::Dropped,
+            vec![FakeClaims::act(
+                "dropped",
+                Some(person),
+                entry,
+                at,
+                versions,
+            )],
+        )
+    }
+
+    /// A round ended dropped by its author's withdrawal of `versions` in
+    /// `entry` at `at`, with `reason`.
+    pub fn withdrawn(entry: u64, at: Seconds, versions: &[&str], reason: &str) -> RoundRead {
+        let mut act = FakeClaims::act("withdrawn", None, entry, at, versions);
+        act.reason = Some(reason.into());
+        FakeClaims::ended(RoundEnd::Dropped, vec![act])
+    }
+
+    /// A note `name` on paragraph `paragraph` of `claim@version`, with its
+    /// words and, where given, its selected words between the words
+    /// before and after them.
+    pub fn note(
+        name: &str,
+        claim: &str,
+        version: &str,
+        paragraph: u64,
+        words: &str,
+        selected: Option<(&str, &str, &str)>,
+    ) -> RoundNote {
+        RoundNote {
+            name: name.into(),
+            claim: claim.into(),
+            version: version.into(),
+            paragraph,
+            words: words.into(),
+            selected: selected.map(|(before, words, after)| SelectedWords {
+                words: words.into(),
+                before: before.into(),
+                after: after.into(),
+            }),
+        }
+    }
+}
+
+impl Claims for FakeClaims {
+    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
+        self.log
+            .push(format!("origin {repository} {drive} {place}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.refused {
+            return OriginNamed::Refused {
+                reason: reason.clone(),
+            };
+        }
+        state
+            .origins
+            .get(place)
+            .cloned()
+            .unwrap_or_else(|| OriginNamed::Named(FakeClaims::origin_of(place)))
+    }
+
+    fn round(&self, origin: &str, drive: &str) -> RoundRead {
+        self.log.push(format!("round {origin} {drive}"));
+        let mut state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return RoundRead::CouldNotRead {
+                reason: reason.clone(),
+            };
+        }
+        let Some(rounds) = state.rounds.get_mut(origin) else {
+            return RoundRead::Waiting { versions: vec![] };
+        };
+        if rounds.len() > 1 {
+            rounds.pop_front().expect("a scripted round")
+        } else {
+            rounds
+                .front()
+                .cloned()
+                .unwrap_or(RoundRead::Waiting { versions: vec![] })
+        }
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        self.log.push("kinds");
+        lock(&self.state)
+            .kinds
+            .clone()
+            .unwrap_or_else(|| KEPT_KINDS.iter().map(|kind| kind.to_string()).collect())
+    }
+}
