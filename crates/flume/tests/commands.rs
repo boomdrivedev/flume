@@ -989,6 +989,10 @@ fn status_over_mcp() {
     // calls `status`: the tool's result is the JSON `flume status --json`
     // gives over the same state, and nothing is written
     // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+    // The server and the test's flume host are each of the tree's release,
+    // so the release each call reads from flume host's hello refuses none:
+    // the requirement "An MCP server not older answers as before"
+    // (an-older-flume-mcp-server-refuses-each-call).
     let host = Host::new("mcp");
     let repository = repository("mcp", None);
     let kinds = kinds_file(&host, false);
@@ -1041,6 +1045,11 @@ fn status_over_mcp() {
     assert_eq!(replies[0]["id"], 1);
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "flume");
+    assert_eq!(
+        replies[0]["result"]["serverInfo"]["version"],
+        env!("CARGO_PKG_VERSION"),
+        "the server is of the tree's release"
+    );
     let tools = replies[1]["result"]["tools"].as_array().expect("the tools");
     assert_eq!(tools[0]["name"], "status");
     let text = |reply: &Value| {
