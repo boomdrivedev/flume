@@ -1903,11 +1903,16 @@ fn start_word(identity: &Identity) -> String {
     }
 }
 
-/// The line a run's pane's shell is given by `pane run`: the command's
-/// program and its arguments, each single-quoted whole, a `'` in it
-/// written `'\''`, so the shell reads none of a word.
+/// The line a run's pane's shell is given by `pane run`: the words of the
+/// run's hold, then the command's program and its arguments, each
+/// single-quoted whole, a `'` in it written `'\''`, so the shell reads
+/// none of a word and the run starts in its hold
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
 pub fn run_line(command: &AgentCommand) -> String {
-    std::iter::once(&command.program)
+    command
+        .hold
+        .iter()
+        .chain(std::iter::once(&command.program))
         .chain(&command.args)
         .map(|word| format!("'{}'", word.replace('\'', "'\\''")))
         .collect::<Vec<_>>()
@@ -3373,6 +3378,25 @@ mod tests {
     }
 
     /// A run's line quotes each word, so the shell reads none of it.
+    /// The terminal-profiles spec's scenario "A run's line led by its
+    /// hold".
+    #[test]
+    fn a_runs_line_leads_with_its_holds_words() {
+        let command = AgentCommand {
+            program: "/bin/sh".into(),
+            args: vec!["/r/places/update--one/.flume/ran/r1/run".into()],
+            hold: ["/usr/bin/systemd-run", "--user", "--scope", "--"]
+                .map(String::from)
+                .to_vec(),
+            ..AgentCommand::default()
+        };
+        assert_eq!(
+            run_line(&command),
+            "'/usr/bin/systemd-run' '--user' '--scope' '--' '/bin/sh' \
+             '/r/places/update--one/.flume/ran/r1/run'"
+        );
+    }
+
     #[test]
     fn a_runs_line_quotes_each_word() {
         let words = [
