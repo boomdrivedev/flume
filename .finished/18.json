@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 18,
+  "branch": "bolt/flumes-deliveries-are-events-of-its-store",
+  "head": "70fb420399745e4d35ab47490a95c52c4c15a9c2",
+  "from": {
+    "agent": "change/flumes-deliveries-are-events-of-its-store",
+    "worktree": "change/flumes-deliveries-are-events-of-its-store",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-deliveries-are-events-of-its-store",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T01:23:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8b0b1f41afc27b8de4a01f4918bf87fe97fbbc59",
+    "on": "374ad05f7f4ccd129c9a8ce1beaae5446f13b127",
+    "submissions": [
+      18
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d0cb7e9fcd29b21dd092828f1d3e4b2fc8a00a98",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 123000
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-deliveries-are-events-of-its-store",
+  "log": "sluice/log@1",
+  "base": "d0cb7e9fcd29b21dd092828f1d3e4b2fc8a00a98",
+  "verified": true,
+  "covered_by": {
+    "at": "d0cb7e9fcd29b21dd092828f1d3e4b2fc8a00a98",
+    "result": "passed",
+    "ran": 17,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "d0cb7e9fcd29b21dd092828f1d3e4b2fc8a00a98",
+  "kept": "2026-12-09T01:27:24Z"
+}
