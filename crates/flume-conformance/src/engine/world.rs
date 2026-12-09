@@ -30,6 +30,10 @@ pub struct World {
     pub window: Arc<FakeWindow>,
     pub agent: Arc<FakeAgent>,
     pub queue: Arc<FakeMergeQueue>,
+    /// The resolver's `claims`, the fake claim store, which the
+    /// repository's binding names only where a scenario binds it
+    /// ([`World::bind_claims`]).
+    pub claim_store: Arc<FakeClaimStore>,
     pub store: Arc<FakeStore>,
     /// flume's store of `local`, which every engine of the world reads
     /// each place of `local` from and commits its events to: the fake that
@@ -41,6 +45,10 @@ pub struct World {
     /// (a-places-drive-is-the-one-its-launch-names).
     pub drives: Arc<FakeDriveStores>,
     pub history: Arc<FakeHistory>,
+    /// The claims of the hand-overs in flight, one list every engine of
+    /// the world shares, as flume host holds them for every process
+    /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    pub claims: Arc<FakeClaims>,
     pub resolver: Arc<FakeResolver>,
     pub defaults: Defaults,
     /// The telemetry every engine of the world hands its signals to,
@@ -93,6 +101,7 @@ impl World {
                 place: Some("trees".into()),
                 change: Some("plans".into()),
                 merge_queue: Some("queue".into()),
+                claims: None,
             },
         );
         let change = Arc::new(FakeChange::new(git.clone()));
@@ -100,15 +109,22 @@ impl World {
         let window = Arc::new(FakeWindow::default());
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
+        let claim_store = Arc::new(FakeClaimStore::new());
         let store = Arc::new(FakeStore::default());
         let drives = Arc::new(FakeDriveStores::default());
+        // Every store of the world speaks the versions the cloud speaks
+        // and the version of deliveries, so each end and message records
+        // its delivery (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        drives.speak(&delivering());
         let drive = drives.local();
+        let claims = Arc::new(FakeClaims::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
         resolver.bind_place("trees", place.clone());
         resolver.bind_change("plans", change.clone());
         resolver.bind_merge_queue("queue", queue.clone());
+        resolver.bind_claims("claims", claim_store.clone());
         resolver.bind_agent("agent", agent.clone());
         resolver.with_terminal("fake", terminal.clone());
         resolver.with_window("fake-window", window.clone());
@@ -129,7 +145,8 @@ impl World {
             host.clone(),
             defaults.clone(),
         )
-        .with_telemetry(telemetry.clone());
+        .with_telemetry(telemetry.clone())
+        .with_claims(claims.clone());
         World {
             git,
             host,
@@ -140,10 +157,12 @@ impl World {
             window,
             agent,
             queue,
+            claim_store,
             store,
             drive,
             drives,
             history,
+            claims,
             resolver,
             defaults,
             telemetry,
@@ -162,6 +181,20 @@ impl World {
         world
     }
 
+    /// The repository's binding names the fake claim store, `claims`, beside
+    /// the fake place, change and merge queue.
+    pub fn bind_claims(&self) {
+        self.kinds.set_binding(
+            REPOSITORY,
+            Binding {
+                place: Some("trees".into()),
+                change: Some("plans".into()),
+                merge_queue: Some("queue".into()),
+                claims: Some("claims".into()),
+            },
+        );
+    }
+
     /// A new engine over the same fakes, as the next command builds one.
     pub fn engine(&self) -> Engine {
         Engine::new(
@@ -174,6 +207,15 @@ impl World {
             self.defaults.clone(),
         )
         .with_telemetry(self.telemetry.clone())
+        .with_claims(self.claims.clone())
+    }
+
+    /// flume host restarts: every command of flume's that ran is gone, and
+    /// every claim of a hand-over in flight with it
+    /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    pub fn restart(&self) {
+        self.host.restart();
+        self.claims.restart();
     }
 
     /// Puts `held` at `place` as a launch would have left it: a trace named
@@ -294,33 +336,97 @@ impl World {
         Some(self.drive.place(trace).ok()??.ended?.outcome)
     }
 
-    /// The host's deliveries as the store holds them, in the order added.
-    pub fn deliveries(&self) -> Vec<weir_delivery::Record> {
-        match self.store.host_document(&HostKey::Deliveries) {
-            Some(HostDocument::Deliveries(deliveries)) => deliveries
-                .records
-                .into_iter()
-                .map(|record| record.0)
-                .collect(),
-            _ => vec![],
-        }
+    /// Every delivery event the stores of the world's drives hold, each
+    /// open store's in order of its drive, each in its store's order.
+    pub fn deliveries(&self) -> Vec<weir_delivery::Event> {
+        self.numbered()
+            .into_iter()
+            .flat_map(|(_, events)| events)
+            .map(|numbered| numbered.event)
+            .collect()
+    }
+
+    /// Each open store's delivery events with their numbers, by its drive,
+    /// as the store gives them; none of a store that cannot be read.
+    pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
+        self.drives
+            .open_stores()
+            .into_iter()
+            .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?)))
+            .collect()
+    }
+
+    /// The delivery event of each delivery under `key`, its hand-overs and
+    /// its confirms, in the store that holds it, in its order.
+    pub fn delivery_events(&self, key: &str) -> Vec<weir_delivery::Event> {
+        self.deliveries()
+            .into_iter()
+            .filter(|event| match event {
+                weir_delivery::Event::Delivery(delivery) => delivery.key().as_str() == key,
+                weir_delivery::Event::Handover(handover) => handover.key.as_str() == key,
+                weir_delivery::Event::Confirmation(confirmation) => {
+                    confirmation.key.as_str() == key
+                }
+                weir_delivery::Event::Known(_) => false,
+            })
+            .collect()
     }
 
     /// The end `end` of `held` as status gives it, its delivery read from
-    /// the host's deliveries now.
+    /// the stores now.
     pub fn end_status(&self, held: &HeldState, end: &EndHeld) -> flume_core::EndStatus {
         flume_core::EndStatus::of(end, &held.place, &self.owing())
     }
 
-    /// What the host's deliveries hold of each end's delivery now, as an
-    /// engine reads them, the host's readers with storage of their own kept
-    /// apart (a-reader-keeps-its-own-position).
+    /// What the stores hold of each delivery now, as an engine reads them,
+    /// each store that speaks the version of deliveries read whole and one
+    /// that cannot be read named so, the host's readers with storage of
+    /// their own kept apart (a-reader-keeps-its-own-position).
     pub fn owing(&self) -> Owing {
-        flume_core::deliveries::owing(
-            &self.deliveries(),
-            self.host.now(),
-            &self.host.readers_with_storage(),
-        )
+        let mut read = flume_core::deliveries::Read::default();
+        for (drive, store) in self.drives.open_stores() {
+            if !store.speaks(DELIVERIES) {
+                continue;
+            }
+            match store.delivery_events(0) {
+                Ok(events) => {
+                    let last = events.last().map_or(0, |numbered| numbered.number.get());
+                    read.stores.insert(
+                        drive,
+                        Arc::new(flume_core::deliveries::StoreEvents { events, last }),
+                    );
+                }
+                Err(_) => {
+                    read.unread.insert(drive);
+                }
+            }
+        }
+        flume_core::deliveries::owing(&read, self.host.now(), &self.host.readers_with_storage())
+    }
+
+    /// Records the delivery of `message` to `readers` under `key` in the
+    /// store of `drive` now, through weir's `record` over that store's
+    /// events, expiring a week after, as an act that recorded it would
+    /// have; nothing where the store holds the key.
+    pub fn record(
+        &self,
+        drive: &str,
+        key: &str,
+        message: &str,
+        readers: &[&str],
+    ) -> Result<(), String> {
+        let store = self.drives.open(drive);
+        let events = store.delivery_events(0)?;
+        let at = flume_core::deliveries::time(self.host.now());
+        match weir_delivery::record(&events, key, message, readers, &at, 604_800)
+            .map_err(|refusal| refusal.to_string())?
+        {
+            weir_delivery::Recorded::Add(delivery) => {
+                let event = event_of_delivery(&delivery.into())?;
+                store.commit(&[event]).map(|_| ())
+            }
+            weir_delivery::Recorded::Held { .. } => Ok(()),
+        }
     }
 
     /// The key of the newest delivery recorded of the end `end_key` of the
@@ -331,8 +437,8 @@ impl World {
         self.deliveries()
             .into_iter()
             .rev()
-            .find_map(|record| match record {
-                weir_delivery::Record::Delivery(delivery)
+            .find_map(|event| match event {
+                weir_delivery::Event::Delivery(delivery)
                     if delivery.key().as_str().starts_with(&prefix)
                         && delivery.key().as_str().ends_with(&suffix)
                         && delivery.key().as_str().len() == prefix.len() + 8 + suffix.len() =>
@@ -406,6 +512,17 @@ impl World {
     }
 }
 
+/// The versions every store of a world speaks: those the cloud speaks
+/// and the version of deliveries
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+pub fn delivering() -> Vec<u32> {
+    let mut versions = SPOKEN.to_vec();
+    if !versions.contains(&DELIVERIES) {
+        versions.push(DELIVERIES);
+    }
+    versions
+}
+
 /// A stage of a repository's or a launch's kind.
 pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stage {
     Stage {
@@ -421,6 +538,7 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
         makes: vec![],
         repeats: false,
         hibernates: false,
+        proposes: vec![],
     }
 }
 

@@ -38,7 +38,11 @@ use flume_seams::*;
 
 impl Engine {
     /// Reads the begun stage at `at`, else the current one, a session of a
-    /// statechart kind's stage among them. True when it ended or was lost.
+    /// statechart kind's stage among them. True when it ended or was lost,
+    /// or, for a delivered stage that proposes, its agent hibernated to
+    /// wait on the person's round in place of its end
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     pub(crate) fn read_end(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -78,6 +82,9 @@ impl Engine {
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.conversation {
             let facts = self.facts(&held, &bound, Some(index));
+            if facts.delivered && declared.proposes() {
+                return self.wait_on_round(id, index, &start, false);
+            }
             if facts.delivered {
                 let state = delivered_state(&held, index, &facts);
                 return self.ended(id, &identity, state, facts.head, facts.report);
@@ -118,6 +125,15 @@ impl Engine {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
         let facts = self.facts(&held, &bound, Some(index));
+        // A delivered stage that proposes waits on the person's round in
+        // place of its end, its agent hibernated and its session kept; the
+        // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+        // which departs from
+        // a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows
+        // by that wait alone).
+        if facts.delivered && reading.quiet() && declared.proposes() {
+            return self.wait_on_round(id, index, &start, true);
+        }
         if facts.delivered && reading.quiet() {
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 self.failed_end(id, &identity, &reason);
@@ -247,10 +263,9 @@ impl Engine {
             held.ends.push(EndHeld {
                 of,
                 read_at: now,
-                deliveries: vec![],
+                delivery_recorded: false,
                 answer: None,
                 claim: None,
-                noticing: vec![],
             });
             Step::Write(())
         });
@@ -440,11 +455,29 @@ impl Engine {
         head: Revision,
         report: Option<String>,
     ) -> bool {
+        self.ended_with(id, identity, state, head, report, |_| true)
+    }
+
+    /// [`Engine::ended`], in the one write where `with` holds of the held
+    /// state it reads and changes it first: so a round's end is taken with
+    /// the stage's end, once (every-act-of-flume-is-safe-to-repeat).
+    pub(crate) fn ended_with(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        state: StageState,
+        head: Revision,
+        report: Option<String>,
+        with: impl Fn(&mut HeldState) -> bool,
+    ) -> bool {
         let lines = self.store.made(id);
         self.update(id, |held| {
             let Some(index) = held.index_of(identity) else {
                 return Step::Keep(false);
             };
+            if !with(held) {
+                return Step::Keep(false);
+            }
             let stage = &mut held.stages[index];
             // A lost or hibernating stage has no agent to end, and ends at
             // its caller's finish (a-conversation-ends-only-on-its-callers-finish).
@@ -536,7 +569,7 @@ fn working_from(start: &StartHeld, answered: Option<Seconds>) -> Seconds {
 /// change still unticked at the head it delivered at repeats, recording
 /// no end. Any other start, the last repetition among them, delivers the
 /// stage (a-repeating-stage-works-one-task-group-at-a-time).
-fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState {
+pub(crate) fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState {
     if repeats_on(held, index, facts) {
         StageState::Repeating
     } else {

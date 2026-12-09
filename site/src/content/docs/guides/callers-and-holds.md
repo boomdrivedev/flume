@@ -84,9 +84,10 @@ happens:
 | `stalled: <move>` | the place waited on its caller under no hold's words past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
 
-Each end is a **delivery** to each of its recipients, recorded once
-inside the settle that reads it, and **pending** for each recipient
-until that recipient confirms it by its key. flume hands it over: once,
+Each end is a **delivery** to each of its recipients, recorded once in
+the store of its place's drive by the write that records the end, and
+**pending** for each recipient until that recipient confirms it by its
+key. flume hands it over: once,
 as a one-line notice into the recipient's own session at its next wait,
 and again by a wait or the inbox whenever asked. A hand-over
 delivers nothing. A recipient that was handed an end and stopped before
@@ -111,8 +112,7 @@ the notice once it waits. At its wait, a recipient takes every end and
 message pending for it, and handed to it by nothing, as **one prompt**,
 in the order they were recorded, each with how to confirm it, the items
 a blank line apart, so two tasks never meet in one turn. flume claims
-each beside the host's deliveries before it sends, so two settles at
-once hand it once; a send the terminal refuses leaves nothing claimed,
+each at flume host before it sends, so two settles at once hand it once; a send the terminal refuses leaves nothing claimed,
 and the next settle hands it again. A notice goes to a recipient once,
 while nothing else has handed it the end. Under the printed command
 nothing is ever typed.
@@ -137,9 +137,13 @@ $ flume confirm fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered --rec
 fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered confirmed by me at 1794150120
 ```
 
-`flume inbox --confirm` and `flume wait --confirm` confirm what they
-give as they give it, so a caller that acts on what it collects does it
-in one call. A place whose work is over keeps only its record while an
+A recipient holds one **position** in each store, the store of each
+drive and the store of `local`, which holds every message: a confirm
+moves its position in the store that holds the key, delivering each
+earlier delivery of that store owed to it, and leaves its positions in
+the other stores where they stood. `flume inbox --confirm` and `flume
+wait --confirm` confirm what they give as they give it, in each store,
+so a caller that acts on what it collects does it in one call. A place whose work is over keeps only its record while an
 end of it stays pending, and the record goes once each end is
 confirmed by each recipient.
 

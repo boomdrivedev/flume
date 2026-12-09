@@ -355,7 +355,8 @@ enum Command {
     /// inbox, until `--confirm` confirms on receipt the deliveries it gave
     /// from the recipient's position or `flume confirm` names its
     /// delivery's key or a later one's. `--after` reads past a reader's
-    /// own position, recording nothing, for a reader that keeps its own.
+    /// own position in a drive's store, recording nothing, for a reader
+    /// that keeps its own.
     Inbox {
         /// The place whose ends alone are collected, named as `flume
         /// status` names one: a location, or `<kind>--<name>` in the
@@ -374,13 +375,19 @@ enum Command {
         /// delivered and given no more.
         #[arg(long)]
         confirm: bool,
-        /// Read past a reader's own position: every delivery naming the
-        /// recipient whose number lies past this one, each with its
-        /// number, and the feed's last number for the reader to save as
-        /// its position, recording nothing. For a reader that keeps its
+        /// Read past a reader's own position in a drive's store: every
+        /// delivery of that store naming the recipient whose number lies
+        /// past this one, each with its number, and the number of the
+        /// store's last event read, for the reader to save with the drive
+        /// as its position, recording nothing. For a reader that keeps its
         /// own position; refused beside a place or `--confirm`.
         #[arg(long, value_name = "NUMBER")]
         after: Option<u64>,
+        /// The drive whose store `--after` reads; it may be left out on a
+        /// host that serves one drive, and is refused naming each drive
+        /// where the host serves more.
+        #[arg(long, value_name = "DRIVE", requires = "after")]
+        drive: Option<String>,
     },
     /// Confirm, as a recipient, each delivery key given: a notice, a wait,
     /// the inbox and a session's start hand an end or a message over, and
@@ -1152,6 +1159,7 @@ fn act(
             recipient,
             confirm,
             after,
+            drive,
         } => {
             if let Some(after) = after {
                 if let Some(place) = place {
@@ -1168,7 +1176,7 @@ fn act(
                 }
                 let core = build()?;
                 let recipient = recipient_of(&core, env, recipient)?;
-                return Ok(core.read_after(&recipient, *after));
+                return Ok(core.read_after(&recipient, drive.as_deref(), *after));
             }
             let place = maybe(place)?;
             let core = build()?;

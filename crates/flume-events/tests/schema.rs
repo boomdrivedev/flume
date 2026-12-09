@@ -18,7 +18,7 @@ fn version(number: u32) -> Vec<Event> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2, 3], "the schema's versions");
+    assert_eq!(numbers, [1, 2, 3, 4], "the schema's versions");
     schema
         .versions
         .into_iter()
@@ -206,15 +206,65 @@ fn version_three_holds_each_event_with_its_permission() {
     assert_eq!(two, ["StageEnded"], "version 2's events");
 }
 
+/// drive-store-schema's "Version 4's events and their permission": version
+/// 4 holds a delivery's four events, each reported by the host and each
+/// requiring `format`, none naming a place or a lease; versions 1, 2 and 3
+/// keep the events they held
+/// (a-deliverys-records-name-four-formats,
+/// a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it).
+#[test]
+fn version_four_holds_a_deliverys_four_events() {
+    let events = version(4);
+    let mut names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Confirmation", "Delivery", "Handover", "Known"]);
+    for event in &events {
+        let name = &event.name;
+        assert_eq!(
+            event.permission.as_deref(),
+            Some("boomdrive.host.report"),
+            "{name}'s permission"
+        );
+        assert_eq!(event.event_name(), format!("v4.{name}"));
+        let required = required(event);
+        assert!(required.contains(&"format"), "{name} requires no format");
+        let properties = event.schema["properties"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{name}'s properties"));
+        for field in ["place", "lease", "number"] {
+            assert!(!properties.contains_key(field), "{name} names {field}");
+        }
+    }
+    assert_eq!(version_one().len(), 16, "version 1's events");
+    let two: Vec<String> = version(2).into_iter().map(|event| event.name).collect();
+    assert_eq!(two, ["StageEnded"], "version 2's events");
+    let mut three: Vec<String> = version(3).into_iter().map(|event| event.name).collect();
+    three.sort_unstable();
+    assert_eq!(
+        three,
+        [
+            "PlaceLaunched",
+            "PlacePriorityChanged",
+            "RoomWaitBegan",
+            "RoomWaitEnded"
+        ],
+        "version 3's events"
+    );
+}
+
 /// drive-store-schema's "The spoken versions and the maker of a move": the
 /// cloud speaks versions 1 and 2, each one of the schema's, and the one
 /// event that names its maker is `v1.MoveMade`, by its field `by`, which
 /// its schema requires
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
-/// an-event-that-names-its-maker-is-pushed-by-its-maker).
+/// an-event-that-names-its-maker-is-pushed-by-its-maker). The version of a
+/// delivery's events, 4, is one of the schema's and not yet spoken.
 #[test]
 fn the_store_as_the_cloud_speaks_it() {
     assert_eq!(flume_events::SPOKEN, [1, 2]);
+    assert_eq!(flume_events::DELIVERIES, 4);
+    assert!(flume_events::VERSIONS.contains(&flume_events::DELIVERIES));
+    assert!(!flume_events::SPOKEN.contains(&flume_events::DELIVERIES));
     for spoken in flume_events::SPOKEN {
         assert!(
             flume_events::VERSIONS.contains(spoken),
@@ -241,10 +291,10 @@ fn the_store_as_the_cloud_speaks_it() {
 }
 
 /// drive-store-schema's "The versions and the names": the versions that
-/// flume-events gives are the folders of `schema/`, 1, 2 and 3, and its
+/// flume-events gives are the folders of `schema/`, 1, 2, 3 and 4, and its
 /// names are `v<N>.<Name>` of each file of each version but its shared
 /// definitions, by version and then by name, as weir's generator writes
-/// them, version 3's four events among them
+/// them, version 3's and version 4's four events among them
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_schemas_versions_and_names_are_weirs() {
@@ -257,7 +307,7 @@ fn the_schemas_versions_and_names_are_weirs() {
         })
         .collect();
     versions.sort_unstable();
-    assert_eq!(versions, [1, 2, 3]);
+    assert_eq!(versions, [1, 2, 3, 4]);
     assert_eq!(flume_events::VERSIONS, versions.as_slice());
     let mut names = vec![];
     for version in versions {
@@ -279,6 +329,10 @@ fn the_schemas_versions_and_names_are_weirs() {
         "v3.PlacePriorityChanged",
         "v3.RoomWaitBegan",
         "v3.RoomWaitEnded",
+        "v4.Confirmation",
+        "v4.Delivery",
+        "v4.Handover",
+        "v4.Known",
     ] {
         assert!(flume_events::NAMES.contains(&name), "{name}");
     }

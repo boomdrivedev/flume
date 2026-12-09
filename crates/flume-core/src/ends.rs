@@ -50,11 +50,14 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     } else {
         format!("flume status {short}")
     };
-    // A stage flume ended short for its quiet agent names the one command
-    // that clears it
-    // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    // A stage flume ended short for its quiet agent, or for finding no
+    // round of its own, names the one command that clears it
+    // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
+    // a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     let clear = match of {
-        EndOf::Stage { stage, end, .. } if end.idle_since.is_some() => {
+        EndOf::Stage { stage, end, .. }
+            if end.idle_since.is_some() || end.no_round_on.is_some() =>
+        {
             format!("; clear: {}", clear_command(held, stage))
         }
         _ => String::new(),
@@ -197,6 +200,10 @@ pub fn what_ended(of: &EndOf) -> String {
                 StageState::EndedShort if end.idle_since.is_some() => {
                     format!("{stage} idle, ended short by flume")
                 }
+                StageState::EndedShort if end.no_round_on.is_some() => format!(
+                    "{stage} found no round of its own on {}, ended short by flume",
+                    end.no_round_on.as_deref().unwrap_or_default()
+                ),
                 StageState::EndedShort => format!("{stage} needs an answer"),
                 StageState::Finished => format!("{stage} finished"),
                 StageState::Lost if end.left_in_pane => format!(
@@ -225,7 +232,11 @@ pub fn what_ended(of: &EndOf) -> String {
             and_list(unread)
         ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
-        EndOf::Over { over } => over.word().into(),
+        EndOf::Over {
+            over,
+            words: Some(words),
+        } => format!("{}: {words}", over.word()),
+        EndOf::Over { over, .. } => over.word().into(),
     }
 }
 
@@ -254,52 +265,6 @@ fn take_words(take: u32, verdict: &Verdict) -> String {
 }
 
 impl Engine {
-    /// Records, at its time, the hand-over of each notice claimed on the
-    /// place whose hand-over the host's deliveries lack, its send
-    /// answered sent and its record never written, so it is sent no
-    /// second time; a claim still sending it leaves to its sender, which
-    /// records it once answered sent or takes it back; true where it
-    /// recorded any.
-    pub(crate) fn record_claims(&self, held: &HeldState, owing: &Owing) -> bool {
-        let mut recorded = false;
-        for end in &held.ends {
-            let Some(delivery) = end.delivery(&held.place, owing) else {
-                continue;
-            };
-            for claim in end.noticing.iter().filter(|claim| !claim.sending) {
-                let handed = delivery
-                    .handovers
-                    .iter()
-                    .any(|handover| handover.recipient == claim.recipient);
-                let owed = delivery
-                    .owed
-                    .iter()
-                    .any(|owed| owed.recipient == claim.recipient);
-                if handed || !owed {
-                    continue;
-                }
-                let answers = self.hand_over(
-                    std::slice::from_ref(&delivery.key),
-                    &claim.recipient,
-                    DeliveredBy::Notice,
-                    claim.at,
-                    false,
-                );
-                for answer in answers {
-                    match answer {
-                        Ok(true) => recorded = true,
-                        Ok(false) => {}
-                        Err(why) => self.log(&format!(
-                            "the notice claimed of {}'s end to {} was not recorded: {why}",
-                            held.place.id, claim.recipient
-                        )),
-                    }
-                }
-            }
-        }
-        recorded
-    }
-
     /// The document of a place whose worktree and branch are gone, kept
     /// apart from a live place's under its id and the tidy's time while
     /// an end of it stands pending, naming the recipients it waits on, or
@@ -357,21 +322,19 @@ impl Engine {
     }
 
     /// A tidied place's document: removed once no end of it stands
-    /// pending and it records no member's move, every record of its ends'
-    /// deliveries let go of then, and otherwise kept naming the
-    /// recipients it waits on; true when it changed something
-    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+    /// pending, as each store reads it, and it records no member's move,
+    /// and otherwise kept naming the recipients it waits on, so a document
+    /// whose store cannot be read stays; true when it changed something.
+    /// The store's log keeps every delivery of its ends
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
+    /// a-prune-keeps-each-readers-position-and-the-logs-last-number).
     pub(crate) fn settle_tidied(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
         };
         let pending = read.state.pending_for(&self.owing());
         if pending.is_empty() && read.state.done_moves.is_empty() {
-            let removed = self.remove_held(id);
-            if removed {
-                self.let_go_of(&read.state);
-            }
-            return removed;
+            return self.remove_held(id);
         }
         self.update(id, |held| match &mut held.phase {
             Phase::Tidied { pending_for, .. } if *pending_for != pending => {

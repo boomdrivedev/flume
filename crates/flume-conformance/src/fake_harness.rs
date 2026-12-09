@@ -4,6 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
+    claim_store::{ClaimStoreHarness, Made, Served},
     drive::DriveStoreHarness,
     history::HistoryHarness,
     kinds::{KindsHarness, SourceDir},
@@ -47,6 +48,7 @@ pub fn flumes_own() -> Vec<Kind> {
         makes: vec![],
         repeats: false,
         hibernates: false,
+        proposes: vec![],
     };
     let mut code = stage(
         "code",
@@ -1355,6 +1357,24 @@ impl DriveStoreHarness for FakeDriveStoreHarness {
         let store = self.store.lock().expect("the fake drive store").clone();
         store.speak(flume_seams::VERSIONS);
     }
+
+    fn fresh(&self) -> Arc<dyn DriveStore> {
+        let fresh = FakeDriveStore::default();
+        fresh.speak(flume_seams::VERSIONS);
+        Arc::new(fresh)
+    }
+}
+
+/// The fake claims, one list every process over the fakes shares.
+#[derive(Default)]
+pub struct FakeClaimsHarness {
+    pub claims: Arc<FakeClaims>,
+}
+
+impl crate::seams::claims::ClaimsHarness for FakeClaimsHarness {
+    fn seam(&self) -> Arc<dyn Claims> {
+        self.claims.clone()
+    }
 }
 
 pub struct FakeHistoryHarness {
@@ -1419,5 +1439,103 @@ impl HistoryHarness for FakeHistoryHarness {
 
     fn origin_removed(&self, repository: &str) {
         self.git.remove_origin_url(repository);
+    }
+}
+
+/// The fake claim store, scripted for each claim store scenario as a
+/// store would stand: the origins it names, the rounds it answers and a
+/// read it cannot run.
+#[derive(Default)]
+pub struct FakeClaimStoreHarness {
+    pub claims: FakeClaimStore,
+}
+
+impl FakeClaimStoreHarness {
+    /// `round` answered on the origin of the place `place`, made between
+    /// `between`.
+    fn made(&self, place: &str, round: RoundRead, between: (Seconds, Seconds)) -> Made {
+        let origin = FakeClaimStore::origin_of(place);
+        self.claims.answer(&origin, round.clone());
+        Made {
+            origin,
+            drive: "local".into(),
+            round,
+            between,
+        }
+    }
+}
+
+impl ClaimStoreHarness for FakeClaimStoreHarness {
+    type Seam = FakeClaimStore;
+
+    fn seam(&self) -> &FakeClaimStore {
+        &self.claims
+    }
+
+    fn served(&self) -> Served {
+        Served {
+            repository: REPOSITORY.into(),
+            drive: "local".into(),
+            place: "study--cache".into(),
+            origin: FakeClaimStore::origin_of("study--cache"),
+        }
+    }
+
+    fn unserved(&self) -> Served {
+        self.claims.refuse_origin(
+            "study--elsewhere",
+            "no repository is registered for this folder",
+        );
+        Served {
+            repository: "/elsewhere".into(),
+            drive: "local".into(),
+            place: "study--elsewhere".into(),
+            origin: String::new(),
+        }
+    }
+
+    fn waiting(&self) -> Made {
+        self.made("study--waits", FakeClaimStore::waiting(&["a@1"]), (0, 0))
+    }
+
+    fn accepted(&self) -> Made {
+        self.made(
+            "study--accepted",
+            FakeClaimStore::accepted("ada", 12, 100, &["a@1"]),
+            (100, 100),
+        )
+    }
+
+    fn sent_back(&self) -> Made {
+        let note = FakeClaimStore::note(
+            "note-a-3",
+            "a",
+            "1",
+            3,
+            "say what a drive is",
+            Some(("each place names ", "a drive", " when it is made")),
+        );
+        self.made(
+            "study--sent-back",
+            FakeClaimStore::sent_back("ada", 14, 200, &["a@1"], vec![note]),
+            (200, 200),
+        )
+    }
+
+    fn withdrawn(&self) -> Made {
+        self.made(
+            "study--withdrawn",
+            FakeClaimStore::withdrawn(16, 300, &["a@1"], "folded into b"),
+            (300, 300),
+        )
+    }
+
+    fn unreadable(&self) -> (String, String) {
+        self.claims.cannot_read(Some("the store cannot be opened"));
+        (FakeClaimStore::origin_of("study--cache"), "local".into())
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        KEPT_KINDS.iter().map(|kind| kind.to_string()).collect()
     }
 }

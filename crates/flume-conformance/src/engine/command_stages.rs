@@ -1213,6 +1213,7 @@ fn a_launch_refused_after_its_parameters_were_read(_: &()) -> Outcome {
             place: Some("trees".into()),
             change: Some("plans".into()),
             merge_queue: None,
+            claims: None,
         },
     );
     refused(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;

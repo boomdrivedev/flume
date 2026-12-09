@@ -160,6 +160,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         }],
         fix: None,
         fix_limit: None,
@@ -168,6 +169,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
     HeldState {
         place: PlaceRecord {
             params: None,
+            claims_origin: None,
             id: id.clone(),
             repository: repository.into(),
             address: None,
@@ -232,6 +234,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             made_from: None,
             counts: None,
             session: None,
+            round: None,
         }],
         current: None,
         submission: SubmissionHeld::default(),

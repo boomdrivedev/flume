@@ -44,6 +44,10 @@ impl Resolver for WithKinds {
         self.fakes.merge_queue(profile)
     }
 
+    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::ClaimStore>> {
+        self.fakes.claims(profile)
+    }
+
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
         self.fakes.agent(program)
     }

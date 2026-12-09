@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The definitions that version 4's events share: a delivery's events as weir-delivery spells them (weir-delivery-alone-spells-a-deliverys-records).",
+  "$defs": {
+    "time": {
+      "description": "A moment, in RFC 3339 with its offset, kept as written.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "key": {
+      "description": "The key a delivery is recorded under, which names it alone in its store: an end's `<kind>--<name>/<token>/<end key>`, or a message's `message/<stream>/<role>/<token>`.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "reader": {
+      "description": "A reader of a delivery, a recipient as flume names it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  }
+}

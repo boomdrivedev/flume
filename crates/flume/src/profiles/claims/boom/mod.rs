@@ -1,0 +1,470 @@
+//! The claims profile over boom, every command and field it reads checked
+//! against the boom the tree pins, 0.38.0
+//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
+//!
+//! It runs `boom` as `PATH` finds it, a short process each call, its
+//! standard input closed, with no terminal session's variables and none
+//! of the variables a launcher names boom's repository and drive by, so
+//! the folder and `--drive` alone decide them. Every call names the
+//! place's drive with the global `--drive`, so it reads the store the
+//! stage's agent proposed to (a-places-drive-is-the-one-its-launch-names).
+//!
+//! - The origin is `elaboration:<repository>/<place>`: `<repository>` the
+//!   `repository` of `boom --drive <drive> query --json`'s `boom-query/3`
+//!   answer, run in the repository's folder, so Boom alone maps a folder's
+//!   remote to its repository; `<place>` the place's folder name. Before
+//!   it names one, it reads `boom --version`, and refuses a boom older
+//!   than [`LEAST_RELEASE`], the first that gives `boom wait`, or none,
+//!   naming the version found and the one it needs.
+//! - The round is `boom --drive <drive> wait --origin <origin> --timeout
+//!   0s --json`, which reads the store once: exit 0, 3 and 4 with a
+//!   `boom-wait/1` answer end the round accepted, sent back and dropped,
+//!   with its acts and their notes; exit 5 with `boom-wait/1` waits, on the
+//!   versions it gives; any other exit or answer, `boom-not-run/1` with
+//!   exit 3 among them, is a read that could not run, in boom's words.
+//! - The kinds of claims are Boom's seven.
+//!
+//! It starts its process as every profile of flume's does today, outside
+//! weir-resident's child call, and the process ends before the call
+//! returns (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+
+use flume_seams::{
+    ClaimStore, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
+};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+/// The profile's name in a repository's binding, `claims`.
+pub const NAME: &str = "boom";
+
+/// The first boom release that gives `boom wait`.
+pub const LEAST_RELEASE: (u64, u64, u64) = (0, 38, 0);
+
+/// The kinds of claims Boom keeps.
+pub const KINDS: [&str; 7] = [
+    "invariant",
+    "decision",
+    "assumption",
+    "term",
+    "context",
+    "narrative",
+    "outline",
+];
+
+/// The variables boom reads a launcher's repository and drive from, which
+/// would take the place of the folder's repository and of `--drive`.
+const LAUNCHERS: [&str; 2] = ["BOOM_REPOSITORY", "BOOM_DRIVE"];
+
+/// The variables a multiplexer's session is named by.
+fn a_session(name: &str) -> bool {
+    name.starts_with("HERDR_")
+        || name.starts_with("REX_")
+        || name.starts_with("ZELLIJ")
+        || name == "TMUX"
+        || name == "TMUX_PANE"
+}
+
+/// One call of boom's: the program, the folder it runs in where it needs
+/// one, its arguments, and each variable set over the command's own
+/// environment, or left out where none.
+#[derive(Clone, Copy, Debug)]
+pub struct BoomCall<'a> {
+    pub program: &'a Path,
+    pub dir: Option<&'a Path>,
+    pub args: &'a [&'a str],
+    pub env: &'a [(String, Option<String>)],
+}
+
+/// How the profile runs a call of boom's: as a process of its program for
+/// flume's binary ([`Process`]), or as a test's recorded answers; its exit
+/// code, none where a signal ended it, its output and its errors, or why
+/// it could not run.
+pub trait BoomRuns: Send + Sync + std::fmt::Debug {
+    fn run(&self, call: &BoomCall<'_>) -> Result<(Option<i32>, String, String), String>;
+}
+
+/// boom run as a process of its program, its standard input closed, with
+/// the call's variables over the command's own environment, and neither a
+/// terminal session's variables nor a launcher's.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Process;
+
+impl BoomRuns for Process {
+    fn run(&self, call: &BoomCall<'_>) -> Result<(Option<i32>, String, String), String> {
+        let mut command = Command::new(call.program);
+        command.args(call.args).stdin(Stdio::null());
+        if let Some(dir) = call.dir {
+            command.current_dir(dir);
+        }
+        for (name, value) in call.env {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let given = call.env.iter().map(|(name, _)| name.clone());
+        for name in std::env::vars_os()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .chain(given)
+        {
+            if a_session(&name) || LAUNCHERS.contains(&name.as_str()) {
+                command.env_remove(&name);
+            }
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("boom could not be run: {error}"))?;
+        Ok((
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
+    }
+}
+
+/// The claim store through boom.
+#[derive(Clone, Debug)]
+pub struct Boom {
+    program: PathBuf,
+    env: Vec<(String, Option<String>)>,
+    runs: Arc<dyn BoomRuns>,
+}
+
+impl Default for Boom {
+    fn default() -> Self {
+        Boom::new()
+    }
+}
+
+impl Boom {
+    /// boom as `PATH` finds it.
+    pub fn new() -> Boom {
+        Boom {
+            program: "boom".into(),
+            env: vec![],
+            runs: Arc::new(Process),
+        }
+    }
+
+    /// Its calls of boom run by `runs`, in place of a process of its
+    /// program.
+    pub fn with_runs(mut self, runs: Arc<dyn BoomRuns>) -> Boom {
+        self.runs = runs;
+        self
+    }
+
+    /// boom run with `name` set to `value`, or left out where none, over
+    /// the command's own environment.
+    pub fn with_env(mut self, name: &str, value: Option<&str>) -> Boom {
+        self.env.push((name.to_string(), value.map(str::to_string)));
+        self
+    }
+
+    /// boom run in `dir`, where given, with `args`: its exit code, its
+    /// output and its errors, or why it could not run.
+    fn run(
+        &self,
+        dir: Option<&Path>,
+        args: &[&str],
+    ) -> Result<(Option<i32>, String, String), String> {
+        self.runs.run(&BoomCall {
+            program: &self.program,
+            dir,
+            args,
+            env: &self.env,
+        })
+    }
+
+    /// None where the boom run in `dir` is [`LEAST_RELEASE`] or later,
+    /// else the words a refusal gives, naming what it found and the
+    /// release flume needs.
+    fn too_old(&self, dir: &Path) -> Option<String> {
+        let needed = format!(
+            "flume needs boom {}.{}.{} or later, the first release that gives boom wait",
+            LEAST_RELEASE.0, LEAST_RELEASE.1, LEAST_RELEASE.2
+        );
+        let found = match self.run(Some(dir), &["--version"]) {
+            Err(why) => return Some(format!("{why}; {needed}")),
+            Ok((Some(0), stdout, _)) => {
+                stdout.lines().next().unwrap_or_default().trim().to_string()
+            }
+            Ok((code, stdout, stderr)) => {
+                return Some(format!(
+                    "boom --version {}: {}; {needed}",
+                    exited(code),
+                    words_of(&stdout, &stderr)
+                ))
+            }
+        };
+        match release(&found) {
+            Some((_, release)) if release >= LEAST_RELEASE => None,
+            Some((version, _)) => Some(format!("boom {version} gives no boom wait; {needed}")),
+            None => Some(format!(
+                "boom --version names no release: {found:?}; {needed}"
+            )),
+        }
+    }
+}
+
+/// The release a `boom --version` line names: exactly `boom` and a version
+/// of three parts of ASCII digits joined by `.`.
+fn release(line: &str) -> Option<(&str, (u64, u64, u64))> {
+    let mut words = line.split_whitespace();
+    let (Some("boom"), Some(version), None) = (words.next(), words.next(), words.next()) else {
+        return None;
+    };
+    let part = |part: &str| {
+        (!part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| part.parse::<u64>().ok())
+            .flatten()
+    };
+    let mut parts = version.split('.');
+    let (Some(major), Some(minor), Some(patch), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    Some((version, (part(major)?, part(minor)?, part(patch)?)))
+}
+
+/// Whether `name` is of the form an elaboration's name takes: lowercase
+/// letters, digits and hyphens, beginning and ending with a letter or a
+/// digit.
+fn an_elaborations_name(name: &str) -> bool {
+    let edge = |byte: Option<&u8>| {
+        byte.is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    };
+    edge(name.as_bytes().first())
+        && edge(name.as_bytes().last())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// How a process ended, in words.
+fn exited(code: Option<i32>) -> String {
+    match code {
+        Some(code) => format!("exited {code}"),
+        None => "was ended by a signal".into(),
+    }
+}
+
+/// The words boom gave: a `boom-refused/1` or `boom-not-run/1` answer's
+/// reason where it printed one, else its errors, else its output.
+fn words_of(stdout: &str, stderr: &str) -> String {
+    reason_of(stdout)
+        .or_else(|| {
+            Some(stderr.trim())
+                .filter(|said| !said.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| stdout.trim().to_string())
+}
+
+/// The reason of a `boom-refused/1` or `boom-not-run/1` answer, where
+/// `stdout` is one.
+fn reason_of(stdout: &str) -> Option<String> {
+    let answer = serde_json::from_str::<serde_json::Value>(stdout.trim()).ok()?;
+    ["refused", "not_run"].iter().find_map(|key| {
+        answer
+            .get(key)
+            .and_then(|said| said.get("reason"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    })
+}
+
+/// `boom-query/3`, the one field the profile reads.
+#[derive(Deserialize)]
+struct Queried {
+    format: String,
+    repository: String,
+}
+
+/// `boom-wait/1`, the fields the profile reads.
+#[derive(Deserialize)]
+struct Waited {
+    format: String,
+    ended: Option<String>,
+    #[serde(default)]
+    acts: Vec<Act>,
+    #[serde(default)]
+    waiting: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Act {
+    act: String,
+    entry: u64,
+    person: Option<String>,
+    at: u64,
+    reason: Option<String>,
+    #[serde(default)]
+    versions: Vec<String>,
+    #[serde(default)]
+    notes: Vec<Note>,
+}
+
+#[derive(Deserialize)]
+struct Note {
+    note: String,
+    claim: String,
+    version: String,
+    paragraph: u64,
+    words: String,
+    selected: Option<Selected>,
+}
+
+#[derive(Deserialize)]
+struct Selected {
+    words: String,
+    before: String,
+    after: String,
+}
+
+impl From<Act> for RoundAct {
+    fn from(act: Act) -> RoundAct {
+        RoundAct {
+            act: act.act,
+            entry: act.entry,
+            person: act.person,
+            at: act.at,
+            reason: act.reason,
+            versions: act.versions,
+            notes: act
+                .notes
+                .into_iter()
+                .map(|note| RoundNote {
+                    name: note.note,
+                    claim: note.claim,
+                    version: note.version,
+                    paragraph: note.paragraph,
+                    words: note.words,
+                    selected: note.selected.map(|selected| SelectedWords {
+                        words: selected.words,
+                        before: selected.before,
+                        after: selected.after,
+                    }),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The round a `boom wait` that exited `code` with `stdout` gives: an end
+/// where its exit and its `boom-wait/1` answer agree on one, the versions
+/// that wait on exit 5, and else a read that could not run.
+fn round_of(code: Option<i32>, stdout: &str, stderr: &str) -> RoundRead {
+    let could_not = |why: String| RoundRead::CouldNotRead { reason: why };
+    let waited = serde_json::from_str::<Waited>(stdout.trim())
+        .ok()
+        .filter(|waited| waited.format == "boom-wait/1");
+    let Some(waited) = waited else {
+        return could_not(reason_of(stdout).unwrap_or_else(|| {
+            format!("boom wait {}: {}", exited(code), words_of(stdout, stderr))
+        }));
+    };
+    let end = match (code, waited.ended.as_deref()) {
+        (Some(5), None) => {
+            return RoundRead::Waiting {
+                versions: waited.waiting,
+            }
+        }
+        (Some(0), Some("accepted")) => RoundEnd::Accepted,
+        (Some(3), Some("sent_back")) => RoundEnd::SentBack,
+        (Some(4), Some("dropped")) => RoundEnd::Dropped,
+        (code, ended) => {
+            return could_not(format!(
+                "boom wait {} with a round ended {}",
+                exited(code),
+                ended.unwrap_or("nowhere")
+            ))
+        }
+    };
+    RoundRead::Ended {
+        end,
+        acts: waited.acts.into_iter().map(RoundAct::from).collect(),
+    }
+}
+
+impl ClaimStore for Boom {
+    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
+        let refused = |reason: String| OriginNamed::Refused { reason };
+        if !an_elaborations_name(place) {
+            return refused(format!(
+                "the place {place} names no origin: an elaboration's name is lowercase letters, digits and hyphens, beginning and ending with a letter or a digit"
+            ));
+        }
+        let dir = Path::new(repository);
+        if let Some(why) = self.too_old(dir) {
+            return refused(why);
+        }
+        match self.run(Some(dir), &["--drive", drive, "query", "--json"]) {
+            Err(why) => refused(why),
+            Ok((Some(0), stdout, stderr)) => match serde_json::from_str::<Queried>(stdout.trim()) {
+                Ok(queried) if queried.format == "boom-query/3" => {
+                    OriginNamed::Named(format!("elaboration:{}/{place}", queried.repository))
+                }
+                _ => refused(format!(
+                    "boom query gave no boom-query/3 answer: {}",
+                    words_of(&stdout, &stderr)
+                )),
+            },
+            Ok((_, stdout, stderr)) => refused(words_of(&stdout, &stderr)),
+        }
+    }
+
+    fn round(&self, origin: &str, drive: &str) -> RoundRead {
+        let args = [
+            "--drive",
+            drive,
+            "wait",
+            "--origin",
+            origin,
+            "--timeout",
+            "0s",
+            "--json",
+        ];
+        match self.run(None, &args) {
+            Err(why) => RoundRead::CouldNotRead { reason: why },
+            Ok((code, stdout, stderr)) => round_of(code, &stdout, &stderr),
+        }
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        KINDS.iter().map(|kind| kind.to_string()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_elaborations_name_is_lowercase_digits_and_hyphens() {
+        for name in [
+            "study--cache",
+            "a",
+            "fix--1",
+            "change--a-stage-that-proposes",
+        ] {
+            assert!(an_elaborations_name(name), "{name}");
+        }
+        for name in ["", "-a", "a-", "study--cache_1", "Study", "a b", "a.b"] {
+            assert!(!an_elaborations_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_release_is_read_part_by_part() {
+        assert_eq!(release("boom 0.38.0"), Some(("0.38.0", (0, 38, 0))));
+        assert_eq!(release("boom 1.2.10"), Some(("1.2.10", (1, 2, 10))));
+        for line in ["boom 0.38.0-rc.1", "boom 0.38", "sluice 0.38.0", "boom", ""] {
+            assert_eq!(release(line), None, "{line}");
+        }
+        assert!((0, 38, 0) <= (0, 38, 1) && (0, 37, 9) < LEAST_RELEASE);
+    }
+}

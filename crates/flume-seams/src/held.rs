@@ -542,7 +542,7 @@ impl HeldState {
     }
 
     /// The recipients each end stands pending for, as `owing` read the
-    /// host's deliveries, in order, each named once
+    /// stores' deliveries, in order, each named once
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     pub fn pending_for(&self, owing: &Owing) -> Vec<String> {
         let mut pending: Vec<String> = vec![];
@@ -752,8 +752,9 @@ pub enum Waits {
 
 /// An end of a place, recorded once by its key when a settle or an act
 /// reads it, with what was read of it. Its delivery to each recipient is
-/// recorded in the host's deliveries and owed until that recipient
-/// confirms it (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+/// an event of the store of its place's drive, committed with the write
+/// that records the end, and owed until that recipient confirms it
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EndHeld {
     /// What ended, which is the end's key with what was read of it.
@@ -761,18 +762,13 @@ pub struct EndHeld {
     pub of: EndOf,
     /// When flume read it.
     pub read_at: Seconds,
-    /// The old form's deliveries, to whom, when and by what, as an end
-    /// written before its delivery was weir's held them: read and never
-    /// added to, emptied once the host's deliveries hold them, and still
-    /// written as `deliveries` so the form keeps the field.
-    #[serde(default)]
-    pub deliveries: Vec<Delivery>,
-    /// Each notice of it claimed before its send, to whom and when, so
-    /// two settles at once send one notice; kept once the terminal
-    /// answered it sent, taken back when it was not sent, and none in an
-    /// end written before.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub noticing: Vec<NoticeClaim>,
+    /// Whether the store of its place's drive holds its delivery: set by
+    /// the write that committed it, or that found it held, and never
+    /// unset; false, written by no field, until then and where a document
+    /// holds none
+    /// (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delivery_recorded: bool,
     /// For a stop-short needing an answer, the answer that answered it,
     /// once one did. None for any other end, and in an end written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -786,27 +782,37 @@ pub struct EndHeld {
     pub claim: Option<AnswerClaim>,
 }
 
-/// What the host's deliveries hold of the ends of its places, as one read
-/// of them gives it at one time, by each delivery's key: read once for a
-/// settle, a wait, an inbox or a status.
+/// What the stores of the host's drives hold of the deliveries of its
+/// places' ends and its roles' messages, as one read of them gives it at
+/// one time, by each delivery's key, each naming the drive of its store:
+/// read once for a settle, a wait, an inbox or a status
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Owing {
     pub deliveries: BTreeMap<String, EndDelivery>,
-    /// Each name a recipient has confirmed under.
+    /// Each name a recipient has confirmed under, in any store.
     pub known: std::collections::BTreeSet<String>,
-    /// Each delivery's key in the order of their numbers in the host's
-    /// feed, by which a recipient takes what is pending for it
+    /// Each delivery's key in the order a recipient takes what is pending
+    /// for it: by when it was recorded, then by its store's drive, then by
+    /// its number there
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     pub order: Vec<String>,
-    /// Each reader's position the host's deliveries hold, by its name: the
-    /// delivery its furthest confirm named, and when the position last
-    /// moved; none for a reader that never confirmed
-    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
-    pub positions: BTreeMap<String, Position>,
-    /// The feed's last number: the highest a delivery or a position of
-    /// the host's deliveries holds, 0 when none does
-    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
-    pub last: u64,
+    /// Each reader's position in each store, by the store's drive and the
+    /// reader's name: the delivery its furthest confirm there named, and
+    /// when the position last moved; none for a reader that never
+    /// confirmed there
+    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
+    /// a-reader-keeps-its-own-position).
+    pub positions: BTreeMap<(String, String), Position>,
+    /// Each store's last number read, by its drive: the number of the
+    /// last delivery event its store gave, 0 when it gave none
+    /// (a-reader-keeps-its-own-position).
+    pub lasts: BTreeMap<String, u64>,
+    /// Each drive whose store could not be read for this reading, so
+    /// nothing of its deliveries is handed over, recorded or confirmed,
+    /// and its ends read owed with no key
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    pub unread: std::collections::BTreeSet<String>,
     /// Each reader the host names a reader with storage of its own, as
     /// this reading took them
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
@@ -814,14 +820,21 @@ pub struct Owing {
 }
 
 impl Owing {
-    /// Each delivery in the order of their numbers in the host's feed.
+    /// Each delivery in the order a recipient takes them: by when it was
+    /// recorded, then by drive, then by number.
     pub fn in_order(&self) -> impl Iterator<Item = &EndDelivery> {
         self.order.iter().filter_map(|key| self.deliveries.get(key))
     }
 
-    /// `reader`'s position, where it confirmed anything (a-reader-keeps-its-own-position).
-    pub fn position(&self, reader: &str) -> Option<&Position> {
-        self.positions.get(reader)
+    /// `reader`'s position in the store of `drive`, where it confirmed
+    /// anything there (a-reader-keeps-its-own-position).
+    pub fn position(&self, drive: &str, reader: &str) -> Option<&Position> {
+        self.positions.get(&(drive.to_string(), reader.to_string()))
+    }
+
+    /// Whether the store of `drive` could not be read for this reading.
+    pub fn unread(&self, drive: &str) -> bool {
+        self.unread.contains(drive)
     }
 
     /// Whether the host names `reader` a reader with storage of its own
@@ -831,27 +844,31 @@ impl Owing {
     }
 }
 
-/// A reader's position in the host's feed: the number of the delivery
-/// its furthest confirm named, that delivery's key, and when the position
-/// moved there
-/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
+/// A reader's position in the store of a drive: the drive, the number of
+/// the delivery its furthest confirm there named, that delivery's key,
+/// and when the position moved there
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
+/// a-reader-keeps-its-own-position).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Position {
+    pub drive: String,
     pub number: u64,
     pub key: String,
     pub at: Seconds,
 }
 
-/// One end's delivery as the host's deliveries hold it at the time it was
-/// read: its number in the host's feed, its readers, when it expires,
-/// each reader it is owed to, each reader whose position passed it, each
-/// reader with storage of its own, and each hand-over
+/// One delivery as the store of its drive holds it at the time it was
+/// read: its drive, its number in that store's settled order, its readers,
+/// when it expires, each reader it is owed to, each reader whose position
+/// passed it, each reader with storage of its own, and each hand-over
 /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EndDelivery {
     pub key: String,
-    /// Its number in the host's feed, given when it was recorded
-    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
+    /// The drive whose store holds it.
+    pub drive: String,
+    /// Its number in its store's settled order, which the store gave it
+    /// (a-reader-keeps-its-own-position).
     pub number: u64,
     pub readers: Vec<String>,
     /// Its message as recorded, every reader's: the end's notice but the
@@ -892,24 +909,6 @@ pub struct OwedTo {
 pub struct ConfirmedBy {
     pub recipient: String,
     pub at: Seconds,
-}
-
-/// A notice of an end claimed for a recipient before its send, and when,
-/// and whether its send is still unanswered.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoticeClaim {
-    pub recipient: String,
-    pub at: Seconds,
-    /// True from the claim until the terminal answers the notice sent, so
-    /// a settle that reads the claim meanwhile records no hand-over of a
-    /// notice its send may yet fail to make; false, written by no field,
-    /// once answered sent, and in a claim written before, which was read
-    /// as answered. A claim a settle ended mid-send leaves sending still
-    /// holds the recipient's notice, since the terminal may have typed it,
-    /// and is recorded by no settle: the end waits for the recipient's
-    /// inbox, a wait or its session's start.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub sending: bool,
 }
 
 /// An answer being taken for a stop-short: who gives it and the key it
@@ -997,13 +996,6 @@ impl EndHeld {
         self.of.key() == other.key()
     }
 
-    /// Whether the end was delivered to `recipient`.
-    pub fn delivered_to(&self, recipient: &str) -> bool {
-        self.deliveries
-            .iter()
-            .any(|delivery| delivery.recipient == recipient)
-    }
-
     /// The recipients of the end, of a place whose recipients are
     /// `recipients`: for a stop-short that named a role, that role's
     /// address alone; otherwise those, then, for a stall, the role the
@@ -1052,19 +1044,21 @@ impl EndHeld {
         every
     }
 
-    /// The end's delivery as the host's deliveries hold it, of the place
-    /// `place`. None when none is recorded, as for an end with no
-    /// recipient or of a document written before.
+    /// The end's delivery as the store of its place's drive holds it, of
+    /// the place `place`. None when the store holds none, could not be
+    /// read, or speaks no version of deliveries, as for an end with no
+    /// recipient or of a document that holds no token.
     pub fn delivery<'a>(&self, place: &PlaceRecord, owing: &'a Owing) -> Option<&'a EndDelivery> {
         owing.deliveries.get(&place.delivery_key(&self.of)?)
     }
 
     /// The recipients the end stands pending for, of the place `place`:
     /// each reader of its delivery with no storage of its own whose
-    /// position does not reach its number, as `owing` read it; or, when no
-    /// delivery of it is recorded yet, each of its recipients the old form
-    /// delivered nothing to, as its record would read
-    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
+    /// position does not reach its number, as `owing` read it; or, when
+    /// the store gives no delivery of it, each of its recipients with no
+    /// storage of its own, owed with no key
+    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
+    /// each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub fn pending(&self, place: &PlaceRecord, owing: &Owing) -> Vec<String> {
         match self.delivery(place, owing) {
             Some(delivery) => delivery
@@ -1075,9 +1069,7 @@ impl EndHeld {
             None => self
                 .recipients(&place.recipients)
                 .into_iter()
-                .filter(|recipient| {
-                    !self.delivered_to(recipient) && !owing.keeps_its_own(recipient)
-                })
+                .filter(|recipient| !owing.keeps_its_own(recipient))
                 .collect(),
         }
     }
@@ -1090,27 +1082,20 @@ impl EndHeld {
             .any(|pending| pending == recipient)
     }
 
-    /// Each hand-over of the end, to whom, when and by what, in the order
-    /// added: its delivery's, or, when none is recorded yet, the old
-    /// form's.
+    /// Each hand-over of the end's delivery, to whom, when and by what,
+    /// in the order added; none while the store gives no delivery of it.
     pub fn handovers(&self, place: &PlaceRecord, owing: &Owing) -> Vec<Delivery> {
-        match self.delivery(place, owing) {
-            Some(delivery) => delivery.handovers.clone(),
-            None => self.deliveries.clone(),
-        }
+        self.delivery(place, owing)
+            .map(|delivery| delivery.handovers.clone())
+            .unwrap_or_default()
     }
 
-    /// Whether anything handed the end to `recipient`: a hand-over of its
-    /// delivery, a notice claimed for it, or the old form's delivery.
+    /// Whether a hand-over of the end's delivery to `recipient` is
+    /// recorded.
     pub fn handed_to(&self, place: &PlaceRecord, owing: &Owing, recipient: &str) -> bool {
         self.handovers(place, owing)
             .iter()
             .any(|handover| handover.recipient == recipient)
-            || self.delivered_to(recipient)
-            || self
-                .noticing
-                .iter()
-                .any(|claim| claim.recipient == recipient)
     }
 
     /// Whether a notice carries it to a recipient a pane holds, and a wake
@@ -1218,8 +1203,16 @@ pub enum EndOf {
     /// alone, in the write that makes the work over: a landing is its
     /// submission's end. No notice carries it, and it stands pending for
     /// the place's recipients that are no role's address
-    /// (a-drop-or-a-done-makes-the-work-over).
-    Over { over: Over },
+    /// (a-drop-or-a-done-makes-the-work-over). A drop by the person's
+    /// round on a stage that proposes carries flume's words naming each
+    /// act that ended the round and who made it; none for any other drop
+    /// or done, and in an end written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    Over {
+        over: Over,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+    },
 }
 
 /// The stop-short a stalled place waits on, as the stall read it: its
@@ -1268,7 +1261,7 @@ impl EndOf {
             EndOf::Unread { stage, start, .. } => format!("unread {stage} {start}"),
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
-            EndOf::Over { over } => format!("over {}", over.word()),
+            EndOf::Over { over, .. } => format!("over {}", over.word()),
         }
     }
 
@@ -1298,7 +1291,7 @@ impl EndOf {
             },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
-            EndOf::Over { over } => EndKey::Over { over: over.clone() },
+            EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
         }
     }
 }
@@ -1521,7 +1514,7 @@ pub enum DeliveredBy {
 }
 
 impl DeliveredBy {
-    /// The way a hand-over records it by in the host's deliveries.
+    /// The way a hand-over is recorded by in the store of its delivery.
     pub fn way(self) -> &'static str {
         match self {
             DeliveredBy::Notice => "notice",
@@ -1532,7 +1525,7 @@ impl DeliveredBy {
         }
     }
 
-    /// The hand-over a way of the host's deliveries names; none for a way
+    /// The hand-over a way of a store's hand-over names; none for a way
     /// flume records none by.
     pub fn of_way(way: &str) -> Option<DeliveredBy> {
         [
@@ -1677,8 +1670,9 @@ pub struct PlaceRecord {
     pub fix_of: Option<FixOf>,
     /// The token the place's launch took, by which its ends' deliveries
     /// are keyed, so two launches of one place never share a key; none in
-    /// a document written before, which its first settle's write gives
-    /// one (a-delivery-is-recorded-once-per-key-and-never-changes).
+    /// a document that holds none, whose ends are keyed by none and
+    /// recorded as no delivery
+    /// (a-delivery-is-recorded-once-per-key-and-never-changes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
     /// A standing role's checkouts, one for each repository its entry
@@ -1702,6 +1696,15 @@ pub struct PlaceRecord {
     /// (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
+    /// The origin each claim a stage of the place proposes names, as the
+    /// repository's claims profile named it at the launch, apart from the
+    /// clone's git origin that `address` is read from. Every prompt and
+    /// every read of the place's rounds uses it. None for a place whose
+    /// kind has no stage that proposes, and in a record written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims_origin: Option<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its
@@ -2324,6 +2327,32 @@ pub struct StageHeld {
     /// in a held state written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<ChartSession>,
+    /// For a stage that proposes, the person's round it waits on, its
+    /// agent hibernated, or the last it took. None for any other stage,
+    /// and in a held state written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<RoundHeld>,
+}
+
+/// The person's round a stage that proposes waits on: when the start that
+/// proposed began, the resume's start for a resumed session; since when
+/// the stage waits; the versions the last read gave waiting; the words of
+/// the last read that could not run, none once a read runs; and the entry
+/// of the newest act of the last round the stage took, none before it
+/// took one, so a round's end is taken once
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+/// every-act-of-flume-is-safe-to-repeat).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundHeld {
+    pub began: Seconds,
+    pub since: Seconds,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<u64>,
 }
 
 /// The start a stage's deliverable counts from, the first of the stage's
@@ -2500,6 +2529,13 @@ pub struct StageEnd {
     /// written before (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_since: Option<Seconds>,
+    /// For a stage that proposes flume ended short because the store held
+    /// no round of its own on its place's origin, that origin; none for
+    /// every other end, and in an end written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_round_on: Option<String>,
     /// For a command stage's run, what it ran to: its exit, and the path
     /// of its output. None for an agent's end, and in an end written
     /// before.
@@ -2740,13 +2776,16 @@ pub struct HibernationHeld {
 }
 
 /// Why a start's agent hibernated: idle past its hibernate time, at its
-/// caller's word, or at the end of its keep-open wait.
+/// caller's word, at the end of its keep-open wait, or where a stage that
+/// proposes would end, to wait on the person's round
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HibernatedBy {
     Idle,
     Caller,
     KeptOpen,
+    Round,
 }
 
 impl HibernatedBy {
@@ -2755,6 +2794,7 @@ impl HibernatedBy {
             HibernatedBy::Idle => "idle",
             HibernatedBy::Caller => "caller",
             HibernatedBy::KeptOpen => "kept_open",
+            HibernatedBy::Round => "round",
         }
     }
 }
@@ -2774,8 +2814,9 @@ pub struct ResumeHeld {
 }
 
 /// What resumed a hibernating stage: its caller's resume, a message, the
-/// answer to the stop-short its agent waits on, or a batch pending at
-/// its role's address.
+/// answer to the stop-short its agent waits on, a batch pending at its
+/// role's address, or the person's round that sent its proposal back
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResumedBy {
@@ -2783,6 +2824,7 @@ pub enum ResumedBy {
     Message,
     Answer,
     Delivery,
+    Round,
 }
 
 impl ResumedBy {
@@ -2792,6 +2834,7 @@ impl ResumedBy {
             ResumedBy::Message => "message",
             ResumedBy::Answer => "answer",
             ResumedBy::Delivery => "delivery",
+            ResumedBy::Round => "round",
         }
     }
 }

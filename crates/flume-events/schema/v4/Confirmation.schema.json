@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A reader's confirmation of the last delivery it took, by its key: its position in the store moves to that delivery's number. It holds no number.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "key", "reader", "at"],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "weir-confirmation/3",
+      "description": "The confirmation's format and major."
+    },
+    "key": {
+      "$ref": "shared.schema.json#/$defs/key"
+    },
+    "reader": {
+      "$ref": "shared.schema.json#/$defs/reader"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When the reader confirmed it."
+    }
+  },
+  "examples": [
+    {
+      "format": "weir-confirmation/3",
+      "key": "fix--tidy-logs/1a2b3c4d/stage/code/1/delivered",
+      "reader": "ops",
+      "at": "2026-12-08T09:42:00Z"
+    },
+    {
+      "format": "weir-confirmation/3",
+      "key": "message/east/planner/0f1e2d3c",
+      "reader": "east/planner",
+      "at": "2026-12-08T10:30:00Z"
+    }
+  ]
+}

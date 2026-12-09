@@ -136,8 +136,8 @@ impl Engine {
     }
 
     /// Each end expired for a recipient on the host, of every place and
-    /// every tidied document, as `owing`, one read of the host's
-    /// deliveries, gives them.
+    /// every tidied document, as `owing`, one read of each store's
+    /// delivery events, gives them, each naming the drive of its store.
     pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
         let mut expired = vec![];
         for read in self.store.read_every() {
@@ -151,6 +151,7 @@ impl Engine {
                         place: PlaceId::new(place.location.clone()),
                         key: end.of.end_key(),
                         delivery: delivery.key.clone(),
+                        drive: delivery.drive.clone(),
                         recipient: owed.recipient.clone(),
                         known: owed.known,
                         expires_at: delivery.expires_at,
@@ -466,6 +467,7 @@ impl Engine {
                     .as_ref()
                     .map(|start| start.resumes.clone())
                     .unwrap_or_default(),
+                round: round_status(held, index),
             })
             .collect();
         let group = current.and_then(|index| stages[index].group.clone());
@@ -475,6 +477,7 @@ impl Engine {
             drive: place.drive.clone(),
             repository: place.repository.clone(),
             address: place.address.clone(),
+            claims_origin: place.claims_origin.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,
             declared: place.declared,
@@ -1177,4 +1180,18 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
         return None;
     }
     waits(Waits::Unsubmitted, None, None)
+}
+
+/// The person's round the stage at `index` waits on, as status gives it;
+/// none where it waits on none
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
+    (crate::round::waits_on_round(held) == Some(index)).then_some(())?;
+    let round = held.stages[index].round.as_ref()?;
+    Some(crate::RoundStatus {
+        origin: held.place.claims_origin.clone().unwrap_or_default(),
+        waiting: round.waiting.clone(),
+        since: round.since,
+        unread: round.unread.clone(),
+    })
 }

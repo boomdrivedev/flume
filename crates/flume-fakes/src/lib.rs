@@ -1,5 +1,6 @@
-//! One scriptable fake for each of flume's nine seams, and for git's history,
-//! the host and the telemetry the core hands its signals to: a test sets what
+//! One scriptable fake for each of flume's nine seams, and for the claim
+//! store, the claims of the hand-overs in flight, git's history, the host and the telemetry
+//! the core hands its signals to: a test sets what
 //! each answers, its refusals and unknowns among them, and reads back every
 //! call made of it, in order. The fake clock moves only when a test advances
 //! it or a command sleeps on it. Each fake passes its seam's scenarios in the
@@ -8,6 +9,8 @@
 
 mod agent;
 mod change;
+mod claim_store;
+mod claims;
 mod drive;
 mod git;
 mod host;
@@ -23,6 +26,8 @@ mod window;
 
 pub use agent::FakeAgent;
 pub use change::FakeChange;
+pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
+pub use claims::FakeClaims;
 pub use drive::{FakeDriveStore, FakeDriveStores};
 pub use git::{FakeGit, FakeHistory};
 pub use host::{source_file, FakeHost, HOST_LOCK, LAUNCHER, SOURCES};

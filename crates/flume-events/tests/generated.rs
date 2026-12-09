@@ -25,18 +25,19 @@ fn the_generated_rust_is_what_weir_writes() {
     let generated = check::generated();
     assert_eq!(differences(&generated), Vec::<String>::new());
 
-    // weir reads versions 1, 2 and 3, and writes each in a file of its
+    // weir reads versions 1, 2, 3 and 4, and writes each in a file of its
     // own.
-    assert_eq!(flume_events::VERSIONS, [1, 2, 3]);
-    for name in ["mod.rs", "v1.rs", "v2.rs", "v3.rs"] {
+    assert_eq!(flume_events::VERSIONS, [1, 2, 3, 4]);
+    let files = ["mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs"];
+    for name in files {
         assert!(generated.join(name).is_file(), "{name}");
     }
 
     // A copy with one byte of one version's file changed is named, by that
     // file alone.
-    for changed in ["v1.rs", "v2.rs", "v3.rs"] {
+    for changed in ["v1.rs", "v2.rs", "v3.rs", "v4.rs"] {
         let copy = scratch(&format!("generated-changed-{changed}"));
-        for name in ["mod.rs", "v1.rs", "v2.rs", "v3.rs"] {
+        for name in files {
             std::fs::copy(generated.join(name), copy.join(name)).expect("a copy");
         }
         let mut bytes = std::fs::read(copy.join(changed)).expect(changed);

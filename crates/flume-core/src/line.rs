@@ -271,7 +271,8 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 /// process runs the conversation its start would carry reads `waiting on
 /// its session`, as the last settle left its wait; the list gives a place
 /// the same words. A place whose current stage hibernates reads
-/// `hibernating`, after `stalled` and before `held`. A base place's, with
+/// `hibernating`, or `waits on the person's round` where it hibernates by
+/// that round, after `stalled` and before `held`. A base place's, with
 /// `on_branch` the count of the live places on its branch, is `<n> on its
 /// branch · open` while any is live and its submission is not open, and
 /// `waiting on its caller` while it waits for its submission's retry
@@ -306,6 +307,11 @@ pub(crate) fn state_words(
     // A hibernating stage, after a stall and before a hold: its agent is
     // ended and its session kept for a resume
     // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
+    // One that hibernates by the person's round says so
+    // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    if crate::round::waits_on_round(held).is_some() {
+        return "waits on the person's round".into();
+    }
     if held
         .current
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)
@@ -369,6 +375,7 @@ mod tests {
     fn spring() -> HeldState {
         let place = PlaceRecord {
             params: None,
+            claims_origin: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
             address: None,

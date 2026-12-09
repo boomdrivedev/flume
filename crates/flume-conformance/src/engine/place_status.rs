@@ -1846,7 +1846,6 @@ fn a_stalled_place_with_a_pending_end(_: &()) -> Outcome {
         .ok_or("no stall among the ends")?;
     ensure_eq!(
         stall
-            .end
             .deliveries
             .iter()
             .map(|delivery| (delivery.recipient.as_str(), delivery.at))
@@ -2962,7 +2961,7 @@ fn a_talk_waiting_on_its_session(_: &()) -> Outcome {
 fn a_bare_agent_left(_: &()) -> Outcome {
     let world = World::new();
     let id = talking(&world)?;
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&talk(1));
     world.engine().settle(None);

@@ -1,0 +1,1 @@
+{"format": "boom-wait/1", "version": null, "origin": "elaboration:acme/study--cache", "ended": "accepted", "acts": [{"act": "accepted", "entry": 12, "person": "ada", "at": 1796637600, "reason": null, "versions": ["cache-is-read-once@1a2b3c4d5e6f"], "notes": []}], "waiting": []}

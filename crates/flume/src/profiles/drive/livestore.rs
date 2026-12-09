@@ -15,6 +15,15 @@
 //! the ask with no call to the network, part by part
 //! (a-stores-sync-health-is-read-from-livestore-and-a-watch-on-its-backend).
 //!
+//! A delivery's events, version 4's, go into the store's event log and
+//! into no table. The profile reads them from the store's leader's log, by
+//! their names and the open store's own client id, each with its number in
+//! the store's settled order: the events the cloud confirmed, up to the
+//! upstream head, where the store has a backend, and every event of the
+//! log where it has none, which nothing rebases
+//! (a-reader-keeps-its-own-position,
+//! a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
+//!
 //! The seam's calls are synchronous. Each call runs on a thread of the
 //! runtime's blocking pool, as the core runs. A read runs on the LiveStore
 //! store that the open store holds. A commit waits on weir-resident's
@@ -260,6 +269,68 @@ impl DriveStore for LiveStoreDrive {
             .block_on(self.open.commit(inputs))
             .map_err(|error| error.to_string())?;
         Ok(taken.len() as u64)
+    }
+
+    /// The events of version 4 that the open store's own client committed
+    /// after `after`, read from its leader's log in the store's settled
+    /// order, each with its number there: up to the upstream head that the
+    /// cloud confirmed where the store has a backend, and the whole log
+    /// where it has none. Each is read through weir-delivery's JSON. Where
+    /// the store is shut, or its log cannot be read, the call gives why.
+    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        let id = self.open.id();
+        let leader = self
+            .open
+            .leader()
+            .ok_or_else(|| format!("flume's store {id} is shut"))?;
+        let until = match self.open.backend() {
+            weir_resident::sync::Backend::None => None,
+            weir_resident::sync::Backend::Cloud { .. } => {
+                Some(leader.sync_state().borrow().upstream_head)
+            }
+        };
+        let since = i64::try_from(after)
+            .map_err(|_| format!("the number {after} is past flume's store {id}'s order"))?;
+        let query = livestore_sqlite::EventQuery {
+            since: Some(livestore_core::SeqNum::new(since, 0, 0)),
+            until,
+            filter: Some(
+                DELIVERY_EVENTS
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .collect(),
+            ),
+            client_ids: Some(vec![self.open.client_id().to_string()]),
+            session_ids: None,
+            batch_size: None,
+            include_client_only: false,
+        };
+        let events = leader
+            .db()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .query_events(&query)
+            .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
+        events
+            .into_iter()
+            .map(|event| {
+                let number = u64::try_from(event.seq_num.global)
+                    .ok()
+                    .and_then(|number| weir_delivery::Number::new(number).ok())
+                    .ok_or_else(|| {
+                        format!(
+                            "flume's store {id} gives the event {} no number",
+                            event.name
+                        )
+                    })?;
+                let read = weir_delivery::json::read(&event.args.to_string())
+                    .map_err(|refused| format!("the event {} {refused}", event.name))?;
+                Ok(weir_delivery::Numbered {
+                    number,
+                    event: read,
+                })
+            })
+            .collect()
     }
 
     /// The versions the store was opened speaking: those the cloud speaks
@@ -530,14 +601,20 @@ pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Sp
     ..SPOKEN
 };
 
+/// The names of a delivery's four events, version 4's, which the profile
+/// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+const DELIVERY_EVENTS: [&str; 4] = ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"];
+
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
-/// the generated events of each version, with version 2's `StageEnded` and
-/// version 3's launch, change of priority and wait for room beside version
-/// 1's events. It also holds the tables and the materializer of each
-/// event. Each materializer writes what `Places::apply` gives for its
-/// event.
+/// the generated events of each version, with version 2's `StageEnded`,
+/// version 3's launch, change of priority and wait for room, and version
+/// 4's delivery, hand-over, confirm and known name beside version 1's
+/// events. It also holds the tables and the materializer of each event.
+/// Each materializer writes what `Places::apply` gives for its event; a
+/// delivery's events write no table, the store's log alone holding them
+/// (each-event-of-a-place-holds-its-own-facts).
 pub fn schema() -> Arc<Schema> {
-    use flume_events::{v1, v2, v3};
+    use flume_events::{v1, v2, v3, v4};
     Schema::builder()
         .table(places_table())
         .table(room_waits_table())
@@ -838,6 +915,12 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
+        // A delivery's events are read from the store's log, and make no
+        // row of any table.
+        .materialize::<v4::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v1::LeaseTaken, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"insert or replace into "leases" ("launch", "lease", "place", "host", "at")
@@ -1136,6 +1219,7 @@ mod tests {
                 at,
             }),
             token_refusal: Some("the store is not the host's".into()),
+            push_refusal: None,
         }));
         let StoreSync::Cloud(cloud) = &sync else {
             panic!("the sync is not the cloud's: {sync:?}");

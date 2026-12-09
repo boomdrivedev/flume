@@ -179,8 +179,7 @@ fn code_end(start: u32, state: StageState, answered: u32, read_at: Seconds) -> E
             end: Box::default(),
         },
         read_at,
-        deliveries: vec![],
-        noticing: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
     }

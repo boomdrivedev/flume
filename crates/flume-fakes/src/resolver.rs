@@ -1,5 +1,7 @@
 use crate::{lock, FakeKinds, Log};
-use flume_seams::{Agent, Binding, Change, Kinds, MergeQueue, Place, Resolver, Terminal, Window};
+use flume_seams::{
+    Agent, Binding, Change, ClaimStore, Kinds, MergeQueue, Place, Resolver, Terminal, Window,
+};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -22,6 +24,7 @@ struct Profiles {
     places: BTreeMap<String, Arc<dyn Place>>,
     changes: BTreeMap<String, Arc<dyn Change>>,
     merge_queues: BTreeMap<String, Arc<dyn MergeQueue>>,
+    claims: BTreeMap<String, Arc<dyn ClaimStore>>,
     agents: BTreeMap<String, Arc<dyn Agent>>,
     /// The terminal and window profiles by name, none until a test names
     /// one.
@@ -54,6 +57,11 @@ impl FakeResolver {
         lock(&self.state)
             .merge_queues
             .insert(name.into(), merge_queue);
+    }
+
+    /// The claims profile named `name` is `claims` from now.
+    pub fn bind_claims(&self, name: &str, claims: Arc<dyn ClaimStore>) {
+        lock(&self.state).claims.insert(name.into(), claims);
     }
 
     pub fn bind_agent(&self, program: &str, agent: Arc<dyn Agent>) {
@@ -101,6 +109,10 @@ impl Resolver for FakeResolver {
 
     fn merge_queue(&self, profile: &str) -> Option<Arc<dyn MergeQueue>> {
         lock(&self.state).merge_queues.get(profile).cloned()
+    }
+
+    fn claims(&self, profile: &str) -> Option<Arc<dyn ClaimStore>> {
+        lock(&self.state).claims.get(profile).cloned()
     }
 
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {

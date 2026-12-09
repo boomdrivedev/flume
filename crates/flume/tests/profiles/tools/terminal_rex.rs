@@ -2782,6 +2782,7 @@ fn a_done_agent_with_nothing_delivered_waits_and_no_settle_ends_it() {
             place: Some("trees".into()),
             change: Some("plans".into()),
             merge_queue: Some("queue".into()),
+            claims: None,
         },
     );
     let mut code = stage("code", Some(Deliverable::Commits), "{{brief}} {{needs}}");

@@ -57,6 +57,10 @@ pub(crate) enum Pending {
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.
     Nothing,
+    /// Its current stage hibernates by the person's round, which each
+    /// settle reads once
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    Round,
 }
 
 /// Why something is pending on `held` at `now`, as `owing` reads the
@@ -93,10 +97,15 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     if time_come(held, now) {
         return Some(Pending::Time);
     }
-    // A hibernating stage takes no step and waits on no move of its
-    // caller's: its caller's resume, a message, its answer or a delivery
-    // at its role's address wakes it, each by an act or the host's own
-    // steps, never by its place's settle.
+    // A stage that hibernates by the person's round has its round read at
+    // each settle of its place.
+    if crate::round::waits_on_round(held).is_some() {
+        return Some(Pending::Round);
+    }
+    // Any other hibernating stage takes no step and waits on no move of
+    // its caller's: its caller's resume, a message, its answer or a
+    // delivery at its role's address wakes it, each by an act or the
+    // host's own steps, never by its place's settle.
     if held
         .current
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)
@@ -114,11 +123,12 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
 }
 
 /// Whether `end` of `held` waits to be handed on by a settle of its
-/// place, as `owing` reads the host's deliveries: its delivery not yet
-/// recorded though it has recipients, a stall an earlier flume recorded
-/// aside, which is recorded once its answerer is read; or a notice of it
-/// answered sent whose hand-over is not recorded, to a recipient it is
-/// still owed to. An end recorded and pending for a recipient nothing
+/// place, as `owing` reads the stores' deliveries: its delivery not yet
+/// recorded though it has recipients, where the store of its place's drive
+/// speaks the version of deliveries and was read, so the settle's write
+/// commits it; a stall an earlier flume recorded aside is recorded once
+/// its answerer is read
+/// (an-ends-delivery-is-committed-with-the-write-that-records-the-end). An end recorded and pending for a recipient nothing
 /// handed it to is no reason to read its place: the settle of the pending
 /// places hands every recipient's batch, and wakes each role's address
 /// such an end stands pending for, host-wide, once the places are
@@ -126,7 +136,6 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
 /// reads no seam of the place
 /// (a-settle-reads-only-the-places-where-something-is-pending).
 fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
-    let place = &held.place;
     let earlier = matches!(
         end.of,
         EndOf::Stall {
@@ -134,20 +143,13 @@ fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
             ..
         }
     );
-    let Some(delivery) = end.delivery(place, owing) else {
-        return !earlier && !end.recipients(&place.recipients).is_empty();
-    };
-    end.noticing.iter().any(|claim| {
-        !claim.sending
-            && !delivery
-                .handovers
-                .iter()
-                .any(|handover| handover.recipient == claim.recipient)
-            && delivery
-                .owed
-                .iter()
-                .any(|owed| owed.recipient == claim.recipient)
-    })
+    let drive = crate::drive::drive_of(&held.place);
+    !earlier
+        && !end.delivery_recorded
+        && end.delivery(&held.place, owing).is_none()
+        && held.place.delivery_key(&end.of).is_some()
+        && !end.recipients(&held.place.recipients).is_empty()
+        && owing.lasts.contains_key(drive)
 }
 
 /// Whether a role's address an end of `held` stands pending for waits on

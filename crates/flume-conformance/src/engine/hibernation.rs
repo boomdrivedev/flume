@@ -1618,7 +1618,7 @@ fn a_delivery_resume_that_never_began(_: &()) -> Outcome {
         ..ops_talk(1)
     }
     .to_string();
-    let claims = flume_core::deliveries::read_whole(&*world.store)?.claims;
+    let claims = flume_seams::Claims::read(&*world.claims)?;
     ensure!(
         claims
             .iter()

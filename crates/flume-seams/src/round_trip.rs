@@ -104,6 +104,7 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        proposes: vec![],
     }
 }
 
@@ -275,6 +276,7 @@ fn held() -> HeldState {
     HeldState {
         place: PlaceRecord {
             params: None,
+            claims_origin: None,
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -291,6 +293,7 @@ fn held() -> HeldState {
                 place: Some("place-tool".into()),
                 change: Some("change-tool".into()),
                 merge_queue: Some("queue-tool".into()),
+                claims: None,
             },
             brief: Some("bump it".into()),
             mark: Some("team-a".into()),
@@ -359,6 +362,7 @@ fn held() -> HeldState {
                 open_until: None,
                 closed: None,
                 idle_since: Some(1700),
+                no_round_on: None,
             }),
             room: Some(RoomWait {
                 live_unread: None,
@@ -512,6 +516,7 @@ fn held() -> HeldState {
             }),
             since: Some(120),
             session: None,
+            round: None,
         }],
         current: Some(0),
         submission: SubmissionHeld {
@@ -688,21 +693,9 @@ fn ends() -> Vec<EndHeld> {
                 }),
             },
             read_at: 140,
-            deliveries: vec![
-                Delivery {
-                    recipient: "operator".into(),
-                    at: 141,
-                    by: DeliveredBy::Notice,
-                },
-                Delivery {
-                    recipient: "role:planner".into(),
-                    at: 150,
-                    by: DeliveredBy::Inbox,
-                },
-            ],
+            delivery_recorded: true,
             answer: None,
             claim: None,
-            noticing: vec![],
         },
         EndHeld {
             of: EndOf::Stage {
@@ -719,10 +712,9 @@ fn ends() -> Vec<EndHeld> {
                 }),
             },
             read_at: 170,
-            deliveries: vec![],
+            delivery_recorded: false,
             answer: None,
             claim: None,
-            noticing: vec![],
         },
         EndHeld {
             of: EndOf::Submission {
@@ -734,14 +726,9 @@ fn ends() -> Vec<EndHeld> {
                 },
             },
             read_at: 180,
-            deliveries: vec![Delivery {
-                recipient: "operator".into(),
-                at: 181,
-                by: DeliveredBy::Wait,
-            }],
+            delivery_recorded: true,
             answer: None,
             claim: None,
-            noticing: vec![],
         },
         EndHeld {
             of: EndOf::Stall {
@@ -758,10 +745,9 @@ fn ends() -> Vec<EndHeld> {
                 lapsed: Some("east-planner has it".into()),
             },
             read_at: 490,
-            deliveries: vec![],
+            delivery_recorded: false,
             answer: None,
             claim: None,
-            noticing: vec![],
         },
     ]
 }
@@ -1438,8 +1424,7 @@ fn the_documents_form_holds_no_run_or_its_end() {
             end: Box::default(),
         },
         read_at,
-        deliveries: vec![],
-        noticing: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
     };
@@ -2261,6 +2246,79 @@ fn a_hibernation_absent_from_a_state_written_before() {
     for field in ["hibernated", "resumes", "handing"] {
         assert!(start.get(field).is_none(), "{field} written");
     }
+}
+
+/// A place and a stage written before a stage could propose read with no
+/// claims origin, no round and nothing of one written again; a place with
+/// its claims origin and a stage hibernated by its round, resumed once by
+/// the round, read back as written, each field of its round among it
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_proposing_stages_round_round_trips() {
+    let before = serde_json::to_value(held()).expect("held state as JSON");
+    assert!(before["place"].get("claims_origin").is_none());
+    assert!(before["stages"][0].get("round").is_none());
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.place.claims_origin, None);
+    assert!(read.stages.iter().all(|stage| stage.round.is_none()));
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        before,
+        "written the same"
+    );
+
+    let mut state = hibernated_talk();
+    state.place.kind.stages[0].proposes = vec!["narrative".into(), "decision".into()];
+    state.place.claims_origin = Some("elaboration:acme/study--cache".into());
+    let stage = &mut state.stages[0];
+    stage.round = Some(RoundHeld {
+        began: 1000,
+        since: 2000,
+        waiting: vec!["a@1".into(), "b@2".into()],
+        unread: Some("the store cannot be opened".into()),
+        taken: Some(12),
+    });
+    let start = stage.start.as_mut().expect("a start");
+    start.hibernated = Some(HibernationHeld {
+        since: 2000,
+        why: HibernatedBy::Round,
+        account: Some("work-2".into()),
+    });
+    start.resumes[0].by = ResumedBy::Round;
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        json["place"]["claims_origin"],
+        "elaboration:acme/study--cache"
+    );
+    assert_eq!(json["stages"][0]["start"]["hibernated"]["why"], "round");
+    assert_eq!(json["stages"][0]["start"]["resumes"][0]["by"], "round");
+    assert_eq!(
+        json["stages"][0]["round"],
+        serde_json::json!({
+            "began": 1000,
+            "since": 2000,
+            "waiting": ["a@1", "b@2"],
+            "unread": "the store cannot be opened",
+            "taken": 12
+        })
+    );
+    assert_eq!(HibernatedBy::Round.name(), "round");
+    assert_eq!(ResumedBy::Round.name(), "round");
+    round_trips(state.clone());
+
+    // A round with no version waiting, every read run and none taken
+    // writes none of them.
+    state.stages[0].round = Some(RoundHeld {
+        began: 1000,
+        since: 2000,
+        ..RoundHeld::default()
+    });
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        json["stages"][0]["round"],
+        serde_json::json!({"began": 1000, "since": 2000})
+    );
+    round_trips(state);
 }
 
 /// A standing role's place: its talk hibernated then resumed by a batch
@@ -3411,7 +3469,6 @@ fn settings_under_others_take_own_settings_whole() {
 fn an_end_and_its_deliveries() {
     for end in ends() {
         round_trips(end.of.clone());
-        round_trips(end.deliveries.clone());
         round_trips(end);
     }
     for by in [DeliveredBy::Notice, DeliveredBy::Wait, DeliveredBy::Inbox] {
@@ -3533,14 +3590,9 @@ fn two_answers() -> HeldState {
             }),
         },
         read_at: 200,
-        deliveries: vec![Delivery {
-            recipient: "operator".into(),
-            at: 201,
-            by: DeliveredBy::Notice,
-        }],
+        delivery_recorded: true,
         answer: Some(answer),
         claim: None,
-        noticing: vec![],
     };
     state.ends = vec![
         stop_short(
@@ -3816,10 +3868,17 @@ fn every_ends_key_round_trips() {
         (
             EndOf::Over {
                 over: Over::Dropped,
+                words: None,
             },
             "over/dropped",
         ),
-        (EndOf::Over { over: Over::Done }, "over/done"),
+        (
+            EndOf::Over {
+                over: Over::Done,
+                words: None,
+            },
+            "over/done",
+        ),
     ];
     for (end, token) in ends {
         let key = end.end_key();
@@ -3857,6 +3916,7 @@ fn every_ends_key_round_trips() {
     // are no role's address, carried by no notice.
     let dropped = EndOf::Over {
         over: Over::Dropped,
+        words: None,
     };
     assert_eq!(
         serde_json::to_value(&dropped).expect("written"),
@@ -3864,15 +3924,21 @@ fn every_ends_key_round_trips() {
     );
     round_trips(dropped.clone());
     assert_eq!(dropped.key(), "over dropped");
-    assert_eq!(EndOf::Over { over: Over::Done }.key(), "over done");
+    assert_eq!(
+        EndOf::Over {
+            over: Over::Done,
+            words: None
+        }
+        .key(),
+        "over done"
+    );
     let mut state = held();
     state.ends.push(EndHeld {
         of: dropped,
         read_at: 500,
-        deliveries: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
-        noticing: vec![],
     });
     round_trips(state.clone());
     let end = state.ends.last().expect("the drop's end");
@@ -4607,11 +4673,34 @@ fn an_ends_key_and_its_pending_recipients() {
     let recipients = vec!["operator".to_string(), "ops".to_string()];
     let mut place = held().place;
     place.recipients = recipients.clone();
+    // With no delivery of it given, an end is owed to each recipient, with
+    // no key; once the store of its drive gives its delivery, to each
+    // reader its delivery owes.
     let none = Owing::default();
-    assert_eq!(ends[0].pending(&place, &none), vec!["ops".to_string()]);
+    assert_eq!(ends[0].pending(&place, &none), recipients);
     assert_eq!(ends[1].pending(&place, &none), recipients);
     assert!(ends[1].pending_to(&place, &none, "ops"));
-    assert!(!ends[0].pending_to(&place, &none, "operator"));
+    assert!(ends[0].pending_to(&place, &none, "operator"));
+    place.token = Some("0a1b2c3d".into());
+    let key = place.delivery_key(&ends[0].of).expect("a key");
+    let mut owing = Owing::default();
+    owing.deliveries.insert(
+        key.clone(),
+        EndDelivery {
+            key,
+            drive: "local".into(),
+            number: 3,
+            readers: recipients.clone(),
+            owed: vec![OwedTo {
+                recipient: "ops".into(),
+                expired: false,
+                known: false,
+            }],
+            ..EndDelivery::default()
+        },
+    );
+    assert_eq!(ends[0].pending(&place, &owing), vec!["ops".to_string()]);
+    assert!(!ends[0].pending_to(&place, &owing, "operator"));
 }
 
 #[test]
@@ -4624,10 +4713,9 @@ fn whom_each_end_is_pending_for() {
     let end = |of| EndHeld {
         of,
         read_at: 100,
-        deliveries: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
-        noticing: vec![],
     };
     let mut state = held();
     state.place.recipients = vec!["east/planner".into(), "boomdrive".into()];
@@ -4650,6 +4738,7 @@ fn whom_each_end_is_pending_for() {
         }),
         end(EndOf::Over {
             over: Over::Dropped,
+            words: None,
         }),
     ];
     let place = state.place.clone();
@@ -4669,18 +4758,11 @@ fn whom_each_end_is_pending_for() {
     );
     assert!(!state.ends[2].pending_to(&place, &none, "east/planner"));
     assert_eq!(state.pending_for(&none), both);
-    let mut dropped = state.ends[2].clone();
-    dropped.deliveries.push(Delivery {
-        recipient: "boomdrive".into(),
-        at: 101,
-        by: DeliveredBy::Inbox,
-    });
-    assert!(dropped.pending(&place, &none).is_empty());
-    // The drop confirmed: its deliveries recorded in the host's feed,
-    // code's, the landing's and the drop's in that order, and `boomdrive`
-    // confirming the drop's, numbered after the others. Each end stands
-    // pending for each reader whose position does not reach it, as weir's
-    // `pending` reads the positions
+    // The drop confirmed: its deliveries recorded in the store of the
+    // place's drive, code's, the landing's and the drop's in that order,
+    // and `boomdrive` confirming the drop's, numbered after the others.
+    // Each end stands pending for each reader whose position does not
+    // reach it, as weir's `pending` reads the positions
     // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     let mut place = place.clone();
     place.token = Some("0a1b2c3d".into());
@@ -4690,7 +4772,10 @@ fn whom_each_end_is_pending_for() {
         .map(|end| place.delivery_key(&end.of).unwrap())
         .collect();
     let at = "2026-11-08T15:02:00Z";
-    let mut records: Vec<weir_delivery::Record> = vec![];
+    let mut records: Vec<weir_delivery::Numbered> = vec![];
+    let next_number = |records: &Vec<weir_delivery::Numbered>| {
+        weir_delivery::Number::new(records.len() as u64 + 1).expect("a number from 1")
+    };
     for (key, end) in keys.iter().zip(&state.ends) {
         let readers = end.recipients(&place.recipients);
         let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
@@ -4699,14 +4784,22 @@ fn whom_each_end_is_pending_for() {
         else {
             panic!("{key} held")
         };
-        records.extend(added);
+        records.push(weir_delivery::Numbered {
+            number: next_number(&records),
+            event: added.into(),
+        });
     }
     let weir_delivery::Confirmed::Add(added) =
         weir_delivery::confirm(&records, &keys[2], "boomdrive", at).unwrap()
     else {
         panic!("the drop confirmed before")
     };
-    records.extend(added);
+    for event in added {
+        records.push(weir_delivery::Numbered {
+            number: next_number(&records),
+            event,
+        });
+    }
     let pending = weir_delivery::pending(&records, at).unwrap();
     let mut confirmed = Owing::default();
     for (number, (key, end)) in keys.iter().zip(&state.ends).enumerate() {
@@ -4729,6 +4822,7 @@ fn whom_each_end_is_pending_for() {
             key.clone(),
             EndDelivery {
                 key: key.clone(),
+                drive: "local".into(),
                 number: number as u64 + 1,
                 readers: end.recipients(&place.recipients),
                 owed,
@@ -4773,7 +4867,6 @@ fn a_stop_shorts_end_goes_to_the_role_it_named_alone() {
     if let EndOf::Stage { end, .. } = &mut end.of {
         end.addressee = Some("west/ops".into());
     }
-    end.deliveries.clear();
     let recipients = vec!["operator".to_string(), "ops".to_string()];
     let mut place = held().place;
     place.recipients = recipients.clone();
@@ -5164,6 +5257,7 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        proposes: vec![],
         ..stage()
     };
     let research = Kind {
@@ -5692,6 +5786,43 @@ fn a_stage_held_before_it_could_repeat() {
         .remove("repeats");
     let state: HeldState = serde_json::from_value(state).unwrap();
     assert!(!state.place.kind.stages[0].repeats, "a place held before");
+}
+
+/// A stage written before it could propose reads as proposing nothing and
+/// writes back the same, and one that proposes keeps its kinds of claims
+/// in the order written
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_stage_held_before_proposes_nothing() {
+    let written = serde_json::to_value(stage()).unwrap();
+    assert!(
+        written.get("proposes").is_none(),
+        "a stage that proposes nothing leaves it out: {written}"
+    );
+    let before: Stage = serde_json::from_value(written.clone()).unwrap();
+    assert!(before.proposes.is_empty() && !before.proposes());
+    assert_eq!(serde_json::to_value(&before).unwrap(), written, "the same");
+    let mut state = serde_json::to_value(held()).unwrap();
+    assert!(state["place"]["kind"]["stages"][0]
+        .get("proposes")
+        .is_none());
+    let state: HeldState = serde_json::from_value(state.take()).unwrap();
+    assert!(
+        state.place.kind.stages[0].proposes.is_empty(),
+        "a place held before"
+    );
+
+    let proposing = Stage {
+        proposes: vec!["narrative".into(), "decision".into()],
+        ..stage()
+    };
+    assert!(proposing.proposes());
+    let json = serde_json::to_value(&proposing).unwrap();
+    assert_eq!(
+        json["proposes"],
+        serde_json::json!(["narrative", "decision"])
+    );
+    round_trips(proposing);
 }
 
 #[test]
@@ -6897,10 +7028,9 @@ fn a_take_its_fixes_and_its_end_round_trip() {
     ended.ends.push(EndHeld {
         of: end,
         read_at: 1_700_001_200,
-        deliveries: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
-        noticing: vec![],
     });
     round_trips(ended.clone());
     let taken = ended.ends.last().expect("the take's end");
@@ -6923,238 +7053,42 @@ fn a_take_its_fixes_and_its_end_round_trip() {
     );
 }
 
-/// One record of each of weir's four formats, as weir's calls give them:
-/// a delivery to `operator` and `planner`, the first of the host's feed,
-/// and `operator`'s hand-over confirmed on receipt, its position moved to
-/// the delivery's number and its name made known
-/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
-fn delivery_records() -> Vec<DeliveryRecord> {
-    let key = "fix--a-thing/0a1b2c3d/stage/code/1/delivered";
-    let weir_delivery::Recorded::Add(mut records) = weir_delivery::record(
-        &[],
-        key,
-        "fix--a-thing: code delivered",
-        &["operator", "planner"],
-        "2026-11-08T15:02:00Z",
-        604_800,
-    )
-    .expect("recorded") else {
-        panic!("a first record adds the delivery")
-    };
-    let weir_delivery::Delivered::Add(delivered) = weir_delivery::deliver(
-        &records,
-        key,
-        "operator",
-        "wait",
-        "2026-11-08T15:03:00Z",
-        true,
-    )
-    .expect("delivered") else {
-        panic!("a first hand-over adds its records")
-    };
-    records.extend(delivered);
-    records.into_iter().map(DeliveryRecord).collect()
-}
-
 #[test]
-fn a_deliveries_document_round_trips() {
-    // A delivery, a hand-over and a confirmation read back: its key, and a
-    // document holding a delivery, a hand-over, a confirm and a known
-    // name, read back as written, in order, each naming its format, the
-    // delivery with its number, each spelled as weir's `json::write`
-    // spells it (weir-delivery-alone-spells-a-deliverys-records).
-    round_trips(HostKey::Deliveries);
-    assert_eq!(
-        serde_json::to_value(HostKey::Deliveries).unwrap(),
-        serde_json::json!({"of": "deliveries"})
-    );
-    assert_eq!(HostKey::Deliveries.to_string(), "the host's deliveries");
-    let records = delivery_records();
-    let formats: Vec<&str> = records.iter().map(|record| record.0.format()).collect();
-    assert_eq!(
-        formats,
-        [
-            weir_delivery::DELIVERY,
-            weir_delivery::HANDOVER,
-            weir_delivery::CONFIRMATION,
-            weir_delivery::KNOWN
-        ]
-    );
-    let versioned = HostVersioned {
-        version: 7,
-        document: HostDocument::Deliveries(Deliveries {
-            records: records.clone(),
-            claims: vec![],
-        }),
-    };
-    round_trips(versioned.clone());
-    let json = serde_json::to_string(&versioned).expect("written");
-    for record in &records {
-        let spelled = weir_delivery::json::write(&record.0);
-        assert!(json.contains(&spelled), "{spelled} not in {json}");
-    }
-    let back: HostVersioned = serde_json::from_str(&json).expect("read back");
-    let HostDocument::Deliveries(read) = back.document else {
-        panic!("the host's deliveries read back as another document")
-    };
-    assert_eq!(read.records, records, "in order, as written");
-    let read_formats: Vec<&str> = read
-        .records
-        .iter()
-        .map(|record| record.0.format())
-        .collect();
-    assert_eq!(read_formats, formats, "each naming its format");
-    let weir_delivery::Record::Delivery(delivery) = &read.records[0].0 else {
-        panic!("the first record read back as another")
-    };
-    assert_eq!(delivery.number().get(), 1, "the delivery with its number");
-}
-
-#[test]
-fn a_deliveries_document_with_a_claim_round_trips() {
-    // A document holding two records and a claim still sending reads back
-    // equal, the claim spelled as no weir record; a document written
-    // before, with no claims, reads with none.
-    let records: Vec<DeliveryRecord> = delivery_records().into_iter().take(2).collect();
-    let claim = DeliveryClaim {
-        key: "message/east/planner/0a1b2c3d".into(),
-        recipient: "east/planner".into(),
-        at: 1_794_150_180,
-        sending: true,
-        start: None,
-    };
-    let versioned = HostVersioned {
-        version: 3,
-        document: HostDocument::Deliveries(Deliveries {
-            records: records.clone(),
-            claims: vec![claim.clone()],
-        }),
-    };
-    round_trips(versioned.clone());
-    round_trips(DeliveryClaim {
-        start: Some("acme-ops--east-ops-turn-1".into()),
-        sending: false,
-        ..claim.clone()
-    });
-    let json = serde_json::to_value(&versioned).expect("written");
-    assert_eq!(
-        json["document"]["claims"],
-        serde_json::json!([{
-            "key": "message/east/planner/0a1b2c3d",
-            "recipient": "east/planner",
-            "at": 1_794_150_180,
-            "sending": true,
-        }])
-    );
-    for claim in json["document"]["claims"].as_array().expect("claims") {
-        assert!(claim.get("format").is_none(), "a claim spelled as weir's");
-    }
-    let mut before = json.clone();
-    before["document"]
-        .as_object_mut()
-        .expect("an object")
-        .remove("claims");
-    let read: HostVersioned = serde_json::from_value(before).expect("written before");
-    let HostDocument::Deliveries(read) = read.document else {
-        panic!("the host's deliveries read back as another document")
-    };
-    assert_eq!((read.records, read.claims), (records, vec![]));
-}
-
-#[test]
-fn a_delivery_record_weir_refuses_is_refused() {
-    // A delivery naming no reader is refused naming weir's field,
-    // `readers`, in weir's words.
-    let read = serde_json::from_value::<HostVersioned>(serde_json::json!({
-        "version": 1,
-        "document": {
-            "of": "deliveries",
-            "records": [{
-                "format": "weir-delivery/1",
-                "key": "fix--a-thing/0a1b2c3d/stage/code/1/delivered",
-                "readers": [],
-                "message": "fix--a-thing: code delivered",
-                "recorded_at": "2026-11-08T15:02:00Z",
-                "expires_at": "2026-11-15T15:02:00Z",
-            }],
-        },
-    }));
-    let refused = read.expect_err("a delivery with no reader is refused");
-    assert!(
-        refused.to_string().contains("`readers`: names no reader"),
-        "{refused}"
-    );
-}
-
-#[test]
-fn a_token_and_a_notice_claim_round_trip() {
-    // A place's record with a token, an end with a notice claimed, and a
-    // hand-over by a session's start, each read back as written.
+fn a_token_and_a_recorded_delivery_round_trip() {
+    // A place's record with a token, an end whose delivery is recorded and
+    // one whose delivery is not, each read back as written: the mark is
+    // written only where it is set, an end that names none reads its
+    // delivery not recorded, and no end writes deliveries of an earlier
+    // form or a notice claim (core.4).
     let mut state = held();
     state.place.token = Some("0a1b2c3d".into());
-    let mut end = ends().remove(0);
-    end.noticing = vec![
-        NoticeClaim {
-            recipient: "operator".into(),
-            at: 141,
-            sending: false,
-        },
-        NoticeClaim {
-            recipient: "ops".into(),
-            at: 142,
-            sending: true,
-        },
-    ];
-    state.ends = vec![end.clone()];
-    round_trips(end.noticing[0].clone());
-    round_trips(end.noticing[1].clone());
-    round_trips(end.clone());
+    let mut recorded = ends().remove(0);
+    recorded.delivery_recorded = true;
+    let mut unrecorded = ends().remove(1);
+    unrecorded.delivery_recorded = false;
+    state.ends = vec![recorded.clone(), unrecorded.clone()];
+    round_trips(recorded);
+    round_trips(unrecorded);
     round_trips(state.clone());
     let json = serde_json::to_value(&state).unwrap();
     assert_eq!(json["place"]["token"], "0a1b2c3d");
-    // A claim answered sent is written as one written before reads, and
-    // one still sending says so.
-    assert_eq!(
-        json["ends"][0]["noticing"],
-        serde_json::json!([
-            {"recipient": "operator", "at": 141},
-            {"recipient": "ops", "at": 142, "sending": true}
-        ])
-    );
+    assert_eq!(json["ends"][0]["delivery_recorded"], true);
+    assert!(json["ends"][1].get("delivery_recorded").is_none());
+    for end in json["ends"].as_array().unwrap() {
+        assert!(end.get("deliveries").is_none(), "{end}");
+        assert!(end.get("noticing").is_none(), "{end}");
+    }
+    let mut unmarked = json.clone();
+    unmarked["ends"][0]
+        .as_object_mut()
+        .expect("an end")
+        .remove("delivery_recorded");
+    let read: HeldState = serde_json::from_value(unmarked).expect("read with no mark");
+    assert!(!read.ends[0].delivery_recorded);
     round_trips(DeliveredBy::SessionStart);
     assert_eq!(
         serde_json::to_value(DeliveredBy::SessionStart).unwrap(),
         "session_start"
-    );
-}
-
-#[test]
-fn held_state_written_before_reads_its_old_deliveries() {
-    // A held state written before this change, an end holding deliveries
-    // by notice and by the inbox, reads with no token and no claim, and
-    // its deliveries read and write back as they were.
-    let mut state = held();
-    state.ends = ends();
-    let before = serde_json::to_value(&state).expect("held state as JSON");
-    assert!(before["place"].get("token").is_none(), "no token written");
-    for end in before["ends"].as_array().unwrap() {
-        assert!(end.get("noticing").is_none(), "no claim written: {end}");
-    }
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.place.token, None);
-    assert!(read.ends.iter().all(|end| end.noticing.is_empty()));
-    assert_eq!(
-        read.ends[0]
-            .deliveries
-            .iter()
-            .map(|delivery| delivery.by)
-            .collect::<Vec<_>>(),
-        [DeliveredBy::Notice, DeliveredBy::Inbox]
-    );
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "its old deliveries written back as they were"
     );
 }
 
@@ -7466,10 +7400,9 @@ fn an_unread_report_reads_back() {
     held.ends.push(EndHeld {
         of: end,
         read_at: 1_900,
-        deliveries: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
-        noticing: vec![],
     });
     round_trips(held);
 }

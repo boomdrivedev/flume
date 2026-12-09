@@ -3,9 +3,9 @@
 //! a recipient's session is typed nothing while it works; at its wait it
 //! takes every delivery owed to it and handed to it by nothing, ends and
 //! messages alike, in the order recorded, as one prompt, each item with
-//! how to confirm it; each is claimed beside the host's deliveries before
-//! the send and recorded handed on its answer, so two settles hand it
-//! once; a send refused leaves nothing claimed or recorded; and a claim
+//! how to confirm it; each is claimed at flume host before the send and
+//! recorded handed in the store of its delivery on its answer, so two
+//! settles hand it once; a send refused leaves nothing claimed or recorded; and a claim
 //! left sending holds its item out of later batches while the inbox still
 //! gives it.
 
@@ -15,7 +15,6 @@ use super::role_waking::{configure_at, fix_for, planner_run};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::deliveries::{self, rewrite_whole};
 use flume_core::message::message_words;
 use flume_core::{notice_to, way_to_stop_short, Answer, Engine, Retry};
 use flume_fakes::Plan;
@@ -136,9 +135,9 @@ fn handovers(world: &World, key: &str) -> Vec<(String, DeliveredBy)> {
         .unwrap_or_default()
 }
 
-/// The claims beside the host's deliveries.
-fn claims(world: &World) -> Result<Vec<DeliveryClaim>, String> {
-    Ok(deliveries::read_whole(&*world.store)?.claims)
+/// The claims of the hand-overs in flight that flume host holds.
+fn claims(world: &World) -> Result<Vec<Claim>, String> {
+    Claims::read(&*world.claims)
 }
 
 /// A message's key, as the message to an address answered it.
@@ -364,17 +363,17 @@ fn a_settle_ended_mid_send(_: &()) -> Outcome {
     world.terminal.add_session("ops", AgentState::Asking);
     let (_, first) = delivered_for(&world, "one", "ops")?;
     let at = world.host.now();
-    rewrite_whole(&*world.store, |records, claims| {
-        let mut next = claims.to_vec();
-        next.push(DeliveryClaim {
+    Claims::claim(
+        &*world.claims,
+        &[Claim {
+            drive: LOCAL_DRIVE.into(),
             key: first.clone(),
             recipient: "ops".into(),
             at,
             sending: true,
             start: None,
-        });
-        Some((records.to_vec(), next))
-    })?;
+        }],
+    )?;
     let (two, second) = delivered_for(&world, "two", "ops")?;
     world.terminal.set_session_state("ops", AgentState::Waiting);
     world.settle(&two);
@@ -509,18 +508,12 @@ fn prompt_of(world: &World, id: &PlaceId, start: u32) -> String {
         .unwrap_or_default()
 }
 
-/// A message to `address` recorded beside the host's deliveries, as a
+/// A message to `address` recorded in the store of `local`, as a
 /// message's act records it, waking nothing; its key.
 fn recorded_message(world: &World, address: &str, words: &str) -> Result<String, String> {
     let key = format!("message/{address}/0a1b2c3d");
-    let at = deliveries::time(world.host.now());
     let message = message_words(address, Some("ops"), words);
-    deliveries::update(&*world.store, |records| {
-        match weir_delivery::record(records, &key, &message, &[address], &at, 604_800) {
-            Ok(weir_delivery::Recorded::Add(added)) => added,
-            _ => vec![],
-        }
-    })?;
+    world.record(LOCAL_DRIVE, &key, &message, &[address])?;
     Ok(key)
 }
 
