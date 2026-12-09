@@ -1748,14 +1748,15 @@ fn after_is_refused_beside_a_place_or_confirm() {
 
 #[test]
 fn a_key_confirmed_through_the_binary() {
-    // While the host's stores speak versions 1 and 2 of flume's store, as
-    // they do until the cloud marks version 4, an end shows through the
-    // binary in status, a wait and the inbox owed to its recipient with no
-    // key, nothing handed over, and a confirm of a key no store holds is
-    // refused naming the key, exiting 1, with no document of deliveries in
-    // the state directory
-    // (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
-    // each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    // command-line's "A key confirmed through the binary" and deliveries' "An
+    // end confirmed through the binary": the keys the inbox gives of a
+    // dropped fix, `over/dropped`'s among them, confirmed twice as
+    // `boomdrive`, each moving its position with when, then each at the
+    // position, writing nothing, with the position and when it moved there;
+    // the state directory holds no document of deliveries, and the next
+    // inbox gives nothing
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+    // a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     let host = Host::new("confirm-key");
     let repository = repository("confirm-key", None);
     let dir = &repository.dir;
@@ -1778,43 +1779,9 @@ fn a_key_confirmed_through_the_binary() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
-    deliver(&host, dir, &place, "code");
-    let status = answered(
-        &host.stand_in(dir, &["status", "fix--one", "--json"], &[]),
-        0,
-    );
-    let code = status["status"]["places"][0]["ends"]
-        .as_array()
-        .and_then(|ends| {
-            ends.iter()
-                .find(|end| end["key"] == "stage/code/1/delivered")
-                .cloned()
-        })
-        .unwrap_or_else(|| panic!("no end of code in status: {status}"));
-    assert!(code.get("delivery").is_none(), "{code}");
-    assert_eq!(code["pending_for"], json!(["boomdrive"]), "{code}");
-    let waited = host.stand_in(
-        dir,
-        &[
-            "wait",
-            "fix--one",
-            "--stage",
-            "code",
-            "--recipient",
-            "boomdrive",
-            "--timeout",
-            "1s",
-            "--json",
-        ],
-        &[],
-    );
-    let waited = answered(&waited, 0);
-    assert_eq!(waited["waited"]["delivered"], false, "{waited}");
-    assert!(
-        waited["waited"]["end"].get("delivery").is_none(),
-        "{waited}"
-    );
-    assert_eq!(waited["waited"]["end"]["deliveries"], json!([]), "{waited}");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
     let inbox = || {
         answered(
             &host.stand_in(
@@ -1826,32 +1793,76 @@ fn a_key_confirmed_through_the_binary() {
         )
     };
     let collected = inbox();
-    let ends = collected["inbox"]["ends"].as_array().expect("ends");
+    let keys: Vec<String> = collected["inbox"]["ends"]
+        .as_array()
+        .expect("ends")
+        .iter()
+        .map(|end| {
+            end["end"]["delivery"]
+                .as_str()
+                .unwrap_or_else(|| panic!("an end with no delivery key: {collected}"))
+                .to_string()
+        })
+        .collect();
     assert!(
-        ends.iter()
-            .any(|end| end["end"]["key"] == "stage/code/1/delivered"),
+        keys.iter()
+            .any(|key| key.starts_with("fix--one/") && key.ends_with("/over/dropped")),
         "{collected}"
     );
-    for end in ends {
-        assert!(end["end"].get("delivery").is_none(), "{collected}");
-        assert_eq!(end["end"]["deliveries"], json!([]), "{collected}");
-        assert_eq!(end["confirmed"], false, "{collected}");
+    let confirm = || {
+        let mut args = vec!["confirm"];
+        args.extend(keys.iter().map(String::as_str));
+        args.extend(["--recipient", "boomdrive", "--json"]);
+        answered(&host.stand_in(dir, &args, &[]), 0)
+    };
+    let first = confirm();
+    assert_eq!(first["confirmed"]["recipient"], "boomdrive", "{first}");
+    let confirmed = first["confirmed"]["confirmed"].as_array().expect("keys");
+    assert_eq!(confirmed.len(), keys.len(), "{first}");
+    for (key, answer) in keys.iter().zip(confirmed) {
+        assert_eq!(answer["key"], key.as_str(), "{first}");
+        assert_eq!(answer["moved"], true, "{first}");
+        assert_eq!(answer["before"], false, "{first}");
+        assert!(answer["at"].as_u64().is_some(), "{first}");
     }
-    let key = "fix--one/0a1b2c3d/stage/code/1/delivered";
-    let refused = host.stand_in(
-        dir,
-        &["confirm", key, "--recipient", "boomdrive", "--json"],
-        &[],
+    let position = &first["confirmed"]["position"];
+    assert_eq!(
+        position["key"],
+        keys.last().expect("a key").as_str(),
+        "boomdrive's position at the last key: {first}"
     );
-    assert_eq!(refused.code, 1, "{}", refused.text);
-    assert!(refused.text.contains(key), "{}", refused.text);
+    assert!(position["number"].as_u64().is_some(), "{first}");
+    assert_eq!(
+        position["at"],
+        confirmed.last().expect("a key")["at"],
+        "when the position moved: {first}"
+    );
+    let second = confirm();
+    for (first, again) in confirmed
+        .iter()
+        .zip(second["confirmed"]["confirmed"].as_array().expect("keys"))
+    {
+        assert_eq!(again["moved"], false, "{second}");
+        assert_eq!(again["before"], true, "{second}");
+        assert_eq!(again["key"], first["key"], "{second}");
+    }
+    assert_eq!(
+        second["confirmed"]["position"], *position,
+        "the position and when it moved there: {second}"
+    );
     assert!(
         !host.state().join("deliveries.json").exists(),
         "a document of deliveries in the state directory"
     );
-    assert_eq!(inbox()["inbox"]["ends"], collected["inbox"]["ends"]);
+    let next = inbox();
+    assert_eq!(next["inbox"]["ends"], json!([]), "{next}");
+    let everywhere = answered(
+        &host.stand_in(dir, &["inbox", "--recipient", "boomdrive", "--json"], &[]),
+        0,
+    );
+    assert_eq!(everywhere["inbox"]["ends"], json!([]), "{everywhere}");
+    assert_eq!(everywhere["inbox"]["messages"], json!([]), "{everywhere}");
 }
-
 #[test]
 fn an_inbox_reads_no_document_an_earlier_release_left() {
     // deliveries' "A document an earlier release left": the scratch state
