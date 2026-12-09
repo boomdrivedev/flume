@@ -26,7 +26,10 @@ use crate::common::engine::{base_at, engine};
 use crate::common::*;
 use flume::profiles::kinds::weir::{Weir, DECLARATION, LOCK};
 use flume_conformance::engine::repeating_stages::GROUPS;
-use flume_conformance::engine::settling::{archive, change_at_verify, deliver_fix, fix_begun};
+use flume_conformance::engine::settling::{
+    archive, change_at_verify, deliver_fix, fix_begun, write_change,
+};
+use flume_conformance::engine::statecharts;
 use flume_conformance::engine::world::{launch, launched, refused, World, REPOSITORY};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::kinds::{self, entry, KindsHarness, SourceDir};
@@ -2307,6 +2310,151 @@ fn change_6_is_read_as_a_statechart_kind() {
         let prompt = stage.prompt.as_deref().unwrap_or_default();
         assert!(prompt.contains("{{needs}}"), "{path}'s prompt: {prompt}");
     }
+}
+
+/// The prompt the session `session` of the change place `name`, a
+/// statechart place's `<path>#<entry>/<n>`, was opened with.
+fn chart_opened(world: &World, name: &str, session: &str) -> String {
+    let id = World::id("change", name);
+    world
+        .prompt(&id, &World::identity("change", name, session, 1))
+        .unwrap_or_else(|| panic!("change {name}'s session {session} did not start"))
+}
+
+/// Settles the place until its session `session` is begun and live, a
+/// stage boundary of a statechart place taking a few settles.
+fn settled_to(world: &World, id: &PlaceId, session: &str) {
+    for _ in 0..8 {
+        if statecharts::session(world, id, session) == Some((StageState::Begun, true)) {
+            return;
+        }
+        world.settle(id);
+    }
+    panic!(
+        "the session {session} is not begun: {:?}",
+        statecharts::regions(world, id)
+    );
+}
+
+/// The change place `name` launched by its bare name in `world`, run at
+/// change@6, carried to its verify's first session begun: propose writes
+/// the change and apply ticks its one task.
+fn change_6_at_verify(world: &World, name: &str) -> PlaceId {
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", name, Some("plan it"))),
+    )
+    .expect("a change launched");
+    let id = World::id("change", name);
+    assert_eq!(
+        world.held(&id).expect("the place").place.kind.version,
+        6,
+        "the place's kind"
+    );
+    settled_to(world, &id, "main.propose#1/1");
+    write_change(world, name);
+    settled_to(world, &id, "main.apply#1/1");
+    world.tick(&format!("change/{name}"), name, 1, 1);
+    settled_to(world, &id, "main.verify#1/1");
+    id
+}
+
+/// A change place carried to its verify by a flume holding every version
+/// of flume's own, a bare change running change@6, and the prompts its
+/// propose, apply and verify were opened with, each part filled.
+fn change_6_rendered() -> (World, PlaceId, [String; 3]) {
+    let world = world_with_every_own_version();
+    let id = change_6_at_verify(&world, "plan");
+    let prompts = ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"]
+        .map(|session| chart_opened(&world, "plan", session));
+    for prompt in &prompts {
+        assert!(!prompt.contains("{{"), "a part left unfilled: {prompt}");
+    }
+    (world, id, prompts)
+}
+
+#[test]
+fn change_6s_propose_prompt_checks_the_archive_in_a_scratch_copy() {
+    // change@6's propose prompt rendered for a place named `plan`, after
+    // OpenSpec's strict check, copies the place's `openspec` folder into a
+    // scratch folder outside the place, archives the change there and
+    // validates each spec its deltas write as a spec, strictly; it fixes
+    // each fault in the place's change, never in the copy or the place's
+    // own specs, and commits only once each check passes
+    // (open-changes-archive-cleanly,
+    // a-change-place-checks-its-specs-as-they-would-archive-before-it-commits-them).
+    let (_, _, [propose, _, _]) = change_6_rendered();
+    names_each(
+        "change@6's propose",
+        &propose,
+        &[
+            "`openspec validate plan --strict`",
+            "Copy the place's `openspec` folder whole into a new scratch folder outside the place",
+            "`openspec archive plan --yes`",
+            "`openspec validate <spec> --type spec --strict` for each spec named by a folder \
+             under ",
+            "/specs",
+            "fix the change at ",
+            "never the copy and never the place's own specs",
+            "check again in a fresh copy",
+            "Commit the change on change/plan only once the strict check and the archive check \
+             both pass",
+            "archiving cleanly into a copy of the specs",
+        ],
+    );
+    let at = |named: &str| {
+        propose
+            .find(named)
+            .unwrap_or_else(|| panic!("change@6's propose names not {named:?}: {propose}"))
+    };
+    let order = [
+        at("openspec validate plan --strict"),
+        at("Copy the place's `openspec` folder"),
+        at("openspec archive plan --yes"),
+        at("--type spec --strict"),
+        at("Commit the change on"),
+    ];
+    assert!(
+        order.windows(2).all(|pair| pair[0] < pair[1]),
+        "the strict check, the copy, its archive, each spec's check and the commit, in that \
+         order: {propose}"
+    );
+}
+
+#[test]
+fn change_6s_propose_prompt_is_the_agents_alone() {
+    // Every part of change@6's propose prompt is filled from flume's own
+    // vocabulary, no profile filling a part of the archive check; it names
+    // no command of the repository's own and no merge queue's, and propose
+    // delivers the change written, as change@5's construct does
+    // (code-outside-a-profile-names-no-tool,
+    // each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+    let (_, _, [propose, _, _]) = change_6_rendered();
+    let lower = propose.to_lowercase();
+    for named in ["moon", "sluice", "cargo", "devenv", "/opsx", "{{check}}"] {
+        assert!(
+            !lower.contains(named),
+            "change@6's propose names {named}: {propose}"
+        );
+    }
+    names_each(
+        "change@6's propose",
+        &propose,
+        &["Your deliverable is the change written"],
+    );
+    let six = own("change", 6);
+    let stages = six.statechart.expect("change@6's statechart").stages;
+    assert_eq!(
+        stages["main.propose"].deliverables,
+        vec![Deliverable::ChangeWritten],
+        "propose's deliverable"
+    );
+    assert_eq!(
+        stages["main.propose"].deliverables,
+        own("change", 5).stages[0].deliverables,
+        "propose delivers what change@5's construct does"
+    );
 }
 
 /// The change place `name` launched at the change flume holds, written as
