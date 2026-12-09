@@ -11,7 +11,8 @@
 //! own session with the person's notes, and a drop or a withdrawal drops
 //! the place. A stage that finds no round of its own ends short in
 //! flume's words, as a stuck stage does, and each round's end is taken
-//! once. The statement's clause list holds no clause of this decision's
+//! once. A caller's message, resume and drop take a hibernating stage's
+//! paths. The statement's clause list holds no clause of this decision's
 //! own, so each scenario cites its kin's: 4 for a refusal, 28 for a
 //! prompt, 212 for the wait, 24 and 46 for a stage's end and the place
 //! going on, 213 for a resume, 42 for an end short, 52 for a drop.
@@ -146,6 +147,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: Two settles read one accept: two settles at once read the round on draft's origin ended accepted, and draft ends once and review starts once",
             cites: &["42", "213"],
             run: two_settles_read_one_accept,
+        },
+        Scenario {
+            name: "proposing stages: A message while the round goes on: draft waits on its round, and its caller messages the place \"add the term too\", and draft resumes its own session with those words then the way to stop short, and once its agent is quiet draft waits on its round again",
+            cites: &["52", "213"],
+            run: a_message_while_the_round_goes_on,
+        },
+        Scenario {
+            name: "proposing stages: A caller's drop while the round goes on: draft waits on its round, and its caller drops the place, and its work is over with the end over/dropped, no agent closed through the fake terminal",
+            cites: &["52", "213"],
+            run: a_callers_drop_while_the_round_goes_on,
         },
     ]
 }
@@ -1096,6 +1107,75 @@ fn two_settles_read_one_accept(_: &()) -> Outcome {
         (review.state.running(), review.starts),
         (true, 1),
         "whether review runs, and its starts"
+    );
+    Ok(())
+}
+
+fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    world.terminal.comes_up(AgentState::Working);
+    world.host.advance(60);
+    let answered = world.engine().message(&id, "add the term too", None);
+    if let Some(reason) = answered.refusal() {
+        return Err(format!("the message was refused: {reason}"));
+    }
+    let resumed = draft_resumed(1, 1);
+    let draft = stage_of(&world, &id, "draft")?;
+    let start = draft.start.clone().ok_or("draft holds no start")?;
+    let resume = start
+        .resumes
+        .last()
+        .ok_or("draft's start holds no resume")?
+        .clone();
+    ensure_eq!(
+        (&start.identity, start.live, resume.by, resume.conversation.carried, draft.starts),
+        (&resumed, true, ResumedBy::Message, true, 1),
+        "draft's start, whether it is live, what resumed it, whether it carried the session, and its starts"
+    );
+    ensure_eq!(
+        world.prompt(&id, &resumed),
+        Some(format!(
+            "add the term too\n\n{}",
+            flume_core::way_to_stop_short(world.agent.as_ref(), &resumed)
+        )),
+        "the resume's prompt"
+    );
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)?;
+    ensure_eq!(
+        stage_of(&world, &id, "draft")?
+            .round
+            .map(|round| round.began),
+        Some(resume.at),
+        "the round begun at the message's resume"
+    );
+    Ok(())
+}
+
+fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let closed = world.terminal.log.count("close");
+    world.host.advance(60);
+    if let Some(reason) = world.engine().drop_place(&id, false).refusal() {
+        return Err(format!("the drop was refused: {reason}"));
+    }
+    let (outcome, words) = over_end(&world, &id)?;
+    ensure_eq!(
+        (
+            outcome.as_str(),
+            words,
+            world.terminal.log.count("close") - closed
+        ),
+        ("dropped", None, 0),
+        "the place's end, its words and the agents closed by the drop"
     );
     Ok(())
 }
