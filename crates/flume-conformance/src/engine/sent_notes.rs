@@ -3,9 +3,17 @@
 //! (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work). A
 //! launch that names a claims origin keeps it on the host after its place
 //! is tidied, and each watch keeps the origin of each place held before.
+//! Each watch reads the sends of each drive that keeps an origin once,
+//! after its position, a drive that cannot be read holding back no other,
+//! and owes one launch for each noted origin kept. Each owed launch is
+//! made once, as its earlier place's, named after its stem and the send's
+//! entry, its brief the notes and what the earlier place proposed; one
+//! whose round cannot be read stays owed, and one refused is held with its
+//! words. Status gives each drive's notes and a place launched for notes.
 //! The statement's clause list holds no clause of this decision's own, so
 //! each scenario cites its kin's: 2 for a launch and the origin it keeps,
-//! 225 for the watch.
+//! 225 for the watch, 203 for a launch flume makes, 28 for a brief, 17
+//! and 75 for a repeat and two settles, 4 for a refusal, 56 for status.
 
 use super::account_pools::stream_on;
 use super::proposing_stages::study;
@@ -125,6 +133,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "sent notes: A base that no longer stands: the earlier place's base train/spring stands neither at origin nor on the host, and ada's send in entry 3712 notes its version, and the launch of study--cache-notes-3712 is refused naming the base, the drive's notes hold it refused with those words, flume's log names study--cache-notes-3712 and 3712 and not the words, and a later settle launches nothing for it",
             cites: &["4"],
             run: a_base_that_no_longer_stands,
+        },
+        Scenario {
+            name: "sent notes: Status of a drive's notes: local's position is 3720, a launch for entry 3800 is owed, and a launch for entry 3712 was refused, and status gives local with the position 3720, the owed launch for 3800 and the refused one for 3712 with its words",
+            cites: &["56"],
+            run: status_of_a_drives_notes,
+        },
+        Scenario {
+            name: "sent notes: Status of a place launched for notes: study--cache-notes-3712 runs, and status gives it launched for 2 notes sent in entry 3712 on what study--cache proposed under elaboration:acme/study--cache",
+            cites: &["56"],
+            run: status_of_a_place_launched_for_notes,
         },
     ]
 }
@@ -486,6 +504,21 @@ fn one_drive_cannot_be_read(_: &()) -> Outcome {
         "local's send launched no place: {:?}",
         notes_of(&world, "local").launches
     );
+    let host = host_status(&world)?;
+    let words = host
+        .notes
+        .iter()
+        .find(|notes| notes.drive == "drv-a")
+        .and_then(|notes| notes.reads.first())
+        .map(|read| (read.profile.clone(), read.unread.clone()));
+    ensure_eq!(
+        words,
+        Some((
+            "claims".to_string(),
+            Some("the store cannot be opened".to_string())
+        )),
+        "the words status gives drv-a's read"
+    );
     Ok(())
 }
 
@@ -687,6 +720,12 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
             stem: "cache".into(),
         }),
         "the notes the new place answers"
+    );
+    let status = world.status(&place.id)?;
+    ensure_eq!(
+        status.notes_of.map(|of| (of.place, of.origin, of.entry)),
+        Some((World::id("study", "cache"), ORIGIN.to_string(), 3712)),
+        "the earlier place, its origin and the entry status gives"
     );
     Ok(())
 }
@@ -1122,6 +1161,116 @@ fn a_base_that_no_longer_stands(_: &()) -> Outcome {
             .all(|call| !call.starts_with("read_named")),
         "a later settle launched it again: {:?}",
         world.kinds.log.calls()
+    );
+    Ok(())
+}
+
+/// The host's part of status.
+fn host_status(world: &World) -> Result<flume_core::HostStatus, String> {
+    match world.engine().status(None) {
+        flume_core::Answer::Status { host, .. } => Ok(host),
+        other => Err(format!("status answered {other:?}")),
+    }
+}
+
+fn status_of_a_drives_notes(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    launched_study(&world, "cache", "main")?;
+    world.keep_watch();
+    let refused = "the base train/spring stands neither at origin nor on this host";
+    owing(
+        &world,
+        NotesLaunch {
+            entry: 3800,
+            name: "cache-notes-3800".into(),
+            ..owed_3712()
+        },
+        3720,
+    );
+    let mut notes = notes_of(&world, "local");
+    notes.launches.push(NotesLaunch {
+        refused: Some(refused.into()),
+        ..owed_3712()
+    });
+    world.store.put_host(
+        &HostKey::Notes {
+            drive: "local".into(),
+        },
+        HostDocument::Notes(notes),
+    );
+    let host = host_status(&world)?;
+    let local = host
+        .notes
+        .iter()
+        .find(|notes| notes.drive == "local")
+        .ok_or_else(|| format!("status gives no notes of local: {:?}", host.notes))?;
+    ensure_eq!(
+        local
+            .reads
+            .iter()
+            .map(|read| (read.profile.as_str(), read.position, read.unread.clone()))
+            .collect::<Vec<_>>(),
+        vec![("claims", Some(3720), None)],
+        "the reads status gives"
+    );
+    let earlier = World::id("study", "cache");
+    ensure_eq!(
+        local.launches,
+        vec![
+            flume_core::NotesLaunchStatus {
+                place: earlier.clone(),
+                origin: ORIGIN.into(),
+                entry: 3800,
+                name: "study--cache-notes-3800".into(),
+                notes: 1,
+                refused: None,
+            },
+            flume_core::NotesLaunchStatus {
+                place: earlier,
+                origin: ORIGIN.into(),
+                entry: 3712,
+                name: "study--cache-notes-3712".into(),
+                notes: 1,
+                refused: Some(refused.into()),
+            },
+        ],
+        "the launches status gives"
+    );
+    Ok(())
+}
+
+fn status_of_a_place_launched_for_notes(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    launched_study(&world, "cache", "main")?;
+    two_notes(&world);
+    accepted(&world);
+    world.host.advance(60);
+    watch(&world)?;
+    let id = World::id("study", "cache-notes-3712");
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.notes_of,
+        Some(NotesOf {
+            place: World::id("study", "cache"),
+            origin: ORIGIN.into(),
+            entry: 3712,
+            notes: 2,
+            stem: "cache".into(),
+        }),
+        "the notes status gives the place launched for"
+    );
+    let words = "launched for the notes sent in entry 3712 on what study--cache proposed";
+    ensure_eq!(
+        status.line.notes.as_deref(),
+        Some(words),
+        "the place's line's words of its notes"
+    );
+    ensure!(
+        status.line.full.contains(words),
+        "the place's full line gives not its notes: {}",
+        status.line.full
     );
     Ok(())
 }

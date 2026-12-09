@@ -17,7 +17,7 @@
 //! whose brief cannot be filled stays owed, and one refused otherwise is
 //! held with its words and never launched again.
 
-use crate::{Engine, Step};
+use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -535,6 +535,54 @@ impl Engine {
             }
             Step::Write(())
         });
+    }
+
+    /// The notes of each drive the host serves whose notes keep an
+    /// origin, as status gives them, in order of the drive's id: each
+    /// profile's position, the words of its last read that could not run
+    /// and when it last read, and each launch owed or refused, with its
+    /// earlier place and origin, its entry, the new place as
+    /// `<kind>--<name>`, how many notes and the refusal's words.
+    pub(crate) fn notes_status(&self) -> Vec<DriveNotesStatus> {
+        self.served_drives()
+            .into_iter()
+            .filter_map(|drive| {
+                let notes = self.drive_notes(&drive)?;
+                if notes.origins.is_empty() {
+                    return None;
+                }
+                let reads = notes
+                    .reads
+                    .iter()
+                    .map(|(profile, read)| NotesReadStatus {
+                        profile: profile.clone(),
+                        position: read.position,
+                        unread: read.unread.clone(),
+                        read_at: read.read_at,
+                    })
+                    .collect();
+                let launches = notes
+                    .launches
+                    .iter()
+                    .filter_map(|launch| {
+                        let kept = notes.origins.get(&launch.origin)?;
+                        Some(NotesLaunchStatus {
+                            place: kept.place.clone(),
+                            origin: launch.origin.clone(),
+                            entry: launch.entry,
+                            name: format!("{}--{}", kept.kind, launch.name),
+                            notes: launch.notes.len() as u64,
+                            refused: launch.refused.clone(),
+                        })
+                    })
+                    .collect();
+                Some(DriveNotesStatus {
+                    drive,
+                    reads,
+                    launches,
+                })
+            })
+            .collect()
     }
 
     /// The brief of the place owed for `owed`, on what the earlier place

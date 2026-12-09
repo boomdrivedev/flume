@@ -5,9 +5,9 @@
 //! spells it.
 
 use flume_core::{
-    group_name, percentage, AgentStatus, Answer, ChartStatus, Found, HostStatus, OwnStatus,
-    PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves,
-    SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
+    group_name, percentage, AgentStatus, Answer, ChartStatus, DriveNotesStatus, Found, HostStatus,
+    OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
+    Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
     StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
@@ -481,6 +481,17 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if let Some(origin) = &place.claims_origin {
         lines.push(format!("  proposes under {origin}"));
     }
+    // The notes it was launched for, beside the stage its line names
+    // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    if let Some(of) = &place.notes_of {
+        lines.push(format!(
+            "  launched for the {} sent in entry {} on what {} proposed under {}",
+            notes_count(of.notes),
+            of.entry,
+            folder_of(&of.place.to_string()),
+            of.origin
+        ));
+    }
     for checkout in &place.checkouts {
         lines.extend(checkout_lines(checkout));
     }
@@ -822,17 +833,64 @@ fn fix_lines(place: &PlaceStatus) -> Vec<String> {
         ));
     }
     if let Some(of) = &place.fix_of {
-        let base = std::path::Path::new(&of.place.to_string())
-            .file_name()
-            .map_or_else(
-                || of.place.to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            );
+        let base = folder_of(&of.place.to_string());
         lines.push(format!(
             "  launched by flume for {base} (fix {}, {})",
             of.number,
             flume_core::cause_words(&of.cause)
         ));
+    }
+    lines
+}
+
+/// The last part of a place's location, its folder's name,
+/// `<kind>--<name>`.
+fn folder_of(place: &str) -> String {
+    std::path::Path::new(place).file_name().map_or_else(
+        || place.to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// `count` notes in words: `1 note`, `2 notes`.
+fn notes_count(count: u64) -> String {
+    match count {
+        1 => "1 note".into(),
+        count => format!("{count} notes"),
+    }
+}
+
+/// A drive's notes in status's words: its read of the sends through each
+/// claims profile, with its position and the words of a read that could
+/// not run, then each launch owed or refused for the notes of a send
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+fn notes_lines(notes: &DriveNotesStatus) -> Vec<String> {
+    let mut lines = vec![format!("  notes sent on the drive {}", notes.drive)];
+    for read in &notes.reads {
+        let at = match read.position {
+            Some(position) => format!("read to entry {position}"),
+            None => "not yet read".into(),
+        };
+        lines.push(match &read.unread {
+            Some(words) => format!(
+                "    through {}: {at}; its last read could not run: {words}",
+                read.profile
+            ),
+            None => format!("    through {}: {at}", read.profile),
+        });
+    }
+    for launch in &notes.launches {
+        let what = format!(
+            "{}, for the {} sent in entry {} on what {} proposed",
+            launch.name,
+            notes_count(launch.notes),
+            launch.entry,
+            folder_of(&launch.place.to_string())
+        );
+        lines.push(match &launch.refused {
+            Some(words) => format!("    refused: {what}: {words}"),
+            None => format!("    owed: {what}"),
+        });
     }
     lines
 }
@@ -2028,6 +2086,11 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     }];
     for queued in &host.queue {
         lines.push(format!("  {}", queued_line(queued)));
+    }
+    // Each drive's notes, after the host's queue
+    // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    for notes in &host.notes {
+        lines.extend(notes_lines(notes));
     }
     for stream in &host.streams {
         let room = match (stream.bound, stream.room) {
@@ -4910,6 +4973,7 @@ mod tests {
             state: "working".into(),
             full: format!("{name} · fix@1 · {short}"),
             short: short.into(),
+            notes: None,
         }
     }
 
@@ -4993,6 +5057,7 @@ mod tests {
             forecast: None,
             fixes: vec![],
             fix_of: None,
+            notes_of: None,
             statechart: None,
             agents: vec![],
             checkouts: vec![],
@@ -5714,6 +5779,90 @@ mod tests {
         assert!(!place_lines(&a_place())
             .iter()
             .any(|line| line.contains("fix kind") || line.contains("forecast")));
+    }
+
+    /// The design's decision 11: each drive's notes after the host's
+    /// queue, with its position, an owed and a refused launch, and a place
+    /// launched for notes with what it answers beside its stage
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    #[test]
+    fn a_drives_notes_and_a_place_for_notes_are_printed() {
+        let earlier = PlaceId::new("/d/places/1/study--cache");
+        let launch = |entry: u64, refused: Option<&str>| flume_core::NotesLaunchStatus {
+            place: earlier.clone(),
+            origin: "elaboration:acme/study--cache".into(),
+            entry,
+            name: format!("study--cache-notes-{entry}"),
+            notes: 2,
+            refused: refused.map(str::to_string),
+        };
+        let lines = host_lines(&HostStatus {
+            notes: vec![DriveNotesStatus {
+                drive: "local".into(),
+                reads: vec![flume_core::NotesReadStatus {
+                    profile: "boom".into(),
+                    position: Some(3720),
+                    unread: Some("the store cannot be opened".into()),
+                    read_at: 100,
+                }],
+                launches: vec![
+                    launch(3800, None),
+                    launch(3712, Some("the base train/spring stands nowhere")),
+                ],
+            }],
+            ..HostStatus::default()
+        });
+        for line in [
+            "  notes sent on the drive local",
+            "    through boom: read to entry 3720; its last read could not run: the store cannot be opened",
+            "    owed: study--cache-notes-3800, for the 2 notes sent in entry 3800 on what study--cache proposed",
+            "    refused: study--cache-notes-3712, for the 2 notes sent in entry 3712 on what study--cache proposed: the base train/spring stands nowhere",
+        ] {
+            assert!(
+                lines.contains(&line.to_string()),
+                "{line} not in {lines:#?}"
+            );
+        }
+        assert!(
+            !host_lines(&HostStatus::default())
+                .iter()
+                .any(|line| line.contains("notes")),
+            "a host with no notes prints none"
+        );
+
+        let notes_of = flume_seams::NotesOf {
+            place: earlier.clone(),
+            origin: "elaboration:acme/study--cache".into(),
+            entry: 3712,
+            notes: 2,
+            stem: "cache".into(),
+        };
+        let words = flume_core::notes_words(&notes_of);
+        let mut line = a_line("study--cache-notes-3712", "gather · run 1 · working");
+        line.full =
+            format!("study--cache-notes-3712 · study@1 · {words} · gather · run 1 · working");
+        line.notes = Some(words);
+        let place = PlaceStatus {
+            notes_of: Some(notes_of),
+            line,
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        for line in [
+            "  study--cache-notes-3712 · study@1 · launched for the notes sent in entry 3712 on what study--cache proposed · gather · run 1 · working",
+            "  launched for the 2 notes sent in entry 3712 on what study--cache proposed under elaboration:acme/study--cache",
+        ] {
+            assert!(
+                lines.contains(&line.to_string()),
+                "{line} not in {lines:#?}"
+            );
+        }
+        assert!(
+            !place_lines(&a_place())
+                .iter()
+                .any(|line| line.contains("launched for the")),
+            "a place launched for no notes prints none"
+        );
     }
 
     #[test]
