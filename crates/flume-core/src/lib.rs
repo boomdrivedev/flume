@@ -471,6 +471,7 @@ mod tests {
     pub(crate) fn record(binding: Binding) -> PlaceRecord {
         PlaceRecord {
             params: None,
+            claims_origin: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
             address: None,

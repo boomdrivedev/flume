@@ -364,6 +364,7 @@ mod tests {
     fn spring() -> HeldState {
         let place = PlaceRecord {
             params: None,
+            claims_origin: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
             address: None,

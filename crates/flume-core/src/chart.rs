@@ -394,6 +394,7 @@ impl Engine {
                         made_from: None,
                         counts: None,
                         session: Some(session.clone()),
+                        round: None,
                     });
                 }
             }

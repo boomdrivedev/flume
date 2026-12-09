@@ -936,6 +936,7 @@ impl Engine {
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
                 drive,
                 params: params.clone(),
+                claims_origin: None,
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -958,6 +959,7 @@ impl Engine {
                     made_from: None,
                     counts: None,
                     session: None,
+                    round: None,
                 })
                 .collect(),
             current: None,

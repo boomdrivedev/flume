@@ -753,6 +753,7 @@ pub(crate) mod tests {
                 made_from: None,
                 counts: None,
                 session: None,
+                round: None,
             }],
             current: Some(0),
             submission: SubmissionHeld::default(),
