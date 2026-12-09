@@ -2,12 +2,16 @@
 //! of an agent and of a command stage's run, recorded with the place
 //! before the terminal opens the start, and its words given in the
 //! start's command, so the terminal runs the program after them
-//! (every-process-of-a-stages-agent-ends-with-the-agent).
+//! (every-process-of-a-stages-agent-ends-with-the-agent). Once the
+//! terminal answers a close of a start's agent closed, its hold is ended
+//! at once, and a close the terminal refuses ends none
+//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
 
 use super::command_stages::{begun_move, the_move};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
+use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -25,6 +29,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "agent processes: on a host with a scope, update@1's move runs under the hold's words for the run's secret, and the place records the run's hold with the scope",
             cites: &["16"],
             run: a_runs_hold,
+        },
+        Scenario {
+            name: "agent processes: once a fix's code stage delivers and its quiet agent is closed at a settle, the host is asked to end the hold of the start's secret after the close",
+            cites: &["40"],
+            run: a_delivered_stages_agent_closed,
+        },
+        Scenario {
+            name: "agent processes: where the terminal refuses the close of a delivered code stage's quiet agent, the host is asked to end no hold, and the failure names the agent that did not end",
+            cites: &["31"],
+            run: a_close_refused,
+        },
+        Scenario {
+            name: "agent processes: a caller's drop of a fix whose code agent is quiet closes the agent and asks the host to end the start's hold",
+            cites: &["52"],
+            run: a_drop,
         },
     ]
 }
@@ -142,6 +161,118 @@ fn a_runs_hold(_: &()) -> Outcome {
         held_hold(&world, &id, &start.identity)?.scope,
         Some(format!("hold-{}", start.secret.0)),
         "the run's recorded scope"
+    );
+    Ok(())
+}
+
+/// The ends of holds the host was asked, by the secret each named.
+pub(crate) fn ends_asked(world: &World) -> Vec<String> {
+    world
+        .host
+        .log
+        .of("end_hold")
+        .into_iter()
+        .map(|line| line["end_hold ".len()..].to_string())
+        .collect()
+}
+
+/// What the terminal had logged of closes of `identity` while the host's
+/// next end ran, read once that end has run.
+fn closes_during_next_end(world: &World, identity: &Identity) -> Arc<Mutex<Option<usize>>> {
+    let seen = Arc::new(Mutex::new(None));
+    let (into, terminal, close) = (
+        seen.clone(),
+        world.terminal.clone(),
+        format!("close {identity}"),
+    );
+    world.host.during_next_end(move || {
+        let closes = terminal
+            .log
+            .calls()
+            .iter()
+            .filter(|line| **line == close)
+            .count();
+        *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(closes);
+    });
+    seen
+}
+
+/// The agent-processes spec's scenario "A delivered stage's agent closed".
+fn a_delivered_stages_agent_closed(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, start) = code_started(&world, "one")?;
+    let during = closes_during_next_end(&world, &start.identity);
+    world.commit("fix/one", &["fix.rs"]);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        1,
+        "the terminal's closes"
+    );
+    let ends = ends_asked(&world);
+    ensure_eq!(
+        ends.first(),
+        Some(&start.secret.0),
+        "the first hold the host was asked to end"
+    );
+    ensure_eq!(
+        *during
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        Some(1),
+        "the closes of the agent standing while its hold ended"
+    );
+    Ok(())
+}
+
+/// The agent-processes spec's scenario "A close refused".
+fn a_close_refused(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, start) = code_started(&world, "one")?;
+    world.terminal.refuse_close(&start.identity);
+    world.commit("fix/one", &["fix.rs"]);
+    world.settle(&id);
+    ensure!(
+        world.terminal.log.count("close") > 0,
+        "the terminal was never asked to close the agent"
+    );
+    ensure_eq!(
+        ends_asked(&world),
+        Vec::<String>::new(),
+        "the holds the host was asked to end"
+    );
+    let failures = world.held(&id).ok_or("the place holds no state")?.failures;
+    ensure!(
+        failures
+            .iter()
+            .any(|failure| failure.contains(&start.identity.to_string())),
+        "no failure names {}: {failures:?}",
+        start.identity
+    );
+    Ok(())
+}
+
+/// The agent-processes spec's scenario "A drop".
+fn a_drop(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, start) = code_started(&world, "one")?;
+    let answer = world.engine.drop_place(&id, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the drop was refused: {answer:?}"
+    );
+    ensure!(
+        world
+            .terminal
+            .log
+            .calls()
+            .contains(&format!("close {}", start.identity)),
+        "the agent was not closed"
+    );
+    ensure!(
+        ends_asked(&world).contains(&start.secret.0),
+        "the start's hold was not ended: {:?}",
+        ends_asked(&world)
     );
     Ok(())
 }
