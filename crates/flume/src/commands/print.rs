@@ -472,6 +472,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if !facts.is_empty() {
         lines.push(format!("  {}", facts.join(", ")));
     }
+    // The origin its stages that propose name each claim with
+    // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    if let Some(origin) = &place.claims_origin {
+        lines.push(format!("  proposes under {origin}"));
+    }
     for checkout in &place.checkouts {
         lines.extend(checkout_lines(checkout));
     }
@@ -1815,6 +1820,7 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
     }
     let mut lines = vec![line];
     lines.extend(hibernation_lines(stage));
+    lines.extend(round_lines(stage));
     for answer in &stage.answers {
         lines.push(answer_line(answer));
     }
@@ -1824,6 +1830,29 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
             Made::Text(text) => text.clone(),
         };
         lines.push(format!("    made: {line}"));
+    }
+    lines
+}
+
+/// The person's round a stage waits on, in the person's form: its origin
+/// and since when, the versions that wait, and the words of the last read
+/// that could not run
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+fn round_lines(stage: &StageStatus) -> Vec<String> {
+    let Some(round) = &stage.round else {
+        return vec![];
+    };
+    let waiting = match round.waiting.as_slice() {
+        [] => String::new(),
+        [one] => format!(": {one} waits"),
+        many => format!(": {} wait", many.join(", ")),
+    };
+    let mut lines = vec![format!(
+        "    waits on the person's round on {} since {}{waiting}",
+        round.origin, round.since
+    )];
+    if let Some(unread) = &round.unread {
+        lines.push(format!("    the round's last read could not run: {unread}"));
     }
     lines
 }
@@ -4058,6 +4087,7 @@ mod tests {
                 &EndHeld {
                     of: EndOf::Over {
                         over: flume_seams::Over::Dropped,
+                        words: None,
                     },
                     read_at: 500,
                     deliveries: vec![],
@@ -4899,6 +4929,7 @@ mod tests {
             drive: "local".into(),
             repository: "/r".into(),
             address: None,
+            claims_origin: None,
             kind: "fix".into(),
             version: 1,
             identity: None,
@@ -4978,6 +5009,7 @@ mod tests {
             hibernate_after: None,
             hibernated: None,
             resumes: vec![],
+            round: None,
         };
         let agent = |n: u32| AgentStatus {
             identity: format!("flume:r:persona--a:stages.test#1/{n}:1"),
@@ -5457,6 +5489,7 @@ mod tests {
             hibernate_after: None,
             hibernated: None,
             resumes: vec![],
+            round: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -5827,6 +5860,7 @@ mod tests {
             hibernate_after: None,
             hibernated: None,
             resumes: vec![],
+            round: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -5887,6 +5921,7 @@ mod tests {
                     why: None,
                 },
             }],
+            round: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -5929,6 +5964,7 @@ mod tests {
             hibernate_after: None,
             hibernated: None,
             resumes: vec![],
+            round: None,
             ..stage
         };
         assert_eq!(stage_lines(&plain).len(), 1);
@@ -6148,6 +6184,7 @@ mod tests {
             hibernate_after: None,
             hibernated: None,
             resumes: vec![],
+            round: None,
         };
         assert_eq!(
             stage_lines(&stage),

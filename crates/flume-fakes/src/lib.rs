@@ -8,6 +8,7 @@
 
 mod agent;
 mod change;
+mod claims;
 mod drive;
 mod git;
 mod host;
@@ -23,6 +24,7 @@ mod window;
 
 pub use agent::FakeAgent;
 pub use change::FakeChange;
+pub use claims::{FakeClaims, CLAIMS_REPOSITORY, KEPT_KINDS};
 pub use drive::{FakeDriveStore, FakeDriveStores};
 pub use git::{FakeGit, FakeHistory};
 pub use host::{source_file, FakeHost, HOST_LOCK, LAUNCHER, SOURCES};

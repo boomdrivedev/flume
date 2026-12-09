@@ -4,6 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
+    claims::{ClaimsHarness, Made, Served},
     drive::DriveStoreHarness,
     history::HistoryHarness,
     kinds::{KindsHarness, SourceDir},
@@ -47,6 +48,7 @@ pub fn flumes_own() -> Vec<Kind> {
         makes: vec![],
         repeats: false,
         hibernates: false,
+        proposes: vec![],
     };
     let mut code = stage(
         "code",
@@ -1419,5 +1421,103 @@ impl HistoryHarness for FakeHistoryHarness {
 
     fn origin_removed(&self, repository: &str) {
         self.git.remove_origin_url(repository);
+    }
+}
+
+/// The fake claims, scripted for each claims scenario as a store would
+/// stand: the origins it names, the rounds it answers and a read it
+/// cannot run.
+#[derive(Default)]
+pub struct FakeClaimsHarness {
+    pub claims: FakeClaims,
+}
+
+impl FakeClaimsHarness {
+    /// `round` answered on the origin of the place `place`, made between
+    /// `between`.
+    fn made(&self, place: &str, round: RoundRead, between: (Seconds, Seconds)) -> Made {
+        let origin = FakeClaims::origin_of(place);
+        self.claims.answer(&origin, round.clone());
+        Made {
+            origin,
+            drive: "local".into(),
+            round,
+            between,
+        }
+    }
+}
+
+impl ClaimsHarness for FakeClaimsHarness {
+    type Seam = FakeClaims;
+
+    fn seam(&self) -> &FakeClaims {
+        &self.claims
+    }
+
+    fn served(&self) -> Served {
+        Served {
+            repository: REPOSITORY.into(),
+            drive: "local".into(),
+            place: "study--cache".into(),
+            origin: FakeClaims::origin_of("study--cache"),
+        }
+    }
+
+    fn unserved(&self) -> Served {
+        self.claims.refuse_origin(
+            "study--elsewhere",
+            "no repository is registered for this folder",
+        );
+        Served {
+            repository: "/elsewhere".into(),
+            drive: "local".into(),
+            place: "study--elsewhere".into(),
+            origin: String::new(),
+        }
+    }
+
+    fn waiting(&self) -> Made {
+        self.made("study--waits", FakeClaims::waiting(&["a@1"]), (0, 0))
+    }
+
+    fn accepted(&self) -> Made {
+        self.made(
+            "study--accepted",
+            FakeClaims::accepted("ada", 12, 100, &["a@1"]),
+            (100, 100),
+        )
+    }
+
+    fn sent_back(&self) -> Made {
+        let note = FakeClaims::note(
+            "note-a-3",
+            "a",
+            "1",
+            3,
+            "say what a drive is",
+            Some(("each place names ", "a drive", " when it is made")),
+        );
+        self.made(
+            "study--sent-back",
+            FakeClaims::sent_back("ada", 14, 200, &["a@1"], vec![note]),
+            (200, 200),
+        )
+    }
+
+    fn withdrawn(&self) -> Made {
+        self.made(
+            "study--withdrawn",
+            FakeClaims::withdrawn(16, 300, &["a@1"], "folded into b"),
+            (300, 300),
+        )
+    }
+
+    fn unreadable(&self) -> (String, String) {
+        self.claims.cannot_read(Some("the store cannot be opened"));
+        (FakeClaims::origin_of("study--cache"), "local".into())
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        KEPT_KINDS.iter().map(|kind| kind.to_string()).collect()
     }
 }

@@ -444,12 +444,47 @@ let
     '';
   };
 
+  # boom, which the claims profile drives: a release that gives
+  # `boom wait`, the person's round on an origin read once (from 0.38.0),
+  # so the tools layer holds the profile to the claims seam's scenarios
+  # against the boom it reads, over a scratch store of a scratch drive
+  # (tools-at-their-pinned-versions,
+  # a-stage-that-proposes-waits-on-the-persons-round-in-boom). A host that
+  # binds `claims = "boom"` runs the boom on its own PATH, and the profile
+  # refuses one older than 0.38.0. boom publishes no x86_64-darwin build.
+  # Its Linux builds are static, and its macOS build links the system's
+  # libraries alone, so it is installed as released. Bump the version and
+  # the three checksums from the release's assets.
+  boomVersion = "0.38.0";
+  boomHashes = {
+    aarch64-darwin = "033255266cc91e7b8e1d50688e8ab25d6775ba7a252b2fb9792bb85444e6b0c8";
+    aarch64-linux = "a227371826c8cf2123420dac68254c06974a00dcbca42bc65131ee97b60a84ba";
+    x86_64-linux = "8718cc42bdad3c85940ff7837b95601324bb4a82a48e130ac913c1587467565d";
+  };
+  boomSystem = pkgs.stdenv.hostPlatform.system;
+  boom = pkgs.stdenv.mkDerivation {
+    pname = "boom";
+    version = boomVersion;
+    src = pkgs.fetchurl {
+      url = "https://github.com/boomdrivedev/boom/releases/download/v${boomVersion}/boom-${boomSystem}.tar.gz";
+      sha256 =
+        boomHashes.${boomSystem} or (throw "boom ${boomVersion}: no release build for ${boomSystem}");
+    };
+    sourceRoot = ".";
+    dontStrip = true;
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 -t $out/bin boom
+      runHook postInstall
+    '';
+  };
+
 in
 {
   # The system tools are this file's, pinned by devenv.lock; moon and Rust
   # are .prototools', installed by the flume:proto:install task on entering
   # the shell and activated by enterShell. Claude Code, OpenSpec, herdr,
-  # sluice and Rex are the releases pinned above, never the host's
+  # sluice, boom and Rex are the releases pinned above, never the host's
   # (tools-at-their-pinned-versions).
   # shellcheck and dash are the herdr plugin's lint and its second shell. The
   # site's tools are bun, and Playwright with the one browser it drives,
@@ -498,6 +533,7 @@ in
     openspec
     herdr
     sluice
+    boom
     pkgs.bun
     pkgs.playwright-test
   ]

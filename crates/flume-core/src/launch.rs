@@ -682,6 +682,7 @@ impl Engine {
             place: place_seam,
             change,
             merge_queue,
+            claims,
         } = self
             .bind(repository, &binding)
             .map_err(|reason| format!("{repository}'s binding: {reason}"))?;
@@ -763,6 +764,16 @@ impl Engine {
                 "{named} reads a change, and {repository} binds no change profile"
             ));
         }
+        let drive = self.drive_named(launch);
+        let claims_origin = claims_origin(
+            &kind,
+            &named,
+            repository,
+            &binding,
+            claims.as_deref(),
+            &drive,
+            &format!("{}--{}", kind.name, launch.name),
+        )?;
         let prompts = kind
             .stages
             .iter()
@@ -901,7 +912,6 @@ impl Engine {
             Some(_) => (launch.recipients.clone(), Some(RecipientsFrom::BasePlace)),
             None => self.recipients_of(launch, role, &stream.name)?,
         };
-        let drive = self.drive_named(launch);
         let held = HeldState {
             place: PlaceRecord {
                 id: id.clone(),
@@ -936,6 +946,7 @@ impl Engine {
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
                 drive,
                 params: params.clone(),
+                claims_origin,
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -958,6 +969,7 @@ impl Engine {
                     made_from: None,
                     counts: None,
                     session: None,
+                    round: None,
                 })
                 .collect(),
             current: None,
@@ -1825,5 +1837,69 @@ impl Engine {
             .filter(|named| self.host.attached_drives().iter().any(|held| held == named))
             .unwrap_or(crate::drive::LOCAL_DRIVE)
             .to_string()
+    }
+}
+
+/// The origin each claim of the place `place` names, where a stage of
+/// `kind` proposes, named by the claims profile its repository binds;
+/// none where no stage proposes, as a kind that does not land reaches no
+/// merge queue. A launch is refused before anything is made, naming the
+/// kind and the stage, where a stage that proposes repeats, where the
+/// repository binds no claims profile, where a stage proposes a kind of
+/// claim the profile does not keep, and where the profile names no
+/// origin for the place
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+/// flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+fn claims_origin(
+    kind: &Kind,
+    named: &str,
+    repository: &str,
+    binding: &Binding,
+    claims: Option<&dyn Claims>,
+    drive: &str,
+    place: &str,
+) -> Result<Option<String>, String> {
+    let proposing: Vec<&Stage> = kind
+        .stages
+        .iter()
+        .filter(|stage| stage.proposes())
+        .collect();
+    let Some(first) = proposing.first() else {
+        return Ok(None);
+    };
+    if let Some(stage) = proposing.iter().find(|stage| stage.repeats) {
+        return Err(format!(
+            "{named}'s stage {} repeats per task group and proposes {}, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
+            stage.name,
+            and_list(stage.proposes.clone())
+        ));
+    }
+    let (Some(claims), Some(profile)) = (claims, binding.claims.as_deref()) else {
+        return Err(format!(
+            "{named}'s stage {} proposes {}, and {repository} binds no claims profile for it to propose through (4)",
+            first.name,
+            and_list(first.proposes.clone())
+        ));
+    };
+    let kept = claims.kinds();
+    for stage in &proposing {
+        if let Some(unkept) = stage
+            .proposes
+            .iter()
+            .find(|proposed| !kept.contains(proposed))
+        {
+            return Err(format!(
+                "{named}'s stage {} proposes {unkept}, a kind of claim the claims profile {profile} does not keep: it keeps {} (4)",
+                stage.name,
+                and_list(kept.clone())
+            ));
+        }
+    }
+    match claims.origin(repository, drive, place) {
+        OriginNamed::Named(origin) => Ok(Some(origin)),
+        OriginNamed::Refused { reason } => Err(format!(
+            "{named}'s stage {} proposes through the claims profile {profile}, which names no origin for the place {place}: {reason} (4)",
+            first.name
+        )),
     }
 }

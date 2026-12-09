@@ -1077,6 +1077,7 @@ fn a_place_profile_flume_does_not_hold(_: &()) -> Outcome {
             place: Some("groves".into()),
             change: Some("plans".into()),
             merge_queue: Some("queue".into()),
+            claims: None,
         },
     );
     let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
@@ -1257,6 +1258,7 @@ fn a_base_no_queue_lands(_: &()) -> Outcome {
             place: Some("trees".into()),
             change: None,
             merge_queue: None,
+            claims: None,
         },
     );
     world.kinds.set_kinds(

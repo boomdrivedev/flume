@@ -1136,6 +1136,7 @@ mod tests {
                 at,
             }),
             token_refusal: Some("the store is not the host's".into()),
+            push_refusal: None,
         }));
         let StoreSync::Cloud(cloud) = &sync else {
             panic!("the sync is not the cloud's: {sync:?}");

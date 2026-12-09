@@ -55,6 +55,11 @@ pub mod merge_queue {
     pub mod sluice;
 }
 
+// ---- the claims seam's profiles: a profile unit appends its module line below ----
+pub mod claims {
+    pub mod boom;
+}
+
 // ---- the store seam's profiles: a profile unit appends its module line below ----
 pub mod store {
     pub mod state_dir;
@@ -247,6 +252,13 @@ impl Resolver for BuiltIn {
     fn merge_queue(&self, profile: &str) -> Option<Arc<dyn MergeQueue>> {
         match profile {
             merge_queue::sluice::NAME => Some(Arc::new(merge_queue::sluice::Sluice::new())),
+            _ => None,
+        }
+    }
+
+    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
+        match profile {
+            claims::boom::NAME => Some(Arc::new(claims::boom::Boom::new())),
             _ => None,
         }
     }

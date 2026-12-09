@@ -753,6 +753,7 @@ pub(crate) mod tests {
                 made_from: None,
                 counts: None,
                 session: None,
+                round: None,
             }],
             current: Some(0),
             submission: SubmissionHeld::default(),
@@ -794,6 +795,7 @@ pub(crate) mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         }
     }
 
@@ -1472,6 +1474,7 @@ pub(crate) mod tests {
                     place: Some("trees".into()),
                     change: None,
                     merge_queue: Some("queue".into()),
+                    claims: None,
                 },
             );
             let queue = Arc::new(FakeMergeQueue::new(git.clone()));

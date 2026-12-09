@@ -782,6 +782,7 @@ fn profiles(text: &str) -> Result<Binding, String> {
         place: named("place"),
         change: named("change"),
         merge_queue: named("merge_queue"),
+        claims: named("claims"),
     };
     if problems.is_empty() {
         Ok(binding)
@@ -1334,6 +1335,12 @@ fn map_stage(
         // leaves it out as not hibernating, and never reads its sections
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
+        // weir gives `proposes` in the order written, empty where it is left
+        // out or declared empty, and refuses any other value naming the
+        // field; which kinds of claims there are is the claims seam's, and
+        // flume reads no section for it
+        // (flume-defines-no-field-of-the-kind-format).
+        proposes: stage.proposes.clone(),
     }
 }
 
@@ -2618,6 +2625,7 @@ agents = [{ instructions = "keep it short" }]
                 place: Some("git-worktree".into()),
                 change: Some("openspec".into()),
                 merge_queue: Some("sluice".into()),
+                claims: None,
             })
         );
     }

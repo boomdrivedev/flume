@@ -543,6 +543,108 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     assert!(world.store.places().is_empty(), "held state was left");
 }
 
+/// The kinds-profile spec's "A stage that proposes read" and "A proposes
+/// weir refuses": a stage's `proposes` is read from weir's `Stage` alone,
+/// in the order written, and one weir refuses refuses the launch naming
+/// the stage's field, nothing made
+/// (flume-defines-no-field-of-the-kind-format).
+#[test]
+fn a_stages_proposes_is_read_through_weirs_crate() {
+    let repository = Repository::new("proposes");
+    repository.write(
+        DECLARATION,
+        r#"[kinds.study]
+
+[[kinds.study.stages]]
+name = "gather"
+prompt = "prompts/gather.md"
+deliverables = ["commits"]
+agents = [{}]
+
+[[kinds.study.stages]]
+name = "review"
+prompt = "prompts/review.md"
+deliverables = ["commits"]
+agents = [{}]
+proposes = []
+
+[[kinds.study.stages]]
+name = "conclude"
+prompt = "prompts/conclude.md"
+conversation = true
+agents = [{}]
+proposes = ["narrative", "decision"]
+"#,
+    );
+    for stage in ["gather", "review", "conclude"] {
+        repository.write(
+            &format!(".config/prompts/{stage}.md"),
+            "{{brief}}\n\n{{needs}}",
+        );
+    }
+    let head = repository.commit("a stage that proposes");
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &Revision::new(head))
+    else {
+        panic!("the declaration did not read");
+    };
+    let proposes: Vec<(&str, Vec<&str>)> = kinds[0]
+        .stages
+        .iter()
+        .map(|stage| {
+            (
+                stage.name.as_str(),
+                stage.proposes.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        proposes,
+        vec![
+            ("gather", vec![]),
+            ("review", vec![]),
+            ("conclude", vec!["narrative", "decision"]),
+        ],
+        "conclude proposes narrative then decision, and review and gather nothing"
+    );
+    assert!(
+        kinds[0].stages[2].conversation,
+        "conclude is a conversation"
+    );
+
+    let reason = launch_refused(
+        "proposes-a-string",
+        r#"[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{}]
+proposes = "decision"
+"#,
+        "bump",
+    );
+    assert!(
+        reason.contains("kinds.bump.stages[0].proposes"),
+        "the refusal names not the stage's proposes: {reason}"
+    );
+}
+
+/// The kinds-profile spec's "flume's own kinds propose nothing".
+#[test]
+fn flumes_own_kinds_propose_nothing() {
+    for kind in own_kinds() {
+        for stage in &kind.stages {
+            assert!(
+                stage.proposes.is_empty(),
+                "{}@{}'s {} proposes {:?}",
+                kind.name,
+                kind.version,
+                stage.name,
+                stage.proposes
+            );
+        }
+    }
+}
+
 #[test]
 fn a_launchs_declaration_reads_its_settings_file_on_disk() {
     // A launch's declaration's file is read beside it on disk, as its
@@ -788,6 +890,7 @@ fn the_binding_is_read_at_origin_head_after_one_fetch() {
                 place: Some("git-worktree".into()),
                 change: None,
                 merge_queue: Some("sluice".into()),
+                claims: None,
             }
         },
         "the binding at origin/HEAD, which the clone's own main lacks"
@@ -922,6 +1025,54 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
             assert!(reason.contains("master"), "{reason}")
         }
         other => panic!("a binding read where HEAD names no commit: {other:?}"),
+    }
+}
+
+/// The kinds-profile spec's "A repository that binds boom", "A repository
+/// that binds no claims profile" and "A claims profile that is no name":
+/// the binding takes `claims` from the `[profiles]` table as it takes
+/// `merge_queue`, a table that names none leaves it unbound, and a value
+/// that is no profile's name is refused naming `profiles.claims`
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+#[test]
+fn the_binding_names_a_claims_profile() {
+    let read = |name: &str, table: &str| {
+        let repository = Repository::new(name);
+        repository.write(DECLARATION, table);
+        repository.commit("a binding");
+        Weir.read_binding(&repository.name())
+    };
+    assert_eq!(
+        read("claims-boom", "[profiles]\nclaims = \"boom\"\n"),
+        BindingRead::Read {
+            binding: Binding {
+                claims: Some("boom".into()),
+                ..Binding::default()
+            }
+        },
+        "the binding names the claims profile boom"
+    );
+    assert_eq!(
+        read(
+            "claims-none",
+            "[profiles]\nplace = \"git-worktree\"\nmerge_queue = \"sluice\"\n"
+        ),
+        BindingRead::Read {
+            binding: Binding {
+                place: Some("git-worktree".into()),
+                change: None,
+                merge_queue: Some("sluice".into()),
+                claims: None,
+            }
+        },
+        "the binding names no claims profile"
+    );
+    match read("claims-number", "[profiles]\nclaims = 3\n") {
+        BindingRead::CouldNotRead { reason } => assert!(
+            reason.contains("profiles.claims"),
+            "the refusal names not profiles.claims: {reason}"
+        ),
+        other => panic!("a claims profile that is no name read as {other:?}"),
     }
 }
 

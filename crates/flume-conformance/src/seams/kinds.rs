@@ -116,6 +116,7 @@ pub fn bump(agents: usize) -> Kind {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         }],
         fix: None,
         fix_limit: None,
@@ -400,6 +401,7 @@ fn the_binding<H: KindsHarness>(harness: &H) -> Outcome {
         place: Some("trees".into()),
         change: None,
         merge_queue: Some("queue".into()),
+        claims: None,
     };
     let repository = harness.binding(&binding);
     ensure_eq!(

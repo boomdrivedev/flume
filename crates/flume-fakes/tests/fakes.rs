@@ -1789,6 +1789,7 @@ fn one_resolver_from_profile_names_to_fakes() {
         place: place.map(str::to_string),
         change: None,
         merge_queue: Some("queue".into()),
+        claims: None,
     };
     assert!(resolver.place("/r", &binding(None)).is_some());
     assert!(resolver.place("/r", &binding(Some("trees"))).is_some());
@@ -3941,4 +3942,82 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     let places = store.places().expect("the places");
     assert_eq!(places.len(), 1);
     assert_eq!(places[0].launch.stream.as_deref(), Some("work"));
+}
+
+/// The seam-fakes spec's "Rounds in turn" and "A read that cannot run
+/// while told": the fake claims answer an origin's reads in turn, the
+/// last again, could not read while told, and log each read with its
+/// origin and drive.
+#[test]
+fn the_fake_claims_scripts_rounds_in_turn() {
+    let claims = FakeClaims::new();
+    let origin = "elaboration:acme/study--cache";
+    let accepted = FakeClaims::accepted("ada", 12, 100, &["a@1"]);
+    claims.script(
+        origin,
+        vec![FakeClaims::waiting(&["a@1"]), accepted.clone()],
+    );
+    let reads: Vec<RoundRead> = (0..3).map(|_| claims.round(origin, "local")).collect();
+    assert_eq!(
+        reads,
+        vec![
+            FakeClaims::waiting(&["a@1"]),
+            accepted.clone(),
+            accepted.clone()
+        ],
+        "waiting on a@1, ended accepted, and ended accepted again"
+    );
+    assert_eq!(
+        claims.log.of("round"),
+        vec![format!("round {origin} local"); 3],
+        "the three reads with the origin and the drive"
+    );
+
+    claims.cannot_read(Some("the store cannot be opened"));
+    assert_eq!(
+        claims.round(origin, "local"),
+        RoundRead::CouldNotRead {
+            reason: "the store cannot be opened".into()
+        },
+        "a read that could not run, with its words"
+    );
+    claims.cannot_read(None);
+    assert_eq!(
+        claims.round(origin, "local"),
+        accepted,
+        "the scripted round once it reads again"
+    );
+
+    // An origin it holds no round of waits on no version; an origin it is
+    // given for a place, and a refusal, are named as given.
+    assert_eq!(
+        claims.round("elaboration:acme/other", "local"),
+        FakeClaims::waiting(&[])
+    );
+    assert_eq!(
+        claims.origin("/r", "local", "study--cache"),
+        OriginNamed::Named(origin.into())
+    );
+    claims.name_origin("study--cache", "elaboration:acme/kept");
+    assert_eq!(
+        claims.origin("/r", "dev", "study--cache"),
+        OriginNamed::Named("elaboration:acme/kept".into())
+    );
+    claims.refuse_origin("study--cache", "no repository for this folder");
+    assert_eq!(
+        claims.origin("/r", "dev", "study--cache"),
+        OriginNamed::Refused {
+            reason: "no repository for this folder".into()
+        }
+    );
+    assert_eq!(
+        claims.log.of("origin"),
+        vec![
+            "origin /r local study--cache",
+            "origin /r dev study--cache",
+            "origin /r dev study--cache"
+        ]
+    );
+    claims.keep_kinds(&["decision", "narrative"]);
+    assert_eq!(claims.kinds(), vec!["decision", "narrative"]);
 }

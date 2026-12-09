@@ -26,8 +26,12 @@ license = "MIT"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# weir's crates, taken at one revision of weir's main, e1109212, the one
-# where weir's generator writes each store's event list and its check
+# weir's crates, taken at one revision of weir's main, d30fa654, the
+# landing of bolt/a-stage-names-the-boom-kinds-it-proposes, the nearest
+# revision whose kind format reads `proposes`, the kinds of claims a stage
+# proposes, which a stage that proposes waits on the person's round by
+# (a-stage-that-proposes-waits-on-the-persons-round-in-boom). It holds
+# e1109212, where weir's generator writes each store's event list and its check
 # beside each version's files, through weir-instance, the one check of a
 # value against its version
 # (a-stores-generated-event-is-checked-and-names-a-later-version-in-its-variant,
@@ -62,27 +66,27 @@ serde_json = "1"
 # host.toml, its key and the calls the key signs, under the CallLabels
 # flume gives them (a-host-has-no-runner); and weir-bounded, for the Halt
 # that the attach call takes.
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
 # weir's generator and check of a store's schema, at the revision of
 # weir's other crates: flume-events holds its committed Rust to what it
 # writes (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
 # weir's one check of a value against its version, which the generated
 # Rust of flume-events and of flume-host-socket calls, at the revision of
 # weir's other crates
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
 # weir's skeleton of a resident, at the revision of weir's other crates:
 # the opening of a tool's store for a drive, its runtime and the tasks it
 # tracks, and the kit its tests run in
 # (one-weir-crate-holds-the-residents-skeleton-and-its-child-ownership,
 # a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "d30fa6549133043236e8f835b2386a3bcf8b29b5" }
 # LiveStore's Rust client, at the source and revision weir takes it from,
 # afterthought's livestore-contrib at fc59cee, so that weir-resident's
 # store and flume's are one crate: no crate of it is on crates.io, so each

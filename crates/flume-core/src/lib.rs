@@ -48,6 +48,7 @@ mod readings;
 mod relay;
 mod repository;
 mod room;
+mod round;
 mod settings;
 mod settle;
 mod spent;
@@ -88,8 +89,8 @@ pub use start_record::{
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 
 use flume_seams::{
-    Agent, Binding, Change, DriveStore, DriveStores, History, Host, MergeQueue, Place, PlaceRecord,
-    Resolver, Seconds, Settings, Store, Telemetry, Terminal,
+    Agent, Binding, Change, Claims, DriveStore, DriveStores, History, Host, MergeQueue, Place,
+    PlaceRecord, Resolver, Seconds, Settings, Store, Telemetry, Terminal,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -245,6 +246,9 @@ pub(crate) struct Bound {
     pub place: Arc<dyn Place>,
     pub change: Option<Arc<dyn Change>>,
     pub merge_queue: Option<Arc<dyn MergeQueue>>,
+    /// The claims profile the binding names, which only a stage that
+    /// proposes reaches (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    pub claims: Option<Arc<dyn Claims>>,
 }
 
 impl Engine {
@@ -334,10 +338,19 @@ impl Engine {
             ),
             None => None,
         };
+        let claims = match &binding.claims {
+            Some(name) => Some(
+                self.resolver
+                    .claims(name)
+                    .ok_or_else(|| format!("no claims profile is named {name}"))?,
+            ),
+            None => None,
+        };
         Ok(Bound {
             place,
             change,
             merge_queue,
+            claims,
         })
     }
 
@@ -471,6 +484,7 @@ mod tests {
     pub(crate) fn record(binding: Binding) -> PlaceRecord {
         PlaceRecord {
             params: None,
+            claims_origin: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
             address: None,
@@ -557,6 +571,7 @@ mod tests {
                 place: Some("trees".into()),
                 change: None,
                 merge_queue: Some("queue".into()),
+                claims: None,
             }))
             .ok()
             .unwrap();
