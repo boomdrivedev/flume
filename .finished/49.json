@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 49,
+  "branch": "bolt/a-stage-that-proposes-waits-for-the-persons-round",
+  "head": "4153837fbb1f769b12dac3faa48fd28c3af413f6",
+  "from": {
+    "agent": "fix/a-stage-that-proposes-waits-for-the-persons-round-1",
+    "worktree": "fix/a-stage-that-proposes-waits-for-the-persons-round-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-stage-that-proposes-waits-for-the-persons-round-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T02:53:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "47cf7d42bd1ff7716fa4e4cb9d078ad0c73fe83f",
+    "on": "01223dc3782fa0d0c72e319d37970d8315dde984",
+    "submissions": [
+      49
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8daedae9d17b1dfe5c40b54785162cd214e14a6b",
+  "drive": "local",
+  "under_test_ms": 24000
+}

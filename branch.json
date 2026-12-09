@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-stage-that-proposes-waits-for-the-persons-round",
+  "log": "sluice/log@1",
+  "base": "8daedae9d17b1dfe5c40b54785162cd214e14a6b",
+  "verified": true,
+  "covered_by": {
+    "at": "8daedae9d17b1dfe5c40b54785162cd214e14a6b",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 17
+  },
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "8daedae9d17b1dfe5c40b54785162cd214e14a6b",
+  "kept": "2026-12-09T02:54:30Z"
+}
