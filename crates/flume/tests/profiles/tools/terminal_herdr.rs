@@ -1175,6 +1175,77 @@ fn herdr_runs_the_launcher_in_the_programs_place() {
     assert_eq!(profile.close(&who), Closed::Closed);
 }
 
+/// The terminal-profiles spec's scenario "A program started in its
+/// hold": the kind's name linked to a scratch hold, which is given the
+/// program's absolute path and its arguments and becomes the program in
+/// its own process.
+#[test]
+fn herdr_starts_a_program_in_its_hold() {
+    let server = TestServer::start("herdr-hold");
+    let profile = server.profile();
+    let who = identity(1);
+    let log = server.scratch.path("log");
+    let hold = server.scratch.path("bin/hold");
+    fs::write(
+        &hold,
+        format!(
+            "#!/bin/sh\necho $$ > '{log}/hold.pid'\nprintf '%s\\0' \"$@\" > '{log}/hold.argv'\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+            log = log.display()
+        ),
+    )
+    .expect("the hold written");
+    fs::set_permissions(&hold, fs::Permissions::from_mode(0o755))
+        .expect("the hold made executable");
+    let command = AgentCommand {
+        launcher: vec![],
+        hold: vec![hold.to_string_lossy().into(), "--".into()],
+        ..through_a_launcher(&server)
+    };
+    let opened = profile.open(
+        &server.place("fix--one"),
+        &server.folder(),
+        &command,
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    assert!(
+        matches!(opened, Opened::Opened { .. }),
+        "open in its hold gave {opened:?}"
+    );
+    let link = Path::new(&server.folder())
+        .join("herdr")
+        .join(flume::profiles::terminal::common::digest(&who.to_string()))
+        .join("bin/amp");
+    assert_eq!(
+        fs::read_link(&link).expect("the kind's link"),
+        hold,
+        "the kind's link"
+    );
+    let argv =
+        fs::read_to_string(server.scratch.path("log/hold.argv")).expect("the hold's arguments");
+    let amp = server
+        .scratch
+        .path("bin/amp")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        argv.split('\0')
+            .filter(|arg| !arg.is_empty())
+            .collect::<Vec<_>>(),
+        vec!["--", amp.as_str(), "x", "y"],
+        "the hold's arguments"
+    );
+    let held = pid_of(&server, "hold").expect("the hold's process");
+    server.within("amp did not run", || pid_of(&server, "amp").is_some());
+    assert_eq!(
+        pid_of(&server, "amp"),
+        Some(held),
+        "amp runs in another process than the hold's"
+    );
+    assert_eq!(profile.close(&who), Closed::Closed);
+}
+
 /// The terminal-profiles spec's scenario "A turn seen": a stand-in
 /// reported to herdr as amp, opened through a scratch launcher, that tells
 /// herdr it works as soon as it reads a line.

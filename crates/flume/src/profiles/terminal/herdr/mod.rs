@@ -2257,18 +2257,26 @@ impl Terminal for Herdr {
                 reason: format!("the program {} is on no folder of PATH", command.program),
             };
         };
-        // Where the command carries flume's launcher, the kind's name runs
-        // the launcher, given the program's absolute path, so it becomes
-        // the program in that process
-        // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
-        let (linked_to, launcher_args) = match command.launcher.split_first() {
+        // Where the command carries its hold's words or flume's launcher,
+        // the kind's name runs the first of them, given the rest, then the
+        // program's absolute path, so each becomes the next in that process
+        // and the program runs in the start's hold
+        // (flume-runs-every-program-its-terminal-can-start-under-a-profile,
+        // every-process-of-a-stages-agent-ends-with-the-agent).
+        let before: Vec<&String> = command.hold.iter().chain(&command.launcher).collect();
+        let (linked_to, before_args) = match before.split_first() {
             None => (program.clone(), &[][..]),
-            Some((launcher, args)) => match program_path(launcher, &path) {
-                Some(launcher) => (launcher, args),
+            Some((first, args)) => match program_path(first, &path) {
+                Some(first) => (first, args),
                 None => {
+                    let whose = if command.hold.is_empty() {
+                        "flume's launcher"
+                    } else {
+                        "the start's hold's program"
+                    };
                     return Opened::Refused {
-                        reason: format!("flume's launcher {launcher} is on no folder of PATH"),
-                    }
+                        reason: format!("{whose} {first} is on no folder of PATH"),
+                    };
                 }
             },
         };
@@ -2362,8 +2370,8 @@ impl Terminal for Herdr {
                 &timeout,
                 "--",
             ];
-            if !command.launcher.is_empty() {
-                args.extend(launcher_args.iter().map(String::as_str));
+            if !before.is_empty() {
+                args.extend(before_args.iter().map(|word| word.as_str()));
                 args.push(&program_word);
             }
             args.extend(command.args.iter().map(String::as_str));
