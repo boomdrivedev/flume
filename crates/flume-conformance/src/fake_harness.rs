@@ -47,6 +47,7 @@ pub fn flumes_own() -> Vec<Kind> {
         makes: vec![],
         repeats: false,
         hibernates: false,
+        proposes: vec![],
     };
     let mut code = stage(
         "code",

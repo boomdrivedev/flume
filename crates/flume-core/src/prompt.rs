@@ -301,6 +301,7 @@ mod tests {
                 makes: vec![],
                 repeats: false,
                 hibernates: false,
+                proposes: vec![],
             },
         };
         let template = "Session {{session}} tests {{file}}.";

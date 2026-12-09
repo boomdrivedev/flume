@@ -116,6 +116,7 @@ pub fn bump(agents: usize) -> Kind {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         }],
         fix: None,
         fix_limit: None,

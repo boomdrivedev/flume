@@ -262,6 +262,21 @@ pub struct Stage {
     /// declares nothing, and in a held state written before.
     #[serde(default)]
     pub hibernates: bool,
+    /// The kinds of claims the stage proposes, in the order written. A
+    /// stage that proposes waits on the person's round where it would end
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). Read
+    /// from weir's `Stage` alone (flume-defines-no-field-of-the-kind-format).
+    /// Empty when the kind declares none, and in a held state written
+    /// before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proposes: Vec<String>,
+}
+
+impl Stage {
+    /// Whether the stage proposes claims.
+    pub fn proposes(&self) -> bool {
+        !self.proposes.is_empty()
+    }
 }
 
 /// What must exist for a stage to end, in one of the six forms below, or

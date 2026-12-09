@@ -583,6 +583,7 @@ fn session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         },
         command: vec![],
     };
@@ -641,6 +642,7 @@ fn command_session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         },
         command,
     };

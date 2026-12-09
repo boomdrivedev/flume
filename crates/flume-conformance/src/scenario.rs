@@ -160,6 +160,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         }],
         fix: None,
         fix_limit: None,

@@ -1334,6 +1334,7 @@ fn map_stage(
         // leaves it out as not hibernating, and never reads its sections
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
+        proposes: stage.proposes.clone(),
     }
 }
 

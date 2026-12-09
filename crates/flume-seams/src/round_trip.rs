@@ -104,6 +104,7 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        proposes: vec![],
     }
 }
 
@@ -5150,6 +5151,7 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        proposes: vec![],
         ..stage()
     };
     let research = Kind {
@@ -5678,6 +5680,43 @@ fn a_stage_held_before_it_could_repeat() {
         .remove("repeats");
     let state: HeldState = serde_json::from_value(state).unwrap();
     assert!(!state.place.kind.stages[0].repeats, "a place held before");
+}
+
+/// A stage written before it could propose reads as proposing nothing and
+/// writes back the same, and one that proposes keeps its kinds of claims
+/// in the order written
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_stage_held_before_proposes_nothing() {
+    let written = serde_json::to_value(stage()).unwrap();
+    assert!(
+        written.get("proposes").is_none(),
+        "a stage that proposes nothing leaves it out: {written}"
+    );
+    let before: Stage = serde_json::from_value(written.clone()).unwrap();
+    assert!(before.proposes.is_empty() && !before.proposes());
+    assert_eq!(serde_json::to_value(&before).unwrap(), written, "the same");
+    let mut state = serde_json::to_value(held()).unwrap();
+    assert!(state["place"]["kind"]["stages"][0]
+        .get("proposes")
+        .is_none());
+    let state: HeldState = serde_json::from_value(state.take()).unwrap();
+    assert!(
+        state.place.kind.stages[0].proposes.is_empty(),
+        "a place held before"
+    );
+
+    let proposing = Stage {
+        proposes: vec!["narrative".into(), "decision".into()],
+        ..stage()
+    };
+    assert!(proposing.proposes());
+    let json = serde_json::to_value(&proposing).unwrap();
+    assert_eq!(
+        json["proposes"],
+        serde_json::json!(["narrative", "decision"])
+    );
+    round_trips(proposing);
 }
 
 #[test]
