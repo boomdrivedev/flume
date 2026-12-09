@@ -2400,6 +2400,29 @@ fn change_6_is_read_as_a_statechart_kind() {
         "change@6's regions"
     );
     assert_eq!(read.chart.regions["main"].initial, "propose");
+    // The fake's change@6 runs the same statechart, so the run-through
+    // scenarios over the fake hold the profile's transitions
+    // (a-fake-is-proved-by-its-seams-suite-alone).
+    let fake = weir_kinds::read_kinds(flume_conformance::fake_harness::CHANGE_6)
+        .expect("the fake's change@6 reads");
+    let fake = &fake.statecharts["change"].statechart.regions["main"];
+    let main = &read.chart.regions["main"];
+    assert_eq!(
+        main.states.keys().collect::<Vec<_>>(),
+        fake.states.keys().collect::<Vec<_>>(),
+        "the states of change@6's region main"
+    );
+    for (name, state) in &main.states {
+        assert_eq!(
+            (&state.transitions, &state.decision, state.is_final),
+            (
+                &fake.states[name].transitions,
+                &fake.states[name].decision,
+                fake.states[name].is_final
+            ),
+            "change@6's {name} as the fake's"
+        );
+    }
     let full = Settings {
         mode: Some(ModeSetting::Flume(Mode::Full)),
         ..Settings::default()

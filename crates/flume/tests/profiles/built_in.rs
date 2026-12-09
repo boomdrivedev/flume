@@ -369,7 +369,7 @@ const OWN_HASHES: [(&str, &str); 10] = [
     ),
     (
         "flume/change@6",
-        "sha256:b7256f5c9e609377becd7c2da21335ee4283b935c6c502a13953912b758b83c2",
+        "sha256:264158ab3f8b807b3d7cae3902e01311becd5c81b1e5b4fd790bc46c3884bfa2",
     ),
     (
         "flume/chore@1",

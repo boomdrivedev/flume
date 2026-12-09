@@ -121,7 +121,7 @@ machine = "stage"
 params = { agents = [{ mode = "full" }], max_send_backs = 3, deliverables = ["change"], prompt = "prompts/propose.md" }
 transitions = [
   { when = { final = "passed" }, to = "apply" },
-  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
   { when = { final = "stopped" }, to = "waiting-to-propose" },
 ]
 
@@ -168,14 +168,27 @@ transitions = [{ when = { response = "retry" }, to = "propose" }]
 A stage's found work is work for the stage before it. So a finding at
 apply goes back to propose, a finding at verify goes back to apply, and
 a finding at propose, which has no stage before it, runs propose again.
+That transition goes to the state its region holds, and weir's engine
+takes such a transition only where it does something: one with no
+effect, bump or answer is nothing to do and never enters the state
+again, so propose would stand at its end `sent-back` with nothing to
+move it. The transition bumps the counter `proposed-again`, which the
+engine takes, setting propose's ended run aside and starting its next
+entry.
 A failed or conflicting submission goes back to apply, as change@5's
 goes back to code. A submission that the merge queue refuses or
 withdraws matches no transition, and the place waits on its caller with
 the merge queue's words, as `statechart-kinds` gives.
 
-Not taken: the change profile's or the core's own bound for a statechart
-kind. flume decides no transition of a statechart kind, so the kind
-writes its bound.
+Not taken:
+
+- The change profile's or the core's own bound for a statechart kind.
+  flume decides no transition of a statechart kind, so the kind writes
+  its bound.
+- A state between, such as `proposing-again` with an `always`
+  transition to propose, for a finding at propose. It adds a state that
+  is no stage and no decision, which a place passes through and status
+  may show, where the bump moves nothing but a count.
 
 ### 3. One bound of three
 

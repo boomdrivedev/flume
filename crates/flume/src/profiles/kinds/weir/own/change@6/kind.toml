@@ -26,7 +26,10 @@ initial = "propose"
 # scratch copy of the specs, which its agent checks with OpenSpec's own
 # commands and flume runs none of (open-changes-archive-cleanly,
 # a-change-place-checks-its-specs-as-they-would-archive-before-it-commits-them).
-# A finding at propose, which has no stage before it, runs propose again.
+# A finding at propose, which has no stage before it, runs propose again. That
+# transition bumps a counter so that weir's engine takes it: a transition to the
+# state its region holds, with no effect, bump or answer, is nothing to do and
+# never enters the state again.
 [kinds.change.regions.main.states.propose]
 machine = "stage"
 params = { agents = [
@@ -36,7 +39,7 @@ params = { agents = [
 ], prompt = "prompts/propose.md" }
 transitions = [
   { when = { final = "passed" }, to = "apply" },
-  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
   { when = { final = "stopped" }, to = "waiting-to-propose" },
 ]
 

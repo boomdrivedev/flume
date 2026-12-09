@@ -213,7 +213,9 @@ pub fn flumes_own() -> Vec<Kind> {
 
 /// change@6's statechart, as flume's own declares it: one region `main`
 /// whose stages propose, apply and verify each go back within a bound of
-/// three, a finding at apply to propose and one at verify to apply, a
+/// three, a finding at propose to propose again, bumping a counter so the
+/// engine takes a transition to the state its region holds, one at apply to
+/// propose and one at verify to apply, a
 /// failed or conflicting submission back to apply while the place was
 /// submitted at most three times, and past the bound a decision answered
 /// `retry`, `waiting-to-propose` for propose and `waiting` for the rest
@@ -233,7 +235,7 @@ machine = "stage"
 params = { agents = [{ mode = "full" }], max_send_backs = 3, deliverables = ["change"] }
 transitions = [
   { when = { final = "passed" }, to = "apply" },
-  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
   { when = { final = "stopped" }, to = "waiting-to-propose" },
 ]
 
