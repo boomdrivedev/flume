@@ -724,8 +724,7 @@ impl Engine {
                         words: Some(words.clone()),
                     },
                     read_at: now,
-                    deliveries: vec![],
-                    noticing: vec![],
+                    delivery_recorded: false,
                     answer: None,
                     claim: None,
                 });

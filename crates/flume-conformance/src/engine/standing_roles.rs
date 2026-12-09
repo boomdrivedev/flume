@@ -658,19 +658,13 @@ pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
 /// wake after it, as by an act whose wake never ran: its key.
 pub fn recorded_for_ops(world: &World, words: &str) -> Result<String, String> {
     let key = flume_core::message::message_key(OPS, "0a1b2c3d");
-    let at = flume_core::deliveries::time(world.host.now());
     let message = flume_core::message::message_words(OPS, None, words);
-    flume_core::deliveries::update(&*world.store, |records| {
-        match weir_delivery::record(records, &key, &message, &[OPS], &at, 604_800) {
-            Ok(weir_delivery::Recorded::Add(added)) => added,
-            _ => vec![],
-        }
-    })?;
+    world.record(LOCAL_DRIVE, &key, &message, &[OPS])?;
     Ok(key)
 }
 
-/// The hand-overs to `east/ops` of the delivery `key` the host's
-/// deliveries hold now.
+/// The hand-overs to `east/ops` of the delivery `key` its store holds
+/// now.
 pub fn handovers_to_ops(world: &World, key: &str) -> usize {
     world.owing().deliveries.get(key).map_or(0, |delivery| {
         delivery

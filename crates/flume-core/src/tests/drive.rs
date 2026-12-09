@@ -325,8 +325,7 @@ fn stage_end(start: u32, state: StageState, end: StageEnd, read_at: Seconds) -> 
             end: Box::new(end),
         },
         read_at,
-        deliveries: vec![],
-        noticing: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
     }

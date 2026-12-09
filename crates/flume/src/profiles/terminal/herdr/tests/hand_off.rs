@@ -410,7 +410,7 @@ impl Resolver for Through {
         self.fakes.merge_queue(profile)
     }
 
-    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
+    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::ClaimStore>> {
         self.fakes.claims(profile)
     }
 

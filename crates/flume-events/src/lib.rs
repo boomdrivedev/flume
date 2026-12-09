@@ -2,8 +2,11 @@
 //! each version is under `schema/`, in weir's form
 //! (each-stores-schema-is-closed-json-schema-one-folder-per-version):
 //! version 1, every event of a place; version 2, a run's end that failed;
-//! and version 3, a place's stream and priority and each wait for room of
-//! its stages (flumes-store-records-each-wait-for-room-and-each-priority).
+//! version 3, a place's stream and priority and each wait for room of its
+//! stages (flumes-store-records-each-wait-for-room-and-each-priority); and
+//! version 4, a delivery's four events as weir-delivery spells them
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+//! weir-delivery-alone-spells-a-deliverys-records).
 //! weir's generator writes Rust from it
 //! (each-stores-events-have-one-schema-and-one-generator). This crate also
 //! says what the events mean.
@@ -15,7 +18,7 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, v3, Event, NAMES, VERSIONS};
+pub use generated::{check, v1, v2, v3, v4, Event, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};
 
 /// The versions of flume's store that the cloud speaks, as the cloud's pin
@@ -25,6 +28,14 @@ pub use weir_instance::{Failure, Refused};
 /// (a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 pub const SPOKEN: &[u32] = &[1, 2];
+
+/// The version of flume's store that holds a delivery's four events,
+/// `Delivery`, `Handover`, `Confirmation` and `Known`. flume commits an
+/// event of it only to a store that speaks it, and records no delivery in
+/// a store that does not
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+/// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+pub const DELIVERIES: u32 = 4;
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it, as the cloud names them for flume's store

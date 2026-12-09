@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A delivery recorded once under its key for its readers: an end of a place to its recipients, or a message to a role's address, with when it was recorded and when it expires. It holds no number: its number is its place in the store's settled order. The write that records an end commits its delivery first.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "key", "readers", "message", "recorded_at", "expires_at"],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "weir-delivery/3",
+      "description": "The delivery's format and major."
+    },
+    "key": {
+      "$ref": "shared.schema.json#/$defs/key"
+    },
+    "readers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/reader"
+      },
+      "description": "Each reader it is for, at least one; weir-delivery refuses one named twice."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000,
+      "description": "The words every reader is given: an end's notice but its way to confirm, or a message's sender and words."
+    },
+    "recorded_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When it was recorded."
+    },
+    "expires_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When it expires, fixed when it was recorded."
+    }
+  },
+  "examples": [
+    {
+      "format": "weir-delivery/3",
+      "key": "fix--tidy-logs/1a2b3c4d/stage/code/1/delivered",
+      "readers": ["ops", "madswan/planner"],
+      "message": "fix--tidy-logs: code delivered.",
+      "recorded_at": "2026-12-08T09:40:00Z",
+      "expires_at": "2026-12-15T09:40:00Z"
+    },
+    {
+      "format": "weir-delivery/3",
+      "key": "message/east/planner/0f1e2d3c",
+      "readers": ["east/planner"],
+      "message": "ops messages east/planner:\nthe nightly job failed",
+      "recorded_at": "2026-12-08T10:20:00Z",
+      "expires_at": "2026-12-10T10:20:00Z"
+    }
+  ]
+}

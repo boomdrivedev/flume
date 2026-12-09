@@ -68,7 +68,7 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
-        claims::scenarios::<FakeClaimsHarness>()
+        claim_store::scenarios::<FakeClaimStoreHarness>()
             .iter()
             .map(Scenario::cited),
     );

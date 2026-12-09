@@ -5,7 +5,7 @@
 //! host's watch settles it
 //! (a-settle-reads-only-the-places-where-something-is-pending), and its
 //! settle reads the round on the place's origin once, on the place's
-//! drive, through the claims seam its binding names, waiting for nothing.
+//! drive, through the claim store its binding names, waiting for nothing.
 //! A round that waits records the versions that wait; a read that could
 //! not run records its words, and changes nothing else. A round of the
 //! stage's own, its newest act at or after the start that proposed began

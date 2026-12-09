@@ -1337,7 +1337,7 @@ fn map_stage(
         hibernates: stage.hibernate.unwrap_or(false),
         // weir gives `proposes` in the order written, empty where it is left
         // out or declared empty, and refuses any other value naming the
-        // field; which kinds of claims there are is the claims seam's, and
+        // field; which kinds of claims there are is the claim store's, and
         // flume reads no section for it
         // (flume-defines-no-field-of-the-kind-format).
         proposes: stage.proposes.clone(),

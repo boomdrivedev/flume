@@ -76,6 +76,19 @@
 //!   (each-command-of-flume-asks-flume-host).
 //! - `{"ask":"drives"}`: flume host answers `{"drives": [<id>, ...]}`, each
 //!   drive whose store is open, in order of its id.
+//! - `{"ask":"deliveries","drive":<id>,"after":<n>}`: flume host answers
+//!   `{"deliveries": [{"number": <n>, "name": "v4.<Name>", "args": {...}}, ...]}`,
+//!   the events of version 4 that its own copy of that drive's store
+//!   committed after the number, each with its number in the store's
+//!   settled order, read from the open store
+//!   (a-reader-keeps-its-own-position).
+//! - `{"ask":"claims","op":"claim"|"read"|"answered"|"release",...}`: one
+//!   call of the claims of the hand-overs in flight, which flume host holds
+//!   in its memory alone. `claim` takes `"claims": [...]` and answers
+//!   `{"claims": [...]}`, those taken; `read` answers every claim that
+//!   stands; `answered` and `release` take `"which": [{"key", "recipient",
+//!   "at"}, ...]` and answer `{"taken": true}`
+//!   (flume-host-holds-the-claims-of-hand-overs-in-flight).
 //!
 //! flume host reads `place` and `places` from the open store, with no run of
 //! the lead. The lead is the task that brings flume's stores into line. A
@@ -131,7 +144,10 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 /// Each open store's `sync` in the document of a `read` came after it too.
 /// The document only gains that field, so the protocol stays at 4
-/// (flume-store-gives-each-open-stores-sync-read-at-the-ask).
+/// (flume-store-gives-each-open-stores-sync-read-at-the-ask). The
+/// `deliveries` and `claims` asks came after it too: an older client asks
+/// neither and reads no answer that changed, so the protocol stays at 4
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub const PROTOCOL: u32 = 4;
 
 /// How long each side waits for the other's hello or ask. A client also
@@ -164,12 +180,31 @@ pub enum Ask {
     Commit { drive: String, events: Vec<Event> },
     /// Each drive whose store is open, then the connection closes.
     Drives,
+    /// The delivery events of the store of the drive after the number
+    /// `after`, read from the open store. Then the connection closes.
+    Deliveries { drive: String, after: u64 },
+    /// One call of the claims of the hand-overs in flight that flume host
+    /// holds. Then the connection closes.
+    Claims(ClaimsAsk),
     /// The repositories of each drive that a client links, by the drive's id.
     /// flume host keeps them whole, in place of the earlier ones. It answers one
     /// `taken` line, then the connection closes.
     Repositories {
         drives: BTreeMap<String, Vec<String>>,
     },
+}
+
+/// A call of the claims seam that a client asks flume host for, by its
+/// `op`: a claim of each of `claims`, a read of every claim that stands,
+/// the claims `which` names marked answered, or let go of
+/// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "kebab-case")]
+pub enum ClaimsAsk {
+    Claim { claims: Vec<flume_seams::Claim> },
+    Read,
+    Answered { which: Vec<flume_seams::Claimed> },
+    Release { which: Vec<flume_seams::Claimed> },
 }
 
 /// The place that a client asks flume host to settle, by its location.
@@ -398,6 +433,21 @@ impl DriveStore for SocketDrive {
         Ok(flume_seams::unanswered_of(&self.places()?))
     }
 
+    /// The store's delivery events after `after`, from flume host's open
+    /// store of the drive, each written `{"number", "name", "args"}` and
+    /// read back through weir-delivery's JSON.
+    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        let answer = self.ask(&Ask::Deliveries {
+            drive: self.drive.clone(),
+            after,
+        })?;
+        let deliveries = answer
+            .get("deliveries")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("flume host gave no deliveries: {answer}"))?;
+        deliveries.iter().map(numbered_of).collect()
+    }
+
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         let answer = self.ask(&Ask::Commit {
             drive: self.drive.clone(),
@@ -416,6 +466,91 @@ impl DriveStore for SocketDrive {
             "flume's store {} gives its sync through flume host's read ask, as `flume store` prints it",
             self.id
         ))
+    }
+}
+
+/// A delivery event as flume host's socket writes it:
+/// `{"number": <n>, "name": "v4.<Name>", "args": {...}}`, its arguments as
+/// weir-delivery's JSON spells them
+/// (weir-delivery-alone-spells-a-deliverys-records).
+pub fn numbered_line(numbered: &weir_delivery::Numbered) -> Value {
+    let args: Value =
+        serde_json::from_str(&weir_delivery::json::write(&numbered.event)).unwrap_or(Value::Null);
+    json!({
+        "number": numbered.number.get(),
+        "name": format!("v{}.{}", flume_seams::DELIVERIES, numbered.event.name()),
+        "args": args,
+    })
+}
+
+/// The delivery event that a line of flume host's `deliveries` answer
+/// holds, or why it is not one.
+fn numbered_of(line: &Value) -> Result<weir_delivery::Numbered, String> {
+    let number = line
+        .get("number")
+        .and_then(Value::as_u64)
+        .and_then(|number| weir_delivery::Number::new(number).ok())
+        .ok_or_else(|| format!("flume host gave a delivery event with no number: {line}"))?;
+    let args = line
+        .get("args")
+        .ok_or_else(|| format!("flume host gave a delivery event with no args: {line}"))?;
+    let event = weir_delivery::json::read(&args.to_string())
+        .map_err(|refused| format!("flume host gave a delivery event weir refuses, {refused}"))?;
+    Ok(weir_delivery::Numbered { number, event })
+}
+
+/// The claims seam over flume host's socket: each call asks flume host,
+/// which holds every claim in its memory
+/// (flume-host-holds-the-claims-of-hand-overs-in-flight,
+/// each-command-of-flume-asks-flume-host).
+pub struct SocketClaims {
+    socket: Result<PathBuf, String>,
+}
+
+impl SocketClaims {
+    /// The claims of the flume host on `socket`. Where there is no socket,
+    /// `socket` holds the words that say why, and each call answers with
+    /// those words.
+    pub fn new(socket: Result<PathBuf, String>) -> SocketClaims {
+        SocketClaims { socket }
+    }
+
+    fn ask(&self, ask: ClaimsAsk) -> Result<Value, String> {
+        ask_at(
+            self.socket.as_ref().map_err(Clone::clone)?,
+            Some(&Ask::Claims(ask)),
+        )
+    }
+
+    fn claims_of(answer: &Value) -> Result<Vec<flume_seams::Claim>, String> {
+        serde_json::from_value(answer["claims"].clone())
+            .map_err(|error| format!("flume host's claims, {answer}, are not flume's: {error}"))
+    }
+}
+
+impl flume_seams::Claims for SocketClaims {
+    fn claim(&self, claims: &[flume_seams::Claim]) -> Result<Vec<flume_seams::Claim>, String> {
+        SocketClaims::claims_of(&self.ask(ClaimsAsk::Claim {
+            claims: claims.to_vec(),
+        })?)
+    }
+
+    fn read(&self) -> Result<Vec<flume_seams::Claim>, String> {
+        SocketClaims::claims_of(&self.ask(ClaimsAsk::Read)?)
+    }
+
+    fn answered(&self, which: &[flume_seams::Claimed]) -> Result<(), String> {
+        self.ask(ClaimsAsk::Answered {
+            which: which.to_vec(),
+        })
+        .map(drop)
+    }
+
+    fn release(&self, which: &[flume_seams::Claimed]) -> Result<(), String> {
+        self.ask(ClaimsAsk::Release {
+            which: which.to_vec(),
+        })
+        .map(drop)
     }
 }
 
@@ -668,6 +803,36 @@ pub trait Drives: Send + Sync + 'static {
     /// Each drive whose store is open, in order of its id, or the words that
     /// say why the drives cannot be read.
     fn drives(&self) -> impl Future<Output = Result<Vec<String>, String>> + Send;
+    /// The delivery events of the open store of `drive` after `after`, or
+    /// the words that say why the store cannot be read
+    /// (a-reader-keeps-its-own-position).
+    fn deliveries(
+        &self,
+        drive: &str,
+        after: u64,
+    ) -> impl Future<Output = Result<Vec<weir_delivery::Numbered>, String>> + Send;
+    /// The claims of the hand-overs in flight that flume host holds in its
+    /// memory (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    fn claims(&self) -> Arc<dyn flume_seams::Claims>;
+}
+
+/// flume host's answer to a call of its claims: the claims taken or read,
+/// `{"claims": [...]}`, or `{"taken": true}` once claims are marked
+/// answered or let go of; or the words that say why
+/// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+fn claims_answer(claims: &dyn flume_seams::Claims, ask: ClaimsAsk) -> Result<Value, String> {
+    Ok(match ask {
+        ClaimsAsk::Claim { claims: wanted } => json!({ "claims": claims.claim(&wanted)? }),
+        ClaimsAsk::Read => json!({ "claims": claims.read()? }),
+        ClaimsAsk::Answered { which } => {
+            claims.answered(&which)?;
+            json!({ "taken": true })
+        }
+        ClaimsAsk::Release { which } => {
+            claims.release(&which)?;
+            json!({ "taken": true })
+        }
+    })
 }
 
 /// The reads and settles of the host's own core. A status read builds the
@@ -763,6 +928,19 @@ impl Drives for CoreReads {
 
     async fn drives(&self) -> Result<Vec<String>, String> {
         self.opened.drives()
+    }
+
+    async fn deliveries(
+        &self,
+        drive: &str,
+        after: u64,
+    ) -> Result<Vec<weir_delivery::Numbered>, String> {
+        let drive = self.store_of(drive).await?;
+        crate::resident::core(&self.tasks, move || drive.deliveries(after)).await?
+    }
+
+    fn claims(&self) -> Arc<dyn flume_seams::Claims> {
+        self.opened.claims()
     }
 }
 
@@ -1133,6 +1311,17 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(drives) => send(&mut writer, &json!({ "drives": drives })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
+        Ask::Deliveries { drive, after } => match reads.deliveries(&drive, after).await {
+            Ok(deliveries) => {
+                let lines: Vec<Value> = deliveries.iter().map(numbered_line).collect();
+                send(&mut writer, &json!({ "deliveries": lines })).await
+            }
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Claims(ask) => match claims_answer(&*reads.claims(), ask) {
+            Ok(answer) => send(&mut writer, &answer).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
         Ask::Repositories { drives } => {
             let holder = given.repositories.clone();
             let taken = crate::resident::core(&given.tasks, move || holder.give(drives))
@@ -1300,6 +1489,8 @@ mod tests {
         led: Mutex<usize>,
         /// Where set, each read answers only once it is notified.
         gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
+        /// The claims the test's flume host holds in its memory.
+        claims: Arc<flume_seams::HeldClaims>,
     }
 
     impl Reads for Held {
@@ -1337,6 +1528,18 @@ mod tests {
 
         async fn drives(&self) -> Result<Vec<String>, String> {
             Ok(self.stores.lock().unwrap().keys().cloned().collect())
+        }
+
+        async fn deliveries(
+            &self,
+            drive: &str,
+            after: u64,
+        ) -> Result<Vec<weir_delivery::Numbered>, String> {
+            self.open(drive)?.deliveries(after)
+        }
+
+        fn claims(&self) -> Arc<dyn flume_seams::Claims> {
+            self.claims.clone()
         }
     }
 
@@ -2144,6 +2347,132 @@ mod tests {
                 .expect("an answer");
             assert!(refused["error"].is_string(), "{refused}");
             assert_eq!(store.commits().len(), 2, "the commits asked of the store");
+        });
+    }
+
+    /// seam-contracts' "Through flume host's socket": a `v4.Delivery`
+    /// committed to `local` through flume host's socket is given by a
+    /// `deliveries` ask naming `local` after 0 with the number the store
+    /// gave it, as the open store gives it; after its number, nothing; and
+    /// each line reads back through the socket's client as the store gave
+    /// it (a-reader-keeps-its-own-position).
+    #[test]
+    fn a_deliveries_ask_gives_the_stores_delivery_events() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, store) = over_a_store(&kit, &[a_place(ONE, "fix/one")]);
+            store.speak(flume_seams::VERSIONS);
+            let weir_delivery::Recorded::Add(delivery) = weir_delivery::record(
+                &[],
+                "fix--one/0a1b2c3d/over/dropped",
+                "fix--one dropped",
+                &["ops"],
+                "2026-11-30T09:20:00Z",
+                604_800,
+            )
+            .expect("recorded") else {
+                panic!("a first record held its key");
+            };
+            let event = flume_seams::event_of_delivery(&delivery.into()).expect("its event");
+            let ask = json!({"ask": "commit", "drive": "local", "events": [event]});
+            assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
+            let given = store.deliveries(0).expect("the open store's deliveries");
+            assert_eq!(given.len(), 1);
+            assert_eq!(given[0].number.get(), 2, "the store's number");
+            let lines: Vec<Value> = given.iter().map(numbered_line).collect();
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "deliveries", "drive": "local", "after": 0})
+                )
+                .await,
+                Some(json!({ "deliveries": lines }))
+            );
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "deliveries", "drive": "local", "after": 2})
+                )
+                .await,
+                Some(json!({ "deliveries": [] }))
+            );
+            assert_eq!(
+                lines.iter().map(numbered_of).collect::<Result<Vec<_>, _>>(),
+                Ok(given),
+                "each line read back as the store gave it"
+            );
+            let refused = answer(
+                &served,
+                &json!({"ask": "deliveries", "drive": "elsewhere", "after": 0}),
+            )
+            .await
+            .expect("an answer");
+            assert!(refused["error"].is_string(), "{refused}");
+        });
+    }
+
+    /// seam-contracts' "A claim through the seam" over flume host's socket:
+    /// the claims scenario runs through the socket's client, and a claim of
+    /// a delivery for `ops` that stands refuses a second, a `claims` ask of
+    /// each kind answering as flume host's claims hold them
+    /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    #[test]
+    fn a_claims_ask_refuses_a_claim_that_stands() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, _) = over_a_store(&kit, &[]);
+            let claim = json!({
+                "drive": "local", "key": "fix--one/0a1b2c3d/over/dropped",
+                "recipient": "ops", "at": 100, "sending": true,
+            });
+            let ask = json!({"ask": "claims", "op": "claim", "claims": [claim]});
+            assert_eq!(
+                answer(&served, &ask).await,
+                Some(json!({ "claims": [claim] }))
+            );
+            assert_eq!(answer(&served, &ask).await, Some(json!({ "claims": [] })));
+            let which =
+                json!({"key": "fix--one/0a1b2c3d/over/dropped", "recipient": "ops", "at": 100});
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "claims", "op": "answered", "which": [which]})
+                )
+                .await,
+                Some(json!({ "taken": true }))
+            );
+            let mut answered = claim.clone();
+            answered["sending"] = false.into();
+            assert_eq!(
+                answer(&served, &json!({"ask": "claims", "op": "read"})).await,
+                Some(json!({ "claims": [answered] }))
+            );
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "claims", "op": "release", "which": [which]})
+                )
+                .await,
+                Some(json!({ "taken": true }))
+            );
+            assert_eq!(
+                answer(&served, &json!({"ask": "claims", "op": "read"})).await,
+                Some(json!({ "claims": [] }))
+            );
+            struct OverTheSocket(std::path::PathBuf);
+            impl flume_conformance::seams::claims::ClaimsHarness for OverTheSocket {
+                fn seam(&self) -> Arc<dyn flume_seams::Claims> {
+                    Arc::new(SocketClaims::new(Ok(self.0.clone())))
+                }
+            }
+            let socket = served.socket.clone();
+            kit.tasks()
+                .core(move || {
+                    flume_conformance::scenario::pass_all(
+                        "claims over flume host's socket",
+                        &flume_conformance::seams::claims::scenarios(),
+                        || OverTheSocket(socket.clone()),
+                    );
+                })
+                .await;
         });
     }
 

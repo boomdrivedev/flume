@@ -985,7 +985,7 @@ pub enum KindsRead {
 }
 
 /// A repository's binding: the profile it names for each of the place,
-/// change, merge-queue and claims seams, or none
+/// change and merge-queue seams and the claim store, or none
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {

@@ -1855,7 +1855,7 @@ fn claims_origin(
     named: &str,
     repository: &str,
     binding: &Binding,
-    claims: Option<&dyn Claims>,
+    claims: Option<&dyn ClaimStore>,
     drive: &str,
     place: &str,
 ) -> Result<Option<String>, String> {

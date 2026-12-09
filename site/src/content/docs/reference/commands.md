@@ -23,7 +23,7 @@ sidebar:
 | `flume tidy [<place>]` | Remove what is over, for one place or every place. |
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |
 | `flume wait <place>` | Wait on a stage's end or the submission's outcome, as a recipient; `--confirm` confirms the end as it is answered. |
-| `flume inbox [<place>]` | Collect every end and every message pending for a recipient, on every place of the host, or the ends of the place named alone; `--confirm` confirms on receipt what it gave from the recipient's position; `--after <number>` reads past a reader's own position, recording nothing. |
+| `flume inbox [<place>]` | Collect every end and every message pending for a recipient, on every place of the host, or the ends of the place named alone; `--confirm` confirms on receipt what it gave from the recipient's position in each store; `--after <number> [--drive <drive>]` reads past a reader's own position in a drive's store, recording nothing. |
 | `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
@@ -1112,21 +1112,23 @@ refused: the agent east-planner this command runs in stands for east/ops and eas
 
 ```sh
 flume inbox [<place>] [--recipient <name>] [--confirm]
-flume inbox --after <number> [--recipient <name>]
+flume inbox --after <number> [--drive <drive>] [--recipient <name>]
 ```
 
 Every end pending for the recipient, on every place of the host, a
 tidied place's kept record among them, each recorded handed to it by
-the inbox, each with its key, its delivery's key and number, a drop's
-or a done's among them, and whether it is expired; and, under
-`messages`, every message pending at it, with its key, who sent it, when
-and its words, each handed to it by the inbox. A hand-over delivers
+the inbox, each with its key, its delivery's key, the drive whose store
+holds it and its number there, a drop's or a done's among them, and
+whether it is expired; and, under `messages`, every message pending at
+it, with its key, `drive`, `local`, whose store holds every message, who
+sent it, when and its words, each handed to it by the inbox. A hand-over delivers
 nothing: an end the inbox gives stays owed, and the next inbox gives it
 again, until the recipient confirms it or a later delivery, by
 `--confirm` as the inbox gives it, or by
 [`flume confirm`](#flume-confirm) naming its delivery's key or a later
-one's. `--confirm` moves the recipient's position to the last of the
-unbroken run of deliveries it gave from that position, never past a
+one's. A recipient holds one position in each store. `--confirm` moves
+its position in each store to the last of the unbroken run of
+deliveries it gave there from that position, never past a
 delivery owed to the recipient that it did not give, as an end of
 another place is when the inbox names one; `left_owed` names each
 delivery it gave and left owed. Prints `nothing pending for <recipient>`
@@ -1134,12 +1136,16 @@ when there is none. The recipient defaults as for `flume wait`.
 
 With `--after <number>`, the inbox is a read for a reader that keeps its
 own position, one [`[host] readers_with_storage`](/flume/reference/configuration/)
-names: under `read_after`, every delivery naming the recipient whose
-number lies past the one given, in order, each with its `number`, `key`
-and `message`, and an end whole while a record of its place stands; and
-`last`, the feed's last number, for the reader to save as its position
-with what it did with them. It records no hand-over, moves no position
-and confirms nothing. `--after` beside a place or `--confirm` is
+names, in the store of the drive `--drive` names: under `read_after`,
+its `drive`, and every delivery of that store naming the recipient whose
+number lies past the one given, in order, each with its `drive`,
+`number`, `key` and `message`, and an end whole while a record of its
+place stands; and `last`, the number of the store's last event read,
+for the reader to save with the drive as its position with what it did
+with them. It records no hand-over, moves no position and confirms
+nothing. `--drive` may be left out on a host that serves one drive;
+where the host serves more, an `--after` naming none is refused, naming
+`--drive` and each drive. `--after` beside a place or `--confirm` is
 refused, naming `--after`.
 
 Naming a place, as `flume status` names one, the inbox collects that

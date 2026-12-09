@@ -597,12 +597,12 @@ A launch SHALL be refused, naming the kind and the stage, and SHALL leave nothin
 
 #### Scenario: An origin the claims profile refuses
 
-- **WHEN** the fake claims refuse the place's origin with "boom finds no repository for this folder"
+- **WHEN** the fake claim store refuses the place's origin with "boom finds no repository for this folder"
 - **THEN** the launch is refused naming the kind, conclude and those words, and nothing is made
 
 #### Scenario: A kind of claim the store does not keep
 
-- **WHEN** conclude proposes `ruling`, and the fake claims keep `decision` and `narrative` alone
+- **WHEN** conclude proposes `ruling`, and the fake claim store keeps `decision` and `narrative` alone
 - **THEN** the launch is refused naming the kind, conclude and `ruling`, and nothing is made
 
 #### Scenario: A repeating stage that proposes
@@ -616,5 +616,5 @@ A launch of a kind with a stage that proposes SHALL keep its place's origin as t
 
 #### Scenario: The origin kept
 
-- **WHEN** a place is launched while the fake claims name its origin `elaboration:acme/study--cache`, and the fake claims then name another origin for it
+- **WHEN** a place is launched while the fake claim store names its origin `elaboration:acme/study--cache`, and then names another origin for it
 - **THEN** status gives the place's origin `elaboration:acme/study--cache`, and its stage's prompt and each read of its round name it

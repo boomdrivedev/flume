@@ -1,10 +1,11 @@
-// Written by `weir schema gen` from versions 1, 2 and 3 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 3 and 4 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
 pub mod v3;
+pub mod v4;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2, 3];
+pub const VERSIONS: &[u32] = &[1, 2, 3, 4];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -29,12 +30,17 @@ pub const NAMES: &[&str] = &[
     "v3.PlacePriorityChanged",
     "v3.RoomWaitBegan",
     "v3.RoomWaitEnded",
+    "v4.Confirmation",
+    "v4.Delivery",
+    "v4.Handover",
+    "v4.Known",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
     v1::SCHEMA,
     v2::SCHEMA,
     v3::SCHEMA,
+    v4::SCHEMA,
 ];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
@@ -70,6 +76,10 @@ pub enum Event {
     PlacePriorityChanged(v3::PlacePriorityChanged),
     RoomWaitBegan(v3::RoomWaitBegan),
     RoomWaitEnded(v3::RoomWaitEnded),
+    Confirmation(v4::Confirmation),
+    Delivery(v4::Delivery),
+    Handover(v4::Handover),
+    Known(v4::Known),
 }
 impl ::std::convert::From<v1::LaunchOffered> for Event {
     fn from(event: v1::LaunchOffered) -> Self {
@@ -176,6 +186,26 @@ impl ::std::convert::From<v3::RoomWaitEnded> for Event {
         Event::RoomWaitEnded(event)
     }
 }
+impl ::std::convert::From<v4::Confirmation> for Event {
+    fn from(event: v4::Confirmation) -> Self {
+        Event::Confirmation(event)
+    }
+}
+impl ::std::convert::From<v4::Delivery> for Event {
+    fn from(event: v4::Delivery) -> Self {
+        Event::Delivery(event)
+    }
+}
+impl ::std::convert::From<v4::Handover> for Event {
+    fn from(event: v4::Handover) -> Self {
+        Event::Handover(event)
+    }
+}
+impl ::std::convert::From<v4::Known> for Event {
+    fn from(event: v4::Known) -> Self {
+        Event::Known(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -204,6 +234,10 @@ impl Event {
             Event::PlacePriorityChanged(_) => "v3.PlacePriorityChanged",
             Event::RoomWaitBegan(_) => "v3.RoomWaitBegan",
             Event::RoomWaitEnded(_) => "v3.RoomWaitEnded",
+            Event::Confirmation(_) => "v4.Confirmation",
+            Event::Delivery(_) => "v4.Delivery",
+            Event::Handover(_) => "v4.Handover",
+            Event::Known(_) => "v4.Known",
         }
     }
     /// The number of the event's version.
@@ -230,6 +264,10 @@ impl Event {
             Event::PlacePriorityChanged(_) => 3,
             Event::RoomWaitBegan(_) => 3,
             Event::RoomWaitEnded(_) => 3,
+            Event::Confirmation(_) => 4,
+            Event::Delivery(_) => 4,
+            Event::Handover(_) => 4,
+            Event::Known(_) => 4,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -257,6 +295,10 @@ impl Event {
             Event::PlacePriorityChanged(event) => ::serde_json::to_value(event),
             Event::RoomWaitBegan(event) => ::serde_json::to_value(event),
             Event::RoomWaitEnded(event) => ::serde_json::to_value(event),
+            Event::Confirmation(event) => ::serde_json::to_value(event),
+            Event::Delivery(event) => ::serde_json::to_value(event),
+            Event::Handover(event) => ::serde_json::to_value(event),
+            Event::Known(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -379,6 +421,20 @@ impl Event {
                     .map(Event::RoomWaitEnded)
                     .map_err(|_| unread())
             }
+            "v4.Confirmation" => {
+                ::serde_json::from_value(args)
+                    .map(Event::Confirmation)
+                    .map_err(|_| unread())
+            }
+            "v4.Delivery" => {
+                ::serde_json::from_value(args).map(Event::Delivery).map_err(|_| unread())
+            }
+            "v4.Handover" => {
+                ::serde_json::from_value(args).map(Event::Handover).map_err(|_| unread())
+            }
+            "v4.Known" => {
+                ::serde_json::from_value(args).map(Event::Known).map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -457,6 +513,18 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::RoomWaitEnded(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::Confirmation(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::Delivery(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::Handover(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::Known(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

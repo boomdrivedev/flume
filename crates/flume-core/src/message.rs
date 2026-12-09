@@ -4,7 +4,9 @@
 //! each part a word and neither `.` nor `..`. Otherwise it is a place, as
 //! every command names one. A message to an address that one source of
 //! the host declares, with a run, a standing agent or carried, is
-//! recorded at once through weir's `record` in the host's deliveries. Its
+//! recorded at once through weir's `record` as a delivery of the store of
+//! `local`
+//! (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local). Its
 //! key is `message/<stream>/<role>/<token>`, its one reader is the
 //! address, and its message is a first line naming who sent it and then
 //! the words. It expires after `[host] ends_expire`. The act then wakes
@@ -21,7 +23,7 @@
 use crate::deliveries::{time, token};
 use crate::{Answer, Answering, CollectedMessage, Engine, Found, Woke};
 use flume_seams::*;
-use weir_delivery::{Record, Recorded};
+use weir_delivery::Recorded;
 
 /// Whether `target` names a role's address, `<stream>/<role>` with each
 /// part a word as an address's is and neither `.` nor `..`, and not a
@@ -66,9 +68,9 @@ pub fn sent(message: &str) -> (Option<String>, String) {
 }
 
 impl Engine {
-    /// Every message owed to `recipient` as `owing` reads the host's
-    /// deliveries, in the order of their numbers, each with whether it is
-    /// expired for it.
+    /// Every message owed to `recipient` as `owing` reads the stores'
+    /// deliveries, in the order they were recorded, each with whether it
+    /// is expired for it.
     pub(crate) fn messages_owed(owing: &Owing, recipient: &str) -> Vec<(EndDelivery, bool)> {
         owing
             .in_order()
@@ -100,6 +102,7 @@ impl Engine {
         });
         let (from, words) = sent(&delivery.message);
         CollectedMessage {
+            drive: delivery.drive,
             key: delivery.key,
             address: recipient.into(),
             from,
@@ -195,16 +198,6 @@ impl Engine {
         }
     }
 
-    /// Lets go of each message whose one reader's position stands at or
-    /// past its number, by a confirm of it or of a later delivery, with its
-    /// hand-overs, the reader's position and known name kept; a message
-    /// past the position, expired or not, or for a reader with storage of
-    /// its own, is kept. flume's log names each one let go of as it names
-    /// an end's (a-prune-keeps-each-readers-position-and-the-logs-last-number).
-    pub(crate) fn let_go_of_messages(&self) {
-        self.let_go_where(is_message_key, "its reader's position passed it");
-    }
-
     /// The settle's wake for messages: each role's address a message is
     /// pending for, handed to it by nothing, is woken where its source
     /// gives it a run and none is live or waiting for room, as an end's
@@ -243,72 +236,57 @@ impl Engine {
     }
 
     /// Records, through weir's `record`, the message `words` to `address`
-    /// from `from`: under a key of its own token, numbered next in the
-    /// host's feed, its one reader the address, expiring the host's span
-    /// after now. It answers its key, or why it was not recorded. flume's
-    /// log names the delivery recorded, its number, its reader and its
-    /// expiry (a-delivery-is-recorded-once-per-key-and-never-changes).
+    /// from `from` as a delivery of the store of `local`: under a key of
+    /// its own token, its one reader the address, expiring the host's span
+    /// after now, committed there and numbered by that store's settled
+    /// order. It answers its key, or why it was not recorded, as where the
+    /// store of `local` speaks no version of deliveries or refuses it.
+    /// flume's log names the delivery recorded, its drive, its number, its
+    /// reader and its expiry
+    /// (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local,
+    /// a-delivery-is-recorded-once-per-key-and-never-changes).
     pub(crate) fn record_message(
         &self,
         address: &str,
         from: Option<&str>,
         words: &str,
     ) -> Result<String, String> {
+        let refused = |why: &str| format!("the message to {address} was not recorded: {why}");
+        if !self.drives.store(LOCAL_DRIVE).speaks(DELIVERIES) {
+            return Err(refused(&format!(
+                "the store of the drive {LOCAL_DRIVE} speaks no version of flume's store that \
+                 holds a delivery"
+            )));
+        }
+        let store = self.read_store(LOCAL_DRIVE).map_err(|why| refused(&why))?;
+        // A token another message holds is drawn again, so two messages
+        // never share a key
+        // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
+        let key = loop {
+            let key = message_key(address, &token(&self.host.secret()));
+            if !store.holds(&key) {
+                break key;
+            }
+        };
         let message = message_words(address, from, words);
         let at = time(self.host.now());
-        let span = self.host.ends_expire();
-        let mut key = String::new();
-        let mut refused: Option<String> = None;
-        let mut expires = String::new();
-        let mut number = 0;
-        let written = self.add_deliveries(|records| {
-            refused = None;
-            // A token another message holds is drawn again, so two
-            // messages never share a key
-            // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
-            loop {
-                key = message_key(address, &token(&self.host.secret()));
-                let held = records.iter().any(|record| {
-                    matches!(record, Record::Delivery(delivery) if delivery.key().as_str() == key)
-                });
-                if !held {
-                    break;
-                }
+        match weir_delivery::record(
+            &store.events,
+            &key,
+            &message,
+            &[address],
+            &at,
+            self.host.ends_expire(),
+        ) {
+            Ok(Recorded::Add(delivery)) => {
+                self.commit_deliveries(LOCAL_DRIVE, &[delivery.into()])
+                    .map_err(|why| refused(&why))?;
+                self.log_recorded(LOCAL_DRIVE, "a message", std::slice::from_ref(&key));
+                Ok(key)
             }
-            match weir_delivery::record(records, &key, &message, &[address], &at, span) {
-                Ok(Recorded::Add(added)) => {
-                    (number, expires) = added
-                        .iter()
-                        .find_map(|record| match record {
-                            Record::Delivery(delivery) => Some((
-                                delivery.number().get(),
-                                delivery.expires_at().as_str().to_string(),
-                            )),
-                            _ => None,
-                        })
-                        .unwrap_or_default();
-                    added
-                }
-                Ok(Recorded::Held(_)) => vec![],
-                Err(refusal) => {
-                    refused = Some(format!(
-                        "the message to {address} was not recorded: {refusal}"
-                    ));
-                    vec![]
-                }
-            }
-        });
-        if let Err(why) = written {
-            return Err(format!("the message to {address} was not recorded: {why}"));
+            Ok(Recorded::Held { .. }) => Ok(key),
+            Err(refusal) => Err(refused(&refusal.to_string())),
         }
-        if let Some(why) = refused {
-            return Err(why);
-        }
-        self.log(&format!(
-            "recorded the delivery {key}, numbered {number}, a message owed to {address}, \
-             expiring at {expires}"
-        ));
-        Ok(key)
     }
 }
 

@@ -245,23 +245,14 @@ impl Engine {
         // record is left with no document to read it from; the next settle
         // tidies it again (flume-keeps-only-the-live-state-of-its-places,
         // flume-host-does-a-members-move-once-while-its-question-takes-it).
-        let kept = match read
+        if let Some(Err(why)) = read
             .as_ref()
             .map(|read| self.keep_for_ends(&read.state, &over))
         {
-            Some(Err(why)) => {
-                self.log(&format!("the place {id} was not removed: {why}"));
-                return false;
-            }
-            Some(Ok(kept)) => kept,
-            None => None,
-        };
+            self.log(&format!("the place {id} was not removed: {why}"));
+            return false;
+        }
         if self.remove_held(id) {
-            // The tidy that keeps no document lets go of its ends'
-            // deliveries, every one delivered.
-            if let (None, Some(read)) = (kept, &read) {
-                self.let_go_of(&read.state);
-            }
             tidied.removed.push(id.clone());
             for (profile, terminal) in answers {
                 if !terminal.closed.is_empty() || !terminal.kept.is_empty() {
