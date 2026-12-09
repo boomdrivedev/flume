@@ -16,7 +16,11 @@
 //! back resumes the stage's own session with the person's notes as its
 //! words, as a message resumes a hibernating stage, and once its agent is
 //! quiet again the stage waits on its next round
-//! (a-resume-goes-on-with-the-hibernating-stages-own-session,
+//! (a-resume-goes-on-with-the-hibernating-stages-own-session); a drop, a
+//! reject that says neither or a withdrawal drops the place as its
+//! caller's drop does, with no agent to end, its end over/dropped in
+//! flume's words naming each act and who made it
+//! (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
 //! every-act-of-flume-is-safe-to-repeat).
 
 use crate::{Engine, Step};
@@ -93,7 +97,7 @@ impl Engine {
                     RoundEnd::SentBack => {
                         self.round_sent_back(id, &held, index, &acts, newest.entry)
                     }
-                    RoundEnd::Dropped => false,
+                    RoundEnd::Dropped => self.round_dropped(id, &held, index, &acts, newest.entry),
                 }
             }
             RoundRead::Waiting { .. } => false,
@@ -156,6 +160,31 @@ impl Engine {
         }
     }
 
+    /// The round on the stage at `index` ended dropped by `acts`, its
+    /// newest act in `entry`: the place dropped as its caller's drop drops
+    /// it, `over/dropped`, its end carrying flume's words naming each act
+    /// and who made it, in the one write that takes the round. Its agent
+    /// hibernated, so no agent is ended; the place's settle tidies it as
+    /// any dropped place's
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
+    /// which departs from that claim by the person's drop alone).
+    fn round_dropped(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        acts: &[RoundAct],
+        entry: u64,
+    ) -> bool {
+        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        self.over_when(
+            id,
+            Over::Dropped,
+            Some(dropped_words(origin, acts)),
+            |held| take(held, index, entry),
+        )
+    }
+
     /// Notes what a read found on the round the stage at `index` waits on,
     /// in one write that changes nothing else, where it still waits on it
     /// and the note changes it.
@@ -205,19 +234,7 @@ fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
 pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
     let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
     for act in acts {
-        let by = act.person.as_deref().map_or_else(
-            || "by its author".to_string(),
-            |person| format!("by {person}"),
-        );
-        words.push_str(&format!(
-            "\n- {} {by} in entry {}: {}",
-            act.act.replace('_', " "),
-            act.entry,
-            act.versions.join(", ")
-        ));
-        if let Some(reason) = &act.reason {
-            words.push_str(&format!(" ({reason})"));
-        }
+        words.push_str(&format!("\n- {}", act_words(act)));
     }
     let notes: Vec<&RoundNote> = acts.iter().flat_map(|act| &act.notes).collect();
     if !notes.is_empty() {
@@ -239,5 +256,35 @@ pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
     words.push_str(&format!(
         "\n\nAnswer each note with a new version of its claim proposed under the origin {origin}, and then stop."
     ));
+    words
+}
+
+/// The words of a place dropped by the person's round: the round's origin
+/// and each act that ended it, with who made it, its entry, the versions
+/// it closed and its reason.
+pub(crate) fn dropped_words(origin: &str, acts: &[RoundAct]) -> String {
+    let named: Vec<String> = acts.iter().map(act_words).collect();
+    format!(
+        "the person's round on {origin} dropped the proposal: {}",
+        named.join("; ")
+    )
+}
+
+/// One act of a round in flume's words: what it did, by whom, in which
+/// entry, the versions it closed, and its reason where it gives one.
+fn act_words(act: &RoundAct) -> String {
+    let by = act.person.as_deref().map_or_else(
+        || "by its author".to_string(),
+        |person| format!("by {person}"),
+    );
+    let mut words = format!(
+        "{} {by} in entry {}: {}",
+        act.act.replace('_', " "),
+        act.entry,
+        act.versions.join(", ")
+    );
+    if let Some(reason) = &act.reason {
+        words.push_str(&format!(" ({reason})"));
+    }
     words
 }

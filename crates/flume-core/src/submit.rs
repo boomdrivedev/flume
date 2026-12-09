@@ -679,9 +679,30 @@ impl Engine {
     /// store refuses it: true where the place's work is over
     /// (an-act-is-done-only-after-its-event-is-committed).
     pub(crate) fn over(&self, id: &PlaceId, over: Over) -> bool {
+        self.over_when(id, over, None, |_| true)
+    }
+
+    /// [`Engine::over`], in the one write where `with` holds of the held
+    /// state it reads and changes it first, the end of the work carrying
+    /// `words` where given: so a person's round that drops a place is
+    /// taken with the place's end, once, with flume's words of it
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// every-act-of-flume-is-safe-to-repeat). False where `with` does not
+    /// hold, as where the place's work is over already.
+    pub(crate) fn over_when(
+        &self,
+        id: &PlaceId,
+        over: Over,
+        words: Option<String>,
+        with: impl Fn(&mut HeldState) -> bool,
+    ) -> bool {
+        let now = self.host.now();
         self.update(id, |held| {
             if !matches!(held.phase, Phase::Live) {
-                return Step::Keep(true);
+                return Step::Keep(words.is_none());
+            }
+            if !with(held) {
+                return Step::Keep(false);
             }
             let commit = match &over {
                 Over::Landed { commit } => Some(commit),
@@ -696,6 +717,19 @@ impl Engine {
             };
             held.submission.due = false;
             end_held_wait(&mut held.submission);
+            if let Some(words) = &words {
+                held.ends.push(EndHeld {
+                    of: EndOf::Over {
+                        over: over.clone(),
+                        words: Some(words.clone()),
+                    },
+                    read_at: now,
+                    deliveries: vec![],
+                    noticing: vec![],
+                    answer: None,
+                    claim: None,
+                });
+            }
             Step::Write(true)
         })
         .unwrap_or(false)

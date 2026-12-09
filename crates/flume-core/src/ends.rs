@@ -221,7 +221,11 @@ pub fn what_ended(of: &EndOf) -> String {
         },
         EndOf::Take { take, verdict } => take_words(*take, verdict),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
-        EndOf::Over { over } => over.word().into(),
+        EndOf::Over {
+            over,
+            words: Some(words),
+        } => format!("{}: {words}", over.word()),
+        EndOf::Over { over, .. } => over.word().into(),
     }
 }
 

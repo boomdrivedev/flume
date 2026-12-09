@@ -8,10 +8,11 @@
 //! hibernates and its session is kept, and it waits on the person's round,
 //! never stuck, lost or past its limit. Each settle reads its round once;
 //! an accept ends it as it would have ended, and a send back resumes its
-//! own session with the person's notes. The statement's clause list holds
-//! no clause of this decision's own, so each scenario cites its kin's: 4
-//! for a refusal, 28 for a prompt, 212 for the wait, 24 and 46 for a
-//! stage's end and the place going on, 213 for a resume.
+//! own session with the person's notes, and a drop or a withdrawal drops
+//! the place. The statement's clause list holds no clause of this
+//! decision's own, so each scenario cites its kin's: 4 for a refusal, 28
+//! for a prompt, 212 for the wait, 24 and 46 for a stage's end and the
+//! place going on, 213 for a resume, 52 for a drop.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -113,6 +114,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: The next round: the resumed agent proposes a@2 under the same origin and goes quiet while a@2 waits, and draft waits on its round again with its session kept, and a later accept of a@2 ends draft delivered",
             cites: &["213"],
             run: the_next_round,
+        },
+        Scenario {
+            name: "proposing stages: The person drops the proposal: draft waits, and ada drops a@1, and the place's work is over with the end over/dropped, no agent closed through the fake terminal, the end's words naming the drop by ada",
+            cites: &["52"],
+            run: the_person_drops_the_proposal,
+        },
+        Scenario {
+            name: "proposing stages: The author withdraws the proposal: draft waits, and its origin's round ends dropped by a withdrawal with the reason \"folded into b\", and the place's work is over with the end over/dropped, its words naming the withdrawal and \"folded into b\"",
+            cites: &["52"],
+            run: the_author_withdraws_the_proposal,
         },
     ]
 }
@@ -876,6 +887,79 @@ fn the_next_round(_: &()) -> Outcome {
         world.stage_state(&id, "draft"),
         Some(StageState::Delivered),
         "draft"
+    );
+    Ok(())
+}
+
+/// The place at `id`'s location, over, as the store holds it now, under
+/// its own id or the id of the document its tidy kept for its ends: the
+/// outcome its end in flume's store gives, and the words of its end of
+/// the work.
+pub fn over_end(world: &World, id: &PlaceId) -> Result<(String, Option<String>), String> {
+    let held = world
+        .store
+        .places()
+        .into_iter()
+        .filter_map(|place| world.held(&place))
+        .find(|held| held.place.location == id.0 && held.phase != Phase::Live)
+        .ok_or("no document of the place over")?;
+    let outcome = world
+        .ended(&held)
+        .ok_or("flume's store holds no end of the place")?;
+    let words = held.ends.iter().find_map(|end| match &end.of {
+        EndOf::Over { words, .. } => Some(words.clone()),
+        _ => None,
+    });
+    Ok((outcome, words.flatten()))
+}
+
+/// draft waits, and the fake claims answer its round with `round` made
+/// now: the place's end once settled, and the agents closed meanwhile.
+fn dropped_by(
+    world: &World,
+    round: impl Fn(Seconds) -> RoundRead,
+) -> Result<(String, Option<String>, usize), String> {
+    let id = drafting(world, false)?;
+    delivered_draft(world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let closed = world.terminal.log.count("close");
+    world.host.advance(60);
+    world.claims.answer(PAPER, round(world.host.now()));
+    world.settle(&id);
+    let (outcome, words) = over_end(world, &id)?;
+    Ok((outcome, words, world.terminal.log.count("close") - closed))
+}
+
+fn the_person_drops_the_proposal(_: &()) -> Outcome {
+    let world = World::new();
+    let (outcome, words, closed) =
+        dropped_by(&world, |at| FakeClaims::dropped("ada", 16, at, &["a@1"]))?;
+    ensure_eq!(
+        (outcome.as_str(), closed),
+        ("dropped", 0),
+        "the place's end and the agents closed by the drop"
+    );
+    let words = words.ok_or("the end carries no words")?;
+    ensure!(
+        words.contains("dropped by ada in entry 16") && words.contains(PAPER),
+        "the end's words name not the drop by ada: {words}"
+    );
+    Ok(())
+}
+
+fn the_author_withdraws_the_proposal(_: &()) -> Outcome {
+    let world = World::new();
+    let (outcome, words, closed) = dropped_by(&world, |at| {
+        FakeClaims::withdrawn(16, at, &["a@1"], "folded into b")
+    })?;
+    ensure_eq!(
+        (outcome.as_str(), closed),
+        ("dropped", 0),
+        "the place's end and the agents closed by the withdrawal"
+    );
+    let words = words.ok_or("the end carries no words")?;
+    ensure!(
+        words.contains("withdrawn by its author") && words.contains("folded into b"),
+        "the end's words name not the withdrawal and its reason: {words}"
     );
     Ok(())
 }

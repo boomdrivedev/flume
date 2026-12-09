@@ -4058,6 +4058,7 @@ mod tests {
                 &EndHeld {
                     of: EndOf::Over {
                         over: flume_seams::Over::Dropped,
+                        words: None,
                     },
                     read_at: 500,
                     deliveries: vec![],

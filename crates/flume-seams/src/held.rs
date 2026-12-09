@@ -1196,8 +1196,16 @@ pub enum EndOf {
     /// alone, in the write that makes the work over: a landing is its
     /// submission's end. No notice carries it, and it stands pending for
     /// the place's recipients that are no role's address
-    /// (a-drop-or-a-done-makes-the-work-over).
-    Over { over: Over },
+    /// (a-drop-or-a-done-makes-the-work-over). A drop by the person's
+    /// round on a stage that proposes carries flume's words naming each
+    /// act that ended the round and who made it; none for any other drop
+    /// or done, and in an end written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    Over {
+        over: Over,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+    },
 }
 
 /// The stop-short a stalled place waits on, as the stall read it: its
@@ -1245,7 +1253,7 @@ impl EndOf {
             }
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
-            EndOf::Over { over } => format!("over {}", over.word()),
+            EndOf::Over { over, .. } => format!("over {}", over.word()),
         }
     }
 
@@ -1271,7 +1279,7 @@ impl EndOf {
             },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
-            EndOf::Over { over } => EndKey::Over { over: over.clone() },
+            EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
         }
     }
 }

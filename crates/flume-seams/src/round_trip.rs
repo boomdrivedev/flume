@@ -3883,10 +3883,17 @@ fn every_ends_key_round_trips() {
         (
             EndOf::Over {
                 over: Over::Dropped,
+                words: None,
             },
             "over/dropped",
         ),
-        (EndOf::Over { over: Over::Done }, "over/done"),
+        (
+            EndOf::Over {
+                over: Over::Done,
+                words: None,
+            },
+            "over/done",
+        ),
     ];
     for (end, token) in ends {
         let key = end.end_key();
@@ -3924,6 +3931,7 @@ fn every_ends_key_round_trips() {
     // are no role's address, carried by no notice.
     let dropped = EndOf::Over {
         over: Over::Dropped,
+        words: None,
     };
     assert_eq!(
         serde_json::to_value(&dropped).expect("written"),
@@ -3931,7 +3939,14 @@ fn every_ends_key_round_trips() {
     );
     round_trips(dropped.clone());
     assert_eq!(dropped.key(), "over dropped");
-    assert_eq!(EndOf::Over { over: Over::Done }.key(), "over done");
+    assert_eq!(
+        EndOf::Over {
+            over: Over::Done,
+            words: None
+        }
+        .key(),
+        "over done"
+    );
     let mut state = held();
     state.ends.push(EndHeld {
         of: dropped,
@@ -4713,6 +4728,7 @@ fn whom_each_end_is_pending_for() {
         }),
         end(EndOf::Over {
             over: Over::Dropped,
+            words: None,
         }),
     ];
     let place = state.place.clone();

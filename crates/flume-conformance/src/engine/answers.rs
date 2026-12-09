@@ -591,6 +591,7 @@ fn place_status() -> PlaceStatus {
                 end: EndHeld {
                     of: EndOf::Over {
                         over: Over::Dropped,
+                        words: None,
                     },
                     read_at: 125,
                     deliveries: vec![],
