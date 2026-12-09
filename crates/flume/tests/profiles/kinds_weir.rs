@@ -2924,6 +2924,79 @@ fn a_place_launched_at_change_3_keeps_it() {
     );
 }
 
+#[test]
+fn a_place_launched_at_change_5_keeps_it() {
+    // A place launched by a flume holding change@1 to change@5 alone is
+    // settled by one holding change@6 too; it keeps change@5's construct,
+    // code and verify as its launch read them, no tick of a statechart is
+    // made for it, and status names change@5
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // flume-reads-and-runs-both-kind-formats-side-by-side).
+    let world = World::new();
+    world.agent.map_mode(Mode::Full, "all");
+    world.kinds.set_own_packages(
+        Weir.flumes_own()
+            .into_iter()
+            .filter(|own| own.kind.name != "change" || own.kind.version <= 5)
+            .collect(),
+    );
+    let id = change_code_begun(&world, "old");
+    world.kinds.set_own_packages(Weir.flumes_own());
+    world.tick_groups("change/old", "old", GROUPS, 5);
+    world.settle(&id);
+    world.settle(&id);
+    assert_eq!(world.stage_state(&id, "verify"), Some(StageState::Begun));
+    let held = world.held(&id).expect("the place");
+    assert_eq!(held.place.kind.version, 5, "the place's kind");
+    assert!(
+        held.place.kind.statechart.is_none(),
+        "the place's kind is a statechart kind"
+    );
+    assert!(
+        held.chart.is_none(),
+        "a statechart was ticked for the place"
+    );
+    let stages = |kind: &Kind| -> Vec<(String, String, Vec<Settings>)> {
+        kind.stages
+            .iter()
+            .map(|stage| {
+                (
+                    stage.name.clone(),
+                    stage.prompt.clone(),
+                    stage.agents.clone(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        stages(&held.place.kind),
+        stages(&own("change", 5)),
+        "change@5's construct, code and verify as its launch read them"
+    );
+    let names: Vec<&str> = held
+        .stages
+        .iter()
+        .map(|stage| stage.name.as_str())
+        .collect();
+    assert_eq!(names, ["construct", "code", "verify"], "the place's stages");
+    assert_eq!(held.stages[1].starts, 1, "code's starts");
+    let verify = opened(&world, "change", "old", "verify", 1);
+    assert!(
+        verify.contains("You are the verify stage")
+            && verify.contains("goes back to its code stage"),
+        "change@5's verify not opened: {verify}"
+    );
+    let status = world.status(&id).expect("status");
+    assert_eq!(
+        (
+            status.kind.as_str(),
+            status.version,
+            status.identity.as_deref()
+        ),
+        ("change", 5, Some("flume/change@5"))
+    );
+}
+
 /// The package `<name>@<version>` of the source `acme` in `kinds_dir`,
 /// read; panics naming why where it could not be.
 fn package_at(kinds_dir: &Path, name: &str, version: u32) -> Packaged {
