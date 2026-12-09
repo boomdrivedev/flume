@@ -39,13 +39,13 @@ The hold reaches the host's service manager and process table, as the host's clo
 /// What holds a start's processes: the words a terminal starts its
 /// program after, and the scope they make; none of either where the host
 /// has no scope.
-pub struct Hold { pub words: Vec<String>, pub scope: Option<String> }
+pub struct StartHold { pub words: Vec<String>, pub scope: Option<String> }
 
 /// An end of a hold: every process of it ended, or what it left, in the
 /// host's words.
 pub enum HoldEnded { Ended, Left { words: String } }
 
-fn hold(&self, secret: &Secret) -> Hold;
+fn hold(&self, secret: &Secret) -> StartHold;
 fn end_hold(&self, secret: &Secret) -> HoldEnded;
 ```
 
@@ -93,12 +93,12 @@ The five seconds are a bound in the code with its reason, as `code-behaves-corre
 
 ### 5. The place records each hold
 
-`HeldState` gains `holds: Vec<HoldHeld>`, one entry for each start: its identity, its secret, the scope its hold made, and `ended_at`, when the host answered its end ended. It is left out while empty and reads empty in a place written before.
+`HeldState` gains `start_holds: Vec<HoldHeld>`, beside `holds`, its caller's holds on its stages, one entry for each start: its identity, its secret, the scope its hold made, and `ended_at`, when the host answered its end ended. It is left out while empty and reads empty in a place written before.
 
 - The claim of each start, an agent's in `start.rs` and a run's, asks `host.hold(&secret)` and appends the entry in the same write that records the start, before the terminal opens it. `open` and `open_run` give `hold.words` as `command.hold`.
 - A list on the place, and no field of `StartHeld`: a stage's next start replaces its `start`, and a hold not yet ended must outlive that, as a lost start replaced by its caller's retry does.
 - Each entry holds the secret, which `StartHeld` already holds in the same file, readable by the host's user alone. Status gives nothing of it.
-- `keep_for_ends` clears the list in the document it keeps for a tidied place's ends, since the tidy ended every hold.
+- `keep_for_ends` clears `start_holds` in the document it keeps for a tidied place's ends, since the tidy ended every hold.
 
 `AgentCommand` gains `hold: Vec<String>`, left out while empty. A terminal puts it before the launcher's words and the program, as decision 7 says.
 
@@ -145,4 +145,4 @@ systemd is the host's service manager, which no tree can pin, as the NixOS modul
 
 ## Migration Plan
 
-A place made before this change holds no holds. Its live start's close ends that start's processes by its secret. Each start of it that is not live, and has no entry, is ended by its secret at its next settle and recorded with no scope. No setting changes and nothing needs to be run by hand. Rolling back leaves `holds` in the held state, which an older flume does not read.
+A place made before this change holds no holds. Its live start's close ends that start's processes by its secret. Each start of it that is not live, and has no entry, is ended by its secret at its next settle and recorded with no scope. No setting changes and nothing needs to be run by hand. Rolling back leaves `start_holds` in the held state, which an older flume does not read.

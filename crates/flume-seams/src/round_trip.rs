@@ -7432,3 +7432,29 @@ fn a_held_state_written_before_its_trace() {
         "nothing of a trace written where none is held"
     );
 }
+
+/// A start's hold with words and a scope and one with neither, and an
+/// end answered ended and one that left a process, each read back
+/// unchanged; the hold with neither writes no words and no scope.
+#[test]
+fn a_hold_round_trips() {
+    let held = StartHold {
+        words: vec![
+            "/usr/bin/systemd-run".into(),
+            "--user".into(),
+            "--scope".into(),
+            "--".into(),
+        ],
+        scope: Some("flume-agent-0123456789abcdef.scope".into()),
+    };
+    round_trips(held);
+    round_trips(StartHold::default());
+    assert_eq!(
+        serde_json::to_value(StartHold::default()).expect("a hold as JSON"),
+        serde_json::json!({})
+    );
+    round_trips(HoldEnded::Ended);
+    round_trips(HoldEnded::Left {
+        words: "41 sleep".into(),
+    });
+}

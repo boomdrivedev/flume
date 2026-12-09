@@ -30,7 +30,7 @@ The accepted invariant `every-process-of-a-stages-agent-ends-with-the-agent@cc73
 
 ## Impact
 
-- `crates/flume-seams`: `Host::hold` and `Host::end_hold` with `Hold` and `HoldEnded` in `host.rs`; `AgentCommand.hold` in `agent.rs`; `StartHeld.hold` with `HoldHeld` in `held.rs`.
+- `crates/flume-seams`: `Host::hold` and `Host::end_hold` with `StartHold` and `HoldEnded` in `host.rs`; `AgentCommand.hold` in `agent.rs`; `HeldState.start_holds` with `HoldHeld` in `held.rs`.
 - `crates/flume-core`: `start.rs` (the hold asked at each claim and given to the command, the run's among them); `terminals.rs` (`AgentOn::close` ends the hold); a new `holds.rs` (each start no longer live ended once); `settle.rs` and `tidy.rs` (where it runs).
 - `crates/flume`: a new `host/hold.rs` (the scope and the mark); `host/process.rs` (a process's environment); `host/mod.rs` (`RealHost`'s hold, and `XDG_RUNTIME_DIR` among the login names); the herdr, Rex and printed terminal profiles.
 - `crates/flume-fakes`: the fake host's hold.
