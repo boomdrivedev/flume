@@ -37,6 +37,8 @@ pub(crate) enum Claim {
 pub(crate) struct RunClaim {
     identity: Identity,
     secret: Secret,
+    /// The words of its hold, which its terminal runs its program after.
+    hold: Vec<String>,
     place: PlaceRef,
     words: Vec<String>,
     terminal: Arc<dyn Terminal>,
@@ -47,6 +49,8 @@ pub(crate) struct RunClaim {
 pub(crate) struct AgentClaim {
     identity: Identity,
     secret: Secret,
+    /// The words of its hold, which its terminal runs its program after.
+    hold: Vec<String>,
     text: String,
     place: PlaceRef,
     /// The settings the agent starts with.
@@ -1038,6 +1042,7 @@ impl Engine {
                 }
             }
             let secret = self.host.secret();
+            let hold = self.host.hold(&secret);
             let program = resolution
                 .resolved
                 .settings
@@ -1179,10 +1184,12 @@ impl Engine {
             {
                 held.terminals.push(named.clone());
             }
+            held.start_holds.push(hold_held(&identity, &secret, &hold));
             held.current = Some(index);
             Step::Write(Ok(Claim::Agent(Box::new(AgentClaim {
                 identity,
                 secret,
+                hold: hold.words,
                 text,
                 place: held.place.place_ref(),
                 settings: resolution.command_settings(),
@@ -1288,6 +1295,7 @@ impl Engine {
                 ))));
             }
             let secret = self.host.secret();
+            let hold = self.host.hold(&secret);
             let program = words[0].clone();
             let start_record = start_record(
                 &program,
@@ -1365,10 +1373,12 @@ impl Engine {
             {
                 held.terminals.push(named.clone());
             }
+            held.start_holds.push(hold_held(&identity, &secret, &hold));
             held.current = Some(index);
             Step::Write(Ok(Claim::Run(Box::new(RunClaim {
                 identity,
                 secret,
+                hold: hold.words,
                 place: held.place.place_ref(),
                 words,
                 terminal: terminal.clone(),
@@ -1427,6 +1437,7 @@ impl Engine {
         let AgentClaim {
             identity,
             secret,
+            hold,
             text,
             place,
             settings,
@@ -1466,6 +1477,7 @@ impl Engine {
                 "--".into(),
             ];
         }
+        command.hold = hold;
         self.give_telemetry(id, &identity, &mut command.env);
         if let Err(failure) = self.write_files(id, &folder, &command) {
             self.with_start(id, &identity, |start, _| start.opening = None);
@@ -1544,6 +1556,7 @@ impl Engine {
         let RunClaim {
             identity,
             secret,
+            hold,
             place,
             words,
             terminal,
@@ -1572,6 +1585,7 @@ impl Engine {
                 ),
             ]),
             files: BTreeMap::from([(script, text)]),
+            hold,
             ..AgentCommand::default()
         };
         if let Err(failure) = self.write_files(id, &folder, &command) {
@@ -1736,6 +1750,18 @@ fn under(folder: &str, path: &str) -> bool {
         && !path
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir))
+}
+
+/// The place's record of a start's hold, recorded in the write that
+/// records the start, before its terminal opens it, and not ended
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
+fn hold_held(identity: &Identity, secret: &Secret, hold: &StartHold) -> HoldHeld {
+    HoldHeld {
+        identity: identity.clone(),
+        secret: secret.clone(),
+        scope: hold.scope.clone(),
+        ended_at: None,
+    }
 }
 
 /// How `command` passed its program's own settings: each of its
