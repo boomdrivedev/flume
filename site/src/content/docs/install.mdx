@@ -144,6 +144,26 @@ flume keeps its state under `$XDG_STATE_HOME/flume`,
 `~/.local/state/flume` by default: one document per place, gone when the
 place is tidied. Nothing of flume's is written into a repository.
 
+## Ending an agent's processes
+
+When flume ends a stage's agent, it ends every process that agent
+started, at any depth, whatever session or process group a process made
+for itself. On Linux, flume starts each agent in a systemd user scope of
+its own, and stopping the scope ends everything in it. For that the host
+needs:
+
+- cgroup v2, under which `/sys/fs/cgroup/cgroup.controllers` exists;
+- a running systemd manager for the host's user, with `systemd-run` and
+  `systemctl` on the `PATH` of that user's login shell;
+- `XDG_RUNTIME_DIR` set where flume host starts, as the user's login
+  session sets it, so each agent reaches that manager.
+
+flume checks this once, at the first start after flume host starts. On a
+host that lacks any of it, and on every other host, macOS among them,
+flume ends each process whose environment holds the start's own secret,
+which every process the agent starts inherits. Only a process that
+clears its environment escapes that.
+
 ## Agents' settings and roles
 
 The same file gives each kind's agents their model and instructions. It

@@ -100,9 +100,12 @@ pub(crate) fn uncarried(
 
 /// A start's agent on the terminal it opened in, or why no profile
 /// answers for that terminal now: its state is then unknown, and every
-/// call on it is refused naming the profile.
+/// call on it is refused naming the profile. It carries the host and the
+/// start's secret, by which its close ends the start's hold.
 pub(crate) struct AgentOn<'a> {
     identity: &'a Identity,
+    secret: &'a Secret,
+    host: Arc<dyn Host>,
     terminal: Result<Arc<dyn Terminal>, String>,
 }
 
@@ -144,13 +147,25 @@ impl AgentOn<'_> {
             .is_ok_and(|terminal| terminal.answer_trust(self.identity))
     }
 
+    /// The agent closed in its terminal. Once the terminal answers it
+    /// closed, the host is asked at once to end the start's hold, every
+    /// process the agent started; a close the terminal refuses ends no
+    /// hold, since the agent did not end
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced,
+    /// every-process-of-a-stages-agent-ends-with-the-agent). What the end
+    /// left is the settle's to name, which ends the hold again while the
+    /// place records it not ended.
     pub fn close(&self) -> Closed {
-        match &self.terminal {
+        let closed = match &self.terminal {
             Ok(terminal) => terminal.close(self.identity),
             Err(reason) => Closed::Refused {
                 reason: reason.clone(),
             },
+        };
+        if closed == Closed::Closed {
+            let _ = self.host.end_hold(self.secret);
         }
+        closed
     }
 
     /// The process the terminal reads running the agent's program, unknown
@@ -189,6 +204,8 @@ impl Engine {
     pub(crate) fn agent_on<'a>(&self, start: &'a StartHeld) -> AgentOn<'a> {
         AgentOn {
             identity: &start.identity,
+            secret: &start.secret,
+            host: self.host.clone(),
             terminal: self.terminal_of(start),
         }
     }

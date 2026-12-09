@@ -265,6 +265,144 @@ fn a_command_lives_while_its_process_does() {
     assert!(!host.alive("no command"));
 }
 
+/// The agent-processes spec's scenario "A child's environment read".
+#[test]
+fn a_processs_environment_is_read() {
+    use flume::host::process::environment;
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .env("FLUME_TEST_MARK", "here")
+        .spawn()
+        .expect("a child");
+    let read = environment(child.id());
+    child.kill().expect("the child ended");
+    child.wait().expect("the child reaped");
+    let read = read.expect("the child's environment");
+    assert!(
+        read.iter().any(|word| word == "FLUME_TEST_MARK=here"),
+        "{read:?}"
+    );
+    // Above the largest process ID Linux or macOS gives.
+    assert_eq!(environment(99_999_999), None);
+}
+
+/// A process started under the start's secret `secret`, each its own
+/// child the test reaps, or an orphan it reads by its ID; each ended when
+/// it is dropped, so the test leaves no process whatever it asserts.
+struct Marked {
+    child: Option<std::process::Child>,
+    orphan: Option<u32>,
+    mark: String,
+}
+
+impl Marked {
+    fn of(secret: &Secret) -> String {
+        format!("FLUME_SECRET={}", secret.0)
+    }
+
+    /// `sleep` in a session of its own, as a command the agent program
+    /// starts in one, or with SIGTERM ignored.
+    fn child(secret: &Secret, session: bool, ignores_term: bool) -> Marked {
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("sleep");
+        command.arg("300").env("FLUME_SECRET", &secret.0);
+        // SAFETY: only calls that are safe between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                if session {
+                    libc::setsid();
+                }
+                if ignores_term {
+                    libc::signal(libc::SIGTERM, libc::SIG_IGN);
+                }
+                Ok(())
+            });
+        }
+        Marked {
+            child: Some(command.spawn().expect("a marked child")),
+            orphan: None,
+            mark: Marked::of(secret),
+        }
+    }
+
+    /// `sleep` started in the background of a shell that then exits, so
+    /// its parent is gone.
+    fn orphan(secret: &Secret) -> Marked {
+        let printed = Command::new("/bin/sh")
+            .args(["-c", "sleep 300 </dev/null >/dev/null 2>&1 & echo $!"])
+            .env("FLUME_SECRET", &secret.0)
+            .output()
+            .expect("the orphan's parent ran");
+        let pid = String::from_utf8_lossy(&printed.stdout)
+            .trim()
+            .parse()
+            .expect("the orphan's ID");
+        Marked {
+            child: None,
+            orphan: Some(pid),
+            mark: Marked::of(secret),
+        }
+    }
+
+    /// Whether it still runs carrying its mark, reaping a child that was
+    /// ended.
+    fn ended_by_a_signal(&mut self) -> bool {
+        use std::os::unix::process::ExitStatusExt;
+        match (&mut self.child, self.orphan) {
+            (Some(child), _) => child.wait().expect("the child reaped").signal().is_some(),
+            (None, Some(pid)) => !flume::host::process::environment(pid)
+                .is_some_and(|environment| environment.contains(&self.mark)),
+            (None, None) => true,
+        }
+    }
+
+    fn runs(&mut self) -> bool {
+        self.child
+            .as_mut()
+            .is_some_and(|child| child.try_wait().expect("the child read").is_none())
+    }
+}
+
+impl Drop for Marked {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(pid) = self.orphan {
+            if flume::host::process::environment(pid)
+                .is_some_and(|environment| environment.contains(&self.mark))
+            {
+                // SAFETY: a signal to the orphan this test started, whose
+                // environment still holds its mark.
+                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            }
+        }
+    }
+}
+
+/// The agent-processes spec's scenario "Every process of the mark, and no
+/// other".
+#[test]
+fn a_hold_ends_every_process_that_carries_its_mark() {
+    let scratch = Scratch::new("hold-mark");
+    let host = host(&scratch, HostConfig::default());
+    let (first, other) = (host.secret(), host.secret());
+    let mut held = [
+        Marked::child(&first, true, false),
+        Marked::orphan(&first),
+        Marked::child(&first, false, true),
+    ];
+    let mut beside = Marked::child(&other, false, false);
+    assert_eq!(flume::host::hold::end_marked(&first), HoldEnded::Ended);
+    for (n, marked) in held.iter_mut().enumerate() {
+        assert!(marked.ended_by_a_signal(), "process {n} of the mark ran on");
+    }
+    assert!(beside.runs(), "a process of another mark was ended");
+    assert_eq!(flume::host::hold::end_marked(&other), HoldEnded::Ended);
+    assert!(beside.ended_by_a_signal());
+}
+
 #[test]
 fn a_files_write_time_by_the_hosts_clock() {
     let scratch = Scratch::new("write-time");
@@ -1725,4 +1863,82 @@ fn a_command_finds_its_repository_from_any_worktree_and_no_clone_by_an_address()
         "the folder it was given: {reason}"
     );
     assert!(!address.exists(), "the folder made");
+}
+
+/// Whether the process `pid` runs in the cgroup of `scope`: it is listed,
+/// has not ended, and its cgroup names the scope.
+#[cfg(target_os = "linux")]
+fn runs_in(pid: u32, scope: &str) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let ended = stat
+        .rfind(')')
+        .and_then(|close| stat[close + 1..].split_whitespace().next())
+        .is_none_or(|state| state == "Z" || state == "X");
+    !ended
+        && std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+            .is_ok_and(|cgroup| cgroup.contains(scope))
+}
+
+/// The agent-processes spec's scenario "A shell held in its scope".
+#[test]
+fn the_real_host_holds_a_start_in_its_scope_where_it_has_one() {
+    let scratch = Scratch::new("hold-scope");
+    let host = host(&scratch, HostConfig::default());
+    let secret = host.secret();
+    let hold = host.hold(&secret);
+    let Some(scope) = hold.scope.clone() else {
+        assert!(hold.words.is_empty(), "words with no scope: {hold:?}");
+        return;
+    };
+    assert_eq!(scope, flume::host::hold::scope_of(&secret));
+    assert!(!scope.contains(&secret.0), "the scope names the secret");
+    scope_holds_a_shell(&host, &secret, &hold.words, &scope);
+}
+
+/// A shell run under the hold's words, carrying no mark, so only the scope
+/// holds them: one `sleep` in a session of its own and one in its
+/// background, both in the scope, and neither after the hold's end.
+#[cfg(target_os = "linux")]
+fn scope_holds_a_shell(host: &RealHost, secret: &Secret, words: &[String], scope: &str) {
+    use std::io::{BufRead, BufReader};
+    let mut shell = Command::new(&words[0])
+        .args(&words[1..])
+        .args([
+            "/bin/sh",
+            "-c",
+            "setsid sleep 300 </dev/null >/dev/null 2>&1 & echo $!; \
+             sleep 300 </dev/null >/dev/null 2>&1 & echo $!; wait",
+        ])
+        .env_remove("FLUME_SECRET")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the shell under the hold's words");
+    let mut lines = BufReader::new(shell.stdout.take().expect("the shell's output")).lines();
+    let sleeps: Vec<u32> = (0..2)
+        .map(|_| {
+            lines
+                .next()
+                .expect("a sleep's ID")
+                .expect("a line")
+                .trim()
+                .parse()
+                .expect("an ID")
+        })
+        .collect();
+    let held: Vec<bool> = sleeps.iter().map(|pid| runs_in(*pid, scope)).collect();
+    let ended = host.end_hold(secret);
+    let _ = shell.kill();
+    let _ = shell.wait();
+    assert_eq!(held, [true, true], "each sleep in {scope}");
+    assert_eq!(ended, HoldEnded::Ended);
+    for pid in sleeps {
+        assert!(!runs_in(pid, scope), "{pid} ran on after the end");
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scope_holds_a_shell(_host: &RealHost, _secret: &Secret, _words: &[String], scope: &str) {
+    panic!("a scope {scope} on a host that is not Linux");
 }

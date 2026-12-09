@@ -4022,6 +4022,46 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
     assert_eq!(claims.kinds(), vec!["decision", "narrative"]);
 }
 
+/// The seam-fakes spec's scenario "A scope, an end that leaves a
+/// process, and what runs during an end".
+#[test]
+fn the_fake_host_scripts_a_hold_and_its_end() {
+    let host = FakeHost::default();
+    let (s1, s2) = (Secret("s1".into()), Secret("s2".into()));
+    assert_eq!(host.hold(&s1), StartHold::default());
+    host.has_scope(true);
+    assert_eq!(
+        host.hold(&s2),
+        StartHold {
+            words: vec!["/host/bin/hold".into(), "s2".into(), "--".into()],
+            scope: Some("hold-s2".into()),
+        }
+    );
+    host.leave_at_next_end("41 sleep");
+    let ran = Arc::new(Mutex::new(0));
+    let during = ran.clone();
+    host.during_next_end(move || *during.lock().unwrap() += 1);
+    assert_eq!(
+        host.end_hold(&s2),
+        HoldEnded::Left {
+            words: "41 sleep".into()
+        }
+    );
+    assert_eq!(*ran.lock().unwrap(), 1, "what was given ran during the end");
+    assert_eq!(host.end_hold(&s2), HoldEnded::Ended);
+    assert_eq!(*ran.lock().unwrap(), 1, "the second end ran nothing");
+    let holds: Vec<String> = host
+        .log
+        .calls()
+        .into_iter()
+        .filter(|line| line.starts_with("hold ") || line.starts_with("end_hold "))
+        .collect();
+    assert_eq!(
+        holds,
+        ["hold s1", "hold s2", "end_hold s2", "end_hold s2"].map(String::from)
+    );
+}
+
 /// The seam-fakes spec's "Sends after a position" and "One drive that
 /// cannot be read": the fake claim store answers each read of a drive's
 /// sends after its position with the drive's last entry, could not read a

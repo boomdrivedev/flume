@@ -24,6 +24,18 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
     );
 }
 
+/// Each agent's processes end with the agent, run alone as the drive
+/// store's scenarios are
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
+#[test]
+fn each_agents_processes_end_with_the_agent() {
+    pass_all(
+        "agent processes",
+        &engine::agent_processes::scenarios(),
+        || (),
+    );
+}
+
 /// A send of notes on what a place proposed, which launches its kind
 /// again, run alone as a stage that proposes is
 /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).

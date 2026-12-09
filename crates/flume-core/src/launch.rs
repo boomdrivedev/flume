@@ -1023,6 +1023,7 @@ impl Engine {
             chart,
             done_moves: vec![],
             take: TakeHeld::default(),
+            start_holds: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked
         // whether it starts the agent's program's kind, under no account's

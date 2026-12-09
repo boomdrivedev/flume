@@ -777,6 +777,7 @@ pub(crate) mod tests {
             chart: None,
             done_moves: vec![],
             take: flume_seams::TakeHeld::default(),
+            start_holds: vec![],
         }
     }
 

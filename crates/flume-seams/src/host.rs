@@ -939,6 +939,32 @@ pub fn stream_of(address: &str) -> &str {
     address.split_once('/').map_or("", |(stream, _)| stream)
 }
 
+/// What holds a start's processes: the words a terminal starts its
+/// program after, and the scope they make; none of either where the host
+/// has no scope, and then the start's secret in its environment alone
+/// marks what it started
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartHold {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+/// An end of a start's hold: every process of it ended, or what it left,
+/// in the host's words
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "end", rename_all = "snake_case")]
+pub enum HoldEnded {
+    Ended,
+    Left { words: String },
+}
+
+/// What a host that builds no hold answers an end of one.
+pub const ENDS_NO_HOLD: &str = "this host ends no start's processes";
+
 /// The host's facts.
 pub trait Host: Send + Sync {
     /// The host's clock.
@@ -1127,6 +1153,24 @@ pub trait Host: Send + Sync {
     /// default (a-places-drive-is-the-one-its-launch-names).
     fn attached_drives(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The hold of the start whose secret is `secret`: the words its
+    /// terminal starts its program after and the scope they make. None of
+    /// either by default, a host that builds no hold
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    fn hold(&self, _secret: &Secret) -> StartHold {
+        StartHold::default()
+    }
+
+    /// Ends every process of the start whose secret is `secret`, its
+    /// scope's and each that carries its mark, and answers whether any
+    /// was left. Left, in words saying so, by default, a host that ends
+    /// no hold (every-process-of-a-stages-agent-ends-with-the-agent).
+    fn end_hold(&self, _secret: &Secret) -> HoldEnded {
+        HoldEnded::Left {
+            words: ENDS_NO_HOLD.into(),
+        }
     }
 }
 

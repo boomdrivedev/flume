@@ -1,11 +1,11 @@
 use crate::{lock, Log};
 use flume_seams::{CarriedRole, HostRoles};
 use flume_seams::{
-    ConfigLayer, ConfigValue, Host, HostConfiguration, HostSettings, HostSource, HostSourceRead,
-    KindSessions, KindSettings, LabelFrom, LabelHeld, NamedBy, Pool, PoolFrom, PoolNamed,
-    ProfileHeld, RepositoryName, RoleEntry, RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds,
-    Secret, Settings, Share, StandingAgent, Stream, StreamDisplay, StreamFrom, StreamHeld,
-    TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings, HostSource,
+    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, NamedBy, Pool, PoolFrom,
+    PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused, RoleRun, RolesUnread,
+    RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay,
+    StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,7 +22,9 @@ use std::sync::{Arc, Condvar, Mutex};
 /// each entry that declares nothing with why, and each roles file not
 /// read, the recipient the calling command's environment names, the
 /// host user's login environment, an exclusive room lock, and what
-/// another process does while a command sleeps. It reads no
+/// another process does while a command sleeps, whether it has a scope
+/// to hold a start's processes in, what an end of a hold leaves, and what
+/// another process does while a hold ends. It reads no
 /// configuration file, and holds no account's reading, which is the
 /// windows its agent program reports
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
@@ -32,6 +34,9 @@ pub struct FakeHost {
     /// What runs at the next sleep, once, as another process acts while a
     /// command of flume's sleeps on the clock.
     asleep: Mutex<Vec<Asleep>>,
+    /// What runs during the next end of a hold, once, as what stands
+    /// while a hold ends.
+    ending: Mutex<Vec<Asleep>>,
     pub log: Log,
     /// The lines written to the host's log.
     pub logged: Log,
@@ -115,6 +120,10 @@ struct HostState {
     configuration: HostConfiguration,
     /// The sources the configuration declares, by name.
     sources: BTreeMap<String, HostSource>,
+    /// Whether a start's hold makes a scope, false until set.
+    scope: bool,
+    /// What the next end of a hold leaves, in the host's words, once.
+    leave: Option<String>,
 }
 
 impl HostState {
@@ -187,9 +196,12 @@ impl Default for FakeHost {
                 sources: BTreeMap::new(),
                 labels_named: BTreeMap::new(),
                 configuration: HostConfiguration::default(),
+                scope: false,
+                leave: None,
             }),
             room: Arc::default(),
             asleep: Mutex::default(),
+            ending: Mutex::default(),
             log: Log::default(),
             logged: Log::default(),
         }
@@ -206,6 +218,25 @@ impl FakeHost {
     /// clock, a settle an agent's quiet started among them.
     pub fn at_next_sleep(&self, then: impl FnOnce() + Send + 'static) {
         lock(&self.asleep).push(Box::new(then));
+    }
+
+    /// Whether a start's hold makes a scope from now on: the words
+    /// `/host/bin/hold <secret> --` and the scope `hold-<secret>`, and
+    /// none of either while it has none.
+    pub fn has_scope(&self, scope: bool) {
+        lock(&self.state).scope = scope;
+    }
+
+    /// The next end of a hold leaves a process, in `words`, once; every
+    /// other end answers ended.
+    pub fn leave_at_next_end(&self, words: &str) {
+        lock(&self.state).leave = Some(words.to_string());
+    }
+
+    /// `then` runs once, during the next end of a hold, so a test reads
+    /// what stands while a hold ends.
+    pub fn during_next_end(&self, then: impl FnOnce() + Send + 'static) {
+        lock(&self.ending).push(Box::new(then));
     }
 
     /// A file written at the clock's now.
@@ -863,5 +894,28 @@ impl Host for FakeHost {
         }
         *taken = true;
         RoomGuard::new(Held(self.room.clone()))
+    }
+
+    fn hold(&self, secret: &Secret) -> StartHold {
+        self.log.push(format!("hold {}", secret.0));
+        if !lock(&self.state).scope {
+            return StartHold::default();
+        }
+        StartHold {
+            words: vec!["/host/bin/hold".into(), secret.0.clone(), "--".into()],
+            scope: Some(format!("hold-{}", secret.0)),
+        }
+    }
+
+    fn end_hold(&self, secret: &Secret) -> HoldEnded {
+        self.log.push(format!("end_hold {}", secret.0));
+        let ending = std::mem::take(&mut *lock(&self.ending));
+        for then in ending {
+            then();
+        }
+        match lock(&self.state).leave.take() {
+            Some(words) => HoldEnded::Left { words },
+            None => HoldEnded::Ended,
+        }
     }
 }

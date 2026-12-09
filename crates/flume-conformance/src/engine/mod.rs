@@ -7,6 +7,7 @@ pub mod agent_effort;
 pub mod agent_launcher;
 pub mod agent_model;
 pub mod agent_modes;
+pub mod agent_processes;
 pub mod agent_programs;
 pub mod agent_settings;
 pub mod answers;

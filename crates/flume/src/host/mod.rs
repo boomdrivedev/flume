@@ -5,7 +5,8 @@
 //! streams, pools and labels it names, its values with their layers, the
 //! sources of kinds it declares and its lock of kinds beside them, the
 //! recipient the calling command's environment names, the host user's
-//! login environment, the room lock at `$XDG_STATE_HOME/flume/room.lock`,
+//! login environment, a start's hold and its end, which [`hold`] makes,
+//! the room lock at `$XDG_STATE_HOME/flume/room.lock`,
 //! and the lock `flume kinds lock` holds while it writes a lock of kinds,
 //! at `$XDG_STATE_HOME/flume/kinds-lock.lock`. It reads no file a host writes
 //! for an account's reading
@@ -20,6 +21,7 @@
 pub mod attach;
 pub mod config;
 pub mod history;
+pub mod hold;
 pub mod process;
 pub mod repositories;
 pub mod roles;
@@ -27,8 +29,9 @@ pub mod socket;
 
 use config::HostConfig;
 use flume_seams::{
-    Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool, PoolNamed,
-    RepositoryName, RoomGuard, Seconds, Secret, Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool,
+    PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
+    StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -68,9 +71,19 @@ pub struct RealHost {
 
 /// The variables of the host user's own a login shell starts from, all
 /// else cleared, so nothing of the calling command's session reaches the
-/// login environment
+/// login environment. `XDG_RUNTIME_DIR`, the folder a login session gives
+/// the user, among them, so an agent's environment reaches the user's
+/// service manager as a login session's does
 /// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
-const LOGIN_NAMES: [&str; 6] = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"];
+const LOGIN_NAMES: [&str; 7] = [
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "LANG",
+    "XDG_RUNTIME_DIR",
+];
 
 /// The variable a caller names a launch's default recipient in
 /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
@@ -168,7 +181,17 @@ pub fn login_environment() -> BTreeMap<String, String> {
         .get("SHELL")
         .cloned()
         .unwrap_or_else(|| "/bin/sh".into());
-    let read = Command::new(&shell)
+    login_environment_of(own, &shell)
+}
+
+/// What the login shell `shell` sets, started from the variables `own`
+/// alone; `own` alone where the shell cannot be run
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+pub fn login_environment_of(
+    own: BTreeMap<String, String>,
+    shell: &str,
+) -> BTreeMap<String, String> {
+    let read = Command::new(shell)
         .args(["-l", "-c", "env -0"])
         .env_clear()
         .envs(&own)
@@ -465,6 +488,20 @@ impl Host for RealHost {
             });
         RoomGuard::new(file)
     }
+
+    /// A transient user scope of the start's own where the host has one,
+    /// found under the login environment
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    fn hold(&self, secret: &Secret) -> StartHold {
+        hold::hold(secret, self.login_environment())
+    }
+
+    /// The start's scope stopped where the host has one, then every
+    /// process that carries its mark ended
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    fn end_hold(&self, secret: &Secret) -> HoldEnded {
+        hold::end(secret, self.login_environment())
+    }
 }
 
 #[cfg(test)]
@@ -483,6 +520,32 @@ mod tests {
             std::fs::canonicalize(&launcher).expect("the launcher is a file"),
             std::fs::canonicalize(&running).expect("the running executable is a file"),
         );
+    }
+
+    /// The agent-processes spec's scenario "The runtime folder kept".
+    #[test]
+    fn the_login_shell_starts_with_the_runtime_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("flume-login-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("the scratch folder");
+        // A login shell that sets nothing of its own: it prints what it
+        // was started with.
+        let shell = folder.join("shell");
+        std::fs::write(&shell, "#!/bin/sh\nexec /usr/bin/env -0\n").expect("the shell");
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755))
+            .expect("the shell runs");
+        let own = std::collections::BTreeMap::from([
+            ("HOME".to_string(), folder.to_string_lossy().into_owned()),
+            ("XDG_RUNTIME_DIR".to_string(), "/run/user/1000".to_string()),
+        ]);
+        let read = super::login_environment_of(own, &shell.to_string_lossy());
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(
+            read.get("XDG_RUNTIME_DIR").map(String::as_str),
+            Some("/run/user/1000"),
+            "{read:?}"
+        );
+        assert!(super::LOGIN_NAMES.contains(&"XDG_RUNTIME_DIR"));
     }
 
     #[test]

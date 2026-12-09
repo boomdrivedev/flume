@@ -133,6 +133,27 @@ pub struct HeldState {
     /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     #[serde(default, skip_serializing_if = "TakeHeld::is_empty")]
     pub take: TakeHeld,
+    /// Each start's hold over its processes, an agent's and a run's, in
+    /// order, each kept until the host answers its end ended, so an end
+    /// survives a restart and a start its stage's next start replaced. An
+    /// empty list is not written, and a place written before reads with
+    /// none (every-process-of-a-stages-agent-ends-with-the-agent).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_holds: Vec<HoldHeld>,
+}
+
+/// A start's hold as the place records it: the start's identity, its
+/// secret, by which the host ends the hold, the scope its hold made, none
+/// where the host made none, and when the host answered its end ended,
+/// none until it does (every-process-of-a-stages-agent-ends-with-the-agent).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldHeld {
+    pub identity: Identity,
+    pub secret: Secret,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<Seconds>,
 }
 
 /// A base place's take of its base, the base submitted by name to its
