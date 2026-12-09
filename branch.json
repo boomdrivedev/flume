@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-launches-an-elaboration-again-for-sent-notes",
+  "log": "sluice/log@1",
+  "base": "d5519fdf7a66c0b1f813fce999b423685f9c64a8",
+  "verified": true,
+  "covered_by": {
+    "at": "d5519fdf7a66c0b1f813fce999b423685f9c64a8",
+    "result": "passed",
+    "ran": 12,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "d5519fdf7a66c0b1f813fce999b423685f9c64a8",
+  "kept": "2026-12-09T07:10:04Z"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 21,
+  "branch": "bolt/flume-launches-an-elaboration-again-for-sent-notes",
+  "head": "6df58e908a65b56096acd984af2a85ca7d1385ef",
+  "from": {
+    "agent": "change/flume-launches-an-elaboration-again-for-notes-sent-on-its-work",
+    "worktree": "change/flume-launches-an-elaboration-again-for-notes-sent-on-its-work",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-launches-an-elaboration-again-for-notes-sent-on-its-work",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T07:07:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4c9178d3ebc1612c630a8a2434b506ea40eb7230",
+    "on": "02e1eaeb298b62713f1b897e2e54824e80b008ae",
+    "submissions": [
+      21
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d5519fdf7a66c0b1f813fce999b423685f9c64a8",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 95000
+}
