@@ -5,7 +5,10 @@
 //! (every-process-of-a-stages-agent-ends-with-the-agent). Once the
 //! terminal answers a close of a start's agent closed, its hold is ended
 //! at once, and a close the terminal refuses ends none
-//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Each
+//! settle ends once the hold of each start no longer live, a start written
+//! before any hold among them, and names a hold that left a process once,
+//! ending it again at each settle until it ends.
 
 use super::command_stages::{begun_move, the_move};
 use super::world::*;
@@ -44,6 +47,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "agent processes: a caller's drop of a fix whose code agent is quiet closes the agent and asks the host to end the start's hold",
             cites: &["52"],
             run: a_drop,
+        },
+        Scenario {
+            name: "agent processes: once a fix's code agent stopped by itself with nothing delivered, the settle reads the stage lost, asks the host once to end the start's hold and records it ended at the clock's time, and the next settle asks no end",
+            cites: &["45"],
+            run: an_agent_that_stopped_by_itself,
+        },
+        Scenario {
+            name: "agent processes: a place's start not live, written before any hold was recorded, is ended by its secret at the settle and recorded ended with no scope",
+            cites: &["45"],
+            run: a_start_written_before,
+        },
+        Scenario {
+            name: "agent processes: where the host leaves 41 sleep at its next end and a fix's code agent stops by itself, three settles name 41 sleep once among the failures, ask the end at the first and the second alone, and record it ended at the second",
+            cites: &["45"],
+            run: a_process_left_then_ended,
         },
     ]
 }
@@ -273,6 +291,115 @@ fn a_drop(_: &()) -> Outcome {
         ends_asked(&world).contains(&start.secret.0),
         "the start's hold was not ended: {:?}",
         ends_asked(&world)
+    );
+    Ok(())
+}
+
+/// The fix `name`'s code started and its agent read stopped by itself
+/// with nothing delivered: the place and the code start.
+fn code_stopped(world: &World, name: &str) -> Result<(PlaceId, StartHeld), String> {
+    let (id, start) = code_started(world, name)?;
+    world
+        .terminal
+        .set_state(&start.identity, AgentState::Stopped);
+    Ok((id, start))
+}
+
+/// The agent-processes spec's scenarios "An agent that stopped by itself"
+/// and "The next settle".
+fn an_agent_that_stopped_by_itself(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, start) = code_stopped(&world, "one")?;
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code, its agent stopped with nothing delivered"
+    );
+    ensure_eq!(
+        ends_asked(&world),
+        vec![start.secret.0.clone()],
+        "the holds the host was asked to end"
+    );
+    ensure_eq!(
+        held_hold(&world, &id, &start.identity)?.ended_at,
+        Some(world.host.now()),
+        "when the hold is recorded ended"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        ends_asked(&world).len(),
+        1,
+        "the holds the host was asked to end after the next settle"
+    );
+    Ok(())
+}
+
+/// The agent-processes spec's scenario "A start written before".
+fn a_start_written_before(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.has_scope(true);
+    let (id, start) = code_stopped(&world, "one")?;
+    let mut held = world.held(&id).ok_or("the place holds no state")?;
+    held.start_holds.clear();
+    world.store.put(&id, held);
+    world.settle(&id);
+    ensure_eq!(
+        ends_asked(&world),
+        vec![start.secret.0.clone()],
+        "the holds the host was asked to end"
+    );
+    let hold = held_hold(&world, &id, &start.identity)?;
+    ensure_eq!(hold.scope, None, "the scope of a hold recorded after");
+    ensure!(hold.ended_at.is_some(), "the hold is not recorded ended");
+    Ok(())
+}
+
+/// The agent-processes spec's scenario "A process left, then ended".
+fn a_process_left_then_ended(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.leave_at_next_end("41 sleep");
+    let (id, start) = code_stopped(&world, "one")?;
+    world.settle(&id);
+    ensure_eq!(
+        ends_asked(&world).len(),
+        1,
+        "the ends asked at the first settle"
+    );
+    ensure_eq!(
+        held_hold(&world, &id, &start.identity)?.ended_at,
+        None,
+        "the hold recorded ended while it left a process"
+    );
+    world.host.advance(60);
+    let second = world.host.now();
+    world.settle(&id);
+    ensure_eq!(
+        ends_asked(&world).len(),
+        2,
+        "the ends asked by the second settle"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        ends_asked(&world).len(),
+        2,
+        "the ends asked by the third settle"
+    );
+    ensure_eq!(
+        held_hold(&world, &id, &start.identity)?.ended_at,
+        Some(second),
+        "when the hold is recorded ended"
+    );
+    let failures = world.held(&id).ok_or("the place holds no state")?.failures;
+    ensure_eq!(
+        failures
+            .iter()
+            .filter(|failure| failure.contains("41 sleep"))
+            .count(),
+        1,
+        "the failures naming 41 sleep: {failures:?}"
     );
     Ok(())
 }
