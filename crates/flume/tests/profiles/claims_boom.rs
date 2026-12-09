@@ -26,7 +26,7 @@ struct StandIn {
 
 impl StandIn {
     /// The stand-in naming `version` at `boom --version`, and answering
-    /// `query` and `wait` as [`StandIn::answer`] gives them; any other call
+    /// `query`, `wait` and `sends` as [`StandIn::answer`] gives them; any other call
     /// it refuses in boom's refusal.
     fn new(version: &str) -> StandIn {
         let repository = Repository::new("boom-claims");
@@ -48,6 +48,7 @@ case "$*" in
   "--version") cat "$answers/version"; exit 0 ;;
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
+  "--drive "*" sends --after "*" --json") name=sends ;;
   *) name= ;;
 esac
 if [ -n "$name" ] && [ -f "$answers/$name.json" ]; then
@@ -77,7 +78,7 @@ exit 2
         }
     }
 
-    /// The stand-in answers `call`, `query` or `wait`, with `fixture`,
+    /// The stand-in answers `call`, `query`, `wait` or `sends`, with `fixture`,
     /// exiting `code`.
     fn answer(&self, call: &str, fixture: &str, code: i32) {
         fs::copy(
@@ -325,6 +326,102 @@ fn the_boom_profile_reads_boom_waits_answer() {
     );
     match none.round("elaboration:acme/study--cache", "dev") {
         RoundRead::CouldNotRead { reason } => assert!(reason.contains("boom"), "{reason}"),
+        read => panic!("a read with no boom read {read:?}"),
+    }
+}
+
+/// The stand-in's `sends` answered with `fixture` exiting `code`, read
+/// once after `after` on the drive `dev`.
+fn sends(stand_in: &StandIn, fixture: &str, code: i32, after: u64) -> SendsRead {
+    stand_in.answer("sends", fixture, code);
+    stand_in.seam.sends("dev", after)
+}
+
+/// The claims-profile spec's "A send of two notes", "No send after the
+/// position" and "Boom refuses the position".
+#[test]
+fn the_boom_profile_reads_boom_sends_answer() {
+    let stand_in = StandIn::new("boom 0.38.0");
+
+    assert_eq!(
+        sends(&stand_in, "sends-two.json", 0, 3700),
+        SendsRead::Read {
+            last: 3720,
+            sends: vec![NotesSent {
+                entry: 3712,
+                person: "ada".into(),
+                at: 1_796_641_200,
+                notes: vec![
+                    SentNote {
+                        name: "a-2-say-why".into(),
+                        claim: "a".into(),
+                        version: "1".into(),
+                        paragraph: 2,
+                        words: "say why the cache is read once".into(),
+                        person: "ada".into(),
+                        selected: None,
+                        origin: Some("elaboration:acme/study--cache".into()),
+                    },
+                    SentNote {
+                        name: "b-3-a-drive".into(),
+                        claim: "b".into(),
+                        version: "1".into(),
+                        paragraph: 3,
+                        words: "say what a drive is".into(),
+                        person: "ada".into(),
+                        selected: Some(SelectedWords {
+                            words: "a drive".into(),
+                            before: "each place names ".into(),
+                            after: " when it is made".into(),
+                        }),
+                        origin: None,
+                    },
+                ],
+            }],
+        }
+    );
+    assert_eq!(
+        stand_in.args(),
+        vec!["--drive dev sends --after 3700 --json"],
+        "sends, --after with the position, --json and --drive with the drive"
+    );
+
+    assert_eq!(
+        sends(&stand_in, "sends-none.json", 0, 3670),
+        SendsRead::Read {
+            last: 3670,
+            sends: vec![]
+        }
+    );
+
+    assert_eq!(
+        sends(&stand_in, "sends-refused.json", 2, 9000),
+        SendsRead::CouldNotRead {
+            reason: "--after 9000 names an entry after the log: the log ends at entry 3720".into()
+        },
+        "a position after the log is refused in boom's words"
+    );
+    assert_eq!(
+        sends(&stand_in, "wait-not-run.json", 3, 0),
+        SendsRead::CouldNotRead {
+            reason: "no store at /home/ada/.local/share/boom/drives/local: boom init makes one"
+                .into()
+        },
+        "a boom-not-run/1 is a read that could not run"
+    );
+    assert!(
+        matches!(
+            sends(&stand_in, "sends-two.json", 2, 0),
+            SendsRead::CouldNotRead { .. }
+        ),
+        "a boom-sends/1 on an exit other than 0 is no read"
+    );
+    let none = Boom::new().with_env(
+        "PATH",
+        Some(&stand_in.folder.join("nowhere").to_string_lossy()),
+    );
+    match none.sends("dev", 0) {
+        SendsRead::CouldNotRead { reason } => assert!(reason.contains("boom"), "{reason}"),
         read => panic!("a read with no boom read {read:?}"),
     }
 }

@@ -4021,3 +4021,69 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
     claims.keep_kinds(&["decision", "narrative"]);
     assert_eq!(claims.kinds(), vec!["decision", "narrative"]);
 }
+
+/// The seam-fakes spec's "Sends after a position" and "One drive that
+/// cannot be read": the fake claim store answers each read of a drive's
+/// sends after its position with the drive's last entry, could not read a
+/// drive while told, and logs each read with its drive and position.
+#[test]
+fn the_fake_claim_store_scripts_the_sends_of_each_drive() {
+    let claims = FakeClaimStore::new();
+    let note = FakeClaimStore::sent_note(
+        "note-a-2",
+        "a",
+        "1",
+        2,
+        "say why",
+        "ada",
+        None,
+        Some("elaboration:acme/study--cache"),
+    );
+    let first = FakeClaimStore::sent("ada", 3712, 100, vec![note.clone()]);
+    let second = FakeClaimStore::sent("ada", 3800, 200, vec![note]);
+    claims.give_sends("local", vec![first.clone(), second.clone()], 3820);
+
+    assert_eq!(
+        claims.sends("local", 0),
+        SendsRead::Read {
+            last: 3820,
+            sends: vec![first, second.clone()]
+        },
+        "both sends after 0, and the last entry"
+    );
+    assert_eq!(
+        claims.sends("local", 3712),
+        SendsRead::Read {
+            last: 3820,
+            sends: vec![second]
+        },
+        "the send of 3800 alone after 3712"
+    );
+    assert_eq!(
+        claims.log.of("sends"),
+        vec!["sends local 0", "sends local 3712"],
+        "both reads with the drive and their positions"
+    );
+
+    claims.cannot_read_sends("drv-a", Some("the store cannot be opened"));
+    assert_eq!(
+        claims.sends("drv-a", 0),
+        SendsRead::CouldNotRead {
+            reason: "the store cannot be opened".into()
+        },
+        "drv-a could not be read, with its words"
+    );
+    assert!(
+        matches!(claims.sends("local", 0), SendsRead::Read { last: 3820, ref sends } if sends.len() == 2),
+        "local reads its sends"
+    );
+    claims.cannot_read_sends("drv-a", None);
+    assert_eq!(
+        claims.sends("drv-a", 0),
+        SendsRead::Read {
+            last: 0,
+            sends: vec![]
+        },
+        "a drive with no send given, once it reads again"
+    );
+}
