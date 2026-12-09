@@ -173,28 +173,16 @@ pub const HELD_UNSAID: &str =
 pub const LEAST_RELEASE: (u64, u64, u64) = (0, 114, 0);
 
 /// The release a `sluice --version` that exited 0 names on `line`, its
-/// first line, as sluice wrote it and read part by part: the line, trimmed,
-/// is exactly `sluice` and a version of three parts joined by `.`, each of
-/// ASCII digits alone; anything else, and 0.0.0, which a build of sluice's
-/// main says, names none.
+/// first line, as sluice wrote it: the line, trimmed, is exactly `sluice`
+/// and a version, which names its release as flume reads every release,
+/// [`crate::release::of`]; anything else, and 0.0.0, which a build of
+/// sluice's main says, names none.
 fn release(line: &str) -> Option<(&str, (u64, u64, u64))> {
     let mut words = line.split_whitespace();
     let (Some("sluice"), Some(version), None) = (words.next(), words.next(), words.next()) else {
         return None;
     };
-    let part = |part: &str| {
-        (!part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| part.parse::<u64>().ok())
-            .flatten()
-    };
-    let mut parts = version.split('.');
-    let (Some(major), Some(minor), Some(patch), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return None;
-    };
-    let release = (part(major)?, part(minor)?, part(patch)?);
-    (release != (0, 0, 0)).then_some((version, release))
+    crate::release::of(version).map(|release| (version, release))
 }
 
 /// The variables a multiplexer's session is named by: a submission made

@@ -6,7 +6,7 @@ that shows it done, run as written.
 ## 1. One reading of a release
 
 - [x] 1.1 `crates/flume/src/release.rs` is a new module, `pub mod release;` in `crates/flume/src/lib.rs`, that gives `of(version: &str) -> Option<(u64, u64, u64)>`: the version, trimmed, is three parts joined by `.`, each of ASCII digits alone, and `0.0.0` names none (design 3). Its doc names `main-names-version-0-0-0` and `flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself`. The new test `a_version_names_a_release_of_three_parts_of_digits` in its tests finds `0.47.0` and ` 0.10.2 ` releases, finds none for `0.0.0`, `0.114.0-rc.1`, `dev`, `1.2`, `1.2.3.4`, `1..3` and the empty version, and finds `of("0.9.0")` less than `of("0.10.0")`. Check: `devenv shell -- cargo test -p flume --lib a_version_names_a_release_of_three_parts_of_digits`.
-- [ ] 1.2 `release(line)` in `crates/flume/src/profiles/merge_queue/sluice/mod.rs` reads its line's words as it does now and calls `crate::release::of` for the version word, keeping no reading of a version's parts of its own; its doc names the shared reading. What a submit is handed or refused is unchanged. Check: `devenv shell -- cargo test -p flume --lib profiles::merge_queue::sluice::tests::a_sluice_`.
+- [x] 1.2 `release(line)` in `crates/flume/src/profiles/merge_queue/sluice/mod.rs` reads its line's words as it does now and calls `crate::release::of` for the version word, keeping no reading of a version's parts of its own; its doc names the shared reading. What a submit is handed or refused is unchanged. Check: `devenv shell -- cargo test -p flume --lib profiles::merge_queue::sluice::tests::a_sluice_`.
 
 ## 2. flume host's release
 
