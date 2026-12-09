@@ -198,6 +198,7 @@ fn place_status() -> PlaceStatus {
             drive: "local".into(),
         repository: "/r".into(),
         address: None,
+        claims_origin: None,
         kind: "fix".into(),
         version: 1,
         declared: Declared::Flume,
@@ -273,7 +274,7 @@ fn place_status() -> PlaceStatus {
             answers: vec![SessionAnswer {
                 question: Some("which design?".into()),
                 answer: answered(),
-            }], hibernates: false, hibernate_after: None, hibernated: None, resumes: vec![],
+            }], hibernates: false, hibernate_after: None, hibernated: None, resumes: vec![], round: None,
         }],
         current: Some("code".into()),
         agent: Some(AgentStatus {

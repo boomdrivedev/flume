@@ -12,10 +12,11 @@
 //! the place. A stage that finds no round of its own ends short in
 //! flume's words, as a stuck stage does, and each round's end is taken
 //! once. A caller's message, resume and drop take a hibernating stage's
-//! paths. The statement's clause list holds no clause of this decision's
-//! own, so each scenario cites its kin's: 4 for a refusal, 28 for a
-//! prompt, 212 for the wait, 24 and 46 for a stage's end and the place
-//! going on, 213 for a resume, 42 for an end short, 52 for a drop.
+//! paths, and status gives the round. The statement's clause list holds
+//! no clause of this decision's own, so each scenario cites its kin's: 4
+//! for a refusal, 28 for a prompt, 212 for the wait, 24 and 46 for a
+//! stage's end and the place going on, 213 for a resume, 42 for an end
+//! short, 52 for a drop, 56 for status.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -157,6 +158,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A caller's drop while the round goes on: draft waits on its round, and its caller drops the place, and its work is over with the end over/dropped, no agent closed through the fake terminal",
             cites: &["52", "213"],
             run: a_callers_drop_while_the_round_goes_on,
+        },
+        Scenario {
+            name: "proposing stages: Status of a waiting round: draft waits on its round, the last read giving a@1 waiting, and status gives draft waiting on the person's round on its origin with a@1 waiting and since when, and the place's line says it waits on the person's round",
+            cites: &["56"],
+            run: status_of_a_waiting_round,
+        },
+        Scenario {
+            name: "proposing stages: The origin kept: a place launched while the fake claims name its origin elaboration:acme/study--cache, which then name another, keeps it: status gives it, and its stage's prompt and each read of its round name it",
+            cites: &["56"],
+            run: the_origin_kept,
         },
     ]
 }
@@ -612,6 +623,11 @@ fn a_read_that_could_not_run(_: &()) -> Outcome {
     }
     ensure_eq!(after, before, "the place's held state but the read's words");
     waits_on_its_round(&world, &id, at, 1)?;
+    ensure_eq!(
+        round_of_status(&world, &id)?.and_then(|round| round.unread),
+        Some("the store cannot be opened".to_string()),
+        "the words status gives of the read that could not run"
+    );
     world.claims.cannot_read(None);
     world.host.advance(60);
     world.claims.answer(
@@ -1176,6 +1192,82 @@ fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
         ),
         ("dropped", None, 0),
         "the place's end, its words and the agents closed by the drop"
+    );
+    Ok(())
+}
+
+/// The round status gives draft waiting on.
+fn round_of_status(world: &World, id: &PlaceId) -> Result<Option<flume_core::RoundStatus>, String> {
+    let status = world.status(id)?;
+    let draft = status
+        .stages
+        .into_iter()
+        .find(|stage| stage.name == "draft")
+        .ok_or("status gives no draft")?;
+    Ok(draft.round)
+}
+
+fn status_of_a_waiting_round(_: &()) -> Outcome {
+    let world = World::new();
+    world.claims.name_origin("paper--cache", ORIGIN);
+    let id = drafting(&world, false)?;
+    world.claims.answer(ORIGIN, FakeClaims::waiting(&["a@1"]));
+    world.commit("paper/cache", &["draft.md"]);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    ensure_eq!(
+        round_of_status(&world, &id)?,
+        Some(flume_core::RoundStatus {
+            origin: ORIGIN.into(),
+            waiting: vec!["a@1".into()],
+            since: at,
+            unread: None,
+        }),
+        "the round status gives draft"
+    );
+    let status = world.status(&id)?;
+    ensure!(
+        status.line.full.contains("waits on the person's round"),
+        "the place's line: {}",
+        status.line.full
+    );
+    ensure_eq!(
+        status.claims_origin.as_deref(),
+        Some(ORIGIN),
+        "the place's origin"
+    );
+    Ok(())
+}
+
+fn the_origin_kept(_: &()) -> Outcome {
+    let world = World::new();
+    world.claims.name_origin("paper--cache", ORIGIN);
+    let id = drafting(&world, false)?;
+    world
+        .claims
+        .name_origin("paper--cache", "elaboration:acme/another");
+    ensure_eq!(
+        world.status(&id)?.claims_origin,
+        Some(ORIGIN.to_string()),
+        "the origin status gives"
+    );
+    let prompt = world.prompt(&id, &draft_of(1)).ok_or("draft's prompt")?;
+    ensure!(
+        prompt.contains(ORIGIN) && !prompt.contains("elaboration:acme/another"),
+        "draft's prompt names not the origin kept: {prompt}"
+    );
+    world.claims.log.clear();
+    world.claims.answer(ORIGIN, FakeClaims::waiting(&["a@1"]));
+    world.commit("paper/cache", &["draft.md"]);
+    world.host.advance(60);
+    world.settle(&id);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        world.claims.log.of("round"),
+        vec![format!("round {ORIGIN} local"); 2],
+        "the reads of the round"
     );
     Ok(())
 }

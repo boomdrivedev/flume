@@ -44,7 +44,7 @@
 
 ## 8. Status
 
-- [ ] 8.1 `StageStatus` in `crates/flume-core/src/status.rs` gains `round`, with the origin, `waiting`, `since` and `unread`; status gives the place's `claims_origin`; and the place's line in `line.rs` says `waits on the person's round` for a stage that hibernates with a round (design 9). `flume status`'s words in `crates/flume/src/commands/print.rs` give the round beside the stage. `engine/proposing_stages.rs` holds the `proposing-stages` scenario "Status of a waiting round" and the `launching` scenario "The origin kept", citing 56. Check: `devenv shell -- cargo test -p flume-conformance --test engine a_stage_that_proposes_waits_on_the_persons_round`.
+- [x] 8.1 `StageStatus` in `crates/flume-core/src/status.rs` gains `round`, with the origin, `waiting`, `since` and `unread`; status gives the place's `claims_origin`; and the place's line in `line.rs` says `waits on the person's round` for a stage that hibernates with a round (design 9). `flume status`'s words in `crates/flume/src/commands/print.rs` give the round beside the stage. `engine/proposing_stages.rs` holds the `proposing-stages` scenario "Status of a waiting round" and the `launching` scenario "The origin kept", citing 56. Check: `devenv shell -- cargo test -p flume-conformance --test engine a_stage_that_proposes_waits_on_the_persons_round`.
 
 ## 9. The site
 
