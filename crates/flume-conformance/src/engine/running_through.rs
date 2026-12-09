@@ -45,9 +45,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s119_a_locked_change_3_codes_with_one_agent,
         },
         Scenario {
-            name: "run through: a bare change in a repository that locks nothing runs change@5, each stage's agent in full from the kind, its code stage one start of one agent for a change of four task groups, its line `change--plan · change@5 · code · run 1 · tasks 0/7 · working`, and the place submitted once verify archives the change",
-            cites: &["22", "154", "162", "S119"],
-            run: s119_a_bare_change_runs_change_5_through,
+            name: "run through: a bare change in a repository whose lock records flume/change@5 runs change@5, each stage's agent in full from the kind, its code stage one start of one agent for a change of four task groups, its line `change--plan · change@5 · code · run 1 · tasks 0/7 · working`, and the place submitted once verify archives the change",
+            cites: &["22", "154", "155", "162", "S119"],
+            run: s119_a_locked_change_5_runs_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository that locks nothing runs change@6, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "162"],
+            run: a_bare_change_runs_change_6_through,
         },
         Scenario {
             name: "run through: two fixes launched with notes as briefs each land with no further word",
@@ -223,8 +228,18 @@ fn s119_a_locked_change_3_codes_with_one_agent(_: &()) -> Outcome {
     one_agent_codes_the_change(&world, 3, None)
 }
 
-fn s119_a_bare_change_runs_change_5_through(_: &()) -> Outcome {
+fn s119_a_locked_change_5_runs_through(_: &()) -> Outcome {
     let world = World::with_every_own_version();
+    let hash = world
+        .kinds
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == "flume/change@5")
+        .map(|own| own.hash)
+        .ok_or("flume holds no change@5")?;
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", 5, &hash)]);
     one_agent_codes_the_change(
         &world,
         5,
@@ -234,6 +249,125 @@ fn s119_a_bare_change_runs_change_5_through(_: &()) -> Outcome {
             file: None,
         }),
     )
+}
+
+/// Settles the place until its session `session`, a statechart place's
+/// `<path>#<entry>/<n>`, is begun and live: a stage boundary of a
+/// statechart place takes a few settles.
+pub fn settled_to(world: &World, id: &PlaceId, session: &str) -> Outcome {
+    for _ in 0..8 {
+        if super::statecharts::session(world, id, session) == Some((StageState::Begun, true)) {
+            return Ok(());
+        }
+        world.settle(id);
+    }
+    Err(format!(
+        "the session {session} is not begun, the regions at {:?}",
+        super::statecharts::regions(world, id)
+    ))
+}
+
+/// The sessions a statechart place holds, by name, in the order it
+/// started them.
+fn sessions(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
+    Ok(world
+        .held(id)
+        .ok_or("no place")?
+        .stages
+        .into_iter()
+        .map(|stage| stage.name)
+        .collect())
+}
+
+/// The change place `plan` launched by its bare name in `world`, which
+/// holds every own version and locks none, run at change@6 to its apply's
+/// first session begun: propose writes a change of four task groups,
+/// none of their tasks ticked.
+pub fn change_6_at_apply(world: &World) -> Result<PlaceId, String> {
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    let id = World::id("change", "plan");
+    let status = world.status(&id)?;
+    ensure_eq!(
+        (status.version, status.identity.as_deref()),
+        (6, Some("flume/change@6")),
+        "the kind a bare change runs"
+    );
+    settled_to(world, &id, "main.propose#1/1")?;
+    world.tick_groups("change/plan", "plan", FOUR_GROUPS, 0);
+    settled_to(world, &id, "main.apply#1/1")?;
+    Ok(id)
+}
+
+/// The change@6 place `plan` run on from apply's session at `entry` to
+/// verify's next session begun, apply's agent ticking every task.
+pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
+    ensure_eq!(
+        super::statecharts::session(world, id, &format!("main.apply#{entry}/1")),
+        Some((StageState::Begun, true)),
+        format!("apply's session at entry {entry}")
+    );
+    let chart = world
+        .held(id)
+        .and_then(|held| held.chart)
+        .ok_or("the place holds no statechart")?;
+    let verify = chart
+        .stages
+        .get("main.verify")
+        .map_or(1, |stage| stage.entry + 1);
+    world.tick_groups("change/plan", "plan", FOUR_GROUPS, 7);
+    settled_to(world, id, &format!("main.verify#{verify}/1"))
+}
+
+fn a_bare_change_runs_change_6_through(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = change_6_at_apply(&world)?;
+    let full = Some(Given {
+        layer: Layer::Kind,
+        value: "full".into(),
+        file: None,
+    });
+    ensure_eq!(mode_from(&world, &id)?, full, "apply's mode");
+    change_6_to_verify(&world, &id, 1)?;
+    ensure_eq!(mode_from(&world, &id)?, full, "verify's mode");
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        0,
+        "submissions before verify delivers"
+    );
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 3);
+    ensure_eq!(
+        sessions(&world, &id)?,
+        vec![
+            "main.propose#1/1".to_string(),
+            "main.apply#1/1".to_string(),
+            "main.verify#1/1".to_string()
+        ],
+        "the sessions, each started once"
+    );
+    ensure_eq!(
+        super::statecharts::at(&world, &id, "main"),
+        Some("landing".to_string()),
+        "the region main"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    super::statecharts::settles(&world, &id, 2);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "submissions after two more settles"
+    );
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        3,
+        "agents opened: propose's, apply's one and verify's"
+    );
+    Ok(())
 }
 
 /// A bare change run through in `world` as change@`version`, its code

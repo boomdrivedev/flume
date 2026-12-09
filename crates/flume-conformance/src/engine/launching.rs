@@ -114,9 +114,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_name_taken,
         },
         Scenario {
-            name: "launch: a change launched naming no version runs change@5, the newest of flume's own, its code stage one agent for the whole change and each stage's agent in full from the kind, and status names flume/change@5",
-            cites: &["22", "154", "19", "162", "S119"],
+            name: "launch: a change launched naming no version runs change@6, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@6",
+            cites: &["22", "154", "19", "162"],
             run: no_version_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@5 runs change@5, its first stage construct, its code stage one agent for the whole change and each stage's agent in full from the kind, and status names flume/change@5",
+            cites: &["22", "154", "19", "162", "S119"],
+            run: change_5_named,
         },
         Scenario {
             name: "launch: a change launched as change@4 runs change@4, its code stage one agent for the whole change and each stage's agent in full from the kind, and status names flume/change@4",
@@ -139,7 +144,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_1_named,
         },
         Scenario {
-            name: "launch: a launch naming change@6 is refused naming it and the versions flume holds, 1, 2, 3, 4 and 5, nothing made",
+            name: "launch: a launch naming change@7 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5 and 6, nothing made",
             cites: &["4", "22", "154"],
             run: a_version_flume_does_not_hold,
         },
@@ -149,7 +154,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_version_the_repository_does_not_hold,
         },
         Scenario {
-            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@5 by status, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
+            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@6 by status, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
             cites: &["22", "154", "19"],
             run: the_identity_status_names,
         },
@@ -532,11 +537,17 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
 
 fn the_identity_status_names(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let five = launched_as(&world, "change", "five")?;
+    let six = launched_as(&world, "change", "six")?;
+    ensure_eq!(
+        six.identity.as_deref(),
+        Some("flume/change@6"),
+        "the identity of a change named with no version"
+    );
+    let five = launched_as(&world, "change@5", "five")?;
     ensure_eq!(
         five.identity.as_deref(),
         Some("flume/change@5"),
-        "the identity of a change named with no version"
+        "the identity of change@5"
     );
     let three = launched_as(&world, "change@3", "three")?;
     ensure_eq!(
@@ -600,8 +611,59 @@ fn no_version_named(_: &()) -> Outcome {
             status.version,
             status.identity.as_deref()
         ),
+        ("change", 6, Some("flume/change@6")),
+        "the kind status names"
+    );
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    ensure_eq!(
+        super::statecharts::at(&world, &id, "main"),
+        Some("propose".to_string()),
+        "the region main"
+    );
+    let held = world.held(&id).ok_or("no place")?;
+    ensure_eq!(held.place.branch, "change/plan", "the place's branch");
+    let sessions: Vec<&str> = held
+        .stages
+        .iter()
+        .map(|stage| stage.name.as_str())
+        .collect();
+    ensure_eq!(sessions, vec!["main.propose#1/1"], "the sessions");
+    let start = held.stages[0].start.as_ref().ok_or("propose's start")?;
+    ensure_eq!(
+        start.settings.mode,
+        Some(ModeSetting::Flume(Mode::Full)),
+        "propose's start's mode"
+    );
+    ensure_eq!(
+        mode_from(&world, &id)?,
+        Some(Given {
+            layer: Layer::Kind,
+            value: "full".into(),
+            file: None,
+        }),
+        "propose's mode"
+    );
+    Ok(())
+}
+
+fn change_5_named(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let status = launched_as(&world, "change@5", "plan")?;
+    ensure_eq!(
+        (
+            status.kind.as_str(),
+            status.version,
+            status.identity.as_deref()
+        ),
         ("change", 5, Some("flume/change@5")),
         "the kind status names"
+    );
+    let held = world.held(&World::id("change", "plan")).ok_or("no place")?;
+    ensure_eq!(
+        held.stages.first().map(|stage| stage.name.as_str()),
+        Some("construct"),
+        "change@5's first stage"
     );
     one_agent_in_full_from_the_kind(&world, 5)
 }
@@ -705,9 +767,9 @@ fn change_1_named(_: &()) -> Outcome {
 
 fn a_version_flume_does_not_hold(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let reason = refused(&world.engine.launch(&launch("change@6", "plan", Some("x"))))?;
+    let reason = refused(&world.engine.launch(&launch("change@7", "plan", Some("x"))))?;
     ensure!(
-        reason.contains("change@6") && reason.contains("versions 1, 2, 3, 4, 5"),
+        reason.contains("change@7") && reason.contains("versions 1, 2, 3, 4, 5, 6"),
         "the refusal names not the version and the versions held: {reason}"
     );
     nothing_made(&world)
