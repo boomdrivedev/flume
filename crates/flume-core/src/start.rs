@@ -374,7 +374,22 @@ impl Engine {
         let place = &held.place;
         let stage = held.declared(index);
         let change = self.bound(place).ok().and_then(|bound| bound.change);
-        let stop_short = agent.map(|agent| way_to_stop_short(agent, identity));
+        // A stage that proposes is told its origin and its wait on the
+        // person's round just before the way to stop short, wherever its
+        // template puts that way
+        // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+        let proposing = place
+            .claims_origin
+            .as_deref()
+            .filter(|_| stage.proposes())
+            .map(|origin| crate::prompt::proposing_text(origin, &stage.proposes));
+        let stop_short = agent.map(|agent| {
+            let way = way_to_stop_short(agent, identity);
+            match &proposing {
+                Some(proposing) => format!("{proposing}\n\n{way}"),
+                None => way,
+            }
+        });
         let fill = |part: PromptPart| -> Option<String> {
             match part {
                 PromptPart::Brief => place.brief.clone(),

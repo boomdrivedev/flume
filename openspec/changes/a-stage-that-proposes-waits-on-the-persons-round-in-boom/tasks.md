@@ -26,7 +26,7 @@
 
 ## 5. The prompt
 
-- [ ] 5.1 The prompt of a stage that proposes gives, after its own text and before the way to stop short, the place's `claims_origin`, the kinds the stage proposes, and that flume then waits on the person's round and brings a send back to this session with the notes; a stage that proposes nothing gets none of these words (design 5). `engine/proposing_stages.rs` holds the `proposing-stages` scenario "The words of a stage that proposes", citing 28. Check: `devenv shell -- cargo test -p flume-conformance --test engine a_stage_that_proposes_waits_on_the_persons_round`.
+- [x] 5.1 The prompt of a stage that proposes gives, after its own text and before the way to stop short, the place's `claims_origin`, the kinds the stage proposes, and that flume then waits on the person's round and brings a send back to this session with the notes; a stage that proposes nothing gets none of these words (design 5). `engine/proposing_stages.rs` holds the `proposing-stages` scenario "The words of a stage that proposes", citing 28. Check: `devenv shell -- cargo test -p flume-conformance --test engine a_stage_that_proposes_waits_on_the_persons_round`.
 
 ## 6. The wait
 

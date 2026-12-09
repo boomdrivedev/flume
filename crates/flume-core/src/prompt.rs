@@ -157,6 +157,19 @@ pub(crate) fn after_roles(
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
+/// The words a stage that proposes is given after its own text and before
+/// the way to stop short: the origin each claim it proposes names, the
+/// kinds of claims it proposes, in the order its kind writes them, and
+/// that flume then waits on the person's round on that origin and brings
+/// a send back to this session with the person's notes
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+pub(crate) fn proposing_text(origin: &str, kinds: &[String]) -> String {
+    format!(
+        "This stage proposes claims under the origin {origin}: name that origin on each claim you propose, and propose {}. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin.",
+        crate::launch::and_list(kinds.to_vec())
+    )
+}
+
 /// What `{{group}}` renders for a repetition: its group's number and
 /// title, `Group <n>. <title>`, and its tasks' lines as the change gives
 /// them; for the tasks above every heading, a group with neither, words

@@ -2,13 +2,32 @@
 //! profile reaches. Its launch is refused whole where it cannot propose,
 //! and the place keeps its origin
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-//! flume-refuses-a-launch-that-asks-for-more-than-it-runs). The statement's
+//! flume-refuses-a-launch-that-asks-for-more-than-it-runs). Its prompt
+//! gives its origin and its wait on the person's round. The statement's
 //! clause list holds no clause of this decision's own, so each scenario
-//! cites its kin's: 4 for a refusal.
+//! cites its kin's: 4 for a refusal, 28 for a prompt.
 
 use super::world::*;
 use crate::{ensure, Outcome, Scenario};
 use flume_seams::*;
+
+/// The study place `cache`, its kind's conclude proposing `proposes`,
+/// launched with the repository binding the fake claims and gather begun.
+pub fn studying(world: &World, proposes: &[&str]) -> Result<PlaceId, String> {
+    world.bind_claims();
+    declaring(world, vec![study(proposes)]);
+    let id = World::id("study", "cache");
+    launched(
+        &world
+            .engine
+            .launch(&launch("study", "cache", Some("weigh it"))),
+    )?;
+    world.settle(&id);
+    match world.stage_state(&id, "gather") {
+        Some(StageState::Begun) => Ok(id),
+        other => Err(format!("gather did not begin: {other:?}")),
+    }
+}
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -32,8 +51,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["4"],
             run: a_repeating_stage_that_proposes,
         },
+        Scenario {
+            name: "proposing stages: The words of a stage that proposes: conclude, proposing narrative and decision, is given its own text, then its place's origin, the kinds, and that flume waits on the person's round, then the way to stop short; gather, which proposes nothing, none of them",
+            cites: &["28"],
+            run: the_words_of_a_stage_that_proposes,
+        },
     ]
 }
+
+/// The origin the fake claims name for the place `study--cache`.
+pub const ORIGIN: &str = "elaboration:acme/study--cache";
 
 /// The repository's kind `study`, landing nothing: `gather`, delivering
 /// commits and proposing nothing, then `conclude`, a conversation that
@@ -154,4 +181,40 @@ fn a_repeating_stage_that_proposes(_: &()) -> Outcome {
             "flume runs no repeating stage that proposes",
         ],
     )
+}
+
+fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
+    let world = World::new();
+    world.claims.name_origin("study--cache", ORIGIN);
+    let id = studying(&world, &["narrative", "decision"])?;
+    let gather = World::identity("study", "cache", "gather", 1);
+    let gathered = world.prompt(&id, &gather).ok_or("gather's prompt")?;
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    let conclude = World::identity("study", "cache", "conclude", 1);
+    let concluded = world.prompt(&id, &conclude).ok_or("conclude's prompt")?;
+    let way = flume_core::way_to_stop_short(world.agent.as_ref(), &conclude);
+    let at = |words: &str| {
+        concluded
+            .find(words)
+            .ok_or_else(|| format!("conclude's prompt holds not {words:?}: {concluded}"))
+    };
+    let order = [
+        at("Conclude cache.")?,
+        at(ORIGIN)?,
+        at("narrative and decision")?,
+        at("flume waits on the person's round")?,
+        at(&way)?,
+    ];
+    ensure!(
+        order.windows(2).all(|pair| pair[0] < pair[1]),
+        "conclude's prompt holds its own text, the origin, the kinds, the wait and the way to stop short out of order: {concluded}"
+    );
+    for words in [ORIGIN, "proposes claims", "person's round"] {
+        ensure!(
+            !gathered.contains(words),
+            "gather's prompt holds {words:?}: {gathered}"
+        );
+    }
+    Ok(())
 }
