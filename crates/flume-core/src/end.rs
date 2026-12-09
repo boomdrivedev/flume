@@ -384,11 +384,29 @@ impl Engine {
         head: Revision,
         report: Option<String>,
     ) -> bool {
+        self.ended_with(id, identity, state, head, report, |_| true)
+    }
+
+    /// [`Engine::ended`], in the one write where `with` holds of the held
+    /// state it reads and changes it first: so a round's end is taken with
+    /// the stage's end, once (every-act-of-flume-is-safe-to-repeat).
+    pub(crate) fn ended_with(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        state: StageState,
+        head: Revision,
+        report: Option<String>,
+        with: impl Fn(&mut HeldState) -> bool,
+    ) -> bool {
         let lines = self.store.made(id);
         self.update(id, |held| {
             let Some(index) = held.index_of(identity) else {
                 return Step::Keep(false);
             };
+            if !with(held) {
+                return Step::Keep(false);
+            }
             let stage = &mut held.stages[index];
             // A lost or hibernating stage has no agent to end, and ends at
             // its caller's finish (a-conversation-ends-only-on-its-callers-finish).
@@ -468,7 +486,7 @@ pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
 /// change still unticked at the head it delivered at repeats, recording
 /// no end. Any other start, the last repetition among them, delivers the
 /// stage (a-repeating-stage-works-one-task-group-at-a-time).
-fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState {
+pub(crate) fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState {
     if repeats_on(held, index, facts) {
         StageState::Repeating
     } else {

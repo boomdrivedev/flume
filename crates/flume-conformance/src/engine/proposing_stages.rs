@@ -6,9 +6,11 @@
 //! gives its origin and its wait on the person's round. Where it would end
 //! delivered, or a conversation at its caller's finish, its agent
 //! hibernates and its session is kept, and it waits on the person's round,
-//! never stuck, lost or past its limit. The statement's clause list holds
-//! no clause of this decision's own, so each scenario cites its kin's: 4
-//! for a refusal, 28 for a prompt, 212 for the wait.
+//! never stuck, lost or past its limit. Each settle reads its round once;
+//! an accept ends it as it would have ended. The statement's clause list
+//! holds no clause of this decision's own, so each scenario cites its
+//! kin's: 4 for a refusal, 28 for a prompt, 212 for the wait, 24 and 46
+//! for a stage's end and the place going on.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -85,6 +87,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A read that could not run: draft waits, the fake claims cannot read at a settle with \"the store cannot be opened\", and that settle records the words and changes nothing else",
             cites: &["212"],
             run: a_read_that_could_not_run,
+        },
+        Scenario {
+            name: "proposing stages: An accept moves the place on: draft waits, and the fake claims answer its origin's round ended accepted by ada, and draft reads delivered, review starts and no agent of draft starts again",
+            cites: &["24", "46"],
+            run: an_accept_moves_the_place_on,
+        },
+        Scenario {
+            name: "proposing stages: An accept of a landing kind's last stage: draft, the last stage of a kind that lands, waits on its round, and the round ends accepted, and draft reads delivered and the place is submitted at its head",
+            cites: &["24", "46"],
+            run: an_accept_of_a_landing_kinds_last_stage,
+        },
+        Scenario {
+            name: "proposing stages: An accept of a conversation: conclude waits after its caller's finish, and the round ends accepted, and conclude reads finished and the place goes on as its kind says",
+            cites: &["24", "46"],
+            run: an_accept_of_a_conversation,
         },
     ]
 }
@@ -538,5 +555,148 @@ fn a_read_that_could_not_run(_: &()) -> Outcome {
         round.unread = None;
     }
     ensure_eq!(after, before, "the place's held state but the read's words");
-    waits_on_its_round(&world, &id, at, 1)
+    waits_on_its_round(&world, &id, at, 1)?;
+    world.claims.cannot_read(None);
+    world.host.advance(60);
+    world.claims.answer(
+        PAPER,
+        FakeClaims::accepted("ada", 12, world.host.now(), &["a@1"]),
+    );
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Delivered),
+        "draft once a read ran and found the round accepted"
+    );
+    Ok(())
+}
+
+/// The fake claims answer the round on `origin` ended accepted by ada,
+/// now, and the place `id` is settled.
+fn accepted_now(world: &World, id: &PlaceId, origin: &str) {
+    world.host.advance(60);
+    world.claims.answer(
+        origin,
+        FakeClaims::accepted("ada", 12, world.host.now(), &["a@1"]),
+    );
+    world.settle(id);
+}
+
+fn an_accept_moves_the_place_on(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    accepted_now(&world, &id, PAPER);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.starts,
+            draft.round.and_then(|round| round.taken)
+        ),
+        (StageState::Delivered, 1, Some(12)),
+        "draft's state, its starts and the round it took"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "review"),
+        Some(StageState::Begun),
+        "review"
+    );
+    let opened: Vec<String> = world.terminal.log.of("open");
+    ensure!(
+        !opened
+            .iter()
+            .any(|line| line.contains(&draft_of(1).to_string()) && line.contains(":draft:1.")),
+        "an agent of draft started again: {opened:?}"
+    );
+    ensure!(
+        draft
+            .start
+            .is_some_and(|start| start.resumes.is_empty() && !start.live),
+        "draft's session was resumed"
+    );
+    Ok(())
+}
+
+fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
+    let world = World::new();
+    world.bind_claims();
+    let mut lone = paper(true);
+    lone.stages.truncate(1);
+    declaring(&world, vec![lone]);
+    let id = World::id("paper", "cache");
+    launched(
+        &world
+            .engine
+            .launch(&launch("paper", "cache", Some("weigh it"))),
+    )?;
+    world.settle(&id);
+    let head = world.commit("paper/cache", &["draft.md"]);
+    world.claims.answer(PAPER, FakeClaims::waiting(&["a@1"]));
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Hibernating),
+        "draft while its round goes on"
+    );
+    ensure_eq!(
+        world.queue.log.of("submit"),
+        Vec::<String>::new(),
+        "submissions while it waits"
+    );
+    accepted_now(&world, &id, PAPER);
+    // The fake merge queue lands it at once, so the settle may have tidied
+    // the place away by now.
+    ensure!(
+        matches!(
+            world.stage_state(&id, "draft"),
+            Some(StageState::Delivered) | None
+        ),
+        "draft once accepted: {:?}",
+        world.stage_state(&id, "draft")
+    );
+    ensure_eq!(
+        world.queue.log.of("submit"),
+        vec![format!("submit paper/cache {head} main")],
+        "the place's submission"
+    );
+    Ok(())
+}
+
+fn an_accept_of_a_conversation(_: &()) -> Outcome {
+    let world = World::new();
+    let id = concluding(&world, &["narrative"])?;
+    world.claims.answer(ORIGIN, FakeClaims::waiting(&["n@1"]));
+    finished(&world, &id)?;
+    ensure_eq!(
+        world.stage_state(&id, "conclude"),
+        Some(StageState::Hibernating),
+        "conclude while its round goes on"
+    );
+    accepted_now(&world, &id, ORIGIN);
+    ensure_eq!(
+        world.stage_state(&id, "conclude"),
+        Some(StageState::Finished),
+        "conclude"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure!(
+        matches!(
+            held.phase,
+            Phase::Over {
+                over: Over::Done,
+                ..
+            } | Phase::Gone {
+                over: Over::Done,
+                ..
+            } | Phase::Tidied {
+                over: Over::Done,
+                ..
+            }
+        ) || held.phase == Phase::Live,
+        "the place's phase once its last stage finished: {:?}",
+        held.phase
+    );
+    Ok(())
 }
