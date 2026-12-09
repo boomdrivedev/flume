@@ -1,7 +1,9 @@
 //! The claim store seam: the store of claims a stage proposes to. It
 //! names a place's origin, reads the person's round on an origin once,
-//! and gives the kinds of claims its store keeps
-//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom). A
+//! reads the person's sends of notes after a reader's position, and gives
+//! the kinds of claims its store keeps
+//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! a-reader-keeps-its-own-position). A
 //! repository binds it by the `claims` key of its `[profiles]` table, as
 //! it binds its merge queue, and only a stage that proposes reaches it
 //! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). It is
@@ -26,6 +28,13 @@ pub trait ClaimStore: Send + Sync {
     /// with no wait on its end
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
     fn round(&self, origin: &str, drive: &str) -> RoundRead;
+
+    /// Each send of the person's notes on the drive `drive` after the
+    /// entry `after` of the store's log, the oldest first, with the
+    /// store's last entry, read once with no wait. The store keeps no
+    /// position for any reader: the reader keeps the last entry as its
+    /// next `after` (a-reader-keeps-its-own-position).
+    fn sends(&self, drive: &str, after: u64) -> SendsRead;
 
     /// The kinds of claims the store keeps, each once, by the names a
     /// kind's stage proposes them by.
@@ -121,4 +130,54 @@ pub struct SelectedWords {
     pub words: String,
     pub before: String,
     pub after: String,
+}
+
+/// sends: the person's sends after a reader's position as one read found
+/// them. Read gives the store's last entry, which the reader keeps as its
+/// next position, and each send after the position, the oldest first;
+/// could not read gives the words of a read that did not run
+/// (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendsRead {
+    Read { last: u64, sends: Vec<NotesSent> },
+    CouldNotRead { reason: String },
+}
+
+/// One send: the act by which the person sent the notes they wrote
+/// outside a round, at once (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesSent {
+    /// Its entry's number in the store's log.
+    pub entry: u64,
+    /// The person who sent it.
+    pub person: String,
+    /// When, by the person's clock.
+    pub at: Seconds,
+    /// Its notes, in the order written.
+    pub notes: Vec<SentNote>,
+}
+
+/// A note of a send, on one paragraph of a version of a claim
+/// (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentNote {
+    /// The note's name.
+    pub name: String,
+    /// The claim whose version it is on.
+    pub claim: String,
+    /// The version it is on.
+    pub version: String,
+    /// The paragraph's number.
+    pub paragraph: u64,
+    /// Its words.
+    pub words: String,
+    /// The person who wrote it.
+    pub person: String,
+    /// The words selected in the paragraph, none where it is on the
+    /// whole paragraph.
+    pub selected: Option<SelectedWords>,
+    /// The origin of the version it is on, as the store names origins,
+    /// none where that version names none.
+    pub origin: Option<String>,
 }

@@ -3,9 +3,11 @@
 //! test's own `XDG_DATA_HOME`, made by `boom init` with ada its first
 //! owner, and a scratch repository whose remote `boom repo add` registers
 //! (tools-at-their-pinned-versions,
-//! a-stage-that-proposes-waits-on-the-persons-round-in-boom). An agent
-//! proposes under an origin; ada notes, sends back and accepts; the agent
-//! withdraws; each as its scenario asks, by boom's own commands.
+//! a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! a-reader-keeps-its-own-position). An agent proposes under an origin;
+//! ada notes, sends back and accepts; the agent withdraws; ada notes an
+//! accepted version and sends her notes by `boom send --person ada`,
+//! which signs nothing; each as its scenario asks, by boom's own commands.
 //!
 //! boom registers a security key alone, and signs a person's act with the
 //! `ssh-keygen` on its `PATH`, which reaches the key's authenticator. No
@@ -22,7 +24,7 @@ use base64::Engine as _;
 use ed25519_dalek::{Signer as _, SigningKey};
 use flume::profiles::claims::boom::{Boom, KINDS};
 use flume_conformance::scenario::pass_all;
-use flume_conformance::seams::claim_store::{self, ClaimStoreHarness, Made, Served};
+use flume_conformance::seams::claim_store::{self, ClaimStoreHarness, Made, SendMade, Served};
 use flume_seams::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256, Sha512};
@@ -351,6 +353,62 @@ cat "$d/sig.$n"
             .unwrap_or_else(|| panic!("an answer naming no entry: {answer}"))
     }
 
+    /// ada's note on paragraph `paragraph` of `target`, the version
+    /// `version` of `the-cache`, with `words` and, where given, the
+    /// selected words: the note as a send of it should give it, of the
+    /// origin `origin`.
+    fn noted(
+        &self,
+        target: &str,
+        version: &str,
+        paragraph: u64,
+        words: &str,
+        selected: Option<&str>,
+        origin: &str,
+    ) -> SentNote {
+        let paragraph_arg = paragraph.to_string();
+        let key = self.key_arg();
+        let mut args = vec!["note", target, "--paragraph", &paragraph_arg];
+        if let Some(selected) = selected {
+            args.extend(["--selected", selected]);
+        }
+        args.extend([words, "--key", &key]);
+        let noted = self.boom(&args);
+        let selected = selected.map(|_| {
+            let selected = &noted["selected"];
+            SelectedWords {
+                words: selected["words"]
+                    .as_str()
+                    .expect("the selected words")
+                    .into(),
+                before: selected["before"]
+                    .as_str()
+                    .expect("the words before")
+                    .into(),
+                after: selected["after"].as_str().expect("the words after").into(),
+            }
+        });
+        SentNote {
+            name: noted["note"].as_str().expect("the note's name").into(),
+            claim: "the-cache".into(),
+            version: version.into(),
+            paragraph,
+            words: words.into(),
+            person: "ada".into(),
+            selected,
+            origin: Some(origin.into()),
+        }
+    }
+
+    /// ada's notes not yet sent, sent by `boom send --person ada`: the
+    /// entry it wrote.
+    fn send(&self) -> u64 {
+        let answer = self.boom(&["send", "--person", "ada"]);
+        answer["sent"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("a send naming no entry: {answer}"))
+    }
+
     /// The round on the origin of `place`, ended `end` by its one act
     /// `act`, made between `from` and now.
     fn ended(place: &str, end: RoundEnd, act: RoundAct, from: Seconds) -> Made {
@@ -487,12 +545,49 @@ impl ClaimStoreHarness for Harness {
         (Harness::origin("study--cache"), "nowhere".into())
     }
 
+    fn sent(&self) -> SendMade {
+        let origin = Harness::origin("study--sent");
+        let (version, target) = self.proposed("study--sent");
+        self.boom(&["accept", &target, "--key", &self.key_arg()]);
+        self.noted(&target, &version, 1, "say what the cache is", None, &origin);
+        let first = self.send();
+        let notes = vec![
+            self.noted(
+                &target,
+                &version,
+                2,
+                "say why the cache is read once",
+                None,
+                &origin,
+            ),
+            self.noted(&target, &version, 3, NOTE, Some("a drive"), &origin),
+        ];
+        let from = now();
+        let entry = self.send();
+        SendMade {
+            drive: DRIVE.into(),
+            first,
+            sent: NotesSent {
+                entry,
+                person: "ada".into(),
+                at: 0,
+                notes,
+            },
+            between: (from, now()),
+        }
+    }
+
+    fn unsendable(&self) -> String {
+        "nowhere".into()
+    }
+
     fn kinds(&self) -> Vec<String> {
         KINDS.iter().map(|kind| kind.to_string()).collect()
     }
 }
 
-/// The claims-profile spec's "The claim store scenarios against boom".
+/// The claims-profile spec's "The claim store scenarios against boom", the
+/// sends after a position among them.
 #[test]
 fn the_boom_profile_passes_the_claim_store_scenarios() {
     pass_all("claim store", &claim_store::scenarios(), Harness::new);

@@ -3,7 +3,9 @@
 The answers a stand-in `boom` gives the claims profile in
 `claims_boom.rs`, each written from boom's code at `v0.38.0`, the boom the
 tree pins, where `boom wait` first reads a person's round
-(boom-wait-returns-when-the-persons-round-ends). A field flume does not
+(boom-wait-returns-when-the-persons-round-ends) and `boom sends` first
+gives the sends after a reader's position
+(boom-sends-gives-the-sends-after-a-readers-position). A field flume does not
 read is kept to the shape the code prints; its value is made up.
 
 | file | answers | exit | written from, at `v0.38.0` |
@@ -14,4 +16,7 @@ read is kept to the shape the code prints; its value is made up.
 | `wait-sent-back.json` | the same, ended `sent_back` by ada naming two notes, the second with selected words | 3 | `wait_answer`, each note `note_json` and its `selected` `selected_json` of `crates/judge/src/notes.rs` |
 | `wait-withdrawn.json` | the same, ended `dropped` by its author's withdrawal with a reason | 4 | `wait_answer` |
 | `wait-waiting.json` | the same, the time ended while `a@1` waits | 5 | `wait_answer`, `Round::Waits` |
-| `wait-not-run.json` | the same, where the drive's store holds no event | 3 | the `boom-not-run/1` object a command that cannot run prints |
+| `wait-not-run.json` | the same, where the drive's store holds no event; and `boom sends` too, which prints the same object | 3 | the `boom-not-run/1` object a command that cannot run prints |
+| `sends-two.json` | `boom --drive <drive> sends --after 3700 --json`, ada's send in entry 3712 of a note on paragraph 2 of `a@1` from the elaboration `elaboration:acme/study--cache`, and a note with selected words on a version of no elaboration, the log's last entry 3720 | 0 | `sends` in `crates/boom/src/cli.rs`, its `boom-sends/1` object, each send `Send::json` and each note `SentNote::json` of `crates/judge/src/sends.rs`, its `elaboration` `elaboration_json` of `crates/judge/src/notes.rs` |
+| `sends-none.json` | the same after 3670, the log's last entry | 0 | `sends`, with no send |
+| `sends-refused.json` | the same with `--after 9000`, after the log's last entry | 2 | the refusal of `sends`, printed as `boom-refused/1` |

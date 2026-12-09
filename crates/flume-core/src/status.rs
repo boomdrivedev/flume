@@ -537,6 +537,7 @@ impl Engine {
             forecast: held.forecast.clone(),
             fixes: held.fixes.clone(),
             fix_of: place.fix_of.clone(),
+            notes_of: place.notes_of.clone(),
             statechart,
             agents,
             checkouts: self.checkouts_status(place, bound.as_ref()),

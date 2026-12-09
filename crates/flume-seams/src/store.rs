@@ -1,7 +1,7 @@
 //! The store seam's answers, and the host's own documents it keeps
 //! beside the places' held state.
 
-use crate::{AccountMove, HeldDocument, HeldState, MoveOn, Seconds};
+use crate::{AccountMove, HeldDocument, HeldState, MoveOn, PlaceId, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -107,16 +107,27 @@ pub trait Store: Send + Sync {
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
-/// an intent by its digest, or the host's watch, one for the host. The
+/// an intent by its digest, the host's watch, one for the host, or the
+/// notes of a drive, one for each drive. The
 /// host keeps no document of deliveries: each is an event of the store of
 /// its drive
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostKey {
-    Account { pool: String, account: String },
-    Intent { digest: String },
+    Account {
+        pool: String,
+        account: String,
+    },
+    Intent {
+        digest: String,
+    },
     Watch,
+    /// The notes of the drive `drive`, by its id
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    Notes {
+        drive: String,
+    },
 }
 
 impl std::fmt::Display for HostKey {
@@ -125,6 +136,7 @@ impl std::fmt::Display for HostKey {
             HostKey::Account { pool, account } => write!(f, "account {pool}/{account}"),
             HostKey::Intent { digest } => write!(f, "intent {digest}"),
             HostKey::Watch => write!(f, "the host's watch"),
+            HostKey::Notes { drive } => write!(f, "the notes of the drive {drive}"),
         }
     }
 }
@@ -137,13 +149,110 @@ pub struct HostVersioned {
 }
 
 /// A host's own document: an account's spent time and reading, an
-/// intent's affinity, or the host's watch.
+/// intent's affinity, the host's watch, or a drive's notes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostDocument {
     Account(AccountDocument),
     Intent(Affinity),
     Watch(Watched),
+    Notes(DriveNotes),
+}
+
+/// A drive's notes, a document of the host's own: each origin a place of
+/// the host's named on the drive, kept after the place is tidied; the
+/// host's read of the person's sends through each claims profile those
+/// origins name; and each launch owed or refused for the notes a send
+/// holds on what a kept origin proposed. Only the host that ran a place
+/// keeps its origin, so only that host launches its kind again
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriveNotes {
+    /// Each origin kept, by the origin as its claims profile named it.
+    #[serde(default)]
+    pub origins: BTreeMap<String, OriginKept>,
+    /// The read of the sends through each claims profile, by its name.
+    #[serde(default)]
+    pub reads: BTreeMap<String, NotesRead>,
+    /// Each launch owed or refused, in the order its send was read.
+    #[serde(default)]
+    pub launches: Vec<NotesLaunch>,
+}
+
+/// An origin kept on the host with what launching its place's kind again
+/// needs, as the place's launch fixed it
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OriginKept {
+    /// The claims profile that named the origin, as the repository's
+    /// binding named it.
+    pub profile: String,
+    /// The repository's folder on the host.
+    pub repository: String,
+    /// The repository's address, `<owner>/<name>`, as the place's launch
+    /// read it, none where its clone had no forge origin: with the new
+    /// place's name and base, it finds that place in flume's store once
+    /// its document is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The place that named it.
+    pub place: PlaceId,
+    /// The source of the place's kind, and its name, with no version: a
+    /// launch names the kind again as `<source>/<name>`, so it resolves at
+    /// its base's revision then.
+    pub source: String,
+    pub kind: String,
+    /// The file of the declaration the place's launch carried; none where
+    /// it carried none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaration: Option<String>,
+    /// The place's name, and its stem, the name less the `-notes-<entry>`
+    /// of a place launched for notes.
+    pub name: String,
+    pub stem: String,
+    pub base: String,
+    pub stream: String,
+    pub priority: i64,
+    #[serde(default)]
+    pub recipients: Vec<String>,
+    /// The intent the place's launch named; none where it named none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+    /// When the place was launched, by the host's clock.
+    pub launched_at: Seconds,
+}
+
+/// The host's read of the person's sends through one claims profile: the
+/// last entry it read to, its position, none before a read first ran; the
+/// words of the last read that could not run, none once a read ran; and
+/// when it last read
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work,
+/// a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesRead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    pub read_at: Seconds,
+}
+
+/// A launch owed for the notes one send holds on what one kept origin
+/// proposed: the send's entry, person and time, the earlier origin, the
+/// new place's name, the notes in the order written, and the refusal's
+/// words once the launch was refused, which hold it from being launched
+/// again
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesLaunch {
+    pub entry: u64,
+    pub person: String,
+    pub at: Seconds,
+    pub origin: String,
+    pub name: String,
+    pub notes: Vec<SentNote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// The newest settle a caller asked as its watch: when it began by the
