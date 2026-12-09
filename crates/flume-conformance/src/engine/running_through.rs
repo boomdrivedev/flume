@@ -55,6 +55,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_bare_change_runs_change_6_through,
         },
         Scenario {
+            name: "fix round: change@6's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
+            cites: &["22", "131"],
+            run: change_6s_verify_finding_goes_back_to_apply,
+        },
+        Scenario {
+            name: "fix round: change@6's apply finding work enters propose again, its session main.propose#2/1 prompted with the found words",
+            cites: &["22", "131"],
+            run: change_6s_apply_finding_goes_back_to_propose,
+        },
+        Scenario {
+            name: "fix round: change@6's failed first submission enters apply again, its session prompted with the merge queue's words, and the place is submitted again once verify delivers",
+            cites: &["112", "131"],
+            run: change_6s_failed_submission_goes_back_to_apply,
+        },
+        Scenario {
+            name: "fix round: change@6's verify finding work after it was sent back three times leaves the region main at the decision waiting, the place waiting on its caller naming the decision and its answer retry, and the caller's retry naming main enters apply again",
+            cites: &["22", "131"],
+            run: change_6s_finding_past_the_bound_waits,
+        },
+        Scenario {
+            name: "fix round: change@6's failed fourth submission leaves the region main at the decision waiting, apply not entered, and the caller's retry naming main enters apply again",
+            cites: &["112", "131"],
+            run: change_6s_failed_submission_past_the_bound_waits,
+        },
+        Scenario {
+            name: "fix round: change@6's propose stopped leaves the region main at the decision waiting-to-propose, and the caller's retry naming main enters propose again",
+            cites: &["22", "131"],
+            run: change_6s_propose_stopped_waits_to_propose,
+        },
+        Scenario {
             name: "run through: two fixes launched with notes as briefs each land with no further word",
             cites: &["S36", "40", "111", "131"],
             run: s36_two_fixes_land,
@@ -255,7 +285,7 @@ fn s119_a_locked_change_5_runs_through(_: &()) -> Outcome {
 /// `<path>#<entry>/<n>`, is begun and live: a stage boundary of a
 /// statechart place takes a few settles.
 pub fn settled_to(world: &World, id: &PlaceId, session: &str) -> Outcome {
-    for _ in 0..8 {
+    for _ in 0..12 {
         if super::statecharts::session(world, id, session) == Some((StageState::Begun, true)) {
             return Ok(());
         }
@@ -368,6 +398,194 @@ fn a_bare_change_runs_change_6_through(_: &()) -> Outcome {
         "agents opened: propose's, apply's one and verify's"
     );
     Ok(())
+}
+
+/// The prompt the statechart session `session` of the change place `plan`
+/// was opened with.
+fn chart_prompt(world: &World, id: &PlaceId, session: &str) -> Result<String, String> {
+    world
+        .prompt(id, &World::identity("change", "plan", session, 1))
+        .ok_or(format!("the session {session} was given no prompt"))
+}
+
+/// The session `session` of the change place `plan` stops short having
+/// found work, with `words`.
+fn finds(world: &World, session: &str, words: &str) -> Outcome {
+    super::statecharts::stops_short(
+        world,
+        ("change", "plan"),
+        session,
+        words,
+        StopKind::FoundWork,
+    )
+}
+
+/// The change@6 place's region `main` stands at the decision `decision`,
+/// the place waiting on its caller naming it and its answer `retry`; the
+/// caller's `retry` naming `main` then begins `session`.
+fn waits_and_retries(world: &World, id: &PlaceId, decision: &str, session: &str) -> Outcome {
+    ensure_eq!(
+        super::statecharts::at(world, id, "main"),
+        Some(decision.to_string()),
+        "the region main"
+    );
+    let waiting = world
+        .status(id)?
+        .waiting_on
+        .ok_or("the place waits on nobody")?;
+    ensure_eq!(
+        (waiting.act, waiting.stage.as_deref(), waiting.why),
+        (Act::Decide, Some("main"), Waits::Decision),
+        "the move the place waits on"
+    );
+    ensure!(
+        waiting
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains("past the bound") && words.contains("retry")),
+        "the wait names not the decision and its answer: {:?}",
+        waiting.words
+    );
+    let answer = world.engine.answer_decision(id, "main", "retry", "ops");
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    settled_to(world, id, session)
+}
+
+fn change_6s_verify_finding_goes_back_to_apply(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    let findings = "Task 2.1 is ticked and its test fails.";
+    finds(&world, "main.verify#1/1", findings)?;
+    settled_to(&world, &id, "main.apply#2/1")?;
+    let prompt = chart_prompt(&world, &id, "main.apply#2/1")?;
+    ensure!(
+        prompt.contains(findings),
+        "apply's second entry's prompt holds not the found words: {prompt}"
+    );
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.propose#2/1".to_string()),
+        "propose was entered again"
+    );
+    Ok(())
+}
+
+fn change_6s_apply_finding_goes_back_to_propose(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = change_6_at_apply(&world)?;
+    let findings = "Task 1.2 asks for a seam the design rules out.";
+    finds(&world, "main.apply#1/1", findings)?;
+    settled_to(&world, &id, "main.propose#2/1")?;
+    let prompt = chart_prompt(&world, &id, "main.propose#2/1")?;
+    ensure!(
+        prompt.contains(findings),
+        "propose's second entry's prompt holds not the found words: {prompt}"
+    );
+    Ok(())
+}
+
+fn change_6s_failed_submission_goes_back_to_apply(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let words = "check test-x failed";
+    world
+        .queue
+        .plan_submits(vec![Plan::Fail(words.into()), Plan::Hold]);
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    archive(&world, "plan");
+    settled_to(&world, &id, "main.apply#2/1")?;
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let prompt = chart_prompt(&world, &id, "main.apply#2/1")?;
+    ensure!(
+        prompt.contains(words),
+        "apply's second entry's prompt holds not the merge queue's words: {prompt}"
+    );
+    change_6_to_verify(&world, &id, 2)?;
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "submissions before verify delivers again"
+    );
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 3);
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    Ok(())
+}
+
+fn change_6s_finding_past_the_bound_waits(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    for entry in 1..=3 {
+        finds(
+            &world,
+            &format!("main.verify#{entry}/1"),
+            &format!("Finding {entry}."),
+        )?;
+        settled_to(&world, &id, &format!("main.apply#{}/1", entry + 1))?;
+        change_6_to_verify(&world, &id, entry + 1)?;
+    }
+    finds(&world, "main.verify#4/1", "Finding 4.")?;
+    super::statecharts::settles(&world, &id, 3);
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.apply#5/1".to_string()),
+        "apply was entered past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting", "main.apply#5/1")
+}
+
+fn change_6s_failed_submission_past_the_bound_waits(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    world.queue.plan_submits(
+        (1..=4)
+            .map(|n| Plan::Fail(format!("check test-{n} failed")))
+            .chain([Plan::Hold])
+            .collect(),
+    );
+    let id = change_6_at_apply(&world)?;
+    for entry in 1..=3 {
+        change_6_to_verify(&world, &id, entry)?;
+        archive(&world, "plan");
+        settled_to(&world, &id, &format!("main.apply#{}/1", entry + 1))?;
+    }
+    change_6_to_verify(&world, &id, 4)?;
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 4);
+    ensure_eq!(world.queue.log.count("submit"), 4, "submissions");
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.apply#5/1".to_string()),
+        "apply was entered past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting", "main.apply#5/1")
+}
+
+fn change_6s_propose_stopped_waits_to_propose(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    let id = World::id("change", "plan");
+    settled_to(&world, &id, "main.propose#1/1")?;
+    for entry in 1..=3 {
+        finds(
+            &world,
+            &format!("main.propose#{entry}/1"),
+            &format!("Finding {entry}."),
+        )?;
+        settled_to(&world, &id, &format!("main.propose#{}/1", entry + 1))?;
+    }
+    finds(&world, "main.propose#4/1", "Finding 4.")?;
+    super::statecharts::settles(&world, &id, 3);
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.propose#5/1".to_string()),
+        "propose was entered past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting-to-propose", "main.propose#5/1")
 }
 
 /// A bare change run through in `world` as change@`version`, its code
