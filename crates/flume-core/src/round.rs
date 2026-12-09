@@ -12,8 +12,12 @@
 //! and after the last round the stage took, is taken once, in the one
 //! write that records its newest act as taken: an accept ends the stage
 //! as it would have ended, delivered at the head it reads or a
-//! conversation finished, and the place goes on as its kind says
-//! (every-act-of-flume-is-safe-to-repeat).
+//! conversation finished, and the place goes on as its kind says; a send
+//! back resumes the stage's own session with the person's notes as its
+//! words, as a message resumes a hibernating stage, and once its agent is
+//! quiet again the stage waits on its next round
+//! (a-resume-goes-on-with-the-hibernating-stages-own-session,
+//! every-act-of-flume-is-safe-to-repeat).
 
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -86,7 +90,10 @@ impl Engine {
                 }
                 match end {
                     RoundEnd::Accepted => self.round_accepted(id, &held, index, newest.entry),
-                    RoundEnd::SentBack | RoundEnd::Dropped => false,
+                    RoundEnd::SentBack => {
+                        self.round_sent_back(id, &held, index, &acts, newest.entry)
+                    }
+                    RoundEnd::Dropped => false,
                 }
             }
             RoundRead::Waiting { .. } => false,
@@ -120,6 +127,33 @@ impl Engine {
         self.ended_with(id, &start.identity, state, head, report, |held| {
             take(held, index, entry)
         })
+    }
+
+    /// The round on the stage at `index` ended sent back by `acts`, its
+    /// newest act in `entry`: the stage's own session resumed by its round,
+    /// with flume's words of the send back and each note as its prompt's
+    /// words, in the one write that takes the round.
+    fn round_sent_back(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        acts: &[RoundAct],
+        entry: u64,
+    ) -> bool {
+        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        let words = sent_back_words(origin, acts);
+        match self.resume_stage(id, index, ResumedBy::Round, Some(words), &|held| {
+            take(held, index, entry)
+        }) {
+            Ok(()) => true,
+            Err(why) => {
+                self.log(&format!(
+                    "the place {id}'s stage sent back was not resumed: {why}"
+                ));
+                false
+            }
+        }
     }
 
     /// Notes what a read found on the round the stage at `index` waits on,
@@ -160,4 +194,50 @@ fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
     round.taken = Some(entry);
     round.unread = None;
     true
+}
+
+/// The words a stage sent back resumes with: that the person sent its
+/// proposal back, each act of the round with who made it and its entry,
+/// each note with its claim and version, its paragraph, its words and its
+/// selected words between the words before and after them, and that the
+/// agent answers each note with a new version under the same origin and
+/// then stops (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+    let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
+    for act in acts {
+        let by = act.person.as_deref().map_or_else(
+            || "by its author".to_string(),
+            |person| format!("by {person}"),
+        );
+        words.push_str(&format!(
+            "\n- {} {by} in entry {}: {}",
+            act.act.replace('_', " "),
+            act.entry,
+            act.versions.join(", ")
+        ));
+        if let Some(reason) = &act.reason {
+            words.push_str(&format!(" ({reason})"));
+        }
+    }
+    let notes: Vec<&RoundNote> = acts.iter().flat_map(|act| &act.notes).collect();
+    if !notes.is_empty() {
+        words.push_str("\n\nThe person's notes:\n");
+        for note in notes {
+            let on = match &note.selected {
+                Some(selected) => format!(
+                    ", on the words \"{}\" in \"{}{}{}\"",
+                    selected.words, selected.before, selected.words, selected.after
+                ),
+                None => String::new(),
+            };
+            words.push_str(&format!(
+                "\n- {}@{}, paragraph {}{on}: {}",
+                note.claim, note.version, note.paragraph, note.words
+            ));
+        }
+    }
+    words.push_str(&format!(
+        "\n\nAnswer each note with a new version of its claim proposed under the origin {origin}, and then stop."
+    ));
+    words
 }

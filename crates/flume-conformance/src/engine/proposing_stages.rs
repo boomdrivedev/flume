@@ -7,15 +7,16 @@
 //! delivered, or a conversation at its caller's finish, its agent
 //! hibernates and its session is kept, and it waits on the person's round,
 //! never stuck, lost or past its limit. Each settle reads its round once;
-//! an accept ends it as it would have ended. The statement's clause list
-//! holds no clause of this decision's own, so each scenario cites its
-//! kin's: 4 for a refusal, 28 for a prompt, 212 for the wait, 24 and 46
-//! for a stage's end and the place going on.
+//! an accept ends it as it would have ended, and a send back resumes its
+//! own session with the person's notes. The statement's clause list holds
+//! no clause of this decision's own, so each scenario cites its kin's: 4
+//! for a refusal, 28 for a prompt, 212 for the wait, 24 and 46 for a
+//! stage's end and the place going on, 213 for a resume.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Answer;
-use flume_fakes::FakeClaims;
+use flume_fakes::{FakeAgent, FakeClaims};
 use flume_seams::*;
 
 /// The study place `cache`, its kind's conclude proposing `proposes`,
@@ -102,6 +103,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: An accept of a conversation: conclude waits after its caller's finish, and the round ends accepted, and conclude reads finished and the place goes on as its kind says",
             cites: &["24", "46"],
             run: an_accept_of_a_conversation,
+        },
+        Scenario {
+            name: "proposing stages: Two notes sent back: draft waits, and ada sends a@1 back with a note on paragraph 2 and one on the words \"a drive\" of paragraph 3, and a fresh agent draft:1.1 starts carrying draft's session, its prompt flume's words naming the send back by ada, each note with a@1, its paragraph and its words, the second with \"a drive\", then the way to stop short, draft's starts still 1",
+            cites: &["213"],
+            run: two_notes_sent_back,
+        },
+        Scenario {
+            name: "proposing stages: The next round: the resumed agent proposes a@2 under the same origin and goes quiet while a@2 waits, and draft waits on its round again with its session kept, and a later accept of a@2 ends draft delivered",
+            cites: &["213"],
+            run: the_next_round,
         },
     ]
 }
@@ -697,6 +708,174 @@ fn an_accept_of_a_conversation(_: &()) -> Outcome {
         ) || held.phase == Phase::Live,
         "the place's phase once its last stage finished: {:?}",
         held.phase
+    );
+    Ok(())
+}
+
+/// draft's first start names the session `s-1`, which the login
+/// environment's configuration home reaches, so a resume carries it.
+fn carrying(world: &World) {
+    world.agent.set_session(&draft_of(1), "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+}
+
+/// draft's start `start` resumed `resume` times.
+fn draft_resumed(start: u32, resume: u32) -> Identity {
+    Identity {
+        resume,
+        ..draft_of(start)
+    }
+}
+
+/// The two notes ada writes on a@1: on paragraph 2, and on the words "a
+/// drive" of paragraph 3.
+fn two_notes() -> Vec<RoundNote> {
+    vec![
+        FakeClaims::note("a-2", "a", "1", 2, "say why it is read once", None),
+        FakeClaims::note(
+            "a-3",
+            "a",
+            "1",
+            3,
+            "say what a drive is",
+            Some(("each place names ", "a drive", " when it is made")),
+        ),
+    ]
+}
+
+/// The paper place `cache` whose draft waits on its round, carrying its
+/// session, and which ada then sends back with two notes, the resumed
+/// agent coming up working: the place.
+fn sent_back_twice_noted(world: &World) -> Result<PlaceId, String> {
+    carrying(world);
+    let id = drafting(world, false)?;
+    delivered_draft(world, &id, FakeClaims::waiting(&["a@1"]))?;
+    world.terminal.comes_up(AgentState::Working);
+    world.host.advance(60);
+    world.claims.answer(
+        PAPER,
+        FakeClaims::sent_back("ada", 14, world.host.now(), &["a@1"], two_notes()),
+    );
+    world.settle(&id);
+    Ok(id)
+}
+
+fn two_notes_sent_back(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_twice_noted(&world)?;
+    let resumed = draft_resumed(1, 1);
+    let draft = stage_of(&world, &id, "draft")?;
+    let start = draft.start.clone().ok_or("draft holds no start")?;
+    ensure_eq!(
+        (
+            &start.identity,
+            start.live,
+            draft.starts,
+            draft.state.running()
+        ),
+        (&resumed, true, 1, true),
+        "draft's start, whether it is live, the stage's starts and whether it runs"
+    );
+    ensure_eq!(
+        resumed.to_string(),
+        format!("flume:{}:paper--cache:draft:1.1", resumed.repository),
+        "the resumed agent's name"
+    );
+    let resume = start
+        .resumes
+        .last()
+        .ok_or("draft's start holds no resume")?;
+    ensure_eq!(
+        (
+            resume.by,
+            resume.conversation.carried,
+            start.start_record.session.as_deref()
+        ),
+        (ResumedBy::Round, true, Some("s-1")),
+        "draft's resume, whether it carried the session, and the session its record names"
+    );
+    ensure_eq!(
+        draft.round.and_then(|round| round.taken),
+        Some(14),
+        "the round draft took"
+    );
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    let way = flume_core::way_to_stop_short(world.agent.as_ref(), &resumed);
+    let at = |words: &str| {
+        prompt
+            .find(words)
+            .ok_or_else(|| format!("the resume's prompt holds not {words:?}: {prompt}"))
+    };
+    let order = [
+        at("sent back")?,
+        at("by ada in entry 14")?,
+        at("a@1, paragraph 2: say why it is read once")?,
+        at("a@1, paragraph 3, on the words \"a drive\"")?,
+        at("say what a drive is")?,
+        at(&way)?,
+    ];
+    ensure!(
+        order.windows(2).all(|pair| pair[0] < pair[1]),
+        "the resume's prompt gives the send back, its notes and the way to stop short out of order: {prompt}"
+    );
+    ensure!(
+        prompt.ends_with(&way),
+        "the way to stop short is not last: {prompt}"
+    );
+    Ok(())
+}
+
+fn the_next_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_twice_noted(&world)?;
+    let resumed = draft_resumed(1, 1);
+    world.commit("paper/cache", &["draft.md"]);
+    world.claims.answer(PAPER, FakeClaims::waiting(&["a@2"]));
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)?;
+    let draft = stage_of(&world, &id, "draft")?;
+    let start = draft.start.clone().ok_or("draft holds no start")?;
+    let resume = start
+        .resumes
+        .last()
+        .ok_or("draft's start holds no resume")?;
+    ensure_eq!(
+        (
+            start.identity.clone(),
+            draft
+                .round
+                .as_ref()
+                .map(|round| (round.began, round.waiting.clone(), round.taken))
+        ),
+        (
+            resumed.clone(),
+            Some((resume.at, vec!["a@2".to_string()], Some(14)))
+        ),
+        "draft's start and its round, begun at the resume"
+    );
+    ensure_eq!(
+        world.terminal.log.of("close").last().cloned(),
+        Some(format!("close {resumed}")),
+        "the resumed agent closed"
+    );
+    world.host.advance(60);
+    world.claims.answer(
+        PAPER,
+        FakeClaims::accepted("ada", 20, world.host.now(), &["a@2"]),
+    );
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Delivered),
+        "draft"
     );
     Ok(())
 }
