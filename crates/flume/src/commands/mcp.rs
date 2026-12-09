@@ -526,6 +526,42 @@ mod tests {
     }
 
     #[test]
+    fn a_server_not_older_goes_on_to_the_tool() {
+        // A newer server, a release of none on either side, the same
+        // release, and no flume host answering: no call is refused for its
+        // release, and each goes on to the tool, here a build that refuses
+        // with the test's own words.
+        let built = Cell::new(0);
+        let build = || -> Result<Engine, String> {
+            built.set(built.get() + 1);
+            Err("the test's own core refuses".into())
+        };
+        let wake = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "wake", "arguments": {"address": "east/planner"}}}),
+        ];
+        let nowhere = std::env::temp_dir()
+            .join(format!("fmcp-none-{}", std::process::id()))
+            .join("host.sock");
+        let unanswered = || crate::served::version_at(&nowhere);
+        assert!(unanswered().is_err(), "no flume host answers there");
+        let hosts: Vec<(&str, Box<HostRelease<'_>>)> = vec![
+            ("0.48.0", Box::new(|| Ok("0.47.0".to_string()))),
+            ("0.0.0", Box::new(|| Ok("0.48.0".to_string()))),
+            ("0.47.0", Box::new(|| Ok("0.0.0".to_string()))),
+            ("0.47.0", Box::new(|| Ok("dev".to_string()))),
+            ("0.47.0", Box::new(|| Ok("0.47.0".to_string()))),
+            ("0.47.0", Box::new(unanswered)),
+        ];
+        for (calls, (own, host)) in (1..).zip(&hosts) {
+            let replies = session(&wake, own, &**host, &build);
+            assert_eq!(replies.len(), 1);
+            assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
+            assert_eq!(refusal(&replies[0]), "the test's own core refuses", "{own}");
+            assert_eq!(built.get(), calls, "{own}: the call went on to the tool");
+        }
+    }
+
+    #[test]
     fn each_acts_tool_gives_the_command_lines_words() {
         // A tool's arguments become the command line's words, each switch
         // by its long name and its words after `--`, so none is read as a
