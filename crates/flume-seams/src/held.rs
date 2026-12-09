@@ -1020,7 +1020,10 @@ impl EndHeld {
                 }
                 return every;
             }
-            EndOf::Submission { .. } | EndOf::Take { .. } | EndOf::Stall { .. } => {}
+            EndOf::Submission { .. }
+            | EndOf::Take { .. }
+            | EndOf::Unread { .. }
+            | EndOf::Stall { .. } => {}
         }
         let mut every = recipients.to_vec();
         if let EndOf::Stall {
@@ -1104,7 +1107,8 @@ impl EndHeld {
 }
 
 /// What ended: a stage's start, ended, lost, never begun or stuck; a
-/// submission's outcome from the merge queue; a stall, each with what
+/// submission's outcome from the merge queue; a stall; a start whose agent
+/// flume could not read past its stage's working limit, each with what
 /// flume read of it; or the place's work, by a drop or a done.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
@@ -1167,6 +1171,24 @@ pub enum EndOf {
         /// stalling the place again. None for a stall under no hold.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lapsed: Option<String>,
+    },
+    /// A start whose agent a settle read neither quiet nor working,
+    /// asking or waiting on work of its own, a part of it unread, past its
+    /// stage's working limit: its stage, its start's number, since when it
+    /// was read unread and what flume could not read of it. The agent is
+    /// not quiet, so its stage is not read stuck and the agent is not
+    /// ended; this is the one report of it for its start, as an agent
+    /// working past its limit is reported
+    /// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    Unread {
+        stage: String,
+        /// The start's number.
+        start: u32,
+        /// Since when the settles read its agent unread.
+        since: Seconds,
+        /// What flume could not read of the agent, as status names it.
+        unread: Vec<String>,
     },
     /// A base place's take of its base that did not land: its number, and
     /// the merge queue's verdict on it, failed, in conflict, refused or
@@ -1236,6 +1258,7 @@ impl EndOf {
             EndOf::Submission { submit, verdict } => {
                 format!("submission {submit} {}", KeyOutcome::of(verdict).word())
             }
+            EndOf::Unread { stage, start, .. } => format!("unread {stage} {start}"),
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over, .. } => format!("over {}", over.word()),
@@ -1262,6 +1285,10 @@ impl EndOf {
                 submit: *submit,
                 outcome: KeyOutcome::of(verdict),
             },
+            EndOf::Unread { stage, start, .. } => EndKey::Unread {
+                stage: stage.clone(),
+                start: *start,
+            },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
@@ -1274,7 +1301,9 @@ impl EndOf {
 /// start had taken that many answers in its session when the end was read,
 /// so a second stop-short of one start kept open is a key of its own;
 /// `submission/<n>/<outcome>`; `take/<n>`, a base place's take that did
-/// not land; `stall/<since>`; or `over/<dropped|done>`,
+/// not land; `unread/<stage>/<start>`, a start whose agent flume could not
+/// read past its stage's working limit; `stall/<since>`; or
+/// `over/<dropped|done>`,
 /// a landing keyed by its submission alone. Each notice, collected
 /// end, waiting place and status gives it, and an answer names the
 /// stop-short it answers by it. It is read back from that token alone,
@@ -1295,6 +1324,10 @@ pub enum EndKey {
     Take {
         take: u32,
     },
+    Unread {
+        stage: String,
+        start: u32,
+    },
     Stall {
         since: Seconds,
     },
@@ -1304,7 +1337,7 @@ pub enum EndKey {
 }
 
 /// The forms an end's key takes, as a refusal names them.
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, stall/<since>, or over/<dropped|done>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, stall/<since>, or over/<dropped|done>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1325,6 +1358,7 @@ impl std::fmt::Display for EndKey {
                 write!(f, "submission/{submit}/{}", outcome.word())
             }
             EndKey::Take { take } => write!(f, "take/{take}"),
+            EndKey::Unread { stage, start } => write!(f, "unread/{stage}/{start}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
         }
@@ -1371,6 +1405,15 @@ impl std::str::FromStr for EndKey {
                 outcome: KeyOutcome::from_word(outcome).ok_or_else(refused)?,
             },
             ["take", take] => EndKey::Take { take: small(take)? },
+            // A stage's name may hold `/`, so the start is the last part.
+            ["unread", stage @ .., start]
+                if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
+            {
+                EndKey::Unread {
+                    stage: stage.join("/"),
+                    start: small(start)?,
+                }
+            }
             ["stall", since] => EndKey::Stall {
                 since: number(since)?,
             },
@@ -2687,6 +2730,12 @@ pub struct StartHeld {
     /// work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_read: Option<WaitingRead>,
+    /// Since when the settles have read its agent neither quiet nor at
+    /// work, asking or waiting on work of its own, a part of it unread;
+    /// none while they read it otherwise
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_since: Option<Seconds>,
 }
 
 /// When settles read a start's agent waiting: `since`, the first that did

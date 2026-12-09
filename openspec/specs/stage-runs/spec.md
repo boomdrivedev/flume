@@ -142,6 +142,11 @@ short. The core SHALL end no agent for any of these (44, 45, 118,
 - **WHEN** a code stage began two hours before its agent received an answer in its session, and the agent then works 20 minutes with nothing delivered under a 30-minute limit
 - **THEN** it is not read working past its limit, and it is read so once it has worked 30 minutes since the answer (44, 118)
 
+#### Scenario: Quiet after an answer
+
+- **WHEN** a code agent answered in its session through its deliver part works five minutes and then stays quiet with nothing delivered, under the watch's settles
+- **THEN** it is read quiet from the first settle that reads it so, and the settle at its 30-minute limit ends code short in flume's words, its agent kept open and not ended (42, 44, 118)
+
 ### Requirement: A conversation ends on its caller's finish
 
 A conversation SHALL have no quiet limit and no stop check, SHALL never
@@ -607,3 +612,35 @@ Where the agent's profile builds received, a sending the terminal gave no answer
 
 - **WHEN** the unit test `a_stage_whose_plain_prompt_herdr_answers_late_begins_on_its_receipt` settles a fix's code stage through the core with the herdr profile handing its prompt off to herdr's recorded answers, which give `agent prompt` no answer within its bound 47 seconds after the sending was made, and the agent records the prompt 20 seconds after that
 - **THEN** code begins on one sending, held at the late answer, its receipt read 67 seconds after the sending was made, with no never-begun end recorded or delivered and no failure
+
+### Requirement: An agent flume cannot read is said so
+
+Each settle that reads a begun stage's agent neither quiet nor working, asking or waiting on its own work, a part of it unread, SHALL keep on its start since when it first read it so, and flume's log SHALL say so once. It SHALL go at any other reading and at an answer handed to its session. Such an agent SHALL NOT be read quiet, stuck or working past its limit (31, 44).
+
+#### Scenario: An agent flume cannot read
+
+- **WHEN** a code agent's state cannot be read for an hour with nothing delivered, and then it is read waiting
+- **THEN** its stage is neither stuck nor past its limit and status names its state unread; once read waiting, its quiet counts from then and it ends short at its limit (31, 44, 118)
+
+### Requirement: An agent unread past its working limit is reported
+
+A settle that reads a live start's agent neither quiet nor working, asking or waiting on its own work, a part of it unread, at or past its stage's working limit SHALL record an end of the place for that start, keyed `unread/<stage>/<start>`, naming since when the agent was read unread and what flume could not read of it, and delivered to each of the place's recipients as every end is. Such an agent SHALL NOT be read stuck or ended (31, 43, 44, 118).
+
+#### Scenario: An agent unread past its limit
+
+- **WHEN** a fix's code agent, launched for `ops`, has a state the terminal cannot read from its beginning, with nothing delivered, and the place is settled again and again for an hour
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent unread past its limit`, `the agent's state` and `unread/code/1`; code stays begun and no agent is ended (31, 43, 44, 118)
+
+### Requirement: An unread report goes once per start
+
+A start SHALL record one unread report at most, however many settles read its agent unread past its limit. A start whose agent a reading cleared before its limit SHALL record none (43, 44).
+
+#### Scenario: Settled again and again
+
+- **WHEN** the agent unread past its limit is settled every five minutes for the rest of the hour
+- **THEN** `ops` gets no second notice and the place holds one unread report (43)
+
+#### Scenario: An agent read before its limit
+
+- **WHEN** the same agent is unread for 20 minutes and then read waiting, and the place is settled again and again until 45 minutes from its beginning
+- **THEN** `ops` gets no notice and the place records no end (31, 43, 44)

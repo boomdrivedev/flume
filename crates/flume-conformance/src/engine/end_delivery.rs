@@ -43,6 +43,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_idle_agents_stage_ends_short_with_one_notice,
         },
         Scenario {
+            name: "end delivery: An agent unread past its limit is reported once: a fix's code agent whose state the terminal cannot read from its beginning, settled again and again for an hour with nothing delivered, gives ops one notice past its 30-minute working limit naming what flume cannot read, none short of it and no second at later settles, its stage neither stuck nor ended short and no agent ended",
+            cites: &["31", "43", "44", "118"],
+            run: an_agent_unread_past_its_limit_is_reported_once,
+        },
+        Scenario {
+            name: "end delivery: An agent read before its limit is not reported unread: a fix's code agent unread for 20 minutes, then read waiting, settled again and again until 45 minutes from its beginning, gives ops no notice and its place no end",
+            cites: &["31", "43", "44", "118"],
+            run: an_agent_read_before_its_limit_is_not_reported_unread,
+        },
+        Scenario {
             name: "end delivery: a place settled again sends no second notice",
             cites: &["43", "74", "46"],
             run: settled_twice,
@@ -614,6 +624,113 @@ fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
             .map(|start| (start.n, start.live))),
         Some((2, true)),
         "code's start after the retry"
+    );
+    Ok(())
+}
+
+/// An agent flume cannot read past its stage's working limit is reported
+/// once to the place's recipients, as one working past it is, and is not
+/// quiet, so its stage is never read stuck and its agent never ended
+/// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn an_agent_unread_past_its_limit_is_reported_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Unknown);
+    world.settle(&id);
+    let unread_from = world.host.now();
+    world.host.advance(29 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops short of the limit"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        0,
+        "the place's ends short of the limit"
+    );
+    world.host.advance(2 * 60);
+    world.settle(&id);
+    let message = notice(
+        "one",
+        "code agent unread past its limit: flume cannot read the agent's state, so it neither reads it stuck nor ends it",
+        "unread/code/1",
+        "flume status fix--one",
+    );
+    let once = vec![world.confirming(&message, "ops")];
+    ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
+    // Settled again and again for the rest of the hour, the agent unread
+    // throughout.
+    for _ in 0..6 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        once,
+        "the notices to ops an hour on"
+    );
+    let ends = ends(&world, &id)?;
+    ensure_eq!(
+        ends.iter()
+            .map(|end| end.end.of.clone())
+            .collect::<Vec<_>>(),
+        vec![EndOf::Unread {
+            stage: "code".into(),
+            start: 1,
+            since: unread_from,
+            unread: vec!["the agent's state".into()],
+        }],
+        "the place's ends an hour on"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code an hour on"
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "agents ended");
+    Ok(())
+}
+
+/// A reading that clears an unread agent before its stage's working limit
+/// leaves nothing to report.
+fn an_agent_read_before_its_limit_is_not_reported_unread(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Unknown);
+    world.settle(&id);
+    for _ in 0..2 {
+        world.host.advance(10 * 60);
+        world.settle(&id);
+    }
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    for _ in 0..5 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops 45 minutes on"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        0,
+        "the place's ends 45 minutes on"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, quiet 25 minutes under its 30-minute limit"
     );
     Ok(())
 }

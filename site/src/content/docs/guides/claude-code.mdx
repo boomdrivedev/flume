@@ -229,7 +229,9 @@ The state is the first that holds of these:
 | `waiting for room` | the stage waits for room on the host, its stream or its pool |
 | `starting` | the agent is opened and has not said it started |
 | `stuck` | the agent is quiet past its stage's limit with nothing delivered |
-| `in conversation`, `working` | the agent works, in a conversation stage or any other |
+| `in conversation` | the agent works in a conversation stage |
+| `agent unread` | flume could not read the agent at the last settle, so it is not quiet and its stage is not read stuck; `flume status` names what flume could not read, and past the stage's working limit the place's recipients get one report of it, `unread/<stage>/<start>` |
+| `working` | the agent works, or waits on work of its own |
 | `submitted` | flume submitted the place, and no settle has read the merge queue's outcome yet |
 
 A session that outlived its start, such as a repetition's earlier agent

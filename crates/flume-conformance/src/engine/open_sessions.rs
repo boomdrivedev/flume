@@ -186,6 +186,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: limits_after_an_answer,
         },
         Scenario {
+            name: "carried on: a code agent answered in its session through its deliver part, then working five minutes and quiet with nothing delivered, is read quiet from then by the watch's settles, and the one at its 30-minute limit ends code short in flume's words, its agent kept open and not ended",
+            cites: &["44", "118", "42", "198"],
+            run: quiet_after_an_answer,
+        },
+        Scenario {
             name: "carried on: a code agent answered notes.md in its session then stopping at its account's usage limit, its program carrying no conversation, is followed by code's fresh start on the pool's next account carrying flume's words, then the question and the answer",
             cites: &["42", "146", "179", "198"],
             run: spent_after_an_answer,
@@ -1789,5 +1794,91 @@ fn waiting_again_after_an_answer(_: &()) -> Outcome {
         Some((Some("And its text?".to_string()), true)),
         "the wait's end once code stopped short again, and whether it delivered it"
     );
+    Ok(())
+}
+
+/// A run carried on after an answer is judged as any begun run is: the
+/// fix's code agent, answered in its session through its deliver part,
+/// works five minutes and goes quiet with nothing delivered; the watch's
+/// settles read it quiet from then, and the one at its 30-minute limit
+/// reads it stuck and ends code short in flume's words, kept open for
+/// the answer and not ended
+/// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+/// a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+fn quiet_after_an_answer(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    world.agent.no_send_back();
+    world.agent.offer_deliver();
+    let id = fix_begun(&world, "one")?;
+    let who = code("one", 1);
+    let watch = |world: &World| {
+        world.engine().settle_every(60);
+    };
+    stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    watch(&world);
+    super::batches::take_at_each_sleep(
+        world.host.clone(),
+        Arc::new(world.engine()),
+        (id.clone(), who.clone(), secret(&world, &id, 0)?),
+        Arc::default(),
+        Some(world.agent.clone()),
+    );
+    taken(
+        &world
+            .engine
+            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+    )?;
+    world.terminal.set_state(&who, AgentState::Working);
+    world.host.advance(5 * 60);
+    watch(&world);
+    world.terminal.set_state(&who, AgentState::Waiting);
+    watch(&world);
+    let quiet_from = world.host.now();
+    let start = |world: &World| -> Result<StartHeld, String> {
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .ok_or_else(|| "code has no start".to_string())
+    };
+    let carried = start(&world)?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            carried.n,
+            carried.answered,
+            carried.first_quiet
+        ),
+        (Some(StageState::Begun), 1, 1, Some(quiet_from)),
+        "code, its start, its answers and its first quiet reading once quiet after its answer"
+    );
+    world.host.advance(29 * 60);
+    watch(&world);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code short of its limit"
+    );
+    world.host.advance(60);
+    watch(&world);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::EndedShort),
+        "code at its limit"
+    );
+    let end = end_of(&world, &id, "code")?;
+    let words = end.words.clone().unwrap_or_default();
+    ensure!(
+        words.contains(&who.to_string()) && words.contains("`flume retry fix--one`"),
+        "the end's words name neither the agent nor the retry: {words}"
+    );
+    ensure_eq!(
+        (end.needs, end.idle_since, end.open_until.is_some()),
+        (Some(StopKind::NeedsAnswer), Some(quiet_from), true),
+        "what the end needs, its first quiet reading and whether it keeps the agent open"
+    );
+    ensure!(live(&world, &id, &who)?, "code's agent is not kept live");
+    ensure_eq!(closed(&world), Vec::<String>::new(), "the agents closed");
     Ok(())
 }

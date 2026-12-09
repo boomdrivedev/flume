@@ -227,6 +227,10 @@ pub fn what_ended(of: &EndOf) -> String {
             Verdict::Refused { .. } => "submission refused".into(),
         },
         EndOf::Take { take, verdict } => take_words(*take, verdict),
+        EndOf::Unread { stage, unread, .. } => format!(
+            "{stage} agent unread past its limit: flume cannot read {}, so it neither reads it stuck nor ends it",
+            and_list(unread)
+        ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
         EndOf::Over {
             over,

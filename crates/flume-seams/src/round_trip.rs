@@ -512,6 +512,7 @@ fn held() -> HeldState {
                 span: None,
                 asking_since: None,
                 waiting_read: None,
+                unread_since: None,
             }),
             since: Some(120),
             session: None,
@@ -3856,6 +3857,15 @@ fn every_ends_key_round_trips() {
             "stall/3700",
         ),
         (
+            EndOf::Unread {
+                stage: "construct".into(),
+                start: 1,
+                since: 3600,
+                unread: vec!["the agent's state".into()],
+            },
+            "unread/construct/1",
+        ),
+        (
             EndOf::Over {
                 over: Over::Dropped,
                 words: None,
@@ -3956,6 +3966,10 @@ fn a_key_in_another_form_is_refused() {
         "submission/2",
         "stall/soon",
         "stall/",
+        "unread/construct",
+        "unread//1",
+        "unread/construct/one",
+        "unread/construct/01",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -7313,6 +7327,84 @@ fn a_start_read_waiting_reads_back() {
         before,
         "no waiting_read written where none is held"
     );
+}
+
+/// The seam-contracts spec's scenarios "A start whose agent was read
+/// unread" and "A start written before any unread reading".
+#[test]
+fn a_start_read_unread_reads_back() {
+    let mut held = held();
+    let start = held.stages[0].start.as_mut().expect("a start");
+    start.unread_since = Some(100);
+    round_trips(held.clone());
+    let json = serde_json::to_value(&held).expect("as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["unread_since"],
+        serde_json::json!(100)
+    );
+    let before = serde_json::to_value(self::held()).expect("held state as JSON");
+    assert!(
+        before["stages"][0]["start"].get("unread_since").is_none(),
+        "unread_since written"
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(
+        read.stages[0].start.as_ref().expect("a start").unread_since,
+        None
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "no unread_since written where none is held"
+    );
+}
+
+/// The seam-contracts spec's scenario "A start's agent reported unread
+/// past its limit".
+#[test]
+fn an_unread_report_reads_back() {
+    let end = EndOf::Unread {
+        stage: "code".into(),
+        start: 2,
+        since: 1_800,
+        unread: vec!["the agent's state".into(), "its own record".into()],
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "unread",
+            "stage": "code",
+            "start": 2,
+            "since": 1_800,
+            "unread": ["the agent's state", "its own record"]
+        })
+    );
+    assert_eq!(end.key(), "unread code 2");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "unread/code/2");
+    assert_eq!("unread/code/2".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    // A statechart session's stage name holds `/`.
+    let session: EndKey = "unread/talk/east/3"
+        .parse()
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        session,
+        EndKey::Unread {
+            stage: "talk/east".into(),
+            start: 3
+        }
+    );
+    let mut held = held();
+    held.ends.push(EndHeld {
+        of: end,
+        read_at: 1_900,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(held);
 }
 
 #[test]

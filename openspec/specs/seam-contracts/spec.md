@@ -1628,6 +1628,34 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 - **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2 and 3
 - **THEN** the first speaks versions 1 and 2 and not 3, and the second speaks all three
 
+### Requirement: A start holds since when its agent was read unread
+
+A start's held record SHALL carry since when the settles have read its agent neither quiet nor working, asking or waiting on its own work, a part of it unread; none while they read it otherwise. It SHALL be left out of the JSON while none, and be none in a start written before (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
+
+#### Scenario: A start whose agent was read unread
+
+- **WHEN** the unit test `a_start_read_unread_reads_back` writes and reads a start whose agent a settle first read unread at 100
+- **THEN** it reads back unchanged with that time
+
+#### Scenario: A start written before any unread reading
+
+- **WHEN** the same test reads a start written before, with no field for its agent's unread reading
+- **THEN** it reads with none, and writes back with no such field
+
+### Requirement: The types of an unread report
+
+The held state SHALL hold an end `of` `unread`, with its stage, its start's number, `since`, when its agent was first read unread, and `unread`, what flume could not read of it. Its key SHALL be `unread/<stage>/<start>`, a stage name that holds `/` among them, read back from that token alone (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
+
+#### Scenario: An unread report
+
+- **WHEN** the unit test `an_unread_report_reads_back` writes and reads an unread report of `code`'s start 2 and a held state holding it, and reads the keys `unread/code/2` and `unread/talk/east/3`
+- **THEN** each reads back unchanged, the end keys as `unread/code/2`, and the second key names the stage `talk/east` and start 3
+
+#### Scenario: A key in another form
+
+- **WHEN** the unit test `a_key_in_another_form_is_refused` reads `unread/construct`, `unread//1`, `unread/construct/one` and `unread/construct/01`
+- **THEN** each is refused, naming the forms
+
 ### Requirement: The drive store gives its host's delivery events after a number
 
 The drive store seam SHALL give the events of version 4 that the host's copy of the store committed after a number, each with its number in the store's settled order, the numbers rising, or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL ask flume host for it (`a-reader-keeps-its-own-position`, `each-command-of-flume-asks-flume-host`).

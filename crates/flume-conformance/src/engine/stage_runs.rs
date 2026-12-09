@@ -76,6 +76,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s3_waiting_on_own_work,
         },
         Scenario {
+            name: "end: an agent flume cannot read is not quiet: a code agent whose state the terminal cannot read for an hour with nothing delivered is neither read stuck nor working past its limit, its line says `agent unread` and status names its state unread; once read waiting it is read quiet from then, and stuck at its limit",
+            cites: &["31", "44", "118", "90"],
+            run: an_agent_flume_cannot_read,
+        },
+        Scenario {
             name: "end: quiet past its limit with nothing delivered ends short in flume's words, its agent not ended, and an answer carries it on in its session",
             cites: &["S17", "44", "110", "I1", "42", "198"],
             run: s17_stuck,
@@ -629,6 +634,76 @@ fn s3_waiting_on_own_work(_: &()) -> Outcome {
         Some(StageState::Delivered),
         "the stage"
     );
+    Ok(())
+}
+
+/// An agent flume cannot read is not quiet, and flume says so rather
+/// than reading it at work
+/// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn an_agent_flume_cannot_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    world.agent.no_send_back();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    let watch = |world: &World| {
+        world.engine().settle_every(60);
+    };
+    world.terminal.set_state(&code, AgentState::Unknown);
+    watch(&world);
+    let unread_from = world.host.now();
+    world.host.advance(60 * 60);
+    watch(&world);
+    let start = |world: &World| -> Result<StartHeld, String> {
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .ok_or_else(|| "code has no start".to_string())
+    };
+    let unread = start(&world)?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            unread.first_quiet,
+            unread.past_limit,
+            unread.unread_since
+        ),
+        (Some(StageState::Begun), None, false, Some(unread_from)),
+        "code, its first quiet reading, whether it works past its limit and since when it is unread, an hour on"
+    );
+    let status = world.status(&id)?;
+    ensure_eq!(status.line.state, "agent unread", "the line's state");
+    ensure!(
+        status
+            .cannot_read
+            .iter()
+            .any(|unread| unread == "the agent's state"),
+        "status does not name the agent's state unread: {:?}",
+        status.cannot_read
+    );
+    ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
+    world.terminal.set_state(&code, AgentState::Waiting);
+    watch(&world);
+    let quiet_from = world.host.now();
+    let read = start(&world)?;
+    ensure_eq!(
+        (read.first_quiet, read.unread_since),
+        (Some(quiet_from), None),
+        "its first quiet reading and since when it is unread, once read waiting"
+    );
+    ensure_eq!(
+        world.status(&id)?.line.state,
+        "working",
+        "the line's state once read"
+    );
+    world.host.advance(30 * 60);
+    watch(&world);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::EndedShort),
+        "code at its limit from its first quiet reading"
+    );
+    ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
     Ok(())
 }
 

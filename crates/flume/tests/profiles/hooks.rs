@@ -1273,14 +1273,16 @@ fn the_status_line_of_a_code_agent() {
     assert_eq!(line, "fix--one · fix@1 · code · run 1 · starting");
     assert_eq!(host.status_line(&agent.env()), line);
 
-    // Working once a settle reads the started ack and the prompt
-    // received.
+    // Begun once a settle reads the started ack and the prompt received.
+    // The printed command reads no agent's state, so the line says flume
+    // could not read it rather than that it works
+    // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
     first_prompt(&host, &agent, None);
     host.settle(&agent.place);
     assert_eq!(
         host.status_line(&agent.env()),
-        "fix--one · fix@1 · code · run 1 · working"
+        "fix--one · fix@1 · code · run 1 · agent unread"
     );
 
     let mut later = agent.env();
@@ -1288,7 +1290,7 @@ fn the_status_line_of_a_code_agent() {
     assert_ne!(later[0].1, agent.identity, "another start's identity");
     assert_eq!(
         host.status_line(&later),
-        "fix--one · fix@1 · code · run 1 · working · this session is not its agent"
+        "fix--one · fix@1 · code · run 1 · agent unread · this session is not its agent"
     );
 }
 
