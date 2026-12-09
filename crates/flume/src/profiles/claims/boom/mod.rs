@@ -253,24 +253,26 @@ fn exited(code: Option<i32>) -> String {
 /// The words boom gave: a `boom-refused/1` or `boom-not-run/1` answer's
 /// reason where it printed one, else its errors, else its output.
 fn words_of(stdout: &str, stderr: &str) -> String {
-    let reason = serde_json::from_str::<serde_json::Value>(stdout.trim())
-        .ok()
-        .and_then(|answer| {
-            ["refused", "not_run"].iter().find_map(|key| {
-                answer
-                    .get(key)
-                    .and_then(|said| said.get("reason"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string)
-            })
-        });
-    reason
+    reason_of(stdout)
         .or_else(|| {
             Some(stderr.trim())
                 .filter(|said| !said.is_empty())
                 .map(str::to_string)
         })
         .unwrap_or_else(|| stdout.trim().to_string())
+}
+
+/// The reason of a `boom-refused/1` or `boom-not-run/1` answer, where
+/// `stdout` is one.
+fn reason_of(stdout: &str) -> Option<String> {
+    let answer = serde_json::from_str::<serde_json::Value>(stdout.trim()).ok()?;
+    ["refused", "not_run"].iter().find_map(|key| {
+        answer
+            .get(key)
+            .and_then(|said| said.get("reason"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    })
 }
 
 /// `boom-query/3`, the one field the profile reads.
@@ -359,11 +361,9 @@ fn round_of(code: Option<i32>, stdout: &str, stderr: &str) -> RoundRead {
         .ok()
         .filter(|waited| waited.format == "boom-wait/1");
     let Some(waited) = waited else {
-        return could_not(format!(
-            "boom wait {}: {}",
-            exited(code),
-            words_of(stdout, stderr)
-        ));
+        return could_not(reason_of(stdout).unwrap_or_else(|| {
+            format!("boom wait {}: {}", exited(code), words_of(stdout, stderr))
+        }));
     };
     let end = match (code, waited.ended.as_deref()) {
         (Some(5), None) => {
