@@ -1009,7 +1009,7 @@ fn brought_back_bare_in_a_conversations_pane(_: &()) -> Outcome {
     let at = stops_short(&world, &id, 0, &talk(1), QUESTION, StopKind::NeedsAnswer)?;
     world.settle(&id);
     world.host.advance(10 * 60);
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&talk(1));
     let sent = world.terminal.sent_to(&talk(1)).len();
@@ -1043,7 +1043,7 @@ fn brought_back_bare_in_another_stage(_: &()) -> Outcome {
     let (id, at) = asking(&world, "one")?;
     let who = code("one", 1);
     world.host.advance(10 * 60);
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&who);
     world.engine().settle(None);
@@ -1443,7 +1443,7 @@ fn the_answer_carries_the_conversation(_: &()) -> Outcome {
     stops_short(&world, &id, 0, &talk(1), QUESTION, StopKind::NeedsAnswer)?;
     world.settle(&id);
     world.host.advance(10 * 60);
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&talk(1));
     world.engine().settle(None);
@@ -1534,13 +1534,17 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
     let again = stops_short(&world, &id, 0, &who, "And its text?", StopKind::NeedsAnswer)?;
     world.settle(&id);
     world.settle(&id);
-    let ends = short_ends(&world, &id, "code", 1)?;
+    let held = world.held(&id).ok_or("no held state")?;
+    let ends: Vec<flume_core::EndStatus> = short_ends(&world, &id, "code", 1)?
+        .iter()
+        .map(|end| world.end_status(&held, end))
+        .collect();
     let read: Vec<(Option<String>, bool, Vec<String>)> = ends
         .iter()
         .map(|end| {
             (
-                words_of(end),
-                end.answer.is_some(),
+                words_of(&end.end),
+                end.end.answer.is_some(),
                 end.deliveries
                     .iter()
                     .map(|delivery| delivery.recipient.clone())
@@ -1557,9 +1561,9 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
         "code's first start's ends ended short: their words, whether each holds an answer, and whom each was delivered to"
     );
     ensure!(
-        ends[0].of.key() != ends[1].of.key(),
+        ends[0].end.of.key() != ends[1].end.of.key(),
         "the two ends share the key {}",
-        ends[0].of.key()
+        ends[0].end.of.key()
     );
     ensure_eq!(world.terminal.notices("ops").len(), 2, "the notices to ops");
     ensure_eq!(
@@ -1722,8 +1726,7 @@ fn the_notice_of_a_question(_: &()) -> Outcome {
         .map(|end| {
             (
                 end.open_until,
-                end.end
-                    .deliveries
+                end.deliveries
                     .iter()
                     .map(|delivery| delivery.recipient.clone())
                     .collect(),

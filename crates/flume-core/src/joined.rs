@@ -222,10 +222,6 @@ impl Joined {
         self.store.read_host(key)
     }
 
-    pub fn host_version(&self, key: &HostKey) -> Option<u64> {
-        self.store.host_version(key)
-    }
-
     pub fn write_host(
         &self,
         key: &HostKey,

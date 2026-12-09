@@ -1828,9 +1828,9 @@ fn a_read_after_a_position_through_the_binary() {
     // A read after a position through the binary: the managed layer naming
     // `runner` a reader with storage of its own, a fix launched for `runner`
     // dropped, and `flume inbox --recipient runner --after 0 --json` run
-    // twice, each giving the end `over/dropped` with its number and the feed's
-    // last number and exiting 0, and the host's deliveries holding no
-    // hand-over to `runner`
+    // twice on a host that serves `local` alone, each giving the end
+    // `over/dropped` with its number in `local`'s store and the last number
+    // read and exiting 0, and the end giving no hand-over to `runner`
     // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     // a-reader-keeps-its-own-position).
     let host = Host::new("read-after");
@@ -1889,27 +1889,23 @@ fn a_read_after_a_position_through_the_binary() {
         .unwrap_or_else(|| panic!("no last number: {first}"));
     assert!(number >= 1 && number <= last, "{first}");
     assert_eq!(first["read_after"]["recipient"], "runner", "{first}");
+    assert_eq!(first["read_after"]["drive"], "local", "{first}");
+    assert_eq!(dropped_end["drive"], "local", "{first}");
     let second = read();
     assert_eq!(second, first, "the second read");
-    let deliveries: Value = serde_json::from_str(
-        &std::fs::read_to_string(host.state().join("deliveries.json"))
-            .expect("the host's deliveries"),
-    )
-    .expect("the host's deliveries' JSON");
-    fn handed_to_runner(value: &Value) -> bool {
-        match value {
-            Value::Object(object) => {
-                (object.get("format") == Some(&json!("weir-handover/1"))
-                    && object.get("reader") == Some(&json!("runner")))
-                    || object.values().any(handed_to_runner)
-            }
-            Value::Array(values) => values.iter().any(handed_to_runner),
-            _ => false,
-        }
-    }
+    let handed = dropped_end["end"]["end"]["deliveries"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert!(
-        !handed_to_runner(&deliveries),
-        "a hand-over to runner: {deliveries}"
+        handed
+            .iter()
+            .all(|handover| handover["recipient"] != "runner"),
+        "a hand-over to runner: {first}"
+    );
+    assert!(
+        !host.state().join("deliveries.json").exists(),
+        "a document of deliveries in the state directory"
     );
 }
 
@@ -2021,8 +2017,6 @@ fn a_key_confirmed_through_the_binary() {
         confirmed.last().expect("a key")["at"],
         "when the position moved: {first}"
     );
-    let deliveries = || std::fs::read_to_string(host.state().join("deliveries.json")).ok();
-    let written = deliveries();
     let second = confirm();
     for (first, again) in confirmed
         .iter()
@@ -2036,13 +2030,123 @@ fn a_key_confirmed_through_the_binary() {
         second["confirmed"]["position"], *position,
         "the position and when it moved there: {second}"
     );
-    assert_eq!(
-        deliveries(),
-        written,
-        "the deliveries written by the second"
+    assert!(
+        !host.state().join("deliveries.json").exists(),
+        "a document of deliveries in the state directory"
     );
     let next = inbox();
     assert_eq!(next["inbox"]["ends"], json!([]), "{next}");
+}
+
+#[test]
+fn an_inbox_after_an_end_confirmed_through_the_binary() {
+    // deliveries' "An end confirmed through the binary": a fix launched
+    // with `--recipient boomdrive` over a scratch repository is dropped, and
+    // `boomdrive` confirms its end's delivery key with `flume confirm`; the
+    // scratch state directory holds no `deliveries.json`, and the next
+    // `flume inbox --recipient boomdrive` gives nothing
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    let host = Host::new("inbox-confirmed");
+    let repository = repository("inbox-confirmed", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--recipient",
+            "boomdrive",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let status = answered(
+        &host.stand_in(dir, &["status", "fix--one", "--json"], &[]),
+        0,
+    );
+    let key = status["status"]["places"][0]["ends"]
+        .as_array()
+        .and_then(|ends| {
+            ends.iter()
+                .find(|end| end["key"] == "over/dropped")
+                .and_then(|end| end["delivery"].as_str())
+        })
+        .unwrap_or_else(|| panic!("no delivery key of over/dropped: {status}"))
+        .to_string();
+    let confirmed = answered(
+        &host.stand_in(
+            dir,
+            &["confirm", &key, "--recipient", "boomdrive", "--json"],
+            &[],
+        ),
+        0,
+    );
+    assert_eq!(
+        confirmed["confirmed"]["recipient"], "boomdrive",
+        "{confirmed}"
+    );
+    assert!(
+        !host.state().join("deliveries.json").exists(),
+        "a document of deliveries in the state directory"
+    );
+    let next = answered(
+        &host.stand_in(dir, &["inbox", "--recipient", "boomdrive", "--json"], &[]),
+        0,
+    );
+    assert_eq!(next["inbox"]["ends"], json!([]), "{next}");
+    assert_eq!(next["inbox"]["messages"], json!([]), "{next}");
+}
+
+#[test]
+fn an_inbox_reads_no_document_an_earlier_release_left() {
+    // deliveries' "A document an earlier release left": the scratch state
+    // directory holds a `deliveries.json` that owes an end to `ops`, and
+    // `flume inbox --recipient ops` gives nothing owed, the file as it was
+    // (an-upgrade-of-flume-or-sluice-starts-with-no-state).
+    let host = Host::new("inbox-earlier");
+    let repository = repository("inbox-earlier", None);
+    let dir = &repository.dir;
+    let earlier = json!({
+        "version": 3,
+        "document": {
+            "of": "deliveries",
+            "records": [{
+                "format": "weir-delivery/2",
+                "key": "fix--one/0a1b2c3d/stage/code/1/delivered",
+                "number": 1,
+                "readers": ["ops"],
+                "message": "flume: fix--one code delivered",
+                "recorded_at": "2026-11-08T15:02:00Z",
+                "expires_at": "2026-11-15T15:02:00Z",
+            }],
+        },
+    })
+    .to_string();
+    let file = host.state().join("deliveries.json");
+    std::fs::create_dir_all(host.state()).expect("the state directory");
+    std::fs::write(&file, &earlier).expect("the earlier document");
+    let read = answered(
+        &host.stand_in(dir, &["inbox", "--recipient", "ops", "--json"], &[]),
+        0,
+    );
+    assert_eq!(read["inbox"]["ends"], json!([]), "{read}");
+    assert_eq!(read["inbox"]["messages"], json!([]), "{read}");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the document"),
+        earlier,
+        "the document an earlier release left, as it was"
+    );
 }
 
 #[test]

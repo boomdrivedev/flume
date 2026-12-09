@@ -950,7 +950,7 @@ fn s34_a_restart_while_under_test(_: &()) -> Outcome {
         "no submission of flume's is recorded"
     );
     ensure_eq!(held.phase, Phase::Live, "the place under test");
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.queue.decide(REPOSITORY, "change/plan", Plan::Land);
     world.engine().settle(None);

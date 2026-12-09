@@ -96,7 +96,7 @@ impl FakeStore {
     }
 
     /// `act` runs once, just before the next write of a host's document is
-    /// decided, the host's deliveries among them.
+    /// decided.
     pub fn before_next_host_write(&self, act: impl FnOnce() + Send + 'static) {
         lock(&self.before_host_write).push(Box::new(act));
     }

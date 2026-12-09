@@ -26,9 +26,14 @@ license = "MIT"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# weir's crates, taken at one revision of weir's main, e1109212, the one
-# where weir's generator writes each store's event list and its check
-# beside each version's files, through weir-instance, the one check of a
+# weir's crates, taken at one revision of weir's main, 47487cc3, the one
+# where a delivery's four events, `Delivery`, `Handover`, `Confirmation`
+# and `Known`, are events of the deliverer's own store, none holding a
+# number, and every call of weir-delivery takes the store's events with
+# their numbers in its settled order and makes no number
+# (a-reader-keeps-its-own-position, a-deliverys-records-name-four-formats).
+# It holds e1109212, where weir's generator writes each store's event
+# list and its check beside each version's files, through weir-instance, the one check of a
 # value against its version
 # (a-stores-generated-event-is-checked-and-names-a-later-version-in-its-variant,
 # weir-instance-holds-the-one-check-of-a-value-against-its-version,
@@ -57,38 +62,44 @@ serde_json = "1"
 # weirs-retry-policy-is-the-familys-backon). They move together when weir
 # changes: the kind format, the engine that ticks a statechart kind, the
 # delivery form and the pack that holds a store of deliveries to it, in
-# the position form (weirs-deliveries-are-owed-past-each-readers-position);
+# the event form (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it);
 # weir-attach, the family's one crate for the host's attachment, its
 # host.toml, its key and the calls the key signs, under the CallLabels
 # flume gives them (a-host-has-no-runner); and weir-bounded, for the Halt
 # that the attach call takes.
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
 # weir's generator and check of a store's schema, at the revision of
 # weir's other crates: flume-events holds its committed Rust to what it
 # writes (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
 # weir's one check of a value against its version, which the generated
 # Rust of flume-events and of flume-host-socket calls, at the revision of
 # weir's other crates
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
 # weir's skeleton of a resident, at the revision of weir's other crates:
 # the opening of a tool's store for a drive, its runtime and the tasks it
 # tracks, and the kit its tests run in
 # (one-weir-crate-holds-the-residents-skeleton-and-its-child-ownership,
 # a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "e11092127c0bb0e299916b708240f92cf3fd63b6" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "47487cc3b530ca373cf59ae531976bc45a1774e3" }
 # LiveStore's Rust client, at the source and revision weir takes it from,
 # afterthought's livestore-contrib at fc59cee, so that weir-resident's
 # store and flume's are one crate: no crate of it is on crates.io, so each
 # is taken by that revision (the-shared-framework-is-livestore-and-effect).
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+# The leader's event log, by which the drive store's profile reads the
+# events a store's own copy committed after a number, and the sequence
+# number that counts them, at the same revision of livestore-contrib
+# (a-reader-keeps-its-own-position).
+livestore-core = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 # flume host's tokio edge: its runtime, its timers, the socket of the merge
 # queue's resident and the signals that stop it; its tasks tracked and
 # cancelled by tokio-util's TaskTracker and CancellationToken; the core

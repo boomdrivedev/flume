@@ -126,9 +126,6 @@ impl Engine {
         let Some(held) = self.document(place) else {
             return Err(format!("no place {place} stands on this host"));
         };
-        let Some(held) = self.recorded(vec![held]).pop() else {
-            return Ok(None);
-        };
         let Some(key) = newest(&held, of)? else {
             let over = !matches!(held.phase, Phase::Live | Phase::Making { .. });
             if over {
@@ -246,7 +243,6 @@ impl Engine {
                 .map(|read| read.state)
                 .collect(),
         };
-        let documents = self.recorded(documents);
         let owing = self.owing();
         let mut waiting = vec![];
         let mut pending: Vec<(&HeldState, &EndHeld, String)> = vec![];
@@ -345,13 +341,14 @@ impl Engine {
                 delivery, expired, recipient, &owing,
             ));
         }
-        let mut left_owed: Vec<(u64, String)> = vec![];
+        let mut left_owed: Vec<(usize, String)> = vec![];
         if confirms {
             let number = |key: &str| {
                 owing
-                    .deliveries
-                    .get(key)
-                    .map_or(0, |delivery| delivery.number)
+                    .order
+                    .iter()
+                    .position(|held| held == key)
+                    .unwrap_or(usize::MAX)
             };
             for collected in ends.iter().filter(|collected| !collected.confirmed) {
                 if let Some(key) = &collected.end.delivery {
@@ -375,28 +372,46 @@ impl Engine {
 
 impl Engine {
     /// The read past a position of `recipient`, a reader that keeps its
-    /// own: every delivery naming it whose number lies past `after`, in
-    /// order, through weir's `read_after` over one reading of the host's
-    /// deliveries, each with its number, its key and its message, and an
-    /// end whole while a document of its place stands; and the feed's
-    /// last number. It settles nothing and writes nothing: no hand-over,
-    /// no position, no confirm
+    /// own, in the store of `drive`, which may be left out on a host that
+    /// serves one drive: every delivery of that store naming it whose
+    /// number lies past `after`, in order, through weir's `read_after` over
+    /// one reading of the store's delivery events, each with its number,
+    /// its key and its message, and an end whole while a document of its
+    /// place stands; and the number of the store's last event read. It
+    /// settles nothing and writes nothing: no hand-over, no position, no
+    /// confirm. With no drive named on a host that serves more than one,
+    /// it is refused naming `--drive` and each drive
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     /// a-reader-keeps-its-own-position).
-    pub fn read_after(&self, recipient: &str, after: u64) -> Answer {
-        let whole = match self.deliveries() {
-            Ok(whole) => whole,
+    pub fn read_after(&self, recipient: &str, drive: Option<&str>, after: u64) -> Answer {
+        let drive = match drive {
+            Some(drive) => drive.to_string(),
+            None => match self.drives.drives() {
+                Ok(drives) if drives.len() == 1 => drives[0].clone(),
+                Ok(drives) => {
+                    return Answer::refused(format!(
+                        "--after reads past a position in one drive's store, and this host \
+                         serves {}: name one with --drive",
+                        crate::answer::and_list(&drives)
+                    ))
+                }
+                Err(why) => return Answer::refused(why),
+            },
+        };
+        let store = match self.read_store(&drive) {
+            Ok(store) => store,
             Err(why) => return Answer::refused(why),
         };
-        let read = match weir_delivery::read_after(&whole.records, after, Some(recipient)) {
+        let read = match weir_delivery::read_after(&store.events, after, Some(recipient)) {
             Ok(read) => read,
             Err(refusal) => {
                 return Answer::refused(format!(
-                    "the host's deliveries were not read past {after} for {recipient}: {refusal}"
+                    "the deliveries of the drive {drive}'s store were not read past {after} for \
+                     {recipient}: {refusal}"
                 ))
             }
         };
-        let owing = self.owing_of(&whole);
+        let owing = self.owing();
         let documents: Vec<HeldState> = self
             .store
             .read_every()
@@ -413,6 +428,7 @@ impl Engine {
                     place: PlaceId::new(held.place.location.clone()),
                     kind: held.place.kind.name.clone(),
                     name: held.place.name.clone(),
+                    drive: drive.clone(),
                     end: EndStatus::of(end, &held.place, &owing),
                 })
             })
@@ -420,11 +436,12 @@ impl Engine {
         let deliveries = read
             .deliveries
             .iter()
-            .map(|delivery| {
-                let key = delivery.key().to_string();
+            .map(|numbered| {
+                let key = numbered.event.key().to_string();
                 DeliveryRead {
-                    number: delivery.number().get(),
-                    message: delivery.message().to_string(),
+                    drive: drive.clone(),
+                    number: numbered.number.get(),
+                    message: numbered.event.message().to_string(),
                     end: end_of(&key),
                     key,
                 }
@@ -432,6 +449,7 @@ impl Engine {
             .collect();
         Answer::ReadAfter {
             recipient: recipient.into(),
+            drive,
             after,
             deliveries,
             last: read.last,

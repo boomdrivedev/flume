@@ -167,8 +167,7 @@ fn an_end(stage: &str, start: u32, state: StageState, read_at: Seconds) -> EndHe
             end: Box::default(),
         },
         read_at,
-        deliveries: vec![],
-        noticing: vec![],
+        delivery_recorded: false,
         answer: None,
         claim: None,
     }
@@ -367,13 +366,12 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
 }
 
 #[test]
-fn the_hosts_deliveries_are_seen_by_another_process() {
-    // Seen by another process: one engine over a scratch state directory
-    // records an end's delivery, a second engine over the same directory
-    // reads it as written, and `deliveries.json` is readable by the host's
-    // user alone.
-    use flume_core::deliveries::{owing, read};
-    use std::os::unix::fs::PermissionsExt;
+fn no_document_of_deliveries_lies_in_the_state_directory() {
+    // No host keeps a document of deliveries: one engine over a scratch
+    // state directory records a drop's delivery in the store of its drive, a
+    // second engine over the same directory gives the drop's end with its
+    // key, and the directory holds no `deliveries.json` and no lock of one
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     let scratch = Scratch::new("deliveries");
     let root = scratch.path("state/flume");
     let world = World::new();
@@ -388,27 +386,19 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
             world.defaults.clone(),
         )
     };
-    let one = StateDir::at(&root);
     let engine = over(Arc::new(StateDir::at(&root)));
     let id = World::id("fix", "one");
     launched(&engine.launch(&launch("fix", "one", Some("x")))).expect("the launch");
     engine.settle(Some(&id));
     let dropped = engine.drop_place(&id, true);
     assert!(dropped.refusal().is_none(), "the drop: {dropped:?}");
-    let (version, written) = read(&one).expect("the deliveries read");
-    let recorded = owing(&written, world.host.now(), &[]);
     assert!(
-        recorded
+        world
+            .owing()
             .deliveries
             .keys()
             .any(|key| key.starts_with("fix--one/") && key.ends_with("/over/dropped")),
-        "no delivery of the drop recorded: {recorded:?}"
-    );
-    let two = StateDir::at(&root);
-    assert_eq!(
-        read(&two).expect("the deliveries read again"),
-        (version, written),
-        "the deliveries another process reads"
+        "no delivery of the drop in the store of its drive"
     );
     let flume_core::Answer::Status { places, .. } =
         over(Arc::new(StateDir::at(&root))).status(Some(&id))
@@ -424,12 +414,9 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
         end.delivery.is_some() && end.pending_for == vec![world_caller()],
         "the drop's end as another engine gives it: {end:?}"
     );
-    let file = root.join("deliveries.json");
-    let mode = std::fs::metadata(&file)
-        .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o777, 0o600, "the deliveries' mode");
+    for name in ["deliveries.json", "deliveries.lock"] {
+        assert!(!root.join(name).exists(), "{name} in the state directory");
+    }
 }
 
 /// The recipient the fakes' world names in its calling command's

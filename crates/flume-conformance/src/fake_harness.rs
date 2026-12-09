@@ -1355,6 +1355,24 @@ impl DriveStoreHarness for FakeDriveStoreHarness {
         let store = self.store.lock().expect("the fake drive store").clone();
         store.speak(flume_seams::VERSIONS);
     }
+
+    fn fresh(&self) -> Arc<dyn DriveStore> {
+        let fresh = FakeDriveStore::default();
+        fresh.speak(flume_seams::VERSIONS);
+        Arc::new(fresh)
+    }
+}
+
+/// The fake claims, one list every process over the fakes shares.
+#[derive(Default)]
+pub struct FakeClaimsHarness {
+    pub claims: Arc<FakeClaims>,
+}
+
+impl crate::seams::claims::ClaimsHarness for FakeClaimsHarness {
+    fn seam(&self) -> Arc<dyn Claims> {
+        self.claims.clone()
+    }
 }
 
 pub struct FakeHistoryHarness {

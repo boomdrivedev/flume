@@ -34,6 +34,10 @@ weir-bounded.workspace = true
 # (a-tool-opens-its-store-for-a-drive-through-weir-resident,
 # a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 weir-resident.workspace = true
+# weir's delivery form, whose numbered events the drive store's profile
+# reads from a store's log and flume host's socket carries
+# (weir-delivery-alone-spells-a-deliverys-records).
+weir-delivery.workspace = true
 toml.workspace = true
 clap.workspace = true
 libc.workspace = true
@@ -92,6 +96,11 @@ uuid = { version = "1", features = ["v4"] }
 # (the-shared-framework-is-livestore-and-effect).
 livestore.workspace = true
 livestore-schema.workspace = true
+# The leader's event log of a store and the sequence number that orders it,
+# which the profile reads a store's delivery events from
+# (a-reader-keeps-its-own-position).
+livestore-core.workspace = true
+livestore-sqlite.workspace = true
 # The machine's name, which an attach gives the cloud and telemetry gives as
 # `host.name`, through nix's own gethostname; and nix's poll, on which a
 # client of flume host's socket waits until its socket is ready.

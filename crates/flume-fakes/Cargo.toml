@@ -13,6 +13,8 @@ flume-seams = { path = "../flume-seams" }
 flume-events = { path = "../flume-events" }
 serde_json.workspace = true
 weir-kinds.workspace = true
+# weir's delivery form, whose numbered events the fake drive store gives.
+weir-delivery.workspace = true
 
 [lib]
 doctest = false

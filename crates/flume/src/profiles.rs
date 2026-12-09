@@ -679,7 +679,13 @@ fn core_built(
         Arc::new(GitHistory),
         Arc::new(host),
         defaults(),
-    ))
+    )
+    // Every process reaches the claims of the hand-overs in flight through
+    // flume host's socket, and flume host gives its own cores the claims it
+    // holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    .with_claims(Arc::new(crate::served::SocketClaims::new(
+        crate::served::socket_of(state),
+    ))))
 }
 
 /// The words that `flume hook` takes. Each hook of the agent program's

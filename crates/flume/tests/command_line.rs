@@ -392,10 +392,10 @@ fn settle_on_quiet_starts_a_conversations_quiet_again() {
 /// The planner's address, which acme declares with a run.
 const PLANNER: &str = "east/planner";
 
-/// The deliveries the host's deliveries hold keyed as a message's.
+/// The deliveries the stores hold keyed as a message's.
 fn message_keys(world: &World) -> Vec<String> {
-    let (_, records) = flume_core::deliveries::read(&*world.store).expect("the host's deliveries");
-    flume_core::deliveries::owing(&records, world.host.now(), &[])
+    world
+        .owing()
         .deliveries
         .into_keys()
         .filter(|key| key.starts_with("message/"))
@@ -671,8 +671,9 @@ fn each_commands_help_says_its_words() {
     // role's address of any stream, a name no pane holds collecting its ends
     // and the answerer behind the place's stream, inbox's the place it may be
     // given, `--confirm` and `--after`, that an end it gives stays owed until
-    // its recipient confirms it or a later delivery and that `--after` reads
-    // past a reader's own position recording nothing, confirm's the keys and
+    // its recipient confirms it or a later delivery, that `--after` reads
+    // past a reader's own position in a drive's store recording nothing, and
+    // `--drive`, confirm's the keys and
     // `--recipient`, wait's `--confirm`, each of confirm's and wait's that a
     // hand-over delivers nothing and a confirm delivers each delivery up to
     // the key's, list's that status gives a place's every fact, wake's that an
@@ -708,7 +709,8 @@ fn each_commands_help_says_its_words() {
         ("inbox", "--after <NUMBER>"),
         ("inbox", "an inbox naming a place collects that place's ends alone"),
         ("inbox", "an end the inbox gives stays owed until its recipient confirms it or a later delivery"),
-        ("inbox", "`--after` reads past a reader's own position, recording nothing"),
+        ("inbox", "`--after` reads past a reader's own position in a drive's store, recording nothing"),
+        ("inbox", "--drive <DRIVE>"),
         ("inbox", "a tidied document's `<place>@<at>` naming that one alone"),
         ("confirm", "<KEY>..."),
         ("confirm", "--recipient <RECIPIENT>"),

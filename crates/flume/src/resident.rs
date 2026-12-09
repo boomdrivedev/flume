@@ -422,10 +422,15 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &S
 /// A slot holds the store that the lead opened, or why it is not open.
 /// Every core that flume host builds reads and commits through these
 /// stores (reads-go-through-the-resident). Each commit that a store takes
-/// moves `changed`, so a status asked after it is read again.
+/// moves `changed`, so a status asked after it is read again. Beside the
+/// stores it holds the claims of the hand-overs in flight, a list behind a
+/// mutex in flume host's memory alone, which every core it builds and every
+/// process through its socket reaches, and which goes with flume host
+/// (flume-host-holds-the-claims-of-hand-overs-in-flight).
 pub struct Opened {
     slots: std::sync::Mutex<Slots>,
     changed: watch::Sender<u64>,
+    claims: Arc<flume_seams::HeldClaims>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -454,7 +459,14 @@ impl Opened {
                 shut: Some("flume host has not opened it yet".into()),
             }),
             changed,
+            claims: Arc::default(),
         }
+    }
+
+    /// The claims of the hand-overs in flight that flume host holds
+    /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    pub fn claims(&self) -> Arc<flume_seams::HeldClaims> {
+        self.claims.clone()
     }
 
     /// Fills the slot of `drive` with its open store, or with why it is not
@@ -529,11 +541,14 @@ impl Opened {
     }
 
     /// The cores of `build`. Each core takes the stores of the slots as
-    /// they stand when it reads them.
+    /// they stand when it reads them, and flume host's claims.
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
         Arc::new(move || {
-            build().map(|core| core.with_drives(opened.clone() as Arc<dyn DriveStores>))
+            build().map(|core| {
+                core.with_drives(opened.clone() as Arc<dyn DriveStores>)
+                    .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
+            })
         })
     }
 }
@@ -581,6 +596,10 @@ impl DriveStore for Moving {
 
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
         self.drive.unanswered()
+    }
+
+    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        self.drive.deliveries(after)
     }
 
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
@@ -642,6 +661,10 @@ impl DriveStore for Shut {
     }
 
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
+        self.refused()
+    }
+
+    fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         self.refused()
     }
 
@@ -1676,6 +1699,10 @@ mod tests {
             panic!("a store that panics")
         }
 
+        fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+            panic!("a store that panics")
+        }
+
         fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
             panic!("a store that panics")
         }
@@ -1759,8 +1786,7 @@ mod tests {
                     }),
                 },
                 read_at: 1_764_494_400,
-                deliveries: vec![],
-                noticing: vec![],
+                delivery_recorded: false,
                 answer: None,
                 claim: None,
             });
@@ -2632,6 +2658,10 @@ mod tests {
             let mut moves = self.drive.unanswered()?;
             moves.push(self.stray.clone());
             Ok(moves)
+        }
+
+        fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+            self.drive.deliveries(after)
         }
 
         fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {

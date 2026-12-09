@@ -10,7 +10,9 @@ impl Event {
     /// questions, and of a member's move and its answer name a place. It is
     /// none for the end of a run, because that event names its place only
     /// through its run. It is also none for an offer, a lease and a live
-    /// control.
+    /// control, and for a delivery's four events of version 4, which name
+    /// their place, if any, through a delivery's key alone
+    /// (weir-delivery-alone-spells-a-deliverys-records).
     pub fn place(&self) -> Option<&str> {
         match self {
             Event::PlaceLaunched(event) => Some(&event.place),
@@ -33,7 +35,11 @@ impl Event {
             | Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LiveControlAsked(_)
-            | Event::LiveControlAnswered(_) => None,
+            | Event::LiveControlAnswered(_)
+            | Event::Delivery(_)
+            | Event::Handover(_)
+            | Event::Confirmation(_)
+            | Event::Known(_) => None,
         }
     }
 
