@@ -5,7 +5,8 @@
 //! streams, pools and labels it names, its values with their layers, the
 //! sources of kinds it declares and its lock of kinds beside them, the
 //! recipient the calling command's environment names, the host user's
-//! login environment, the room lock at `$XDG_STATE_HOME/flume/room.lock`,
+//! login environment, a start's hold and its end, which [`hold`] makes,
+//! the room lock at `$XDG_STATE_HOME/flume/room.lock`,
 //! and the lock `flume kinds lock` holds while it writes a lock of kinds,
 //! at `$XDG_STATE_HOME/flume/kinds-lock.lock`. It reads no file a host writes
 //! for an account's reading
@@ -20,6 +21,7 @@
 pub mod attach;
 pub mod config;
 pub mod history;
+pub mod hold;
 pub mod process;
 pub mod repositories;
 pub mod roles;
@@ -27,8 +29,9 @@ pub mod socket;
 
 use config::HostConfig;
 use flume_seams::{
-    Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool, PoolNamed,
-    RepositoryName, RoomGuard, Seconds, Secret, Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool,
+    PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, Stream, StreamDisplay, StreamHeld,
+    TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -484,6 +487,12 @@ impl Host for RealHost {
                 panic!("the room lock {} cannot be taken: {error}", path.display())
             });
         RoomGuard::new(file)
+    }
+
+    /// Ends every process that carries the start's mark
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    fn end_hold(&self, secret: &Secret) -> HoldEnded {
+        hold::end_marked(secret)
     }
 }
 

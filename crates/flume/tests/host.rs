@@ -286,6 +286,123 @@ fn a_processs_environment_is_read() {
     assert_eq!(environment(99_999_999), None);
 }
 
+/// A process started under the start's secret `secret`, each its own
+/// child the test reaps, or an orphan it reads by its ID; each ended when
+/// it is dropped, so the test leaves no process whatever it asserts.
+struct Marked {
+    child: Option<std::process::Child>,
+    orphan: Option<u32>,
+    mark: String,
+}
+
+impl Marked {
+    fn of(secret: &Secret) -> String {
+        format!("FLUME_SECRET={}", secret.0)
+    }
+
+    /// `sleep` in a session of its own, as a command the agent program
+    /// starts in one, or with SIGTERM ignored.
+    fn child(secret: &Secret, session: bool, ignores_term: bool) -> Marked {
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("sleep");
+        command.arg("300").env("FLUME_SECRET", &secret.0);
+        // SAFETY: only calls that are safe between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                if session {
+                    libc::setsid();
+                }
+                if ignores_term {
+                    libc::signal(libc::SIGTERM, libc::SIG_IGN);
+                }
+                Ok(())
+            });
+        }
+        Marked {
+            child: Some(command.spawn().expect("a marked child")),
+            orphan: None,
+            mark: Marked::of(secret),
+        }
+    }
+
+    /// `sleep` started in the background of a shell that then exits, so
+    /// its parent is gone.
+    fn orphan(secret: &Secret) -> Marked {
+        let printed = Command::new("/bin/sh")
+            .args(["-c", "sleep 300 </dev/null >/dev/null 2>&1 & echo $!"])
+            .env("FLUME_SECRET", &secret.0)
+            .output()
+            .expect("the orphan's parent ran");
+        let pid = String::from_utf8_lossy(&printed.stdout)
+            .trim()
+            .parse()
+            .expect("the orphan's ID");
+        Marked {
+            child: None,
+            orphan: Some(pid),
+            mark: Marked::of(secret),
+        }
+    }
+
+    /// Whether it still runs carrying its mark, reaping a child that was
+    /// ended.
+    fn ended_by_a_signal(&mut self) -> bool {
+        use std::os::unix::process::ExitStatusExt;
+        match (&mut self.child, self.orphan) {
+            (Some(child), _) => child.wait().expect("the child reaped").signal().is_some(),
+            (None, Some(pid)) => !flume::host::process::environment(pid)
+                .is_some_and(|environment| environment.contains(&self.mark)),
+            (None, None) => true,
+        }
+    }
+
+    fn runs(&mut self) -> bool {
+        self.child
+            .as_mut()
+            .is_some_and(|child| child.try_wait().expect("the child read").is_none())
+    }
+}
+
+impl Drop for Marked {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(pid) = self.orphan {
+            if flume::host::process::environment(pid)
+                .is_some_and(|environment| environment.contains(&self.mark))
+            {
+                // SAFETY: a signal to the orphan this test started, whose
+                // environment still holds its mark.
+                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            }
+        }
+    }
+}
+
+/// The agent-processes spec's scenario "Every process of the mark, and no
+/// other".
+#[test]
+fn a_hold_ends_every_process_that_carries_its_mark() {
+    let scratch = Scratch::new("hold-mark");
+    let host = host(&scratch, HostConfig::default());
+    let (first, other) = (host.secret(), host.secret());
+    let mut held = [
+        Marked::child(&first, true, false),
+        Marked::orphan(&first),
+        Marked::child(&first, false, true),
+    ];
+    let mut beside = Marked::child(&other, false, false);
+    assert_eq!(flume::host::hold::end_marked(&first), HoldEnded::Ended);
+    for (n, marked) in held.iter_mut().enumerate() {
+        assert!(marked.ended_by_a_signal(), "process {n} of the mark ran on");
+    }
+    assert!(beside.runs(), "a process of another mark was ended");
+    assert_eq!(flume::host::hold::end_marked(&other), HoldEnded::Ended);
+    assert!(beside.ended_by_a_signal());
+}
+
 #[test]
 fn a_files_write_time_by_the_hosts_clock() {
     let scratch = Scratch::new("write-time");
