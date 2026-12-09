@@ -32,4 +32,4 @@ Each group is a heading, for reading. Each task names the narrowest check that s
 
 ## 5. The site
 
-- [ ] 5.1 The site's architecture overview says, under what flume never does, that no process an agent starts outlives the agent's end, and the install page says what a Linux host needs for a scope: cgroup v2, a running user manager, and `XDG_RUNTIME_DIR` in the host user's login, and that every other host ends an agent's processes by its mark. Neither names a cloud's product (`flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 5.1 The site's architecture overview says, under what flume never does, that no process an agent starts outlives the agent's end, and the install page says what a Linux host needs for a scope: cgroup v2, a running user manager, and `XDG_RUNTIME_DIR` in the host user's login, and that every other host ends an agent's processes by its mark. Neither names a cloud's product (`flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec <base> -- moon run site:build`.

@@ -114,5 +114,9 @@ its own.
   answers only whether the agent may work in the place's folder.
 - **It removes nothing it did not make,** never a place holding work,
   and never a branch holding commits its base lacks.
+- **It leaves no process of an agent running.** When flume ends a
+  stage's agent, every process the agent started ends with it, at any
+  depth and in any session it made, and a place goes only once none is
+  left.
 - **It runs nothing between its commands,** and no command waits on
   the merge queue.
