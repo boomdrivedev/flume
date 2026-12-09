@@ -515,6 +515,20 @@ pub struct FixOf {
     pub cause: FixCause,
 }
 
+/// The notes a place was launched for: the earlier place whose proposals
+/// they are on and its origin, the entry of the send that held them, how
+/// many they are, and the stem the place's name was made from, the
+/// earlier place's own stem or its name
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesOf {
+    pub place: PlaceId,
+    pub origin: String,
+    pub entry: u64,
+    pub notes: u64,
+    pub stem: String,
+}
+
 /// A start whose agent began without the settings its start recorded:
 /// its stage and number, when a settle read it so, and each variable that
 /// differed by its name and whether the program did
@@ -1689,6 +1703,12 @@ pub struct PlaceRecord {
     /// the fix's number and why. None for any other place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix_of: Option<FixOf>,
+    /// For a place flume launched for the notes the person sent on what
+    /// an earlier place proposed, those notes. None for any other place,
+    /// and in a record written before
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_of: Option<NotesOf>,
     /// The token the place's launch took, by which its ends' deliveries
     /// are keyed, so two launches of one place never share a key; none in
     /// a document that holds none, whose ends are keyed by none and

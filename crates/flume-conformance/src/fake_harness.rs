@@ -4,7 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
-    claim_store::{ClaimStoreHarness, Made, Served},
+    claim_store::{ClaimStoreHarness, Made, SendMade, Served},
     drive::DriveStoreHarness,
     history::HistoryHarness,
     kinds::{KindsHarness, SourceDir},
@@ -1533,6 +1533,51 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
     fn unreadable(&self) -> (String, String) {
         self.claims.cannot_read(Some("the store cannot be opened"));
         (FakeClaimStore::origin_of("study--cache"), "local".into())
+    }
+
+    fn sent(&self) -> SendMade {
+        let origin = FakeClaimStore::origin_of("study--cache");
+        let note = |name: &str, paragraph: u64, words: &str, selected| {
+            FakeClaimStore::sent_note(
+                name,
+                "a",
+                "1",
+                paragraph,
+                words,
+                "ada",
+                selected,
+                Some(&origin),
+            )
+        };
+        let first = FakeClaimStore::sent("ada", 3712, 100, vec![note("note-a-1", 1, "why", None)]);
+        let sent = FakeClaimStore::sent(
+            "ada",
+            3800,
+            200,
+            vec![
+                note("note-a-2", 2, "say why the cache is read once", None),
+                note(
+                    "note-a-3",
+                    3,
+                    "say what a drive is",
+                    Some(("each place names ", "a drive", " when it is made")),
+                ),
+            ],
+        );
+        self.claims
+            .give_sends("local", vec![first, sent.clone()], 3820);
+        SendMade {
+            drive: "local".into(),
+            first: 3712,
+            sent,
+            between: (200, 200),
+        }
+    }
+
+    fn unsendable(&self) -> String {
+        self.claims
+            .cannot_read_sends("drv-a", Some("the store cannot be opened"));
+        "drv-a".into()
     }
 
     fn kinds(&self) -> Vec<String> {
