@@ -1860,6 +1860,100 @@ fn a_readers_place_collected_through_the_binary() {
 }
 
 #[test]
+fn a_read_after_a_position_through_the_binary() {
+    // command-line's "A read after a position through the binary": the
+    // managed layer naming `runner` a reader with storage of its own, a fix
+    // launched for `runner` dropped, and `flume inbox --recipient runner
+    // --after 0 --json` run twice on a host that serves `local` alone, each
+    // giving the end `over/dropped` with its number in `local`'s store, the
+    // drive `local` and the last number read and exiting 0, and status giving
+    // no hand-over to `runner`
+    // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
+    // a-reader-keeps-its-own-position).
+    let host = Host::new("read-after");
+    host.configure("[host]\nreaders_with_storage = [\"runner\"]\n");
+    let repository = repository("read-after", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--recipient",
+            "runner",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let read = || {
+        answered(
+            &host.stand_in(
+                dir,
+                &["inbox", "--recipient", "runner", "--after", "0", "--json"],
+                &[],
+            ),
+            0,
+        )
+    };
+    let first = read();
+    let deliveries = first["read_after"]["deliveries"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no deliveries: {first}"));
+    let dropped_end = deliveries
+        .iter()
+        .find(|delivery| {
+            delivery["key"]
+                .as_str()
+                .is_some_and(|key| key.starts_with("fix--one/") && key.ends_with("/over/dropped"))
+        })
+        .unwrap_or_else(|| panic!("no over/dropped: {first}"));
+    let number = dropped_end["number"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no number: {first}"));
+    let last = first["read_after"]["last"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no last number: {first}"));
+    assert!(number >= 1 && number <= last, "{first}");
+    assert_eq!(first["read_after"]["recipient"], "runner", "{first}");
+    assert_eq!(first["read_after"]["drive"], "local", "{first}");
+    assert_eq!(dropped_end["drive"], "local", "{first}");
+    let second = read();
+    assert_eq!(second, first, "the second read");
+    // `runner` keeps its own position, so the dropped place is owed to no
+    // one and is tidied; status gives no end with a hand-over to `runner`,
+    // since the reads hand nothing over (a-reader-keeps-its-own-position).
+    let status = answered(&host.stand_in(dir, &["status", "--json"], &[]), 0);
+    let places = status["status"]["places"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no places in status: {status}"));
+    assert!(
+        places
+            .iter()
+            .filter_map(|place| place["ends"].as_array())
+            .flatten()
+            .filter_map(|end| end["deliveries"].as_array())
+            .flatten()
+            .all(|handover| handover["recipient"] != "runner"),
+        "a hand-over to runner: {status}"
+    );
+    assert!(
+        !host.state().join("deliveries.json").exists(),
+        "a document of deliveries in the state directory"
+    );
+}
+
+#[test]
 fn after_is_refused_beside_a_place_or_confirm() {
     // `--after` beside a place or beside `--confirm` is refused naming
     // `--after`, exiting non-zero.
