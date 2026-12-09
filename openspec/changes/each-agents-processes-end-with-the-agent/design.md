@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for why. The design rests on the accepted invariant `every-process-of-a-stages-agent-ends-with-the-agent@cc7326e6143f`, and on these claims as they stand:
+See proposal.md for why. The design rests on the accepted invariant `every-process-of-a-stages-agent-ends-with-the-agent@cc7326e6143f`. Its choices of the token, the scope and the moments of the end are proposed to Boom as the decision `flume-holds-each-start-by-its-secret-and-the-hosts-scope@e0ec90bdaafb`, caused by that invariant. It rests on these claims as they stand:
 
 - `a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place`: an agent is its terminal's child, never a worker of flume host. So `workers-end-with-their-owner`, `each-worker-starts-through-process-wrap` and `a-resident-ends-its-leftover-worker-groups-when-it-starts`, which hold a resident's workers by their process groups, do not reach it. A group would not hold it anyway: Claude Code's Bash tool starts each command in a session of its own.
 - `an-agent-stops-short-only-through-flume-with-its-starts-secret`: each start carries a secret that flume gave it alone, and "a process that the agent started" carries it too. That secret is the mark this design ends processes by.
