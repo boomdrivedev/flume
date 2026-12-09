@@ -433,12 +433,15 @@ impl Engine {
     /// Where the stage at `index`, which proposes, would end, its start
     /// `start`'s agent hibernates in place of its end, whatever its kind
     /// says of hibernating, and the stage waits on the person's round on
-    /// its place's origin, its session kept: the same claim on the start
-    /// as any hibernation, recording the stage's round in the same write,
-    /// `began` when the start that proposed began, the last resume's start
-    /// for a resumed session, `since` now, and the round it last took
-    /// kept; then the agent closed where `close` says it still runs, and
-    /// the start read not live, the stage hibernating with no end
+    /// its place's origin, its session kept. For a live start it is the
+    /// same claim on the start as any hibernation, recording the stage's
+    /// round in the same write; then the agent closed where `close` says
+    /// it still runs, and the start read not live, the stage hibernating
+    /// with no end. A start with no live agent, a conversation lost or
+    /// hibernated idle that its caller finishes, is recorded hibernating
+    /// by its round in that one write. The round's `began` is when the
+    /// start that proposed began, the last resume's start for a resumed
+    /// session, `since` now, and the round it last took is kept
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
     /// a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     /// True when it changed something.
@@ -450,6 +453,7 @@ impl Engine {
         close: bool,
     ) -> bool {
         let identity = start.identity.clone();
+        let live = start.live;
         let now = self.host.now();
         let began = start
             .resumes
@@ -460,7 +464,11 @@ impl Engine {
                 let Some(start) = current_start(held, index, &identity) else {
                     return Step::Keep(false);
                 };
-                if !start.live || start.hibernated.is_some() {
+                let by_round = start
+                    .hibernated
+                    .as_ref()
+                    .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
+                if start.live != live || by_round || (live && start.hibernated.is_some()) {
                     return Step::Keep(false);
                 }
                 start.hibernated = Some(HibernationHeld {
@@ -476,11 +484,15 @@ impl Engine {
                     taken,
                     ..RoundHeld::default()
                 });
+                if !live {
+                    stage.state = StageState::Hibernating;
+                    stage.end = None;
+                }
                 Step::Write(true)
             })
             .unwrap_or(false);
-        if !claimed {
-            return false;
+        if !claimed || !live {
+            return claimed;
         }
         let due = Due {
             index,

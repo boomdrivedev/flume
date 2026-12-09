@@ -71,6 +71,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["212"],
             run: a_long_wait,
         },
+        Scenario {
+            name: "proposing stages: A conversation finished by its caller: a caller's finish of conclude, a conversation proposing narrative, closes its agent and conclude waits on the person's round with its session kept, and no end of conclude is recorded",
+            cites: &["212"],
+            run: a_conversation_finished_by_its_caller,
+        },
     ]
 }
 
@@ -385,6 +390,80 @@ fn a_long_wait(_: &()) -> Outcome {
         (after.phase.clone(), after.current, after.ends.len()),
         (before.phase.clone(), before.current, before.ends.len()),
         "the place's phase, its current stage and its ends"
+    );
+    Ok(())
+}
+
+/// The study place `cache` with gather delivered and conclude begun.
+pub fn concluding(world: &World, proposes: &[&str]) -> Result<PlaceId, String> {
+    let id = studying(world, proposes)?;
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    match world.stage_state(&id, "conclude") {
+        Some(StageState::Begun) => Ok(id),
+        other => Err(format!("conclude did not begin: {other:?}")),
+    }
+}
+
+/// conclude's start `start` of the study place `cache`.
+pub fn conclude_of(start: u32) -> Identity {
+    World::identity("study", "cache", "conclude", start)
+}
+
+/// The place's caller finishes its conversation: the time it did.
+pub fn finished(world: &World, id: &PlaceId) -> Result<Seconds, String> {
+    world.host.advance(60);
+    let at = world.host.now();
+    match world.engine().finish(id, false).refusal() {
+        Some(reason) => Err(format!("the finish was refused: {reason}")),
+        None => Ok(at),
+    }
+}
+
+fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
+    let world = World::new();
+    let id = concluding(&world, &["narrative"])?;
+    let at = finished(&world, &id)?;
+    let conclude = stage_of(&world, &id, "conclude")?;
+    let start = conclude.start.clone().ok_or("conclude holds no start")?;
+    ensure_eq!(
+        (
+            conclude.state,
+            conclude.end.is_none(),
+            start.live,
+            start.hibernated.map(|held| (held.since, held.why)),
+            conclude.round.map(|round| (round.began, round.since)),
+        ),
+        (
+            StageState::Hibernating,
+            true,
+            false,
+            Some((at, HibernatedBy::Round)),
+            Some((start.started_at, at)),
+        ),
+        "conclude's state, whether its end is none, whether its start is live, its hibernation and its round"
+    );
+    ensure_eq!(
+        world.terminal.log.of("close").last().cloned(),
+        Some(format!("close {}", conclude_of(1))),
+        "the agent closed last"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure!(
+        !held
+            .ends
+            .iter()
+            .any(|end| matches!(&end.of, EndOf::Stage { stage, .. } if stage == "conclude")),
+        "an end of conclude was recorded: {:?}",
+        held.ends
+    );
+    ensure!(
+        world
+            .engine()
+            .finish(&id, false)
+            .refusal()
+            .is_some_and(|reason| reason.contains("person's round")),
+        "a second finish was not refused naming the round"
     );
     Ok(())
 }
