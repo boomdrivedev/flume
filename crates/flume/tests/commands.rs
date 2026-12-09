@@ -1173,29 +1173,38 @@ fn a_wait_exits_by_its_outcome() {
     assert_eq!(waiting["waited"]["recipient"], "ops");
 
     deliver(&host, &repository.dir, &place, "construct");
-    // The host's store speaks versions 1 and 2 until the cloud marks version
-    // 4, so the wait answers the end owed to ops with no key and hands
-    // nothing over, and the next wait reads it so again
-    // (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    // The wait hands the end over to ops with its delivery key and, confirming
+    // on receipt, moves ops's position past it, so the next wait reads it
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+    // a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     let delivered = answered(&wait("construct", true), 0);
-    assert_eq!(delivered["waited"]["delivered"], false, "{delivered}");
-    assert_eq!(delivered["waited"]["end"]["state"], "delivered");
+    let end = &delivered["waited"]["end"];
+    assert_eq!(delivered["waited"]["delivered"], true, "{delivered}");
+    assert_eq!(end["state"], "delivered", "{delivered}");
     assert!(
-        delivered["waited"]["end"].get("delivery").is_none(),
-        "{delivered}"
+        end["delivery"]
+            .as_str()
+            .is_some_and(|key| key.starts_with("change--one/")
+                && key.ends_with("/stage/construct/1/delivered")),
+        "the end's delivery key: {delivered}"
     );
-    assert_eq!(
-        delivered["waited"]["end"]["deliveries"],
-        json!([]),
-        "{delivered}"
+    assert_eq!(end["deliveries"][0]["recipient"], "ops", "{delivered}");
+    assert_eq!(end["deliveries"][0]["by"], "wait", "{delivered}");
+    assert!(
+        end["confirmed"]
+            .as_array()
+            .is_some_and(|confirmed| confirmed
+                .iter()
+                .any(|confirmed| confirmed["recipient"] == "ops")),
+        "the end not confirmed by ops: {delivered}"
     );
-    assert_eq!(
-        delivered["waited"]["end"]["pending_for"],
-        json!(["ops"]),
+    assert!(
+        delivered["waited"].get("left_owed").is_none(),
         "{delivered}"
     );
     let read = answered(&wait("construct", false), 0);
     assert_eq!(read["waited"]["delivered"], false, "{read}");
+    assert_eq!(read["waited"]["end"]["delivery"], end["delivery"], "{read}");
     let person = host.stand_in(
         &repository.dir,
         &[
