@@ -700,7 +700,7 @@ The kinds profile SHALL read the kinds of claims a stage proposes from weir-kind
 
 ### Requirement: The binding names a claims profile
 
-The binding SHALL take `claims` from the `[profiles]` table as it takes `merge_queue`, a profile's name. A table that names none SHALL leave the claims seam unbound, and a value that is not a profile's name SHALL be refused naming `profiles.claims` (`each-seam-is-bound-by-naming-one-profile-and-none-is-guessed`).
+The binding SHALL take `claims` from the `[profiles]` table as it takes `merge_queue`, a profile's name. A table that names none SHALL leave the claim store unbound, and a value that is not a profile's name SHALL be refused naming `profiles.claims` (`each-seam-is-bound-by-naming-one-profile-and-none-is-guessed`).
 
 #### Scenario: A repository that binds boom
 

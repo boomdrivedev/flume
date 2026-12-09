@@ -71,11 +71,11 @@ The boom profile SHALL give the kinds of claims Boom keeps: invariant, decision,
 - **WHEN** the profile is asked the kinds of claims it keeps
 - **THEN** it gives invariant, decision, assumption, term, context, narrative and outline
 
-### Requirement: The profile is held to the pinned boom
+### Requirement: The profile is held to the pinned boom by the claim store scenarios
 
-The tree SHALL pin boom 0.38.0, and the tools layer SHALL hold the boom profile to the claims seam's scenarios against it, over a scratch store of a scratch drive: an origin named, a round that waits, and rounds that end accepted, sent back with a note, and withdrawn.
+The tree SHALL pin boom 0.38.0, and the tools layer SHALL hold the boom profile to the claim store's scenarios against it, over a scratch store of a scratch drive: an origin named, a round that waits, and rounds that end accepted, sent back with a note, and withdrawn.
 
-#### Scenario: The claims scenarios against boom
+#### Scenario: The claim store scenarios against boom
 
-- **WHEN** the tools layer runs the claims seam's scenarios against the pinned boom
+- **WHEN** the tools layer runs the claim store's scenarios against the pinned boom
 - **THEN** each passes

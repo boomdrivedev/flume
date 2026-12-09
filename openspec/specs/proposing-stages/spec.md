@@ -20,7 +20,7 @@ Where a stage that proposes would end delivered, at its deliverable read while i
 
 #### Scenario: A delivered stage waits on its round
 
-- **WHEN** a stage `draft` that proposes `decision`, which its kind does not hibernate, commits its deliverable and its agent goes quiet, while the fake claims answer its origin with `a@1` waiting
+- **WHEN** a stage `draft` that proposes `decision`, which its kind does not hibernate, commits its deliverable and its agent goes quiet, while the fake claim store answers its origin with `a@1` waiting
 - **THEN** draft's agent is closed through the fake terminal, its start reads not live with its session kept, draft has no end and waits on the person's round, the kind's next stage has not started, and draft holds no room and no account
 
 #### Scenario: A conversation finished by its caller
@@ -35,16 +35,16 @@ Where a stage that proposes would end delivered, at its deliverable read while i
 
 ### Requirement: The round is read at each settle
 
-While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claims seam, waiting for nothing. A place whose stage waits on its round SHALL count as pending, so the host's watch settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
+While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claim store, waiting for nothing. A place whose stage waits on its round SHALL count as pending, so the host's watch settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
 
 #### Scenario: The round goes on
 
-- **WHEN** draft waits, and the fake claims answer its origin with `a@1` still waiting at two settles of the watch
-- **THEN** the place is among those the watch settles, the fake claims record one read of the origin for each settle, and nothing of the place changes
+- **WHEN** draft waits, and the fake claim store answers its origin with `a@1` still waiting at two settles of the watch
+- **THEN** the place is among those the watch settles, the fake claim store records one read of the origin for each settle, and nothing of the place changes
 
 #### Scenario: A read that could not run
 
-- **WHEN** draft waits, the fake claims cannot read at one settle with the words "the store cannot be opened", and then answer the round ended accepted
+- **WHEN** draft waits, the fake claim store cannot read at one settle with the words "the store cannot be opened", and then answers the round ended accepted
 - **THEN** the first settle changes nothing and status gives "the store cannot be opened", and the next settle ends draft delivered
 
 ### Requirement: Accept ends the stage as it would have ended
@@ -53,7 +53,7 @@ A round on the stage's origin that ends accepted SHALL end the stage as it would
 
 #### Scenario: An accept moves the place on
 
-- **WHEN** draft waits, and the fake claims answer its origin's round ended accepted by ada
+- **WHEN** draft waits, and the fake claim store answers its origin's round ended accepted by ada
 - **THEN** draft reads delivered, the kind's next stage starts, and no agent of draft starts again
 
 #### Scenario: An accept of a landing kind's last stage
@@ -77,7 +77,7 @@ A round that ends sent back SHALL resume the stage's own session as a message re
 
 #### Scenario: The next round
 
-- **WHEN** the resumed agent proposes `a@2` under the same origin and goes quiet, and the fake claims answer the origin with `a@2` waiting
+- **WHEN** the resumed agent proposes `a@2` under the same origin and goes quiet, and the fake claim store answers the origin with `a@2` waiting
 - **THEN** draft waits on its round again with its session kept, and a later accept of `a@2` ends draft delivered
 
 ### Requirement: Drop drops the place
@@ -91,7 +91,7 @@ A round that ends dropped, by a drop, a reject that says neither or a withdrawal
 
 #### Scenario: The author withdraws the proposal
 
-- **WHEN** draft waits, and the fake claims answer its origin's round ended dropped by a withdrawal with the reason "folded into b"
+- **WHEN** draft waits, and the fake claim store answers its origin's round ended dropped by a withdrawal with the reason "folded into b"
 - **THEN** the place's work is over with the end `over/dropped`, and the end's words name the withdrawal and "folded into b"
 
 ### Requirement: A stage takes only a round of its own, once
@@ -100,12 +100,12 @@ The stage SHALL take only a round whose newest act came at or after the start th
 
 #### Scenario: Nothing proposed
 
-- **WHEN** draft's agent commits its deliverable and goes quiet having proposed nothing, the fake claims answering its origin waiting on no version
+- **WHEN** draft's agent commits its deliverable and goes quiet having proposed nothing, the fake claim store answering its origin waiting on no version
 - **THEN** draft ends short in flume's words naming the origin, and its recipients get the end short's one notice
 
 #### Scenario: A resumed agent that proposes nothing
 
-- **WHEN** draft was sent back, and its resumed agent goes quiet having proposed nothing, the fake claims answering the same send back again
+- **WHEN** draft was sent back, and its resumed agent goes quiet having proposed nothing, the fake claim store answering the same send back again
 - **THEN** draft is not resumed a second time, and it ends short in flume's words naming the origin
 
 #### Scenario: A round of an earlier place of the same name
