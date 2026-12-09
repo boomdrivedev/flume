@@ -38,6 +38,7 @@ mod line;
 mod list;
 mod live;
 pub mod message;
+mod notes;
 mod open;
 mod open_sessions;
 mod own;
@@ -77,7 +78,7 @@ pub use fixes::cause_words;
 pub use held::Step;
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::PARAMS_FILE;
-pub use line::{wait_word, NOT_ITS_AGENT};
+pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use question_moves::{MemberMove, MovesDone};
@@ -500,6 +501,7 @@ mod tests {
         PlaceRecord {
             params: None,
             claims_origin: None,
+            notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
             address: None,

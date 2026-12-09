@@ -23,6 +23,15 @@
 //!   with its acts and their notes; exit 5 with `boom-wait/1` waits, on the
 //!   versions it gives; any other exit or answer, `boom-not-run/1` with
 //!   exit 3 among them, is a read that could not run, in boom's words.
+//! - The sends are `boom --drive <drive> sends --after <after> --json`,
+//!   run in no folder, which reads the store once and writes nothing
+//!   (a-reader-keeps-its-own-position): exit 0 with a `boom-sends/1`
+//!   answer gives its `head` as the last entry and each send and note, a
+//!   note's origin the `reference` of its `elaboration`, or none where
+//!   that is null; any other exit or answer, `boom-refused/1` and
+//!   `boom-not-run/1` among them, is a read that could not run, in boom's
+//!   words. It reads no `boom --version`: a host has an origin to read the
+//!   sends of only after a launch, which read it.
 //! - The kinds of claims are Boom's seven.
 //!
 //! It starts its process as every profile of flume's does today, outside
@@ -30,7 +39,8 @@
 //! returns (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
 use flume_seams::{
-    ClaimStore, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
+    ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
+    SendsRead, SentNote,
 };
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -325,6 +335,96 @@ struct Selected {
     after: String,
 }
 
+impl From<Selected> for SelectedWords {
+    fn from(selected: Selected) -> SelectedWords {
+        SelectedWords {
+            words: selected.words,
+            before: selected.before,
+            after: selected.after,
+        }
+    }
+}
+
+/// `boom-sends/1`, the fields the profile reads.
+#[derive(Deserialize)]
+struct SendsAnswer {
+    format: String,
+    head: u64,
+    sends: Vec<SendAnswer>,
+}
+
+#[derive(Deserialize)]
+struct SendAnswer {
+    entry: u64,
+    person: String,
+    at: u64,
+    notes: Vec<SentNoteAnswer>,
+}
+
+#[derive(Deserialize)]
+struct SentNoteAnswer {
+    note: String,
+    claim: String,
+    version: String,
+    paragraph: u64,
+    selected: Option<Selected>,
+    words: String,
+    person: String,
+    elaboration: Option<Elaboration>,
+}
+
+/// The elaboration a sent note's version came from: the one field the
+/// profile reads, its reference, which is the origin as the profile names
+/// it.
+#[derive(Deserialize)]
+struct Elaboration {
+    reference: String,
+}
+
+impl From<SendAnswer> for NotesSent {
+    fn from(send: SendAnswer) -> NotesSent {
+        NotesSent {
+            entry: send.entry,
+            person: send.person,
+            at: send.at,
+            notes: send
+                .notes
+                .into_iter()
+                .map(|note| SentNote {
+                    name: note.note,
+                    claim: note.claim,
+                    version: note.version,
+                    paragraph: note.paragraph,
+                    words: note.words,
+                    person: note.person,
+                    selected: note.selected.map(SelectedWords::from),
+                    origin: note.elaboration.map(|elaboration| elaboration.reference),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The sends a `boom sends` that exited `code` with `stdout` gives: each
+/// send and the last entry on exit 0 with a `boom-sends/1` answer, and
+/// else a read that could not run, in boom's words.
+fn sends_of(code: Option<i32>, stdout: &str, stderr: &str) -> SendsRead {
+    let answer = serde_json::from_str::<SendsAnswer>(stdout.trim())
+        .ok()
+        .filter(|answer| answer.format == "boom-sends/1");
+    match (code, answer) {
+        (Some(0), Some(answer)) => SendsRead::Read {
+            last: answer.head,
+            sends: answer.sends.into_iter().map(NotesSent::from).collect(),
+        },
+        _ => SendsRead::CouldNotRead {
+            reason: reason_of(stdout).unwrap_or_else(|| {
+                format!("boom sends {}: {}", exited(code), words_of(stdout, stderr))
+            }),
+        },
+    }
+}
+
 impl From<Act> for RoundAct {
     fn from(act: Act) -> RoundAct {
         RoundAct {
@@ -343,11 +443,7 @@ impl From<Act> for RoundAct {
                     version: note.version,
                     paragraph: note.paragraph,
                     words: note.words,
-                    selected: note.selected.map(|selected| SelectedWords {
-                        words: selected.words,
-                        before: selected.before,
-                        after: selected.after,
-                    }),
+                    selected: note.selected.map(SelectedWords::from),
                 })
                 .collect(),
         }
@@ -431,6 +527,15 @@ impl ClaimStore for Boom {
         match self.run(None, &args) {
             Err(why) => RoundRead::CouldNotRead { reason: why },
             Ok((code, stdout, stderr)) => round_of(code, &stdout, &stderr),
+        }
+    }
+
+    fn sends(&self, drive: &str, after: u64) -> SendsRead {
+        let after = after.to_string();
+        let args = ["--drive", drive, "sends", "--after", &after, "--json"];
+        match self.run(None, &args) {
+            Err(why) => SendsRead::CouldNotRead { reason: why },
+            Ok((code, stdout, stderr)) => sends_of(code, &stdout, &stderr),
         }
     }
 

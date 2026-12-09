@@ -1,0 +1,607 @@
+//! The notes the person sent on what a place proposed
+//! (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+//! A launch that names a claims origin keeps it in its drive's notes, a
+//! document of the host's own that outlives the place, with what launching
+//! its kind again needs; each watch keeps the origin of each held place
+//! that names one and has none kept. Each watch then reads the sends of
+//! each drive the host serves whose notes keep an origin, once through
+//! each claims profile those origins name, after flume's own position
+//! (a-reader-keeps-its-own-position). A read that could not run keeps its
+//! words and holds back no other drive
+//! (no-drive-delays-another-drives-work). Each send's notes are grouped by
+//! the origin of the version each is on, and each origin kept owes one
+//! launch, written in one compare-and-set with the read's last entry as the
+//! position before any launch is made. Each owed launch is made once, as
+//! its earlier place's, and taken out once its place stands or flume's
+//! store holds it launched (every-act-of-flume-is-safe-to-repeat). A launch
+//! whose brief cannot be filled stays owed, and one refused otherwise is
+//! held with its words and never launched again.
+
+use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
+use flume_seams::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// How many times a write of a drive's notes reads them again where their
+/// version moved.
+const TRIES: usize = 8;
+
+/// The key of the notes of `drive`.
+fn notes_key(drive: &str) -> HostKey {
+    HostKey::Notes {
+        drive: drive.to_string(),
+    }
+}
+
+/// The origin `held`'s place names, and what launching its kind again
+/// needs, as its launch fixed it; none where it names no origin, its
+/// repository binds no claims profile, or it holds no kind's source.
+/// `now` is when it was launched where its trace gives no time.
+fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
+    let place = &held.place;
+    let origin = place.claims_origin.clone()?;
+    let profile = place.binding.claims.clone()?;
+    let from = place.kind_from.as_ref()?;
+    let kept = OriginKept {
+        profile,
+        repository: place.repository.clone(),
+        address: place.address.clone(),
+        place: place.id.clone(),
+        source: from.identity.source.clone(),
+        kind: from.identity.name.clone(),
+        declaration: (from.source == LAUNCH_SOURCE)
+            .then(|| from.declaration_file.clone())
+            .flatten(),
+        name: place.name.clone(),
+        stem: place
+            .notes_of
+            .as_ref()
+            .map_or_else(|| place.name.clone(), |of| of.stem.clone()),
+        base: place.base.clone(),
+        stream: place.stream.name.clone(),
+        priority: held.priority,
+        recipients: place.recipients.clone(),
+        intent: match &place.intent {
+            IntentKey::Launch { name, .. } => Some(name.clone()),
+            IntentKey::Base { .. } => None,
+        },
+        launched_at: held.trace.as_ref().map_or(now, |trace| trace.from),
+    };
+    Some((origin, kept))
+}
+
+/// Each launch a read of the sends owes on a drive whose notes are
+/// `notes`, through the claims profile `profile`: for each send after
+/// `from`, the oldest first, one for each origin its notes are on that
+/// the notes keep under `profile`, with that origin's notes in the order
+/// written, and none already owed or refused. A note on a version of no
+/// origin, or of one not kept, launches nothing.
+fn owed_by(notes: &DriveNotes, profile: &str, sends: &[NotesSent], from: u64) -> Vec<NotesLaunch> {
+    let mut owed: Vec<NotesLaunch> = vec![];
+    for sent in sends.iter().filter(|sent| sent.entry > from) {
+        let mut groups: Vec<(&str, Vec<SentNote>)> = vec![];
+        for note in &sent.notes {
+            let Some(origin) = note.origin.as_deref() else {
+                continue;
+            };
+            match groups.iter_mut().find(|(of, _)| *of == origin) {
+                Some((_, noted)) => noted.push(note.clone()),
+                None => groups.push((origin, vec![note.clone()])),
+            }
+        }
+        for (origin, noted) in groups {
+            let Some(kept) = notes
+                .origins
+                .get(origin)
+                .filter(|kept| kept.profile == profile)
+            else {
+                continue;
+            };
+            let owes = |launch: &NotesLaunch| launch.entry == sent.entry && launch.origin == origin;
+            if notes.launches.iter().chain(&owed).any(owes) {
+                continue;
+            }
+            owed.push(NotesLaunch {
+                entry: sent.entry,
+                person: sent.person.clone(),
+                at: sent.at,
+                origin: origin.to_string(),
+                name: format!("{}-notes-{}", kept.stem, sent.entry),
+                notes: noted,
+                refused: None,
+            });
+        }
+    }
+    owed
+}
+
+/// A note as the brief gives it: its claim and version, its paragraph,
+/// its selected words between the words before and after them, its
+/// person and its words.
+fn note_words(note: &SentNote) -> String {
+    let on = match &note.selected {
+        Some(selected) => format!(
+            ", on the words \"{}\" in \"{}{}{}\"",
+            selected.words, selected.before, selected.words, selected.after
+        ),
+        None => String::new(),
+    };
+    format!(
+        "- {}@{}, paragraph {}{on}, by {}: {}",
+        note.claim, note.version, note.paragraph, note.person, note.words
+    )
+}
+
+/// Each version of `round` as the brief gives it: with the act that
+/// closed it and who made it, or waiting on the person's round; none
+/// where the round gives no version.
+fn proposed_words(round: &RoundRead) -> Vec<String> {
+    match round {
+        RoundRead::Waiting { versions } => versions
+            .iter()
+            .map(|version| format!("- {version}, waiting on the person's round"))
+            .collect(),
+        RoundRead::Ended { acts, .. } => acts
+            .iter()
+            .flat_map(|act| {
+                let by = act.person.as_deref().map_or_else(
+                    || "by its author".to_string(),
+                    |person| format!("by {person}"),
+                );
+                let reason = act
+                    .reason
+                    .as_deref()
+                    .map(|reason| format!(" ({reason})"))
+                    .unwrap_or_default();
+                act.versions.iter().map(move |version| {
+                    format!(
+                        "- {version}, {} {by} in entry {}{reason}",
+                        act.act.replace('_', " "),
+                        act.entry
+                    )
+                })
+            })
+            .collect(),
+        RoundRead::CouldNotRead { .. } => vec![],
+    }
+}
+
+/// The brief of the place launched for `owed`, the notes sent on what the
+/// earlier place `earlier` proposed under `origin`, which proposed
+/// `proposed`: one line asking for new versions that answer each note
+/// under the new place's own origin, then each note, then the earlier
+/// place and its origin with what it proposed, each written whole.
+fn brief_of(earlier: &str, origin: &str, owed: &NotesLaunch, proposed: &[String]) -> String {
+    let notes: Vec<String> = owed.notes.iter().map(note_words).collect();
+    format!(
+        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, under this place's own origin.\n\n{}\n\n{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
+        owed.person,
+        notes.join("\n"),
+        proposed.join("\n")
+    )
+}
+
+impl Engine {
+    /// The notes of `drive` as the host holds them, none where it holds
+    /// none.
+    pub(crate) fn drive_notes(&self, drive: &str) -> Option<DriveNotes> {
+        match self.store.read_host(&notes_key(drive))?.document {
+            HostDocument::Notes(notes) => Some(notes),
+            _ => None,
+        }
+    }
+
+    /// Reads `drive`'s notes, none read as empty, lets `decide` change
+    /// them, and writes them whole by compare-and-set at the version read,
+    /// reading them again where it moved. None where it moved each time.
+    fn update_notes<T>(
+        &self,
+        drive: &str,
+        mut decide: impl FnMut(&mut DriveNotes) -> Step<T>,
+    ) -> Option<T> {
+        let key = notes_key(drive);
+        for _ in 0..TRIES {
+            let read = self.store.read_host(&key);
+            let at = read.as_ref().map(|read| read.version);
+            let mut notes = match read.map(|read| read.document) {
+                Some(HostDocument::Notes(notes)) => notes,
+                _ => DriveNotes::default(),
+            };
+            match decide(&mut notes) {
+                Step::Keep(answer) => return Some(answer),
+                Step::Write(answer) => {
+                    let next = HostDocument::Notes(notes);
+                    if let Written::Written { .. } = self.store.write_host(&key, at, Some(&next)) {
+                        return Some(answer);
+                    }
+                }
+            }
+        }
+        self.log(&format!(
+            "the notes of the drive {drive} were not written: their version moved {TRIES} times"
+        ));
+        None
+    }
+
+    /// Keeps the origin `held`'s place names in its drive's notes, with
+    /// what launching its kind again needs, replacing an entry of the same
+    /// origin. A place whose kind has no stage that proposes names none,
+    /// and nothing is written.
+    pub(crate) fn keep_origin(&self, held: &HeldState) {
+        let Some((origin, kept)) = origin_kept(held, self.host.now()) else {
+            return;
+        };
+        self.update_notes(&held.place.drive, |notes| {
+            notes.origins.insert(origin.clone(), kept.clone());
+            Step::Write(())
+        });
+    }
+
+    /// Keeps the origin of each of `documents`' places that names one and
+    /// has none kept in its drive's notes, as its launch keeps it: a place
+    /// launched before flume kept origins, or one whose command died
+    /// between its make and its keep. Of two places of one origin, the
+    /// later launched is kept. A drive whose notes keep each is not
+    /// written.
+    fn keep_held_origins(&self, documents: &[Versioned]) {
+        let now = self.host.now();
+        let mut by_drive: BTreeMap<String, BTreeMap<String, OriginKept>> = BTreeMap::new();
+        for read in documents {
+            let Some((origin, kept)) = origin_kept(&read.state, now) else {
+                continue;
+            };
+            let origins = by_drive.entry(read.state.place.drive.clone()).or_default();
+            if origins
+                .get(&origin)
+                .is_none_or(|other| other.launched_at <= kept.launched_at)
+            {
+                origins.insert(origin, kept);
+            }
+        }
+        for (drive, held) in by_drive {
+            let kept = self.drive_notes(&drive).unwrap_or_default();
+            if held.keys().all(|origin| kept.origins.contains_key(origin)) {
+                continue;
+            }
+            self.update_notes(&drive, |notes| {
+                let mut added = false;
+                for (origin, kept) in &held {
+                    if !notes.origins.contains_key(origin) {
+                        notes.origins.insert(origin.clone(), kept.clone());
+                        added = true;
+                    }
+                }
+                if added {
+                    Step::Write(())
+                } else {
+                    Step::Keep(())
+                }
+            });
+        }
+    }
+
+    /// The drives flume host serves: each its attachments name, each a
+    /// held place's document names, and `local`
+    /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+    fn served_drives(&self) -> BTreeSet<String> {
+        let mut drives: BTreeSet<String> = self.host.attached_drives().into_iter().collect();
+        drives.insert(crate::drive::LOCAL_DRIVE.to_string());
+        drives.extend(self.held_drives());
+        drives
+    }
+
+    /// A watch's read of the person's sends, after it settled the pending
+    /// places: first the origin of each held place none of whose drive's
+    /// notes keep it; then, for each drive the host serves whose notes keep
+    /// an origin, one read of the sends after its position through each
+    /// claims profile the origins name, resolved as a launch resolves it,
+    /// waiting for nothing; then each launch owed on the drive. A drive
+    /// whose notes keep no origin, or that the host no longer serves,
+    /// reaches no claim store. A read that could not run records its words
+    /// for its profile and changes nothing else, and holds back no other
+    /// drive (no-drive-delays-another-drives-work).
+    pub(crate) fn read_sends(&self) {
+        self.keep_held_origins(&self.store.read_every());
+        for drive in self.served_drives() {
+            let Some(notes) = self.drive_notes(&drive) else {
+                continue;
+            };
+            if notes.origins.is_empty() {
+                continue;
+            }
+            let profiles: BTreeSet<&str> = notes
+                .origins
+                .values()
+                .map(|kept| kept.profile.as_str())
+                .collect();
+            for profile in profiles {
+                self.read_drive(&drive, profile, &notes);
+            }
+            self.launch_owed(&drive);
+        }
+    }
+
+    /// One read of `drive`'s sends through the claims profile `profile`,
+    /// after the position `notes` keep for it, or entry 0 where they keep
+    /// none. Could not read records its words and when, and nothing else.
+    /// Read writes, in one compare-and-set, the read's last entry as the
+    /// position, clears the words, and adds each launch owed: of a send
+    /// after the position the notes hold at the write, so where another
+    /// settle moved the position past this read's, this one adds nothing
+    /// of the sends it took.
+    fn read_drive(&self, drive: &str, profile: &str, notes: &DriveNotes) {
+        let after = notes
+            .reads
+            .get(profile)
+            .and_then(|read| read.position)
+            .unwrap_or(0);
+        let read = match self.resolver.claims(profile) {
+            Some(claims) => claims.sends(drive, after),
+            None => SendsRead::CouldNotRead {
+                reason: format!("no claims profile is named {profile}"),
+            },
+        };
+        let now = self.host.now();
+        let fresh = || NotesRead {
+            position: None,
+            unread: None,
+            read_at: now,
+        };
+        match read {
+            SendsRead::CouldNotRead { reason } => {
+                self.update_notes(drive, |notes| {
+                    let read = notes.reads.entry(profile.to_string()).or_insert_with(fresh);
+                    read.unread = Some(reason.clone());
+                    read.read_at = now;
+                    Step::Write(())
+                });
+            }
+            SendsRead::Read { last, sends } => {
+                self.update_notes(drive, |notes| {
+                    let from = notes
+                        .reads
+                        .get(profile)
+                        .and_then(|read| read.position)
+                        .unwrap_or(0);
+                    let owed = owed_by(notes, profile, &sends, from);
+                    notes.launches.extend(owed);
+                    let read = notes.reads.entry(profile.to_string()).or_insert_with(fresh);
+                    read.position = Some(from.max(last));
+                    read.unread = None;
+                    read.read_at = now;
+                    Step::Write(())
+                });
+            }
+        }
+    }
+
+    /// Makes each launch owed on `drive`, a refused one aside.
+    fn launch_owed(&self, drive: &str) {
+        let Some(notes) = self.drive_notes(drive) else {
+            return;
+        };
+        for owed in notes.launches.iter().filter(|owed| owed.refused.is_none()) {
+            self.launch_notes(drive, owed.entry, &owed.origin);
+        }
+    }
+
+    /// Launches the place owed on `drive` for the notes sent in `entry` on
+    /// what the place of `origin` proposed, as that earlier place's: its
+    /// kind again by `<source>/<name>`, so it resolves at its base's
+    /// revision now, or the declaration its launch carried; in its
+    /// repository and drive, on its base, in its stream, at its priority,
+    /// with its recipients and the intent its launch named, and no
+    /// settings, holds, mark, stall bound or parameters of its own; named
+    /// `<stem>-notes-<entry>`; and keeping the notes it answers. Its brief
+    /// is the notes and what the earlier place proposed, as the claim
+    /// store's last round on its origin gives it, read once; where that
+    /// read could not run or gives no version, nothing is launched and the
+    /// launch stays owed (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+    ///
+    /// flume launches it with no caller's command: the person's send is
+    /// the ask, and the accepted decision rules that flume launches the
+    /// kind for it, on the host that ran the earlier place, which alone
+    /// keeps its origin
+    /// (flume-launches-only-when-a-caller-asks-and-only-on-its-own-host).
+    ///
+    /// A launch made, or whose place stands or flume's store holds
+    /// launched already, an earlier settle's, is taken out of the notes in
+    /// one write, so each owed launch makes one place
+    /// (every-act-of-flume-is-safe-to-repeat,
+    /// a-launch-makes-one-place-whole-or-leaves-nothing). One refused
+    /// otherwise is held refused with its words and never launched again,
+    /// and flume's log names the new place and the entry and none of the
+    /// words, which may hold a path
+    /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
+    pub(crate) fn launch_notes(&self, drive: &str, entry: u64, origin: &str) {
+        let Some(notes) = self.drive_notes(drive) else {
+            return;
+        };
+        let Some(owed) = notes
+            .launches
+            .iter()
+            .find(|owed| owed.entry == entry && owed.origin == origin && owed.refused.is_none())
+            .cloned()
+        else {
+            return;
+        };
+        let Some(kept) = notes.origins.get(origin).cloned() else {
+            return;
+        };
+        let launch = Launch {
+            repository: kept.repository.clone(),
+            kind: format!("{}/{}", kept.source, kept.kind),
+            name: owed.name.clone(),
+            base: kept.base.clone(),
+            declaration: kept.declaration.clone(),
+            priority: kept.priority,
+            recipients: kept.recipients.clone(),
+            stream: Some(kept.stream.clone()),
+            intent: kept.intent.clone(),
+            drive: Some(drive.to_string()),
+            ..Launch::default()
+        };
+        let id = self.notes_place(&kept, &owed.name);
+        let on = self.drive_named(&launch);
+        let made = || self.launch_made(&on, id.as_ref(), &kept, &owed.name);
+        if made() {
+            self.owed_taken(drive, entry, origin, None);
+            return;
+        }
+        let Some(brief) = self.notes_brief(drive, origin, &kept, &owed) else {
+            return;
+        };
+        let notes_of = NotesOf {
+            place: kept.place.clone(),
+            origin: origin.to_string(),
+            entry,
+            notes: owed.notes.len() as u64,
+            stem: kept.stem.clone(),
+        };
+        let launch = Launch {
+            brief: Some(brief),
+            ..launch
+        };
+        match self.make_place(&launch, None, None, Some(&notes_of), None) {
+            Ok(_) => self.owed_taken(drive, entry, origin, None),
+            Err(_) if made() => self.owed_taken(drive, entry, origin, None),
+            Err(reason) => {
+                self.owed_taken(drive, entry, origin, Some(reason));
+                self.log(&format!(
+                    "the launch of {}--{} for the notes sent in entry {entry} was refused",
+                    kept.kind, owed.name
+                ));
+            }
+        }
+    }
+
+    /// Where the place for notes named `name` of the earlier place `kept`
+    /// is made, as its repository's place profile gives the location of
+    /// `<kind>--<name>`; none where the binding cannot be read or bound.
+    fn notes_place(&self, kept: &OriginKept, name: &str) -> Option<PlaceId> {
+        let BindingRead::Read { binding } = self.resolver.kinds().read_binding(&kept.repository)
+        else {
+            return None;
+        };
+        let bound = self.bind(&kept.repository, &binding).ok()?;
+        bound
+            .place
+            .location(&kept.repository, &format!("{}--{name}", kept.kind))
+            .ok()
+            .map(PlaceId::new)
+    }
+
+    /// Whether the launch of the place for notes named `name` of the
+    /// earlier place `kept` was made: its document stands at `id`, or
+    /// flume's store of `drive` holds a place launched by that name on
+    /// `kept`'s base in its repository with no refused end. flume's store
+    /// holds a place by its trace, so it is found by its launch
+    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    fn launch_made(
+        &self,
+        drive: &str,
+        id: Option<&PlaceId>,
+        kept: &OriginKept,
+        name: &str,
+    ) -> bool {
+        id.is_some_and(|id| self.store.read(id).is_some())
+            || self.drives.store(drive).places().is_ok_and(|places| {
+                places.iter().any(|facts| {
+                    facts.launch.name == name
+                        && facts.launch.base == kept.base
+                        && facts.launch.repository == kept.address
+                        && facts
+                            .ended
+                            .as_ref()
+                            .is_none_or(|ended| ended.outcome != "refused")
+                })
+            })
+    }
+
+    /// Takes the launch owed on `drive` for `entry` and `origin` out of
+    /// the notes, made, or holds it refused with `refused`'s words.
+    fn owed_taken(&self, drive: &str, entry: u64, origin: &str, refused: Option<String>) {
+        self.update_notes(drive, |notes| {
+            let owed = |launch: &NotesLaunch| {
+                launch.entry == entry && launch.origin == origin && launch.refused.is_none()
+            };
+            let Some(at) = notes.launches.iter().position(owed) else {
+                return Step::Keep(());
+            };
+            match &refused {
+                None => {
+                    notes.launches.remove(at);
+                }
+                Some(reason) => notes.launches[at].refused = Some(reason.clone()),
+            }
+            Step::Write(())
+        });
+    }
+
+    /// The notes of each drive the host serves whose notes keep an
+    /// origin, as status gives them, in order of the drive's id: each
+    /// profile's position, the words of its last read that could not run
+    /// and when it last read, and each launch owed or refused, with its
+    /// earlier place and origin, its entry, the new place as
+    /// `<kind>--<name>`, how many notes and the refusal's words.
+    pub(crate) fn notes_status(&self) -> Vec<DriveNotesStatus> {
+        self.served_drives()
+            .into_iter()
+            .filter_map(|drive| {
+                let notes = self.drive_notes(&drive)?;
+                if notes.origins.is_empty() {
+                    return None;
+                }
+                let reads = notes
+                    .reads
+                    .iter()
+                    .map(|(profile, read)| NotesReadStatus {
+                        profile: profile.clone(),
+                        position: read.position,
+                        unread: read.unread.clone(),
+                        read_at: read.read_at,
+                    })
+                    .collect();
+                let launches = notes
+                    .launches
+                    .iter()
+                    .filter_map(|launch| {
+                        let kept = notes.origins.get(&launch.origin)?;
+                        Some(NotesLaunchStatus {
+                            place: kept.place.clone(),
+                            origin: launch.origin.clone(),
+                            entry: launch.entry,
+                            name: format!("{}--{}", kept.kind, launch.name),
+                            notes: launch.notes.len() as u64,
+                            refused: launch.refused.clone(),
+                        })
+                    })
+                    .collect();
+                Some(DriveNotesStatus {
+                    drive,
+                    reads,
+                    launches,
+                })
+            })
+            .collect()
+    }
+
+    /// The brief of the place owed for `owed`, on what the earlier place
+    /// `kept` proposed under `origin`, with the claim store's last round on
+    /// `origin` read once through its profile on `drive`; none where that
+    /// read could not run or gives no version.
+    fn notes_brief(
+        &self,
+        drive: &str,
+        origin: &str,
+        kept: &OriginKept,
+        owed: &NotesLaunch,
+    ) -> Option<String> {
+        let claims = self.resolver.claims(&kept.profile)?;
+        let proposed = proposed_words(&claims.round(origin, drive));
+        if proposed.is_empty() {
+            return None;
+        }
+        let earlier = format!("{}--{}", kept.kind, kept.name);
+        Some(brief_of(&earlier, origin, owed, &proposed))
+    }
+}

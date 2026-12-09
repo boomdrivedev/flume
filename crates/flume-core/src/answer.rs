@@ -627,6 +627,12 @@ pub struct PlaceStatus {
     /// the fix's number and its cause.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix_of: Option<FixOf>,
+    /// For a place flume launched for the notes the person sent on what
+    /// an earlier place proposed, that place, its origin, the send's entry,
+    /// the notes' count and the stem of its name
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_of: Option<NotesOf>,
     /// For a place of a statechart kind, its statechart's run: its
     /// regions, counters, decisions, answers and stages; none for a
     /// simple kind's place.
@@ -828,6 +834,12 @@ pub struct PlaceLine {
     pub state: String,
     pub full: String,
     pub short: String,
+    /// For a place launched for the notes the person sent on what an
+    /// earlier place proposed, the words saying so, which the full line
+    /// gives after its kind
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
 }
 
 /// A move between accounts as status gives it: what moved, from, to, why
@@ -1197,6 +1209,51 @@ pub struct HostStatus {
     /// (a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
     #[serde(default)]
     pub expired: Vec<ExpiredEnd>,
+    /// The notes of each drive the host serves whose notes keep an
+    /// origin, in order of the drive's id
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<DriveNotesStatus>,
+}
+
+/// A drive's notes as status gives them: its read of the sends through
+/// each claims profile, and each launch owed or refused
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriveNotesStatus {
+    pub drive: String,
+    #[serde(default)]
+    pub reads: Vec<NotesReadStatus>,
+    #[serde(default)]
+    pub launches: Vec<NotesLaunchStatus>,
+}
+
+/// A drive's read of the sends through one claims profile: its position,
+/// none before a read first ran; the words of the last read that could
+/// not run, none once a read ran; and when it last read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesReadStatus {
+    pub profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    pub read_at: Seconds,
+}
+
+/// A launch owed or refused for the notes of one send: the earlier place
+/// whose proposals they are on and its origin, the send's entry, the new
+/// place as `<kind>--<name>`, how many notes, and the refusal's words once
+/// refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesLaunchStatus {
+    pub place: PlaceId,
+    pub origin: String,
+    pub entry: u64,
+    pub name: String,
+    pub notes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// A source the host declares as status gives it: its name, its file, the
@@ -1251,6 +1308,7 @@ impl Default for HostStatus {
             configuration: HostConfiguration::default(),
             sources: vec![],
             expired: vec![],
+            notes: vec![],
         }
     }
 }

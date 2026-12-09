@@ -189,9 +189,9 @@ fn a_change_runs_construct_code_and_verify() {
     // started in `full` from the kind
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     // Construct writes the change. Code's one agent ticks its tasks, status
-    // showing them ticked along the way. Verify commits its report and
-    // archives the change, the code stage started once. The place lands
-    // with the report in the archive.
+    // read after a settle showing them ticked along the way. Verify commits
+    // its report and archives the change, the code stage started once. The
+    // place lands with the report in the archive.
     let walk = Walk::new("walk-change");
     let place = walk.launch("change", "add-parser", &["--brief", "add a parser"]);
     let status = walk.until(&place, "its construct's agent", |status| {
@@ -231,8 +231,14 @@ fn a_change_runs_construct_code_and_verify() {
             { "bash": "git add -A && git commit --quiet -m 'test the parser'" },
         ]),
     );
+    // Each read settles the place first, as a caller reads status between
+    // its commands: the tick is a commit in git, which reaches the status
+    // flume host keeps only at the next settle, and the walk's flume host
+    // leaves its settles to the test's own commands
+    // (flume-host-answers-status-from-the-status-it-keeps).
     let began = std::time::Instant::now();
     let status = loop {
+        walk.settle(&place);
         let status = walk.status(&place);
         if ticked(&status) == vec![true, false]
             || began.elapsed() > std::time::Duration::from_secs(60)

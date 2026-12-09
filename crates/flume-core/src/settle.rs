@@ -60,8 +60,11 @@ impl Engine {
     /// over the host whose bound is `bound`. First it writes the host's
     /// watch by compare-and-set: when this settle began, its bound and
     /// this command. Then it settles the places where something is
-    /// pending, starts the stages waiting for room, and hands on the
-    /// host's reading. Last it writes when the settle ended, only when the
+    /// pending, starts the stages waiting for room, reads the person's
+    /// sends of notes on what the host's places proposed and launches each
+    /// place they owe
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work),
+    /// and hands on the host's reading. Last it writes when the settle ended, only when the
     /// watch held is still this settle's
     /// (a-settle-reads-only-the-places-where-something-is-pending). A
     /// caller keeps watch while its newest such settle runs, and until
@@ -82,6 +85,7 @@ impl Engine {
         };
         self.keep_watch(watched.clone());
         let (places, tidy) = self.settle_pending();
+        self.read_sends();
         self.read_host();
         self.end_watch(&watched);
         Answer::Settled { places, tidy }

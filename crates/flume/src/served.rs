@@ -586,6 +586,28 @@ pub fn reach() -> Result<(), String> {
     socket().and_then(|socket| reach_at(&socket))
 }
 
+/// The version the flume host on `socket` names in its hello, the host's
+/// release as `flume mcp` reads it
+/// (an-older-flume-mcp-server-refuses-each-call). It sends the hello, reads
+/// the answer's `version` and closes the connection, and asks nothing, as
+/// [`reach_at`] does. Where nothing answers, or the answer names no version,
+/// it refuses with the words [`reach_at`] gives. It builds no core and starts
+/// no process (residents-speak-json-lines-over-a-unix-socket).
+pub fn version_at(socket: &Path) -> Result<String, String> {
+    let named = ask_at(socket, None)?;
+    named
+        .get("version")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| format!("flume host's hello names no version: {named}"))
+}
+
+/// The version this host's flume host names in its hello, as
+/// [`version_at`] reads it.
+pub fn version() -> Result<String, String> {
+    socket().and_then(|socket| version_at(&socket))
+}
+
 /// Sends the hello to the flume host on `socket`, and asks `ask` where it is
 /// given. It gives the first line of the answer, or the hello where it asks
 /// nothing. Otherwise it gives the words that say why no answer came, or
@@ -1864,6 +1886,24 @@ mod tests {
             .unwrap_err();
         assert!(words.starts_with("writing to flume host: "), "{words}");
         assert!(!words.contains("within"), "{words}");
+    }
+
+    #[tokio::test]
+    async fn the_hello_gives_flume_hosts_release() {
+        let served = served("version");
+        let socket = served.socket.clone();
+        let named = tokio::task::spawn_blocking(move || version_at(&socket))
+            .await
+            .unwrap();
+        assert_eq!(named.unwrap(), crate::VERSION);
+        served.stop.cancel();
+        served.handle.await.unwrap();
+        // Where nothing listens, the words name the socket, as reach_at's do.
+        let socket = scratch("version-none").join("host.sock");
+        let words = version_at(&socket).unwrap_err();
+        assert_eq!(words, reach_at(&socket).unwrap_err());
+        assert!(words.contains(&socket.display().to_string()), "{words}");
+        assert!(words.contains("service manager runs flume host"), "{words}");
     }
 
     #[test]
