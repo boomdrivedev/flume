@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 23,
+  "branch": "bolt/each-agents-processes-end-with-the-agent",
+  "head": "169eb47cface1136753bbb02c108d74d35366fdf",
+  "from": {
+    "agent": "change/each-agents-processes-end-with-the-agent",
+    "worktree": "change/each-agents-processes-end-with-the-agent",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--each-agents-processes-end-with-the-agent",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T18:43:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0ca067906f37524a1b67df36575427995bf54896",
+    "on": "d4c6f0d37db13e808db2d73d47f5b7fb924e6165",
+    "submissions": [
+      23
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b8afc9610d53943c6739158b4dc985f11384e209",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 132000
+}
