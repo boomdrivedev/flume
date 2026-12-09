@@ -154,7 +154,7 @@ The profile SHALL open a drive's store speaking flume-events' spoken versions, a
 #### Scenario: A store as the cloud speaks it and a store of every version
 
 - **WHEN** the test `the_drive_store_profile_passes_the_drive_store_scenarios` opens a store of `local` through `profiles::drive_store`, and the harness opens one speaking every version of the schema
-- **THEN** the first speaks versions 1 and 2 and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3 and 4 and takes it
+- **THEN** the first speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3 and 4 and takes it
 
 ### Requirement: The profile reads its delivery events in its settled order
 

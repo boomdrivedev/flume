@@ -730,40 +730,68 @@ fn place_v3(id: &str, branch: &str) -> PlaceFacts {
 }
 
 /// seam-contracts' "A store as the cloud speaks it": the store as the
-/// harness opens it speaks the versions the cloud speaks and no other, and
-/// refuses a launch of a version it does not speak, naming it; opened
-/// speaking every version of the schema, it speaks each and takes it.
+/// harness opens it speaks versions 1, 2 and 4, as the cloud does, and not
+/// version 3; it takes a lone `v4.Delivery`, gives it among its delivery
+/// events after 0 and holds no place for it, and refuses a launch of
+/// version 3, naming it. Opened speaking every version of the schema, it
+/// speaks each and takes that launch
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let launched = place_v3(PLACE, "fix/store-drives");
     let event = launched.launched_event();
     ensure_eq!(event.version(), 3, "the version of the launch");
     let store = harness.seam();
-    for version in VERSIONS {
-        ensure_eq!(
-            store.speaks(*version),
-            SPOKEN.contains(version),
-            format!("whether the store as it opens speaks version {version}")
-        );
-    }
+    let spoken: Vec<u32> = VERSIONS
+        .iter()
+        .copied()
+        .filter(|version| store.speaks(*version))
+        .collect();
+    ensure_eq!(
+        spoken,
+        vec![1, 2, 4],
+        "the versions the store as it opens speaks"
+    );
     ensure!(
         !store.speaks(VERSIONS.len() as u32 + 1),
         "the store speaks a version past the schema's"
     );
-    if !store.speaks(event.version()) {
-        let refused = store
-            .commit(std::slice::from_ref(&event))
-            .err()
-            .ok_or("a launch of a version the store does not speak was taken")?;
-        ensure!(
-            refused.contains(event.name()),
-            "the refusal names not the event: {refused}"
-        );
-        ensure_eq!(
-            places(&*store)?,
-            Vec::<PlaceFacts>::new(),
-            "the places once the launch is refused"
-        );
-    }
+    let key = "fix--store-drives/0a1b2c3d/stage/code/1/delivered";
+    ensure_eq!(
+        store.commit(&[a_delivery(key, "2026-11-30T09:40:00Z")?])?,
+        1,
+        "the events the delivery took"
+    );
+    let delivered: Vec<String> = store
+        .deliveries(0)?
+        .iter()
+        .filter_map(|numbered| match &numbered.event {
+            weir_delivery::Event::Delivery(delivery) => Some(delivery.key().as_str().to_string()),
+            _ => None,
+        })
+        .collect();
+    ensure_eq!(
+        delivered,
+        vec![key.to_string()],
+        "the deliveries read after 0"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        Vec::<PlaceFacts>::new(),
+        "the places once the delivery is taken"
+    );
+    let refused = store
+        .commit(std::slice::from_ref(&event))
+        .err()
+        .ok_or("a launch of version 3 was taken by the store as it opens")?;
+    ensure!(
+        refused.contains(event.name()),
+        "the refusal names not the event: {refused}"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        Vec::<PlaceFacts>::new(),
+        "the places once the launch is refused"
+    );
     harness.speak_every_version();
     let store = harness.seam();
     for version in VERSIONS {

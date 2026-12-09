@@ -112,10 +112,6 @@ impl World {
         let claim_store = Arc::new(FakeClaimStore::new());
         let store = Arc::new(FakeStore::default());
         let drives = Arc::new(FakeDriveStores::default());
-        // Every store of the world speaks the versions the cloud speaks
-        // and the version of deliveries, so each end and message records
-        // its delivery (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-        drives.speak(&delivering());
         let drive = drives.local();
         let claims = Arc::new(FakeClaims::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
@@ -510,17 +506,6 @@ impl World {
             None => format!("{notice}; confirm: no delivery recorded of {short} [{end_key}]"),
         }
     }
-}
-
-/// The versions every store of a world speaks: those the cloud speaks
-/// and the version of deliveries
-/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub fn delivering() -> Vec<u32> {
-    let mut versions = SPOKEN.to_vec();
-    if !versions.contains(&DELIVERIES) {
-        versions.push(DELIVERIES);
-    }
-    versions
 }
 
 /// A stage of a repository's or a launch's kind.

@@ -3924,8 +3924,8 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     )
     .expect("a launch of version 3");
 
-    assert_eq!(flume_seams::SPOKEN, [1, 2]);
-    assert!(store.speaks(1) && store.speaks(2) && !store.speaks(3));
+    assert_eq!(flume_seams::SPOKEN, [1, 2, 4]);
+    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && !store.speaks(3));
     let refused = store
         .commit(std::slice::from_ref(&launched))
         .expect_err("the store does not speak version 3");

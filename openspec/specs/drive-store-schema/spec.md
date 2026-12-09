@@ -212,7 +212,7 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 #### Scenario: The spoken versions and the maker of a move
 
 - **WHEN** the test `the_store_as_the_cloud_speaks_it` reads the spoken versions and the makers that flume-events gives
-- **THEN** the spoken versions are 1 and 2, each one of the schema's versions, and the one maker is `v1.MoveMade`'s field `by`, which its schema requires
+- **THEN** the spoken versions are 1, 2 and 4, each one of the schema's versions, version 3 is not among them, the version of a delivery's events is among them, and the one maker is `v1.MoveMade`'s field `by`, which its schema requires
 
 ### Requirement: An event made from a place's facts is made whole and checked at its commit
 
