@@ -249,6 +249,7 @@ follows a base place from its launch to its tidy.
 | `makes` | names of what the stage makes besides its deliverable | none |
 | `wait` | the stage is held before it starts, until a retry names it | `false` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/flume/reference/commands/#flume-hibernate-and-resume)) | `false` |
+| `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
@@ -264,6 +265,42 @@ stage that names no agent, or several, refuses the launch: write
 lands needs the repository to bind a merge queue, and a kind with a
 change deliverable needs it to bind a change tool; a launch of either
 without the binding is refused.
+
+### A stage that proposes
+
+A stage whose `proposes` names kinds of claims proposes them to the
+store the repository binds as `claims` in its `[profiles]` table
+([`[profiles]`](/flume/reference/configuration/#profiles)). A launch
+of its kind is refused, with nothing made, where the repository binds
+no claims profile, where the store keeps no such kind of claim, where
+the profile names no origin for the place, or where the stage repeats.
+
+- **Its origin.** The launch names the place's origin once, and the
+  place keeps it. With Boom it is `elaboration:<repository>/<place>`.
+  The stage's prompt gives the origin and the kinds it proposes, after
+  the stage's own text and before the way to stop short, and says that
+  flume then waits on the person's round.
+- **Its wait.** Where the stage would end, at its deliverable with its
+  agent quiet, or a conversation at `flume finish`, flume hibernates its
+  agent and keeps its session, whatever `hibernate` says. The stage then
+  waits on the person's round, its room and its account free, and is
+  never stuck, lost or past its limit. Each settle of its place reads
+  the round once, and `flume status` gives the versions that wait.
+- **Accept** ends the stage as it would have ended, and the place goes
+  on as its kind says.
+- **Send back** resumes the stage's own session with the person's
+  notes, each with its claim, its paragraph and its words. The agent
+  answers each note with a new version under the same origin, and once
+  it is quiet again the stage waits on the next round.
+- **Drop**, a reject that says neither, or a withdrawal by the author
+  drops the place, `over/dropped`, with flume's words naming each act.
+- **No round of its own.** Where the store holds no version of the
+  origin, or only a round that ended before the stage began, the stage
+  ends short in flume's words naming the origin, and `flume retry`
+  starts it again.
+
+A message or a resume reaches a stage that waits on its round as it
+reaches any hibernating stage, and a drop drops its place.
 
 ### Deliverables
 

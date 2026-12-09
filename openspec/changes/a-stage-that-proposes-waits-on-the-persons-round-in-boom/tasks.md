@@ -48,4 +48,4 @@
 
 ## 9. The site
 
-- [ ] 9.1 The site's page of the profiles table gives the `claims` key and the boom it needs, and its page of kinds says what a stage that proposes does: its origin, its wait, and how accept, send back and drop move its place. Neither names a cloud's product (`flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec bolt/a-stage-that-proposes-waits-for-the-persons-round -- moon run site:build`.
+- [x] 9.1 The site's page of the profiles table gives the `claims` key and the boom it needs, and its page of kinds says what a stage that proposes does: its origin, its wait, and how accept, send back and drop move its place. Neither names a cloud's product (`flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec bolt/a-stage-that-proposes-waits-for-the-persons-round -- moon run site:build`.
