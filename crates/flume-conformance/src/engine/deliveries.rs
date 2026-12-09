@@ -54,7 +54,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_end_and_a_message_in_two_stores,
         },
         Scenario {
-            name: "drive stores: a fix for ops whose store speaks versions 1 and 2 delivers its code end with ops waiting; the store takes the run's StageEnded and no event of version 4, refuses no commit, no notice goes to ops, and status gives the end owed to ops with no key",
+            name: "drive stores: a fix for ops whose store speaks versions 1 and 2 delivers its code end with ops waiting; the store takes the run's StageEnded and no event of version 4, refuses no commit, no notice goes to ops, status, the inbox and a wait give the end owed to ops with no key, handing nothing over, and a confirm of a key no store holds is refused naming the key",
             cites: &["43", "102"],
             run: a_store_that_speaks_versions_one_and_two,
         },
@@ -512,6 +512,47 @@ fn a_store_that_speaks_versions_one_and_two(_: &()) -> Outcome {
         (code.pending_for, code.delivery, code.number),
         (vec!["ops".to_string()], None, None),
         "code's end, owed with no key"
+    );
+    // The inbox and a wait give the end owed with no key, handing nothing
+    // over, and a confirm of a key no store holds is refused naming it.
+    let inbox = world.engine().inbox("ops", None, true);
+    let Answer::Inbox { ends, .. } = &inbox else {
+        return Err(format!("the inbox answered {inbox:?}"));
+    };
+    ensure!(
+        ends.len() == 1
+            && ends[0].end.delivery.is_none()
+            && ends[0].end.pending_for == vec!["ops".to_string()]
+            && !ends[0].confirmed,
+        "the ends the inbox gave: {inbox:?}"
+    );
+    let waited = world.engine().wait(
+        &id,
+        &flume_core::WaitFor::Stage("code".into()),
+        "ops",
+        Some(0),
+        true,
+    );
+    ensure!(
+        matches!(&waited, Answer::Waited { end: Some(end), delivered: false, .. }
+            if end.delivery.is_none() && end.pending_for == vec!["ops".to_string()]),
+        "the wait: {waited:?}"
+    );
+    let key = "fix--one/0a1b2c3d/stage/code/1/delivered";
+    let refused = world.engine().confirm("ops", &[key.to_string()]);
+    ensure!(
+        refused
+            .refusal()
+            .is_some_and(|why| why.to_string().contains(key)),
+        "the confirm of a key no store holds: {refused:?}"
+    );
+    ensure!(
+        world
+            .drive
+            .events()
+            .iter()
+            .all(|event| event.version() != DELIVERIES),
+        "a delivery's event committed"
     );
     Ok(())
 }
