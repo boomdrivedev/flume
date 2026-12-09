@@ -583,6 +583,79 @@ fn the_printed_command_prints_the_launchers_line() {
     );
 }
 
+/// The terminal-profiles spec's scenario "A line led by its hold".
+#[test]
+fn the_printed_command_prints_the_holds_words_first() {
+    let scratch = Scratch::new("printed-hold");
+    let harness = Harness {
+        scratch,
+        seam: Printed,
+    };
+    let place = harness.place();
+    let hold: Vec<String> = ["/usr/bin/systemd-run", "--user", "--scope", "--"]
+        .map(String::from)
+        .to_vec();
+    let identity = |stage: &str| Identity {
+        repository: "r1".into(),
+        place: "fix--one".into(),
+        stage: stage.into(),
+        start: 1,
+        resume: 0,
+    };
+    let printed = |opened: Opened| match opened {
+        Opened::Opened {
+            printed: Some(line),
+            ..
+        } => line,
+        other => panic!("the printed command printed nothing: {other:?}"),
+    };
+    let agent = AgentCommand {
+        program: "amp".into(),
+        kind: Some("amp".into()),
+        launcher: ["/opt/flume/bin/flume", "ack", "launched", "--"]
+            .map(String::from)
+            .to_vec(),
+        hold: hold.clone(),
+        ..AgentCommand::default()
+    };
+    let line = printed(harness.seam.open(
+        &place,
+        &harness.folder(),
+        &agent,
+        &identity("code"),
+        &OpenIn::Own,
+        None,
+    ));
+    assert!(
+        line.starts_with(&format!("cd {} && ", place.location)),
+        "the line runs elsewhere than the place: {line}"
+    );
+    assert!(
+        line.ends_with(
+            " /usr/bin/systemd-run --user --scope -- /opt/flume/bin/flume ack launched -- amp"
+        ),
+        "the line does not run the hold's words before the launcher and amp: {line}"
+    );
+    let run = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec!["/state/ran/r1/run".into()],
+        hold,
+        ..AgentCommand::default()
+    };
+    let line = printed(harness.seam.run(
+        &place,
+        &harness.folder(),
+        &run,
+        &identity("main.move#1/1"),
+        &OpenIn::Own,
+        None,
+    ));
+    assert!(
+        line.ends_with(" /usr/bin/systemd-run --user --scope -- /bin/sh /state/ran/r1/run"),
+        "the run's line does not run the hold's words before its program: {line}"
+    );
+}
+
 #[test]
 fn the_command_status_gives_carries_the_prompt() {
     let scratch = Scratch::new("printed-status");

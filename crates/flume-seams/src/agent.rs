@@ -102,6 +102,13 @@ pub struct AgentCommand {
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launcher: Vec<String>,
+    /// The words of the start's hold, which a terminal puts before the
+    /// launcher's words and the program, so what holds the start's
+    /// processes holds the program from its first instruction; none
+    /// where the host has no scope, and in a command written before
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hold: Vec<String>,
 }
 
 /// A key of its program's settings that another of flume's settings or

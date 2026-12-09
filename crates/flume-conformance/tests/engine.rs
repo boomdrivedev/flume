@@ -24,6 +24,18 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
     );
 }
 
+/// Each agent's processes end with the agent, run alone as the drive
+/// store's scenarios are
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
+#[test]
+fn each_agents_processes_end_with_the_agent() {
+    pass_all(
+        "agent processes",
+        &engine::agent_processes::scenarios(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone, the fake a scenario of one store reads, and its
 /// fake host names no attached drive.

@@ -290,6 +290,8 @@ impl Engine {
         let id = PlaceId::new(format!("{}@{at}", held.place.location));
         let mut kept = held.clone();
         kept.place.id = id.clone();
+        // The tidy ended every hold of the place before it kept this.
+        kept.start_holds.clear();
         kept.phase = Phase::Tidied {
             over: over.clone(),
             at,

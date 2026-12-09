@@ -118,6 +118,7 @@ impl Agent for StandInAgent {
             kind: None,
             files: BTreeMap::new(),
             launcher: vec![],
+            hold: vec![],
         }
     }
     fn started(&self, _folder: &str, _agent: &Identity) -> Reading {

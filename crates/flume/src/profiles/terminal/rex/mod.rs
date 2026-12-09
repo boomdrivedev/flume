@@ -1351,7 +1351,7 @@ impl Rex {
             .collect();
         env.extend(command.env.clone());
         env.insert("PATH".into(), format!("{}:{path}", bin.display()));
-        start_script(script, &env, link, &command.args)
+        start_script(script, &env, &command.hold, link, &command.args)
     }
 }
 
@@ -1541,12 +1541,16 @@ pub fn cut(label: &str, most: usize) -> String {
 
 /// The start script's text: it removes `script`, itself, then execs
 /// `/usr/bin/env -i` with Rex's terminal variables taken from its own
-/// environment where set, each of `env`, then `link` and `args`, every
-/// word quoted whole, so no variable stands in a process's arguments
-/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+/// environment where set, each of `env`, then the words of the start's
+/// `hold`, then `link` and `args`, every word quoted whole, so no variable
+/// stands in a process's arguments
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment)
+/// and the hold's program runs in the block's own process and becomes the
+/// program (every-process-of-a-stages-agent-ends-with-the-agent).
 pub fn start_script(
     script: &Path,
     env: &BTreeMap<String, String>,
+    hold: &[String],
     link: &Path,
     args: &[String],
 ) -> String {
@@ -1563,6 +1567,9 @@ pub fn start_script(
     }
     for (name, value) in env {
         text.push_str(&format!("  {} \\\n", quoted(&format!("{name}={value}"))));
+    }
+    for word in hold {
+        text.push_str(&format!("  {} \\\n", quoted(word)));
     }
     text.push_str(&format!("  {}", quoted(&link.to_string_lossy())));
     for arg in args {
@@ -3121,6 +3128,7 @@ mod tests {
             kind: Some(kind.into()),
             files: BTreeMap::new(),
             launcher: vec![],
+            hold: vec![],
         }
     }
 
@@ -3694,6 +3702,40 @@ mod tests {
         }
         assert!(ran.none(), "a rex command was run");
         let _ = fs::remove_dir_all(scratch);
+    }
+
+    #[test]
+    fn the_start_script_runs_the_program_in_its_hold() {
+        // The terminal-profiles spec's scenario "A start script led by its
+        // hold".
+        let (rex, scratch, _) = over_records("script-hold");
+        let rex = rex.with_login(&[("HOME".into(), "/home/someone".into())]);
+        let bin = scratch.join("state/rex/0123/bin");
+        let link = bin.join("claude");
+        let mut command = command("claude");
+        command.env = BTreeMap::from([("A_VALUE".to_string(), "a".to_string())]);
+        command.args = vec!["--flag".into()];
+        command.hold = ["/usr/bin/systemd-run", "--user", "--scope", "--"]
+            .map(String::from)
+            .to_vec();
+        let script = scratch.join("state/rex/0123/start");
+        let text = rex.start_script(&script, &link, &command, &bin);
+        let after_env = text
+            .find("exec /usr/bin/env -i")
+            .expect("the script execs env -i");
+        let variable = text.find(&quoted("A_VALUE=a")).expect("the variable");
+        let tail = format!(
+            "  {} \\\n  {} \\\n  {} \\\n  {} \\\n  {} \\\n  {}\n",
+            quoted("/usr/bin/systemd-run"),
+            quoted("--user"),
+            quoted("--scope"),
+            quoted("--"),
+            quoted(&link.to_string_lossy()),
+            quoted("--flag"),
+        );
+        assert!(text.ends_with(&tail), "{text}");
+        let held = text.len() - tail.len();
+        assert!(after_env < variable && variable < held, "{text}");
     }
 
     #[test]

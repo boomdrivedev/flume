@@ -82,7 +82,10 @@ fn environment_text(command: &AgentCommand) -> String {
 /// the program, by its name as the settings give it, where it carries
 /// them, so a person who runs it starts the program through flume's
 /// launcher as a terminal would
-/// (flume-runs-every-program-its-terminal-can-start-under-a-profile). No
+/// (flume-runs-every-program-its-terminal-can-start-under-a-profile). The
+/// words of the start's hold come first, before the launcher's, so a
+/// person who runs it runs the program in the start's hold
+/// (every-process-of-a-stages-agent-ends-with-the-agent). No
 /// value of the environment is in it, only the file's path; the person's
 /// own shell is left as it was.
 pub fn line(place: &PlaceRef, command: &AgentCommand, env: &Path) -> String {
@@ -97,8 +100,9 @@ pub fn line(place: &PlaceRef, command: &AgentCommand, env: &Path) -> String {
     }
     words.push(shell::words(
         command
-            .launcher
+            .hold
             .iter()
+            .chain(&command.launcher)
             .map(String::as_str)
             .chain(std::iter::once(command.program.as_str()))
             .chain(command.args.iter().map(String::as_str))
