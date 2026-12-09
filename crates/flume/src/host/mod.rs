@@ -30,8 +30,8 @@ pub mod socket;
 use config::HostConfig;
 use flume_seams::{
     HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool,
-    PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, Stream, StreamDisplay, StreamHeld,
-    TelemetryTable,
+    PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
+    StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -489,10 +489,18 @@ impl Host for RealHost {
         RoomGuard::new(file)
     }
 
-    /// Ends every process that carries the start's mark
+    /// A transient user scope of the start's own where the host has one,
+    /// found under the login environment
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    fn hold(&self, secret: &Secret) -> StartHold {
+        hold::hold(secret, self.login_environment())
+    }
+
+    /// The start's scope stopped where the host has one, then every
+    /// process that carries its mark ended
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
     fn end_hold(&self, secret: &Secret) -> HoldEnded {
-        hold::end_marked(secret)
+        hold::end(secret, self.login_environment())
     }
 }
 

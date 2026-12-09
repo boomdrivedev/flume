@@ -1864,3 +1864,81 @@ fn a_command_finds_its_repository_from_any_worktree_and_no_clone_by_an_address()
     );
     assert!(!address.exists(), "the folder made");
 }
+
+/// Whether the process `pid` runs in the cgroup of `scope`: it is listed,
+/// has not ended, and its cgroup names the scope.
+#[cfg(target_os = "linux")]
+fn runs_in(pid: u32, scope: &str) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let ended = stat
+        .rfind(')')
+        .and_then(|close| stat[close + 1..].split_whitespace().next())
+        .is_none_or(|state| state == "Z" || state == "X");
+    !ended
+        && std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+            .is_ok_and(|cgroup| cgroup.contains(scope))
+}
+
+/// The agent-processes spec's scenario "A shell held in its scope".
+#[test]
+fn the_real_host_holds_a_start_in_its_scope_where_it_has_one() {
+    let scratch = Scratch::new("hold-scope");
+    let host = host(&scratch, HostConfig::default());
+    let secret = host.secret();
+    let hold = host.hold(&secret);
+    let Some(scope) = hold.scope.clone() else {
+        assert!(hold.words.is_empty(), "words with no scope: {hold:?}");
+        return;
+    };
+    assert_eq!(scope, flume::host::hold::scope_of(&secret));
+    assert!(!scope.contains(&secret.0), "the scope names the secret");
+    scope_holds_a_shell(&host, &secret, &hold.words, &scope);
+}
+
+/// A shell run under the hold's words, carrying no mark, so only the scope
+/// holds them: one `sleep` in a session of its own and one in its
+/// background, both in the scope, and neither after the hold's end.
+#[cfg(target_os = "linux")]
+fn scope_holds_a_shell(host: &RealHost, secret: &Secret, words: &[String], scope: &str) {
+    use std::io::{BufRead, BufReader};
+    let mut shell = Command::new(&words[0])
+        .args(&words[1..])
+        .args([
+            "/bin/sh",
+            "-c",
+            "setsid sleep 300 </dev/null >/dev/null 2>&1 & echo $!; \
+             sleep 300 </dev/null >/dev/null 2>&1 & echo $!; wait",
+        ])
+        .env_remove("FLUME_SECRET")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the shell under the hold's words");
+    let mut lines = BufReader::new(shell.stdout.take().expect("the shell's output")).lines();
+    let sleeps: Vec<u32> = (0..2)
+        .map(|_| {
+            lines
+                .next()
+                .expect("a sleep's ID")
+                .expect("a line")
+                .trim()
+                .parse()
+                .expect("an ID")
+        })
+        .collect();
+    let held: Vec<bool> = sleeps.iter().map(|pid| runs_in(*pid, scope)).collect();
+    let ended = host.end_hold(secret);
+    let _ = shell.kill();
+    let _ = shell.wait();
+    assert_eq!(held, [true, true], "each sleep in {scope}");
+    assert_eq!(ended, HoldEnded::Ended);
+    for pid in sleeps {
+        assert!(!runs_in(pid, scope), "{pid} ran on after the end");
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scope_holds_a_shell(_host: &RealHost, _secret: &Secret, _words: &[String], scope: &str) {
+    panic!("a scope {scope} on a host that is not Linux");
+}

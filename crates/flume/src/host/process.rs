@@ -19,10 +19,15 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// What a program run under a bound answered: whether it exited
-/// succeeding, with its errors' words, or no exit within the bound.
+/// succeeding, its exit code, none where a signal ended it, with its
+/// errors' words, or no exit within the bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bounded {
-    Exited { success: bool, errors: String },
+    Exited {
+        success: bool,
+        code: Option<i32>,
+        errors: String,
+    },
     Unanswered,
 }
 
@@ -55,6 +60,7 @@ pub fn run_bounded(mut command: Command, bound: Duration) -> Result<Bounded, Str
                     .unwrap_or_default();
                 return Ok(Bounded::Exited {
                     success: status.success(),
+                    code: status.code(),
                     errors: errors.trim().to_string(),
                 });
             }
@@ -610,6 +616,7 @@ mod tests {
             run("echo 'no such app' >&2; exit 1", 5),
             Bounded::Exited {
                 success: false,
+                code: Some(1),
                 errors: "no such app".into(),
             }
         );
@@ -617,6 +624,7 @@ mod tests {
             run("exit 0", 5),
             Bounded::Exited {
                 success: true,
+                code: Some(0),
                 errors: String::new(),
             }
         );
