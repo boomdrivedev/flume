@@ -1,0 +1,142 @@
+# proposing-stages Specification
+
+## Purpose
+A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+## Requirements
+
+### Requirement: A stage that proposes is told its origin
+
+The prompt of a stage that proposes SHALL give, after its own text, the origin its place's claims name and the kinds of claims the stage proposes. It SHALL say that flume then waits on the person's round, and that a send back comes to the same session with the notes. A stage that proposes nothing SHALL get none of these words.
+
+#### Scenario: The words of a stage that proposes
+
+- **WHEN** a kind's stage `conclude` proposes `narrative` and `decision`, and its place's origin is `elaboration:acme/study--cache`
+- **THEN** conclude's prompt holds its own text, then the origin `elaboration:acme/study--cache`, the kinds `narrative` and `decision`, and words that flume waits on the person's round; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
+
+### Requirement: A stage that proposes waits on its round where it would end
+
+Where a stage that proposes would end delivered, at its deliverable read while its agent is quiet, or a conversation at its caller's finish, flume SHALL instead hibernate its agent and keep its session, whatever its kind says of hibernating. The stage SHALL then wait on the person's round on its place's origin, with no end, its room and account free, and never stuck, lost or past its limit.
+
+#### Scenario: A delivered stage waits on its round
+
+- **WHEN** a stage `draft` that proposes `decision`, which its kind does not hibernate, commits its deliverable and its agent goes quiet, while the fake claim store answers its origin with `a@1` waiting
+- **THEN** draft's agent is closed through the fake terminal, its start reads not live with its session kept, draft has no end and waits on the person's round, the kind's next stage has not started, and draft holds no room and no account
+
+#### Scenario: A conversation finished by its caller
+
+- **WHEN** a caller finishes a conversation `conclude` that proposes `narrative`
+- **THEN** conclude waits on the person's round with its session kept, and no end of conclude is recorded
+
+#### Scenario: A long wait
+
+- **WHEN** draft waits on its round three hours past its quiet limit
+- **THEN** draft is never read stuck, lost or working past its limit, and nothing of the place changes
+
+### Requirement: The round is read at each settle
+
+While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claim store, waiting for nothing. A place whose stage waits on its round SHALL count as pending, so the host's watch settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
+
+#### Scenario: The round goes on
+
+- **WHEN** draft waits, and the fake claim store answers its origin with `a@1` still waiting at two settles of the watch
+- **THEN** the place is among those the watch settles, the fake claim store records one read of the origin for each settle, and nothing of the place changes
+
+#### Scenario: A read that could not run
+
+- **WHEN** draft waits, the fake claim store cannot read at one settle with the words "the store cannot be opened", and then answers the round ended accepted
+- **THEN** the first settle changes nothing and status gives "the store cannot be opened", and the next settle ends draft delivered
+
+### Requirement: Accept ends the stage as it would have ended
+
+A round on the stage's origin that ends accepted SHALL end the stage as it would have ended without proposing: delivered at its deliverable read at that settle's head, or a conversation finished. The place SHALL then go on as its kind says, and the stage's hibernated session SHALL not be resumed.
+
+#### Scenario: An accept moves the place on
+
+- **WHEN** draft waits, and the fake claim store answers its origin's round ended accepted by ada
+- **THEN** draft reads delivered, the kind's next stage starts, and no agent of draft starts again
+
+#### Scenario: An accept of a landing kind's last stage
+
+- **WHEN** the last stage of a kind that lands waits on its round, and the round ends accepted
+- **THEN** the stage reads delivered and the place is submitted at its head
+
+#### Scenario: An accept of a conversation
+
+- **WHEN** conclude waits after its caller's finish, and the round ends accepted
+- **THEN** conclude reads finished, and the place goes on as its kind says
+
+### Requirement: Send back resumes the stage's own session with the notes
+
+A round that ends sent back SHALL resume the stage's own session as a message resumes a hibernating stage. Its words SHALL be flume's, naming the send back and who made it, and each note with its claim, version, paragraph, words and selected words, then asking for a new version under the same origin that answers each note. Once its agent is quiet again, the stage SHALL wait on its next round.
+
+#### Scenario: Two notes sent back
+
+- **WHEN** draft waits, and ada sends back `a@1` with a note on paragraph 2 and a note on the words "a drive" of paragraph 3
+- **THEN** a fresh agent `flume:<repository>:<place>:draft:1.1` starts carrying draft's session, its prompt flume's words naming the send back by ada, then each note with `a@1`, its paragraph and its words, the second with "a drive", then the way to stop short; and draft's starts stay 1
+
+#### Scenario: The next round
+
+- **WHEN** the resumed agent proposes `a@2` under the same origin and goes quiet, and the fake claim store answers the origin with `a@2` waiting
+- **THEN** draft waits on its round again with its session kept, and a later accept of `a@2` ends draft delivered
+
+### Requirement: Drop drops the place
+
+A round that ends dropped, by a drop, a reject that says neither or a withdrawal by its author, SHALL drop the place as its caller's drop does, with no agent to end. Its end SHALL be `over/dropped`, and flume's words SHALL name each act that ended the round and who made it.
+
+#### Scenario: The person drops the proposal
+
+- **WHEN** draft waits, and ada drops `a@1`
+- **THEN** the place's work is over with the end `over/dropped`, no agent is closed through the fake terminal, and the end's words name the drop by ada
+
+#### Scenario: The author withdraws the proposal
+
+- **WHEN** draft waits, and the fake claim store answers its origin's round ended dropped by a withdrawal with the reason "folded into b"
+- **THEN** the place's work is over with the end `over/dropped`, and the end's words name the withdrawal and "folded into b"
+
+### Requirement: A stage takes only a round of its own, once
+
+The stage SHALL take only a round whose newest act came at or after the start that proposed began, and SHALL take each round's end once, in one write that records its newest act. Where the store holds no version of the origin, or only a round taken already or ended before that start, the stage SHALL end short in flume's words naming the origin, as a stuck stage does.
+
+#### Scenario: Nothing proposed
+
+- **WHEN** draft's agent commits its deliverable and goes quiet having proposed nothing, the fake claim store answering its origin waiting on no version
+- **THEN** draft ends short in flume's words naming the origin, and its recipients get the end short's one notice
+
+#### Scenario: A resumed agent that proposes nothing
+
+- **WHEN** draft was sent back, and its resumed agent goes quiet having proposed nothing, the fake claim store answering the same send back again
+- **THEN** draft is not resumed a second time, and it ends short in flume's words naming the origin
+
+#### Scenario: A round of an earlier place of the same name
+
+- **WHEN** a place is launched after an earlier place of the same kind and name was tidied, whose round on the same origin ended accepted before the new place's stage began, and the new stage goes quiet having proposed nothing
+- **THEN** the new stage ends short naming the origin, and is not read delivered
+
+#### Scenario: Two settles read one accept
+
+- **WHEN** two settles at once read the round on draft's origin ended accepted
+- **THEN** draft ends once, and the kind's next stage starts once
+
+### Requirement: A caller's acts on a stage that waits on its round
+
+A caller's message or resume to a place whose stage waits on its round SHALL resume the stage's own session as any hibernating stage's, and the stage SHALL wait on its round again once its agent is quiet. A caller's drop SHALL drop the place with no agent to end.
+
+#### Scenario: A message while the round goes on
+
+- **WHEN** draft waits on its round, and its caller messages the place "add the term too"
+- **THEN** draft resumes its own session with "add the term too" then the way to stop short, and once its agent is quiet draft waits on its round again
+
+#### Scenario: A caller's drop while the round goes on
+
+- **WHEN** draft waits on its round, and its caller drops the place
+- **THEN** the place's work is over with the end `over/dropped`, and no agent is closed through the fake terminal
+
+### Requirement: Status names the round a stage waits on
+
+Status SHALL give a stage that waits on its round with its place's origin, each version that waits as the last read gave it, and since when the stage waits. The place's line SHALL say that it waits on the person's round. Status SHALL give the words of the last read that could not run, until a read runs.
+
+#### Scenario: Status of a waiting round
+
+- **WHEN** draft waits on its round, the last read giving `a@1` waiting
+- **THEN** status gives draft waiting on the person's round on `elaboration:acme/study--cache`, with `a@1` waiting and since when, and the place's line says it waits on the person's round

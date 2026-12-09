@@ -908,7 +908,12 @@ impl Engine {
     /// forced, and the conversation then counts as delivered
     /// (a-conversation-ends-only-on-its-callers-finish). A conversation
     /// whose agent was lost, or that hibernates, has no agent to end, and
-    /// waits on a retry or this finish.
+    /// waits on a retry or this finish. A conversation that proposes takes
+    /// the step a delivered stage that proposes takes in place of this
+    /// end: its agent hibernates, its session kept, and it waits on the
+    /// person's round, whose end ends it; one that waits on its round
+    /// already is refused, naming its origin
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -928,7 +933,23 @@ impl Engine {
         let Some(start) = held.stages[index].start.clone() else {
             return Answer::refused(format!("the place {place}'s conversation has no agent"));
         };
+        let proposes = held.declared(index).proposes();
+        if proposes
+            && start
+                .hibernated
+                .as_ref()
+                .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round)
+        {
+            return Answer::refused(format!(
+                "the place {place}'s conversation {} waits on the person's round on {}, whose end ends it",
+                held.stages[index].name,
+                held.place.claims_origin.as_deref().unwrap_or("its origin")
+            ));
+        }
         let reading = start.live.then(|| self.read_agent(place, &start));
+        let running = reading
+            .as_ref()
+            .is_some_and(|reading| reading.state != AgentState::Stopped);
         if let Some(reading) = reading.filter(|reading| reading.state != AgentState::Stopped) {
             if !reading.quiet() && !force {
                 return Answer::refused(format!(
@@ -936,13 +957,32 @@ impl Engine {
                     start.identity
                 ));
             }
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(place, &start.identity, &reason);
+            if !proposes {
+                if let Closed::Refused { reason } = self.agent_on(&start).close() {
+                    self.failed_end(place, &start.identity, &reason);
+                    return Answer::refused(format!(
+                        "the agent {} did not end: {reason}",
+                        start.identity
+                    ));
+                }
+            }
+        }
+        if proposes {
+            self.wait_on_round(place, index, &start, running);
+            let waits = self.store.read(place).is_some_and(|read| {
+                read.state.stages[index]
+                    .start
+                    .as_ref()
+                    .is_some_and(|start| !start.live && start.hibernated.is_some())
+            });
+            if !waits {
                 return Answer::refused(format!(
-                    "the agent {} did not end: {reason}",
+                    "the agent {} did not end, so the conversation waits on no round yet",
                     start.identity
                 ));
             }
+            self.settle_place(place);
+            return self.acted(Act::Finish, place);
         }
         let head = self
             .history

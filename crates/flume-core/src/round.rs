@@ -1,0 +1,365 @@
+//! The person's round a stage that proposes waits on, read at each settle
+//! of its place (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
+//! A place whose current stage hibernates by its round is pending, so the
+//! host's watch settles it
+//! (a-settle-reads-only-the-places-where-something-is-pending), and its
+//! settle reads the round on the place's origin once, on the place's
+//! drive, through the claim store its binding names, waiting for nothing.
+//! A round that waits records the versions that wait; a read that could
+//! not run records its words, and changes nothing else. A round of the
+//! stage's own, its newest act at or after the start that proposed began
+//! and after the last round the stage took, is taken once, in the one
+//! write that records its newest act as taken: an accept ends the stage
+//! as it would have ended, delivered at the head it reads or a
+//! conversation finished, and the place goes on as its kind says; a send
+//! back resumes the stage's own session with the person's notes as its
+//! words, as a message resumes a hibernating stage, and once its agent is
+//! quiet again the stage waits on its next round
+//! (a-resume-goes-on-with-the-hibernating-stages-own-session); a drop, a
+//! reject that says neither or a withdrawal drops the place as its
+//! caller's drop does, with no agent to end, its end over/dropped in
+//! flume's words naming each act and who made it
+//! (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+//! A round that waits on no version, or whose newest act came before the
+//! start that proposed began or at most at the last round the stage took,
+//! is no round of the stage's own: the stage ends short in flume's words
+//! naming the origin, with one notice naming `flume retry <place>`, as a
+//! stuck stage ends (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
+//! every-act-of-flume-is-safe-to-repeat).
+
+use crate::{Engine, Step};
+use flume_seams::*;
+
+/// The index of the place's current stage where it hibernates by the
+/// person's round, waiting on it.
+pub(crate) fn waits_on_round(held: &HeldState) -> Option<usize> {
+    let index = held.current?;
+    let stage = &held.stages[index];
+    let by_round = stage
+        .start
+        .as_ref()
+        .and_then(|start| start.hibernated.as_ref())
+        .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
+    (held.phase == Phase::Live
+        && stage.state == StageState::Hibernating
+        && stage.round.is_some()
+        && by_round)
+        .then_some(index)
+}
+
+impl Engine {
+    /// One read of the round the stage at `index` waits on. True where it
+    /// took the round's end, so the settle steps on; false where the round
+    /// goes on or the read could not run, which it records alone.
+    pub(crate) fn read_round(&self, id: &PlaceId, index: usize) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        if waits_on_round(&held) != Some(index) {
+            return false;
+        }
+        let read = match (&held.place.claims_origin, self.bound(&held.place)) {
+            (None, _) => RoundRead::CouldNotRead {
+                reason: "the place keeps no origin of its claims".into(),
+            },
+            (Some(_), Err(reason)) => RoundRead::CouldNotRead { reason },
+            (Some(origin), Ok(bound)) => match bound.claims {
+                Some(claims) => claims.round(origin, &held.place.drive),
+                None => RoundRead::CouldNotRead {
+                    reason: format!(
+                        "{} binds no claims profile to read the round through",
+                        held.place.repository
+                    ),
+                },
+            },
+        };
+        match read {
+            RoundRead::Waiting { versions } if !versions.is_empty() => {
+                self.round_noted(id, index, |round| {
+                    round.waiting = versions.clone();
+                    round.unread = None;
+                });
+                false
+            }
+            RoundRead::CouldNotRead { reason } => {
+                self.round_noted(id, index, |round| round.unread = Some(reason.clone()));
+                false
+            }
+            RoundRead::Ended { end, acts } => {
+                let round = held.stages[index].round.clone().unwrap_or_default();
+                let Some(newest) = acts.iter().max_by_key(|act| act.entry) else {
+                    return self.no_round_of_its_own(id, &held, index, NoRound::Nothing);
+                };
+                if newest.at < round.began {
+                    return self.no_round_of_its_own(id, &held, index, NoRound::Before);
+                }
+                if round.taken.is_some_and(|taken| newest.entry <= taken) {
+                    return self.no_round_of_its_own(id, &held, index, NoRound::Taken);
+                }
+                match end {
+                    RoundEnd::Accepted => self.round_accepted(id, &held, index, newest.entry),
+                    RoundEnd::SentBack => {
+                        self.round_sent_back(id, &held, index, &acts, newest.entry)
+                    }
+                    RoundEnd::Dropped => self.round_dropped(id, &held, index, &acts, newest.entry),
+                }
+            }
+            RoundRead::Waiting { .. } => {
+                self.no_round_of_its_own(id, &held, index, NoRound::Nothing)
+            }
+        }
+    }
+
+    /// The stage at `index` read no round of its own, as `why` says: it
+    /// ends short in flume's words naming its place's origin, needing an
+    /// answer, as a stuck stage ends, in one write where it still waits on
+    /// its round. Its agent hibernated, so none is ended; its end is the
+    /// one notice its place's recipients are sent, naming the command that
+    /// clears it.
+    fn no_round_of_its_own(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        why: NoRound,
+    ) -> bool {
+        let Some(start) = held.stages[index].start.clone() else {
+            return false;
+        };
+        let origin = held.place.claims_origin.clone().unwrap_or_default();
+        let stage = &held.stages[index].name;
+        let words = format!(
+            "flume ended {stage} short: the store holds no round of its own on {origin}, since {}. To clear it, run `{}`, which starts {stage} again with a fresh agent.",
+            why.words(stage),
+            crate::ends::clear_command(held, stage)
+        );
+        let end = StageEnd {
+            words: Some(words),
+            needs: Some(StopKind::NeedsAnswer),
+            no_round_on: Some(origin),
+            ..self.read_out(held, &start, false)
+        };
+        self.update(id, |held| {
+            if waits_on_round(held) != Some(index) {
+                return Step::Keep(false);
+            }
+            let stage = &mut held.stages[index];
+            stage.state = StageState::EndedShort;
+            stage.end = Some(end.clone());
+            Step::Write(true)
+        })
+        .unwrap_or(false)
+    }
+
+    /// The round on the stage at `index` ended accepted, its newest act in
+    /// `entry`: the stage ends as it would have ended without proposing,
+    /// delivered at the head it reads, or a conversation finished at its
+    /// branch's head, in the one write that takes the round. Its
+    /// hibernated session is not resumed.
+    fn round_accepted(&self, id: &PlaceId, held: &HeldState, index: usize, entry: u64) -> bool {
+        let Some(start) = held.stages[index].start.clone() else {
+            return false;
+        };
+        let declared = held.declared(index);
+        let (state, head, report) = if declared.conversation {
+            let head = self
+                .history
+                .head(&held.place.repository, &held.place.branch)
+                .unwrap_or_else(|| held.place.base_revision.clone());
+            (StageState::Finished, head, None)
+        } else {
+            let Ok(bound) = self.bound(&held.place) else {
+                return false;
+            };
+            let facts = self.facts(held, &bound, Some(index));
+            let state = crate::end::delivered_state(held, index, &facts);
+            (state, facts.head, facts.report)
+        };
+        self.ended_with(id, &start.identity, state, head, report, |held| {
+            take(held, index, entry)
+        })
+    }
+
+    /// The round on the stage at `index` ended sent back by `acts`, its
+    /// newest act in `entry`: the stage's own session resumed by its round,
+    /// with flume's words of the send back and each note as its prompt's
+    /// words, in the one write that takes the round.
+    fn round_sent_back(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        acts: &[RoundAct],
+        entry: u64,
+    ) -> bool {
+        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        let words = sent_back_words(origin, acts);
+        match self.resume_stage(id, index, ResumedBy::Round, Some(words), &|held| {
+            take(held, index, entry)
+        }) {
+            Ok(()) => true,
+            Err(why) => {
+                self.log(&format!(
+                    "the place {id}'s stage sent back was not resumed: {why}"
+                ));
+                false
+            }
+        }
+    }
+
+    /// The round on the stage at `index` ended dropped by `acts`, its
+    /// newest act in `entry`: the place dropped as its caller's drop drops
+    /// it, `over/dropped`, its end carrying flume's words naming each act
+    /// and who made it, in the one write that takes the round. Its agent
+    /// hibernated, so no agent is ended; the place's settle tidies it as
+    /// any dropped place's
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
+    /// which departs from that claim by the person's drop alone).
+    fn round_dropped(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        acts: &[RoundAct],
+        entry: u64,
+    ) -> bool {
+        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        self.over_when(
+            id,
+            Over::Dropped,
+            Some(dropped_words(origin, acts)),
+            |held| take(held, index, entry),
+        )
+    }
+
+    /// Notes what a read found on the round the stage at `index` waits on,
+    /// in one write that changes nothing else, where it still waits on it
+    /// and the note changes it.
+    fn round_noted(&self, id: &PlaceId, index: usize, note: impl Fn(&mut RoundHeld)) {
+        self.update(id, |held| {
+            if waits_on_round(held) != Some(index) {
+                return Step::Keep(());
+            }
+            let Some(round) = held.stages[index].round.as_mut() else {
+                return Step::Keep(());
+            };
+            let before = round.clone();
+            note(round);
+            if *round == before {
+                Step::Keep(())
+            } else {
+                Step::Write(())
+            }
+        });
+    }
+}
+
+/// Takes the round the stage at `index` waits on, its newest act in
+/// `entry`, where it still waits on it and has not taken it: true once
+/// recorded taken.
+fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
+    if waits_on_round(held) != Some(index) {
+        return false;
+    }
+    let Some(round) = held.stages[index].round.as_mut() else {
+        return false;
+    };
+    if round.taken.is_some_and(|taken| entry <= taken) {
+        return false;
+    }
+    round.taken = Some(entry);
+    round.unread = None;
+    true
+}
+
+/// The words a stage sent back resumes with: that the person sent its
+/// proposal back, each act of the round with who made it and its entry,
+/// each note with its claim and version, its paragraph, its words and its
+/// selected words between the words before and after them, and that the
+/// agent answers each note with a new version under the same origin and
+/// then stops (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+    let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
+    for act in acts {
+        words.push_str(&format!("\n- {}", act_words(act)));
+    }
+    let notes: Vec<&RoundNote> = acts.iter().flat_map(|act| &act.notes).collect();
+    if !notes.is_empty() {
+        words.push_str("\n\nThe person's notes:\n");
+        for note in notes {
+            let on = match &note.selected {
+                Some(selected) => format!(
+                    ", on the words \"{}\" in \"{}{}{}\"",
+                    selected.words, selected.before, selected.words, selected.after
+                ),
+                None => String::new(),
+            };
+            words.push_str(&format!(
+                "\n- {}@{}, paragraph {}{on}: {}",
+                note.claim, note.version, note.paragraph, note.words
+            ));
+        }
+    }
+    words.push_str(&format!(
+        "\n\nAnswer each note with a new version of its claim proposed under the origin {origin}, and then stop."
+    ));
+    words
+}
+
+/// The words of a place dropped by the person's round: the round's origin
+/// and each act that ended it, with who made it, its entry, the versions
+/// it closed and its reason.
+pub(crate) fn dropped_words(origin: &str, acts: &[RoundAct]) -> String {
+    let named: Vec<String> = acts.iter().map(act_words).collect();
+    format!(
+        "the person's round on {origin} dropped the proposal: {}",
+        named.join("; ")
+    )
+}
+
+/// One act of a round in flume's words: what it did, by whom, in which
+/// entry, the versions it closed, and its reason where it gives one.
+fn act_words(act: &RoundAct) -> String {
+    let by = act.person.as_deref().map_or_else(
+        || "by its author".to_string(),
+        |person| format!("by {person}"),
+    );
+    let mut words = format!(
+        "{} {by} in entry {}: {}",
+        act.act.replace('_', " "),
+        act.entry,
+        act.versions.join(", ")
+    );
+    if let Some(reason) = &act.reason {
+        words.push_str(&format!(" ({reason})"));
+    }
+    words
+}
+
+/// Why a read found no round of the stage's own.
+#[derive(Clone, Copy)]
+enum NoRound {
+    /// No version of the origin waits, and no round of it ended.
+    Nothing,
+    /// The round that ended last ended before the start that proposed
+    /// began: an earlier place's of the same name, or one before.
+    Before,
+    /// The round that ended last is one the stage took already.
+    Taken,
+}
+
+impl NoRound {
+    fn words(self, stage: &str) -> String {
+        match self {
+            NoRound::Nothing => format!("{stage} proposed nothing under it"),
+            NoRound::Before => {
+                format!("the round that ended last there ended before this start of {stage} began")
+            }
+            NoRound::Taken => format!(
+                "the round that ended last there is one {stage} took already, and it proposed nothing after it"
+            ),
+        }
+    }
+}

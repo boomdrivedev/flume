@@ -811,8 +811,18 @@ tool's files.
 | `place` | `"git-worktree"` | How places are made: plain `git worktree`. The one place profile, and the one bound where none is named. |
 | `change` | `"openspec"` | The change tool a change's stages read: OpenSpec, its change at `openspec/changes/<name>`. Needed by a kind with a `change`, `tasks` or `archived` deliverable. |
 | `merge_queue` | `"sluice"` | The merge queue a landing kind's work lands through. Needed by a kind that lands. |
+| `claims` | `"boom"` | The store of claims a stage that proposes proposes to: Boom. Needed by a kind with a stage that `proposes`. |
 
 A name flume holds no profile for refuses the launch, naming it.
+
+The `boom` profile runs the `boom` on the host's `PATH`, and needs boom
+0.38.0 or later, the first that gives `boom wait`. A launch with a boom
+older than that, or none, is refused, naming the version found and the
+one needed. It names a place's origin `elaboration:<repository>/<place>`,
+the repository as Boom finds it for the repository's folder and the
+place's folder name, and reads the person's round on it with
+`boom wait --origin <origin> --timeout 0s` on the place's drive
+([a stage that proposes](/flume/guides/kinds/#a-stage-that-proposes)).
 
 ### `[kinds]`
 

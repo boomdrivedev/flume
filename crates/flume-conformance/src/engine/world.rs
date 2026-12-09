@@ -30,6 +30,10 @@ pub struct World {
     pub window: Arc<FakeWindow>,
     pub agent: Arc<FakeAgent>,
     pub queue: Arc<FakeMergeQueue>,
+    /// The resolver's `claims`, the fake claim store, which the
+    /// repository's binding names only where a scenario binds it
+    /// ([`World::bind_claims`]).
+    pub claim_store: Arc<FakeClaimStore>,
     pub store: Arc<FakeStore>,
     /// flume's store of `local`, which every engine of the world reads
     /// each place of `local` from and commits its events to: the fake that
@@ -97,6 +101,7 @@ impl World {
                 place: Some("trees".into()),
                 change: Some("plans".into()),
                 merge_queue: Some("queue".into()),
+                claims: None,
             },
         );
         let change = Arc::new(FakeChange::new(git.clone()));
@@ -104,6 +109,7 @@ impl World {
         let window = Arc::new(FakeWindow::default());
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
+        let claim_store = Arc::new(FakeClaimStore::new());
         let store = Arc::new(FakeStore::default());
         let drives = Arc::new(FakeDriveStores::default());
         // Every store of the world speaks the versions the cloud speaks
@@ -118,6 +124,7 @@ impl World {
         resolver.bind_place("trees", place.clone());
         resolver.bind_change("plans", change.clone());
         resolver.bind_merge_queue("queue", queue.clone());
+        resolver.bind_claims("claims", claim_store.clone());
         resolver.bind_agent("agent", agent.clone());
         resolver.with_terminal("fake", terminal.clone());
         resolver.with_window("fake-window", window.clone());
@@ -150,6 +157,7 @@ impl World {
             window,
             agent,
             queue,
+            claim_store,
             store,
             drive,
             drives,
@@ -171,6 +179,20 @@ impl World {
         world.kinds.set_own(flumes_own());
         world.agent.map_mode(Mode::Full, "full");
         world
+    }
+
+    /// The repository's binding names the fake claim store, `claims`, beside
+    /// the fake place, change and merge queue.
+    pub fn bind_claims(&self) {
+        self.kinds.set_binding(
+            REPOSITORY,
+            Binding {
+                place: Some("trees".into()),
+                change: Some("plans".into()),
+                merge_queue: Some("queue".into()),
+                claims: Some("claims".into()),
+            },
+        );
     }
 
     /// A new engine over the same fakes, as the next command builds one.
@@ -516,6 +538,7 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
         makes: vec![],
         repeats: false,
         hibernates: false,
+        proposes: vec![],
     }
 }
 

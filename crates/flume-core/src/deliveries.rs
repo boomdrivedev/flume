@@ -1495,7 +1495,10 @@ mod tests {
             },
         );
         let mut held = crate::tests::seeded(&fakes.local, held);
-        let mut done = end(EndOf::Over { over: Over::Done });
+        let mut done = end(EndOf::Over {
+            over: Over::Done,
+            words: None,
+        });
         done.delivery_recorded = true;
         held.ends = vec![done];
         let key = held.place.delivery_key(&held.ends[0].of).unwrap();

@@ -110,6 +110,7 @@ fn repository_status() -> RepositoryStatus {
                 place: Some("places".into()),
                 change: Some("changes".into()),
                 merge_queue: Some("queue".into()),
+                claims: None,
             },
         },
         merge_queue: MergeQueueBound {
@@ -197,6 +198,7 @@ fn place_status() -> PlaceStatus {
             drive: "local".into(),
         repository: "/r".into(),
         address: None,
+        claims_origin: None,
         kind: "fix".into(),
         version: 1,
         declared: Declared::Flume,
@@ -235,6 +237,7 @@ fn place_status() -> PlaceStatus {
                 ran: None,
                 left_in_pane: true,
                 idle_since: None,
+                no_round_on: None,
                 open_until: Some(3720),
                 closed: Some(SessionClosed {
                     at: 3720,
@@ -271,7 +274,7 @@ fn place_status() -> PlaceStatus {
             answers: vec![SessionAnswer {
                 question: Some("which design?".into()),
                 answer: answered(),
-            }], hibernates: false, hibernate_after: None, hibernated: None, resumes: vec![],
+            }], hibernates: false, hibernate_after: None, hibernated: None, resumes: vec![], round: None,
         }],
         current: Some("code".into()),
         agent: Some(AgentStatus {
@@ -596,6 +599,7 @@ fn place_status() -> PlaceStatus {
                 end: EndHeld {
                     of: EndOf::Over {
                         over: Over::Dropped,
+                        words: None,
                     },
                     read_at: 125,
                     delivery_recorded: false,

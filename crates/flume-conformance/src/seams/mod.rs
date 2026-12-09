@@ -9,6 +9,7 @@
 
 pub mod agent;
 pub mod change;
+pub mod claim_store;
 pub mod claims;
 pub mod drive;
 pub mod history;

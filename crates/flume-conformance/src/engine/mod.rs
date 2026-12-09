@@ -35,6 +35,7 @@ pub mod own_settings;
 pub mod place_line;
 pub mod place_status;
 pub mod places;
+pub mod proposing_stages;
 pub mod question_moves;
 pub mod relay;
 pub mod repeating_stages;

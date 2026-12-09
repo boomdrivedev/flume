@@ -13,6 +13,17 @@ fn the_drive_store_agrees_with_status() {
     pass_all("drive store", &engine::drive_store::scenarios(), || ());
 }
 
+/// A stage that proposes, run alone as the drive store's scenarios are
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_stage_that_proposes_waits_on_the_persons_round() {
+    pass_all(
+        "proposing stages",
+        &engine::proposing_stages::scenarios(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone, the fake a scenario of one store reads, and its
 /// fake host names no attached drive.

@@ -1,0 +1,81 @@
+# claims-profile Specification
+
+## Purpose
+The claims seam's `boom` profile: how flume names a place's origin in Boom, reads the person's round on it with `boom wait`, and which boom it needs (`boom-wait-returns-when-the-persons-round-ends`, `a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+## Requirements
+
+### Requirement: The origin is Boom's repository and the place's name
+
+The boom profile SHALL name a place's origin `elaboration:<repository>/<place>`. `<repository>` SHALL be the name of the repository Boom finds for the repository's folder, as `boom query` finds it there on the place's drive, and `<place>` the place's folder name, `<kind>--<name>`. Where Boom finds no repository, the profile SHALL refuse with boom's words; where the place's name is not of the form an elaboration's name takes, it SHALL refuse naming the name.
+
+#### Scenario: An origin named
+
+- **WHEN** the stand-in boom finds the repository `acme` for a scratch repository's folder, and the profile names the origin of the place `study--cache`
+- **THEN** the origin is `elaboration:acme/study--cache`, and the stand-in recorded `boom query` run in the repository's folder with `--drive` and the place's drive
+
+#### Scenario: A repository Boom does not serve
+
+- **WHEN** the stand-in boom refuses the folder with "boom query answers for a repository: name it with --repository, or register its remote with boom repo add"
+- **THEN** the origin is refused with those words
+
+#### Scenario: A name an elaboration cannot take
+
+- **WHEN** the profile names the origin of the place `study--cache_1`
+- **THEN** it is refused naming `study--cache_1` and the form of an elaboration's name, lowercase letters, digits and hyphens
+
+### Requirement: The round is boom wait's answer
+
+The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s --json` on the place's drive, named with `--drive`. It SHALL read the exit with its `boom-wait/1` answer: 0 accepted, 3 sent back and 4 dropped, each with its acts and their notes, and 5 waiting with the versions that wait. Any other exit or answer, `boom-not-run/1` among them, SHALL be a read that could not run, with boom's words.
+
+#### Scenario: Accepted
+
+- **WHEN** the stand-in boom exits 0 with a `boom-wait/1` answer ended `accepted`, one act by ada in entry 12
+- **THEN** the round reads ended accepted with that act, and the stand-in recorded `--origin`, `--timeout 0s`, `--json` and `--drive` with the place's drive
+
+#### Scenario: Sent back with notes
+
+- **WHEN** the stand-in boom exits 3 with a `boom-wait/1` answer ended `sent_back`, its act naming two notes, one with selected words
+- **THEN** the round reads ended sent back, each note with its name, claim, version, paragraph and words, and the second with its selected words, the words before them and after them
+
+#### Scenario: Dropped by a withdrawal
+
+- **WHEN** the stand-in boom exits 4 with a `boom-wait/1` answer ended `dropped`, one act `withdrawn` with a reason
+- **THEN** the round reads ended dropped, its act a withdrawal with that reason
+
+#### Scenario: Still waiting
+
+- **WHEN** the stand-in boom exits 5 with a `boom-wait/1` answer whose `waiting` names `a@1`
+- **THEN** the round reads waiting on `a@1`
+
+#### Scenario: Boom could not run
+
+- **WHEN** the stand-in boom exits 3 with a `boom-not-run/1` answer, and then boom is on no folder of `PATH`
+- **THEN** each read is one that could not run, the first with boom's words and the second naming boom
+
+### Requirement: The boom the profile needs
+
+The boom profile SHALL need boom 0.38.0 or later, the first to give `boom wait`, read from `boom --version`. Where it finds an older boom or none, it SHALL refuse a place's origin, naming the version it found and the version it needs.
+
+#### Scenario: An older boom
+
+- **WHEN** the stand-in boom answers `boom --version` with `boom 0.29.3`
+- **THEN** the profile refuses the place's origin naming 0.29.3 and 0.38.0
+
+### Requirement: The kinds of claims Boom keeps
+
+The boom profile SHALL give the kinds of claims Boom keeps: invariant, decision, assumption, term, context, narrative and outline.
+
+#### Scenario: The kinds
+
+- **WHEN** the profile is asked the kinds of claims it keeps
+- **THEN** it gives invariant, decision, assumption, term, context, narrative and outline
+
+### Requirement: The profile is held to the pinned boom by the claim store scenarios
+
+The tree SHALL pin boom 0.38.0, and the tools layer SHALL hold the boom profile to the claim store's scenarios against it, over a scratch store of a scratch drive: an origin named, a round that waits, and rounds that end accepted, sent back with a note, and withdrawn.
+
+#### Scenario: The claim store scenarios against boom
+
+- **WHEN** the tools layer runs the claim store's scenarios against the pinned boom
+- **THEN** each passes

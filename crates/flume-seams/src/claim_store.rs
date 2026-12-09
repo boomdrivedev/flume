@@ -1,0 +1,124 @@
+//! The claim store seam: the store of claims a stage proposes to. It
+//! names a place's origin, reads the person's round on an origin once,
+//! and gives the kinds of claims its store keeps
+//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom). A
+//! repository binds it by the `claims` key of its `[profiles]` table, as
+//! it binds its merge queue, and only a stage that proposes reaches it
+//! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). It is
+//! apart from the claims of the hand-overs in flight, which flume host
+//! holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
+
+use crate::Seconds;
+use serde::{Deserialize, Serialize};
+
+/// The store of claims a repository's stages propose to. Each call
+/// answers at once and waits for nothing, as the merge queue's submit
+/// holds no wait (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
+pub trait ClaimStore: Send + Sync {
+    /// The origin each claim a stage of the place `place` proposes names,
+    /// for the repository at `repository` on the drive `drive`, or the
+    /// store's words where it cannot name one. `place` is the place's
+    /// folder name, `<kind>--<name>`
+    /// (a-places-drive-is-the-one-its-launch-names).
+    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed;
+
+    /// The person's round on `origin`, read once on the drive `drive`,
+    /// with no wait on its end
+    /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
+    fn round(&self, origin: &str, drive: &str) -> RoundRead;
+
+    /// The kinds of claims the store keeps, each once, by the names a
+    /// kind's stage proposes them by.
+    fn kinds(&self) -> Vec<String>;
+}
+
+/// origin: the origin a place's claims name, or why the store names none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginNamed {
+    Named(String),
+    Refused { reason: String },
+}
+
+/// round: the person's round on an origin as one read found it. Waiting
+/// gives each version that waits, none where no version names the origin
+/// yet; ended gives what ended it and each act of it, in the order of the
+/// store's log; could not read gives the words of a read that did not run
+/// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoundRead {
+    Waiting { versions: Vec<String> },
+    Ended { end: RoundEnd, acts: Vec<RoundAct> },
+    CouldNotRead { reason: String },
+}
+
+/// What ended a round: an accept, a send back with its notes, or a drop,
+/// which a reject that says neither and a withdrawal by its author make
+/// too (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoundEnd {
+    Accepted,
+    SentBack,
+    Dropped,
+}
+
+impl RoundEnd {
+    /// The end's word, as the held state and status spell it.
+    pub fn word(self) -> &'static str {
+        match self {
+            RoundEnd::Accepted => "accepted",
+            RoundEnd::SentBack => "sent_back",
+            RoundEnd::Dropped => "dropped",
+        }
+    }
+}
+
+/// One act of a round: the entry of the store's log that closed some of
+/// its versions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundAct {
+    /// What it did, as the store words it: `accepted`, `sent_back`,
+    /// `dropped`, `rejected`, `withdrawn` or `superseded`.
+    pub act: String,
+    /// Its entry's number in the store's log.
+    pub entry: u64,
+    /// The person who made it, none for an agent's, as a withdrawal is.
+    pub person: Option<String>,
+    /// When, by its maker's clock.
+    pub at: Seconds,
+    /// Its reason, where it gives one.
+    pub reason: Option<String>,
+    /// The versions it closed, each `<name>@<version>`.
+    pub versions: Vec<String>,
+    /// The notes a send back names, in the order written.
+    #[serde(default)]
+    pub notes: Vec<RoundNote>,
+}
+
+/// A person's note on one paragraph of a version a send back names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundNote {
+    /// The note's name.
+    pub name: String,
+    /// The claim whose version it is on.
+    pub claim: String,
+    /// The version it is on.
+    pub version: String,
+    /// The paragraph's number.
+    pub paragraph: u64,
+    /// Its words.
+    pub words: String,
+    /// The words selected in the paragraph, none where it is on the
+    /// whole paragraph.
+    pub selected: Option<SelectedWords>,
+}
+
+/// The words a note selected, between the words before and after them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectedWords {
+    pub words: String,
+    pub before: String,
+    pub after: String,
+}

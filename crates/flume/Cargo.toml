@@ -150,3 +150,10 @@ time.workspace = true
 # state folder and tasks of its own, and serves flume host for the
 # binary's tests (weir-residents-kit-makes-a-unit-test-the-easy-test).
 weir-resident = { workspace = true, features = ["kit"] }
+# A security key held in software, which signs a person's acts in a
+# scratch store of the pinned boom for the claims profile's tools test,
+# through a stand-in for the `ssh-keygen` boom signs with
+# (tests/profiles/tools/claims_boom.rs). Both are the versions weir-attach
+# already locks.
+ed25519-dalek = "2"
+base64 = "0.22"

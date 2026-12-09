@@ -394,6 +394,7 @@ impl Engine {
                         made_from: None,
                         counts: None,
                         session: Some(session.clone()),
+                        round: None,
                     });
                 }
             }
@@ -583,6 +584,7 @@ fn session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         },
         command: vec![],
     };
@@ -641,6 +643,7 @@ fn command_session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            proposes: vec![],
         },
         command,
     };

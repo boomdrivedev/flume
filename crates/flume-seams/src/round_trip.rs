@@ -104,6 +104,7 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        proposes: vec![],
     }
 }
 
@@ -275,6 +276,7 @@ fn held() -> HeldState {
     HeldState {
         place: PlaceRecord {
             params: None,
+            claims_origin: None,
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -291,6 +293,7 @@ fn held() -> HeldState {
                 place: Some("place-tool".into()),
                 change: Some("change-tool".into()),
                 merge_queue: Some("queue-tool".into()),
+                claims: None,
             },
             brief: Some("bump it".into()),
             mark: Some("team-a".into()),
@@ -359,6 +362,7 @@ fn held() -> HeldState {
                 open_until: None,
                 closed: None,
                 idle_since: Some(1700),
+                no_round_on: None,
             }),
             room: Some(RoomWait {
                 live_unread: None,
@@ -511,6 +515,7 @@ fn held() -> HeldState {
             }),
             since: Some(120),
             session: None,
+            round: None,
         }],
         current: Some(0),
         submission: SubmissionHeld {
@@ -2242,6 +2247,79 @@ fn a_hibernation_absent_from_a_state_written_before() {
     }
 }
 
+/// A place and a stage written before a stage could propose read with no
+/// claims origin, no round and nothing of one written again; a place with
+/// its claims origin and a stage hibernated by its round, resumed once by
+/// the round, read back as written, each field of its round among it
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_proposing_stages_round_round_trips() {
+    let before = serde_json::to_value(held()).expect("held state as JSON");
+    assert!(before["place"].get("claims_origin").is_none());
+    assert!(before["stages"][0].get("round").is_none());
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.place.claims_origin, None);
+    assert!(read.stages.iter().all(|stage| stage.round.is_none()));
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        before,
+        "written the same"
+    );
+
+    let mut state = hibernated_talk();
+    state.place.kind.stages[0].proposes = vec!["narrative".into(), "decision".into()];
+    state.place.claims_origin = Some("elaboration:acme/study--cache".into());
+    let stage = &mut state.stages[0];
+    stage.round = Some(RoundHeld {
+        began: 1000,
+        since: 2000,
+        waiting: vec!["a@1".into(), "b@2".into()],
+        unread: Some("the store cannot be opened".into()),
+        taken: Some(12),
+    });
+    let start = stage.start.as_mut().expect("a start");
+    start.hibernated = Some(HibernationHeld {
+        since: 2000,
+        why: HibernatedBy::Round,
+        account: Some("work-2".into()),
+    });
+    start.resumes[0].by = ResumedBy::Round;
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        json["place"]["claims_origin"],
+        "elaboration:acme/study--cache"
+    );
+    assert_eq!(json["stages"][0]["start"]["hibernated"]["why"], "round");
+    assert_eq!(json["stages"][0]["start"]["resumes"][0]["by"], "round");
+    assert_eq!(
+        json["stages"][0]["round"],
+        serde_json::json!({
+            "began": 1000,
+            "since": 2000,
+            "waiting": ["a@1", "b@2"],
+            "unread": "the store cannot be opened",
+            "taken": 12
+        })
+    );
+    assert_eq!(HibernatedBy::Round.name(), "round");
+    assert_eq!(ResumedBy::Round.name(), "round");
+    round_trips(state.clone());
+
+    // A round with no version waiting, every read run and none taken
+    // writes none of them.
+    state.stages[0].round = Some(RoundHeld {
+        began: 1000,
+        since: 2000,
+        ..RoundHeld::default()
+    });
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        json["stages"][0]["round"],
+        serde_json::json!({"began": 1000, "since": 2000})
+    );
+    round_trips(state);
+}
+
 /// A standing role's place: its talk hibernated then resumed by a batch
 /// at its address, two checkouts, `blueprints`'s last move not made, its
 /// branch empty and its own repository its first checkout's.
@@ -3780,10 +3858,17 @@ fn every_ends_key_round_trips() {
         (
             EndOf::Over {
                 over: Over::Dropped,
+                words: None,
             },
             "over/dropped",
         ),
-        (EndOf::Over { over: Over::Done }, "over/done"),
+        (
+            EndOf::Over {
+                over: Over::Done,
+                words: None,
+            },
+            "over/done",
+        ),
     ];
     for (end, token) in ends {
         let key = end.end_key();
@@ -3821,6 +3906,7 @@ fn every_ends_key_round_trips() {
     // are no role's address, carried by no notice.
     let dropped = EndOf::Over {
         over: Over::Dropped,
+        words: None,
     };
     assert_eq!(
         serde_json::to_value(&dropped).expect("written"),
@@ -3828,7 +3914,14 @@ fn every_ends_key_round_trips() {
     );
     round_trips(dropped.clone());
     assert_eq!(dropped.key(), "over dropped");
-    assert_eq!(EndOf::Over { over: Over::Done }.key(), "over done");
+    assert_eq!(
+        EndOf::Over {
+            over: Over::Done,
+            words: None
+        }
+        .key(),
+        "over done"
+    );
     let mut state = held();
     state.ends.push(EndHeld {
         of: dropped,
@@ -4631,6 +4724,7 @@ fn whom_each_end_is_pending_for() {
         }),
         end(EndOf::Over {
             over: Over::Dropped,
+            words: None,
         }),
     ];
     let place = state.place.clone();
@@ -5149,6 +5243,7 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        proposes: vec![],
         ..stage()
     };
     let research = Kind {
@@ -5677,6 +5772,43 @@ fn a_stage_held_before_it_could_repeat() {
         .remove("repeats");
     let state: HeldState = serde_json::from_value(state).unwrap();
     assert!(!state.place.kind.stages[0].repeats, "a place held before");
+}
+
+/// A stage written before it could propose reads as proposing nothing and
+/// writes back the same, and one that proposes keeps its kinds of claims
+/// in the order written
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_stage_held_before_proposes_nothing() {
+    let written = serde_json::to_value(stage()).unwrap();
+    assert!(
+        written.get("proposes").is_none(),
+        "a stage that proposes nothing leaves it out: {written}"
+    );
+    let before: Stage = serde_json::from_value(written.clone()).unwrap();
+    assert!(before.proposes.is_empty() && !before.proposes());
+    assert_eq!(serde_json::to_value(&before).unwrap(), written, "the same");
+    let mut state = serde_json::to_value(held()).unwrap();
+    assert!(state["place"]["kind"]["stages"][0]
+        .get("proposes")
+        .is_none());
+    let state: HeldState = serde_json::from_value(state.take()).unwrap();
+    assert!(
+        state.place.kind.stages[0].proposes.is_empty(),
+        "a place held before"
+    );
+
+    let proposing = Stage {
+        proposes: vec!["narrative".into(), "decision".into()],
+        ..stage()
+    };
+    assert!(proposing.proposes());
+    let json = serde_json::to_value(&proposing).unwrap();
+    assert_eq!(
+        json["proposes"],
+        serde_json::json!(["narrative", "decision"])
+    );
+    round_trips(proposing);
 }
 
 #[test]

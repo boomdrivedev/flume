@@ -468,6 +468,12 @@ pub struct PlaceStatus {
     /// it; none where it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The origin each claim its stages that propose names, as its launch
+    /// kept it, apart from the clone's git origin; none for a place whose
+    /// kind proposes nothing
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims_origin: Option<String>,
     pub kind: String,
     pub version: u32,
     pub declared: Declared,
@@ -1748,6 +1754,24 @@ pub struct StageStatus {
     /// it was given and whether it carried its conversation or why not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resumes: Vec<ResumeHeld>,
+    /// For a stage that waits on the person's round, its agent hibernated,
+    /// the round: its place's origin, each version that waits as the last
+    /// read gave it, since when the stage waits, and the words of the last
+    /// read that could not run until a read runs; none for any other stage
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<RoundStatus>,
+}
+
+/// The person's round a stage waits on, as status gives it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundStatus {
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    pub since: Seconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
 }
 
 /// An answer a stage's start took in its session: the stop-short's words

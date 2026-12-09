@@ -9,11 +9,13 @@
 //! under the pinned herdr taking a fix's end, a stream's view opened
 //! through the binary under the pinned herdr, and the agent kept open for
 //! its answer through the binary under the pinned herdr, the stand-in in
-//! its panes. Built only with the `tools` feature.
+//! its panes, and the claims profile against the pinned boom over a
+//! scratch store. Built only with the `tools` feature.
 
 #[path = "../../common/mod.rs"]
 mod common;
 
+mod claims_boom;
 mod claude_words;
 mod merge_queue_sluice;
 mod open;

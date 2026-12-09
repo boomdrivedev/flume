@@ -1304,6 +1304,7 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
             place: Some(PLACE_PROFILE.into()),
             change: None,
             merge_queue: Some("queue".into()),
+            claims: None,
         },
     );
     world

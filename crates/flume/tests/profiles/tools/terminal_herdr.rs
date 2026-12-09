@@ -2923,6 +2923,7 @@ fn bound_with(
             place: Some("trees".into()),
             change: Some("plans".into()),
             merge_queue: Some("queue".into()),
+            claims: None,
         },
     );
     let stages = stages

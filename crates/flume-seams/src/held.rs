@@ -1181,8 +1181,16 @@ pub enum EndOf {
     /// alone, in the write that makes the work over: a landing is its
     /// submission's end. No notice carries it, and it stands pending for
     /// the place's recipients that are no role's address
-    /// (a-drop-or-a-done-makes-the-work-over).
-    Over { over: Over },
+    /// (a-drop-or-a-done-makes-the-work-over). A drop by the person's
+    /// round on a stage that proposes carries flume's words naming each
+    /// act that ended the round and who made it; none for any other drop
+    /// or done, and in an end written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    Over {
+        over: Over,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+    },
 }
 
 /// The stop-short a stalled place waits on, as the stall read it: its
@@ -1230,7 +1238,7 @@ impl EndOf {
             }
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
-            EndOf::Over { over } => format!("over {}", over.word()),
+            EndOf::Over { over, .. } => format!("over {}", over.word()),
         }
     }
 
@@ -1256,7 +1264,7 @@ impl EndOf {
             },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
-            EndOf::Over { over } => EndKey::Over { over: over.clone() },
+            EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
         }
     }
 }
@@ -1645,6 +1653,15 @@ pub struct PlaceRecord {
     /// (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
+    /// The origin each claim a stage of the place proposes names, as the
+    /// repository's claims profile named it at the launch, apart from the
+    /// clone's git origin that `address` is read from. Every prompt and
+    /// every read of the place's rounds uses it. None for a place whose
+    /// kind has no stage that proposes, and in a record written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims_origin: Option<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its
@@ -2267,6 +2284,32 @@ pub struct StageHeld {
     /// in a held state written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<ChartSession>,
+    /// For a stage that proposes, the person's round it waits on, its
+    /// agent hibernated, or the last it took. None for any other stage,
+    /// and in a held state written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<RoundHeld>,
+}
+
+/// The person's round a stage that proposes waits on: when the start that
+/// proposed began, the resume's start for a resumed session; since when
+/// the stage waits; the versions the last read gave waiting; the words of
+/// the last read that could not run, none once a read runs; and the entry
+/// of the newest act of the last round the stage took, none before it
+/// took one, so a round's end is taken once
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+/// every-act-of-flume-is-safe-to-repeat).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundHeld {
+    pub began: Seconds,
+    pub since: Seconds,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<u64>,
 }
 
 /// The start a stage's deliverable counts from, the first of the stage's
@@ -2443,6 +2486,13 @@ pub struct StageEnd {
     /// written before (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_since: Option<Seconds>,
+    /// For a stage that proposes flume ended short because the store held
+    /// no round of its own on its place's origin, that origin; none for
+    /// every other end, and in an end written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_round_on: Option<String>,
     /// For a command stage's run, what it ran to: its exit, and the path
     /// of its output. None for an agent's end, and in an end written
     /// before.
@@ -2677,13 +2727,16 @@ pub struct HibernationHeld {
 }
 
 /// Why a start's agent hibernated: idle past its hibernate time, at its
-/// caller's word, or at the end of its keep-open wait.
+/// caller's word, at the end of its keep-open wait, or where a stage that
+/// proposes would end, to wait on the person's round
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HibernatedBy {
     Idle,
     Caller,
     KeptOpen,
+    Round,
 }
 
 impl HibernatedBy {
@@ -2692,6 +2745,7 @@ impl HibernatedBy {
             HibernatedBy::Idle => "idle",
             HibernatedBy::Caller => "caller",
             HibernatedBy::KeptOpen => "kept_open",
+            HibernatedBy::Round => "round",
         }
     }
 }
@@ -2711,8 +2765,9 @@ pub struct ResumeHeld {
 }
 
 /// What resumed a hibernating stage: its caller's resume, a message, the
-/// answer to the stop-short its agent waits on, or a batch pending at
-/// its role's address.
+/// answer to the stop-short its agent waits on, a batch pending at its
+/// role's address, or the person's round that sent its proposal back
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResumedBy {
@@ -2720,6 +2775,7 @@ pub enum ResumedBy {
     Message,
     Answer,
     Delivery,
+    Round,
 }
 
 impl ResumedBy {
@@ -2729,6 +2785,7 @@ impl ResumedBy {
             ResumedBy::Message => "message",
             ResumedBy::Answer => "answer",
             ResumedBy::Delivery => "delivery",
+            ResumedBy::Round => "round",
         }
     }
 }

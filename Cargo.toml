@@ -32,7 +32,11 @@ serde_json = "1"
 # number, and every call of weir-delivery takes the store's events with
 # their numbers in its settled order and makes no number
 # (a-reader-keeps-its-own-position, a-deliverys-records-name-four-formats).
-# It holds e1109212, where weir's generator writes each store's event
+# It holds d30fa654, the landing of bolt/a-stage-names-the-boom-kinds-it-proposes,
+# where weir's kind format reads `proposes`, the kinds of claims a stage
+# proposes, which a stage that proposes waits on the person's round by
+# (a-stage-that-proposes-waits-on-the-persons-round-in-boom), and
+# e1109212, where weir's generator writes each store's event
 # list and its check beside each version's files, through weir-instance, the one check of a
 # value against its version
 # (a-stores-generated-event-is-checked-and-names-a-later-version-in-its-variant,

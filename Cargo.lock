@@ -723,10 +723,12 @@ name = "flume"
 version = "0.0.0"
 dependencies = [
  "backon",
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "clap",
  "command-fds",
+ "ed25519-dalek",
  "flume-conformance",
  "flume-core",
  "flume-events",

@@ -537,7 +537,10 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
         ..
     } = &next.phase
     {
-        read.push(EndOf::Over { over: over.clone() });
+        read.push(EndOf::Over {
+            over: over.clone(),
+            words: None,
+        });
     }
     for of in read {
         if !next.ends.iter().any(|end| end.same(&of)) {

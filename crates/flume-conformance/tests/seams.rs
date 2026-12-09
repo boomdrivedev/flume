@@ -21,6 +21,16 @@ fn the_fake_change_passes_the_change_scenarios() {
     pass_all("change", &change::scenarios(), FakeChangeHarness::default);
 }
 
+/// The seam-fakes spec's "The fake passes the claim store scenarios".
+#[test]
+fn the_fake_claim_store_passes_the_claim_store_scenarios() {
+    pass_all(
+        "claim store",
+        &claim_store::scenarios(),
+        FakeClaimStoreHarness::default,
+    );
+}
+
 /// A harness of the fake agent by its name, and the parts it degrades.
 type Scripted = (&'static str, fn() -> FakeAgentHarness, &'static [Part]);
 
