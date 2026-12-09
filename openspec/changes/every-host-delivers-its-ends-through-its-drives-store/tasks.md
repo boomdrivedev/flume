@@ -25,4 +25,4 @@
 
 ## 5. The site
 
-- [ ] 5.1 `site/src/content/docs/reference/state.md` says that flume's store speaks versions 1, 2 and 4, so every host records each end's delivery, its hand-overs and its confirms in its drive's store. Its paragraph that begins "Until the store of a drive speaks version 4" keeps only what holds on a host of this release: a store that cannot be read, the claims in flume host's memory, and no `deliveries.json` (design decision 6). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 5.1 `site/src/content/docs/reference/state.md` says that flume's store speaks versions 1, 2 and 4, so every host records each end's delivery, its hand-overs and its confirms in its drive's store. Its paragraph that begins "Until the store of a drive speaks version 4" keeps only what holds on a host of this release: a store that cannot be read, the claims in flume host's memory, and no `deliveries.json` (design decision 6). Check: `sluice exec <base> -- moon run site:build`.
