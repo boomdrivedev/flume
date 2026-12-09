@@ -606,6 +606,7 @@ impl TestServer {
             kind: Some("claude".into()),
             files: BTreeMap::new(),
             launcher: vec![],
+            hold: vec![],
         }
     }
 
@@ -2836,6 +2837,7 @@ impl Agent for StandIn {
             kind: Some("claude".into()),
             files: BTreeMap::new(),
             launcher: vec![],
+            hold: vec![],
         }
     }
 

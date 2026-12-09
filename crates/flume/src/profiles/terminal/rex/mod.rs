@@ -3121,6 +3121,7 @@ mod tests {
             kind: Some(kind.into()),
             files: BTreeMap::new(),
             launcher: vec![],
+            hold: vec![],
         }
     }
 

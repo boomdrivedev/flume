@@ -126,6 +126,7 @@ impl Agent for Common {
             kind: self.kind().map(str::to_string),
             files: BTreeMap::new(),
             launcher: vec![],
+            hold: vec![],
         }
     }
 

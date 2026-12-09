@@ -6378,6 +6378,7 @@ fn the_agent_seams_answers() {
             r#"{"line":"a"}"#.into(),
         )]),
         launcher: vec![],
+        hold: vec![],
     });
     let before: AgentCommand =
         serde_json::from_str(r#"{"program":"agent","args":[],"env":{},"prompt_args":[]}"#).unwrap();
@@ -7457,4 +7458,42 @@ fn a_hold_round_trips() {
     round_trips(HoldEnded::Left {
         words: "41 sleep".into(),
     });
+}
+
+/// The seam-contracts spec's scenario "A command with its hold's words
+/// and one without".
+#[test]
+fn a_command_carries_its_holds_words() {
+    let held = AgentCommand {
+        program: "amp".into(),
+        kind: Some("amp".into()),
+        launcher: ["/opt/flume/bin/flume", "ack", "launched", "--"]
+            .map(String::from)
+            .to_vec(),
+        hold: ["/usr/bin/systemd-run", "--user", "--scope", "--"]
+            .map(String::from)
+            .to_vec(),
+        ..AgentCommand::default()
+    };
+    round_trips(held.clone());
+    let json = serde_json::to_value(&held).expect("a command as JSON");
+    assert_eq!(
+        json["hold"],
+        serde_json::json!(["/usr/bin/systemd-run", "--user", "--scope", "--"])
+    );
+    let bare = AgentCommand {
+        program: "amp".into(),
+        ..AgentCommand::default()
+    };
+    round_trips(bare.clone());
+    let before = serde_json::to_value(&bare).expect("a command as JSON");
+    assert!(before.get("hold").is_none(), "{before}");
+    let read: AgentCommand = serde_json::from_value(serde_json::json!({
+        "program": "amp",
+        "args": [],
+        "env": {},
+        "prompt_args": []
+    }))
+    .expect("a command written before");
+    assert!(read.hold.is_empty());
 }
