@@ -1,18 +1,20 @@
 # Verify
 
 The verify stage of `flumes-deliveries-are-events-of-its-store`, on
-`change/flumes-deliveries-are-events-of-its-store` at `7ec10d15c`, cut
+`change/flumes-deliveries-are-events-of-its-store` at `6c054b01b`, cut
 from `bolt/flumes-deliveries-are-events-of-its-store` (`374ad05f7`).
 
-**Verdict: the work does not hold. The change is not archived.** The
-gate's checks pass and OpenSpec's checks pass, but four tests of the
-crates that the change touches fail on this head, each because of this
-change. The change goes back to its code stage.
+**Verdict: the work holds. The change is archived.** The gate's checks
+pass, OpenSpec's checks pass, every test of the crates that the change
+touches passes, and each scenario of the deltas is met by the work, three
+of them through the engine and the profile rather than the binary, as
+the ruling on task 6.6 says.
 
 ## The whole checks
 
 `devenv shell -- sluice exec bolt/flumes-deliveries-are-events-of-its-store`,
-run once: **passed**, 17 tasks, exit 0.
+run once: **passed**, 17 tasks, exit 0, its results recorded under their
+keys for `6c054b0`.
 
 The tasks were `conformance:format`, `conformance:lint`, `core:format`,
 `core:lint`, `events:format`, `events:lint`, `events:schema-generated`,
@@ -23,65 +25,53 @@ The tasks were `conformance:format`, `conformance:lint`, `core:format`,
 ## OpenSpec
 
 - `openspec instructions apply --change flumes-deliveries-are-events-of-its-store --json`:
-  `state` is `all_done`, and all 26 tasks are ticked.
+  `state` is `all_done`, and all 29 tasks are ticked.
 - `openspec validate flumes-deliveries-are-events-of-its-store --strict`:
   `Change 'flumes-deliveries-are-events-of-its-store' is valid`.
 - `openspec archive flumes-deliveries-are-events-of-its-store --yes`
-  ran in a scratch copy of `openspec/` only, and nothing was archived
-  here. It applies cleanly (+24, ~23, −14), and
-  `openspec validate --specs --strict` passes over what it writes
-  (69 of 69).
+  archives the change in the commit that holds this report.
 
 ## The crates' tests
 
-The gate runs no test, so the stage also ran the touched crates' suites
-through sluice:
-`sluice exec bolt/flumes-deliveries-are-events-of-its-store -- moon run events:test seams:test fakes:test core:test conformance:test flume:test plugin-claude:test`,
-then `sluice exec … -- cargo test -p flume-conformance -p flume --no-fail-fast`
-for the whole outcome of the two crates where moon stopped at the first
-failure. `events`, `seams`, `fakes`, `core` and `plugin-claude` pass.
-In `flume`, `command_line`, `commands`, `host`, `profiles`, `scratch`,
-`socket` and `telemetry` pass, as do the conformance crate's `seams`,
-`suite` and `the_engine_passes_its_scenarios`. Four tests fail:
+The gate runs no test, so the stage ran the suites of the two crates
+whose code changed after the tasks of sections 1 to 7 were ticked
+(`crates/flume/src/resident.rs`,
+`crates/flume-conformance/src/engine/drive_store.rs` and
+`crates/flume/tests/commands.rs`), through sluice:
+`sluice exec bolt/flumes-deliveries-are-events-of-its-store -- cargo test -p flume-conformance -p flume --no-fail-fast`.
+It exited 0: 959 tests passed, none failed, and `tests/cloud.rs`'s two
+tests are ignored as that file marks them.
 
-1. **`flume` lib, `resident::tests::a_move_the_store_holds_wakes_the_lead`**
-   (`crates/flume/src/resident.rs:2134`): `the store takes them: "the store
-   `flume_local` refused the commit, as its event `4`, `v4.Delivery`, the
-   cloud does not speak version 4 of the store's schema; LiveStore took none
-   of its events"`. The test fills the real store of `local`, opened
-   speaking flume-events' `SPOKEN` (1 and 2), with the fake world's events.
-   Since task 5.8 the world's fake stores speak `DELIVERIES`, so those
-   events now hold a `v4.Delivery`.
-2. **`flume` lib, `resident::tests::a_move_in_an_attached_drives_store_wakes_the_lead`**
-   (`crates/flume/src/resident.rs:2556`): the same failure for `drv-a`: `the
-   store `flume_drv-a` refused the commit, as its event `4`, `v4.Delivery`
-   …`.
-3. **`flume-conformance --test engine`, `the_drive_store_agrees_with_status`**:
-   `1 of 56 drive store scenarios failed: drive store: a store that speaks
-   versions 1 and 2 is given v1.PlaceLaunched and no event of version 3
-   through a wait for room, a priority raised and a start: an event of
-   version 3 was asked of the store: ["v1.PlaceLaunched",
-   "v1.StageStarted", "v1.PlaceLaunched", "v1.StageEnded", "v4.Delivery",
-   "v1.PlaceEnded", "v4.Delivery", "v1.StageStarted"]`. The scenario
-   (`crates/flume-conformance/src/engine/drive_store.rs`, check at line
-   3040) refuses every event of version 3 or later. Its world's store now
-   speaks version 4 and is given the ends' deliveries, so the scenario's
-   title no longer matches its world either.
-4. **`flume-conformance --test no_tool`, `no_tool_is_named_outside_a_profile`**:
-   `a tool is named outside a profile (core.1):
-   …/crates/flume/tests/commands.rs:1838: sluice`. The comment of
-   `an_inbox_reads_no_document_an_earlier_release_left`, added by
-   `d7179e408`, names the claim
-   `an-upgrade-of-flume-or-sluice-starts-with-no-state`, which holds a
-   tool's name (`code-outside-a-profile-names-no-tool`).
+| target | passed |
+|---|---|
+| `flume` lib | 534 |
+| `flume` main | 2 |
+| `flume` `command_line` | 22 |
+| `flume` `commands` | 31 |
+| `flume` `host` | 33 |
+| `flume` `profiles` | 256 |
+| `flume` `scratch` | 2 |
+| `flume` `socket` | 41 |
+| `flume` `telemetry` | 6 |
+| `flume-conformance` lib | 10 |
+| `flume-conformance` `engine` | 3 |
+| `flume-conformance` `no_tool` | 2 |
+| `flume-conformance` `seams` | 16 |
+| `flume-conformance` `suite` | 1 |
 
-No task's check names any of the four, which is why each task's check
-passed.
+Among them, the tests of tasks 5.11, 6.8 and 6.9 pass:
+`resident::tests::a_move_the_store_holds_wakes_the_lead`,
+`resident::tests::a_move_in_an_attached_drives_store_wakes_the_lead`,
+`the_drive_store_agrees_with_status` (its scenario's world now speaks
+versions 1 and 2, as drive-stores' "A store that speaks versions 1 and
+2" says) and `no_tool_is_named_outside_a_profile`. The crates `events`,
+`seams`, `fakes`, `core` and `plugin-claude` hold no change after the
+tasks were ticked, and their suites passed over this change's code.
 
 ## The specs against the work
 
-Each scenario of the deltas maps to a test of the work, except the three
-named below:
+The deltas hold 61 requirements and 76 scenarios over ten capabilities.
+Each scenario maps to a test of the work:
 
 - deliveries: `an_end_of_an_attached_drive`, `numbers_that_skip`,
   `another_hosts_delivery`, `a_watchs_settles_read_after_the_last_number`,
@@ -101,8 +91,9 @@ named below:
   scenarios in `end_delivery.rs`, `batches.rs`, `messages.rs` and
   `restart.rs`.
 - drive-stores: `a_store_that_speaks_versions_one_and_two`,
-  `an_ends_delivery_and_a_landings`, `a_delivery_the_store_refuses` and
-  `a_write_made_again`.
+  `an_ends_delivery_and_a_landings`, `a_delivery_the_store_refuses`,
+  `a_write_made_again`, and the drive store scenario
+  `a_store_of_versions_one_and_two`.
 - drive-store-profile: `the_profile_reads_its_delivery_events_after_a_number`,
   `the_tables_give_what_the_events_mean` and
   `the_drive_store_profile_passes_the_drive_store_scenarios`.
@@ -123,24 +114,38 @@ named below:
 - command-line: `each_commands_help_says_its_words`,
   `after_is_refused_beside_a_place_or_confirm` and
   `a_read_after_names_its_drive`.
+- store-profile removes one requirement, and the state directory
+  profile writes no `deliveries.json` and no lock
+  (`the_store_profile_passes_the_store_scenarios`).
 
-These three scenarios have no test here: deliveries' "An end confirmed
-through the binary", and command-line's "A reader's place collected" and
-"A read after a position through the binary". Each needs a delivery key
-from flume host's own store, and that store speaks versions 1 and 2
-until version 4 is listed as spoken. The design's ruling on task 6.6
-moves them to the unit `every-host-delivers-its-ends-through-its-drives-store`,
-and `a_key_confirmed_through_the_binary` proves what holds through the
-binary until then. The engine's scenarios over fake stores that speak
-version 4 prove the same behaviour with a key. The archive would still
-add these scenarios to `openspec/specs/` with no test of their own until
-that unit lands.
+Three scenarios need a delivery key from flume host's own store through
+the binary: deliveries' "An end confirmed through the binary", and
+command-line's "A reader's place collected" and "A read after a
+position through the binary". flume host opens its stores speaking
+`SPOKEN`, versions 1 and 2, and `DELIVERIES` is 4, so through the binary
+no delivery is recorded until a commit lists version 4 as spoken after
+the cloud's mark (design decision 3 and its Non-Goals). The ruling on
+task 6.6 keeps version 4 unspoken here, adds no mode for tests
+(`a-tool-has-no-mode-that-only-its-tests-use`), and moves those binary
+tests to the unit `every-host-delivers-its-ends-through-its-drives-store`.
+The behaviour they name is proved here by the engine's scenarios over
+fake stores that speak version 4 and by the profile's conformance opened
+with every version. Through the binary this change proves what a host
+does while its stores speak versions 1 and 2: an end shows in status, a
+wait and the inbox owed with no key, and a confirm of a key no store
+holds is refused naming the key (`a_key_confirmed_through_the_binary`,
+`a_wait_exits_by_its_outcome`).
+
+The work holds the design's removals: no code reads or writes
+`deliveries.json`, `HostKey::Deliveries`, `DeliveryClaim`, `NoticeClaim`,
+`let_go_of_the_gone` or `weir_delivery::upgrade`, and the only mentions
+of `deliveries.json` are the tests and pages that say no host keeps it.
+`SPOKEN` is `[1, 2]` and `DELIVERIES` is 4.
 
 The site carries the change: `reference/state.md`,
 `reference/commands.md` and `guides/callers-and-holds.md`. weir's crates
-are at `47487cc3`, and LiveStore's at `fc59cee`. `SPOKEN` stays `[1, 2]`
-and `DELIVERIES` is 4. The four claims of decisions 6, 7, 8 and 10 are
-in Boom, proposed and not yet accepted.
+are at `47487cc3`, and LiveStore's at `fc59cee`. The four claims of
+decisions 6, 7, 8 and 10 are in Boom, proposed and not yet accepted.
 
 ## Remarks outside the deltas
 
