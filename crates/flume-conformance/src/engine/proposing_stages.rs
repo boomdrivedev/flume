@@ -76,6 +76,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["212"],
             run: a_conversation_finished_by_its_caller,
         },
+        Scenario {
+            name: "proposing stages: The round goes on: draft waits while the fake claims answer a@1 waiting at two settles of the watch, and the place is among those the watch settles, the fake claims record one read of its origin for each, and nothing of the place changes",
+            cites: &["212"],
+            run: the_round_goes_on,
+        },
+        Scenario {
+            name: "proposing stages: A read that could not run: draft waits, the fake claims cannot read at a settle with \"the store cannot be opened\", and that settle records the words and changes nothing else",
+            cites: &["212"],
+            run: a_read_that_could_not_run,
+        },
     ]
 }
 
@@ -466,4 +476,67 @@ fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
         "a second finish was not refused naming the round"
     );
     Ok(())
+}
+
+/// The settle of a caller's watch over the host: the places it settled.
+fn watched(world: &World) -> Result<Vec<PlaceId>, String> {
+    match world.engine().settle_every(60) {
+        Answer::Settled { places, .. } => Ok(places),
+        other => Err(format!("the watch's settle answered {other:?}")),
+    }
+}
+
+fn the_round_goes_on(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let before = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        before.stages[0]
+            .round
+            .as_ref()
+            .map(|round| round.waiting.clone()),
+        Some(vec!["a@1".to_string()]),
+        "the versions that wait, as the settle that hibernated draft read them"
+    );
+    world.claims.log.clear();
+    for n in 1..=2 {
+        world.host.advance(60);
+        let places = watched(&world)?;
+        ensure!(
+            places.contains(&id),
+            "the watch's settle {n} settled not the place: {places:?}"
+        );
+        ensure_eq!(
+            world.claims.log.of("round"),
+            vec![format!("round {PAPER} local"); n],
+            "the reads of the round"
+        );
+    }
+    ensure_eq!(world.held(&id), Some(before), "the place's held state");
+    waits_on_its_round(&world, &id, at, 1)
+}
+
+fn a_read_that_could_not_run(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let before = world.held(&id).ok_or("no held state")?;
+    world.claims.cannot_read(Some("the store cannot be opened"));
+    world.host.advance(60);
+    world.settle(&id);
+    let mut after = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        after.stages[0]
+            .round
+            .as_ref()
+            .and_then(|round| round.unread.clone()),
+        Some("the store cannot be opened".to_string()),
+        "the words of the read that could not run"
+    );
+    if let Some(round) = after.stages[0].round.as_mut() {
+        round.unread = None;
+    }
+    ensure_eq!(after, before, "the place's held state but the read's words");
+    waits_on_its_round(&world, &id, at, 1)
 }

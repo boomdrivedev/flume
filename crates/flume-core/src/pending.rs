@@ -57,6 +57,10 @@ pub(crate) enum Pending {
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.
     Nothing,
+    /// Its current stage hibernates by the person's round, which each
+    /// settle reads once
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    Round,
 }
 
 /// Why something is pending on `held` at `now`, as `owing` reads the
@@ -93,10 +97,15 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     if time_come(held, now) {
         return Some(Pending::Time);
     }
-    // A hibernating stage takes no step and waits on no move of its
-    // caller's: its caller's resume, a message, its answer or a delivery
-    // at its role's address wakes it, each by an act or the host's own
-    // steps, never by its place's settle.
+    // A stage that hibernates by the person's round has its round read at
+    // each settle of its place.
+    if crate::round::waits_on_round(held).is_some() {
+        return Some(Pending::Round);
+    }
+    // Any other hibernating stage takes no step and waits on no move of
+    // its caller's: its caller's resume, a message, its answer or a
+    // delivery at its role's address wakes it, each by an act or the
+    // host's own steps, never by its place's settle.
     if held
         .current
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)

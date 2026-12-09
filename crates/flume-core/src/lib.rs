@@ -48,6 +48,7 @@ mod readings;
 mod relay;
 mod repository;
 mod room;
+mod round;
 mod settings;
 mod settle;
 mod spent;
