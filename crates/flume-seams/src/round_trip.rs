@@ -612,6 +612,7 @@ fn held() -> HeldState {
         chart: None,
         done_moves: vec![],
         take: TakeHeld::default(),
+        start_holds: vec![],
     }
 }
 
@@ -7496,4 +7497,37 @@ fn a_command_carries_its_holds_words() {
     }))
     .expect("a command written before");
     assert!(read.hold.is_empty());
+}
+
+/// The seam-contracts spec's scenario "Round trips of a place's holds".
+#[test]
+fn a_places_holds_round_trip() {
+    let mut state = held();
+    let next = Identity {
+        start: 3,
+        ..identity()
+    };
+    state.start_holds = vec![
+        HoldHeld {
+            identity: identity(),
+            secret: Secret("s2".into()),
+            scope: Some("flume-agent-0123456789abcdef.scope".into()),
+            ended_at: Some(1_900),
+        },
+        HoldHeld {
+            identity: next,
+            secret: Secret("s3".into()),
+            scope: None,
+            ended_at: None,
+        },
+    ];
+    round_trips(state.clone());
+    let json = serde_json::to_value(&state).expect("held state as JSON");
+    assert!(json["start_holds"][1].get("scope").is_none(), "{json}");
+    assert!(json["start_holds"][1].get("ended_at").is_none(), "{json}");
+    let before = serde_json::to_value(held()).expect("held state as JSON");
+    assert!(before.get("start_holds").is_none(), "{before}");
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert!(read.start_holds.is_empty());
+    assert_eq!(serde_json::to_value(&read).expect("written again"), before);
 }
