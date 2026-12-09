@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "24:landed", "readers": ["change/every-host-delivers-its-ends-through-its-drives-store"], "message": "[sluice] #24 landed on bolt/flume-delivers-each-end-through-the-drives-store as 1753d6b.", "recorded_at": "2026-12-09T19:20:37Z", "expires_at": "2026-12-16T19:20:37Z"}
+{"format": "weir-handover/1", "key": "24:landed", "reader": "change/every-host-delivers-its-ends-through-its-drives-store", "by": "inbox", "at": "2026-12-09T19:20:58Z"}
+{"format": "weir-confirmation/1", "key": "24:landed", "reader": "change/every-host-delivers-its-ends-through-its-drives-store", "at": "2026-12-09T19:21:16Z"}
+{"format": "weir-known/1", "reader": "change/every-host-delivers-its-ends-through-its-drives-store", "known_at": "2026-12-09T19:21:16Z"}

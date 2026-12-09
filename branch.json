@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-delivers-each-end-through-the-drives-store",
+  "log": "sluice/log@1",
+  "base": "1753d6b5b30789e3e6799171c3af922f38787ad2",
+  "verified": true,
+  "covered_by": {
+    "at": "1753d6b5b30789e3e6799171c3af922f38787ad2",
+    "result": "passed",
+    "ran": 13,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "1753d6b5b30789e3e6799171c3af922f38787ad2",
+  "kept": "2026-12-09T19:21:16Z"
+}
