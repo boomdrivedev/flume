@@ -479,19 +479,19 @@ fn twice_in_a_row(_: &()) -> Outcome {
     );
     let held = world.held(&id).ok_or("no held state")?;
     ensure_eq!(held.stages[0].starts, 2, "code's starts, no third begun");
-    let shown: Vec<EndHeld> = held
+    let shown: Vec<flume_core::EndStatus> = held
         .ends
         .iter()
-        .map(|end| world.end_status(&held, end).end)
+        .map(|end| world.end_status(&held, end))
         .collect();
-    let ends: Vec<&EndHeld> = shown
+    let ends: Vec<&flume_core::EndStatus> = shown
         .iter()
-        .filter(|end| matches!(&end.of, EndOf::Stage { .. }))
+        .filter(|end| matches!(&end.end.of, EndOf::Stage { .. }))
         .collect();
     ensure_eq!(ends.len(), 1, "the stage's ends");
     let EndOf::Stage {
         start, state, end, ..
-    } = &ends[0].of
+    } = &ends[0].end.of
     else {
         return Err("no stage end".into());
     };
@@ -522,7 +522,7 @@ fn twice_in_a_row(_: &()) -> Outcome {
             .status(&id)?
             .ends
             .iter()
-            .map(|end| end.end.deliveries.len())
+            .map(|end| end.deliveries.len())
             .sum::<usize>(),
         1,
         "the end delivered once"

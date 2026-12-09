@@ -43,7 +43,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_ends_the_agent_left,
         },
         Scenario {
-            name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the host's deliveries holding it once and each recipient's position at its number",
+            name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the store of the place's drive holding it once and each recipient's position there at its number",
             cites: &["43", "77"],
             run: a_confirmed_end_across_a_restart_with_the_drive_unread,
         },
@@ -59,7 +59,7 @@ fn s12_the_host_restarts(_: &()) -> Outcome {
     world.terminal.set_state(&code, AgentState::Working);
     world.settle(&id);
     let before = world.held(&id).ok_or("no place")?;
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     let rebuilt = world.engine();
     let after = world.held(&id).ok_or("the place's held state was lost")?;
@@ -100,7 +100,7 @@ fn a_resumed_agent_with_another_record(_: &()) -> Outcome {
         Some(StageState::Begun),
         "the code stage"
     );
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.terminal.resume(&code);
     world.engine().settle(None);
@@ -109,7 +109,7 @@ fn a_resumed_agent_with_another_record(_: &()) -> Outcome {
         Some(StageState::Begun),
         "a resumed agent with its own record"
     );
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.terminal.resume(&code);
     world.agent.set_record(&code, "a session begun afresh");
@@ -133,7 +133,7 @@ fn a_resumed_agent_whose_record_cannot_be_read(_: &()) -> Outcome {
         Some(StageState::Begun),
         "the code stage"
     );
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.terminal.resume(&code);
     world.agent.received_unknown(&code);
@@ -161,7 +161,7 @@ fn a_resumed_agent_whose_record_cannot_be_read(_: &()) -> Outcome {
 /// brought back bare and quiet by the fake terminal, settled once.
 fn brought_back_bare(world: &World) -> Result<PlaceId, String> {
     let id = talking(world)?;
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&talk(1));
     world.engine().settle(None);
@@ -217,7 +217,7 @@ fn a_bare_agent_in_a_code_stages_pane(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     world.settle(&id);
     let code = World::identity("fix", "one", "code", 1);
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&code);
     world.engine().settle(None);
@@ -265,7 +265,7 @@ fn a_stop_ends_the_agent_left(_: &()) -> Outcome {
 /// `boomdrive` delivers code, each is handed it by notice and confirms it;
 /// flume host restarts, its first settle runs while flume's store of the
 /// place's drive cannot be read, and two run once it reads again. The end
-/// stays confirmed by both under its one key, the host's deliveries
+/// stays confirmed by both under its one key, the store of its drive
 /// holding it once and each recipient's position at its number, recorded
 /// once and noticed to neither again
 /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
@@ -309,7 +309,7 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
     };
     let recorded = logged("recorded the delivery");
 
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world
         .drive
@@ -338,23 +338,23 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         "code's end, confirmed by both: {end:?}"
     );
     let deliveries = world.deliveries();
-    let of_key = |record: &&weir_delivery::Record| match record {
-        weir_delivery::Record::Delivery(delivery) => delivery.key().as_str() == key,
+    let of_key = |event: &&weir_delivery::Event| match event {
+        weir_delivery::Event::Delivery(delivery) => delivery.key().as_str() == key,
         _ => false,
     };
-    let confirmations = |record: &&weir_delivery::Record| match record {
-        weir_delivery::Record::Confirmation(confirmation) => confirmation.key.as_str() == key,
+    let confirmations = |event: &&weir_delivery::Event| match event {
+        weir_delivery::Event::Confirmation(confirmation) => confirmation.key.as_str() == key,
         _ => false,
     };
     ensure_eq!(
         deliveries.iter().filter(of_key).count(),
         1,
-        "the deliveries of {key} the host holds"
+        "the deliveries of {key} the store holds"
     );
     ensure_eq!(
         deliveries.iter().filter(confirmations).count(),
         2,
-        "the confirmations of {key} the host holds"
+        "the confirmations of {key} the store holds"
     );
     let owing = world.owing();
     let number = owing
@@ -364,7 +364,9 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         .ok_or("no number of code's delivery")?;
     for recipient in recipients {
         ensure_eq!(
-            owing.position(recipient).map(|position| position.number),
+            owing
+                .position(LOCAL_DRIVE, recipient)
+                .map(|position| position.number),
             Some(number),
             "{recipient}'s position, at code's number"
         );
@@ -373,11 +375,6 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         world.terminal.every_notice(),
         notices,
         "the notices after the restart"
-    );
-    ensure_eq!(
-        logged("let go of the delivery"),
-        Vec::<String>::new(),
-        "the deliveries let go of"
     );
     ensure_eq!(
         logged("recorded the delivery"),

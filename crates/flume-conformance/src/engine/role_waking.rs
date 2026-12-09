@@ -858,7 +858,7 @@ fn the_run_starts(_: &()) -> Outcome {
     ensure!(
         statuses
             .iter()
-            .all(|end| end.end.deliveries.iter().any(|delivery| {
+            .all(|end| end.deliveries.iter().any(|delivery| {
                 delivery.recipient == PLANNER && delivery.by == DeliveredBy::Inbox
             })),
         "an end not delivered to the address: {:?}",
@@ -2112,7 +2112,6 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
     ensure_eq!(
         world
             .end_status(&held, &stall_of(&world, &id)?)
-            .end
             .deliveries
             .into_iter()
             .map(|delivery| (delivery.recipient, delivery.by))
@@ -2223,12 +2222,11 @@ fn a_run_that_did_not_confirm(_: &()) -> Outcome {
         .ok_or("no stop-short")?;
     ensure!(
         short
-            .end
             .deliveries
             .iter()
             .any(|delivery| { delivery.recipient == PLANNER && delivery.by == DeliveredBy::Inbox }),
         "the stop-short's hand-overs: {:?}",
-        short.end.deliveries
+        short.deliveries
     );
     ensure_eq!(
         short.pending_for,
@@ -2370,8 +2368,7 @@ fn code_end(world: &World, id: &PlaceId, key: &str) -> Result<flume_core::EndSta
 
 /// Whether the end was handed to `recipient` by an inbox.
 fn handed_by_inbox(end: &flume_core::EndStatus, recipient: &str) -> bool {
-    end.end
-        .deliveries
+    end.deliveries
         .iter()
         .any(|delivery| delivery.recipient == recipient && delivery.by == DeliveredBy::Inbox)
 }
@@ -2603,9 +2600,9 @@ fn two_agents_of_the_standing_agents_name(_: &()) -> Outcome {
     );
     let end = code_end(&world, &id, CODE_DELIVERED)?;
     ensure!(
-        end.end.deliveries.is_empty(),
+        end.deliveries.is_empty(),
         "the planner's end was handed over: {:?}",
-        end.end.deliveries
+        end.deliveries
     );
     ensure_eq!(
         end.pending_for,
@@ -2722,9 +2719,9 @@ fn one_agent_for_two_addresses(_: &()) -> Outcome {
     for (id, address) in [(&one, PLANNER), (&two, "east/ops")] {
         let end = code_end(&world, id, CODE_DELIVERED)?;
         ensure!(
-            end.end.deliveries.is_empty(),
+            end.deliveries.is_empty(),
             "{id}'s end was handed over: {:?}",
-            end.end.deliveries
+            end.deliveries
         );
         ensure_eq!(
             end.pending_for,
@@ -2755,7 +2752,6 @@ fn the_address_named(_: &()) -> Outcome {
     );
     ensure!(
         code_end(&world, &one, CODE_DELIVERED)?
-            .end
             .deliveries
             .is_empty(),
         "the planner's end was handed over"

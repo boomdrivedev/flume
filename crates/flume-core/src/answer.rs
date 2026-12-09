@@ -100,21 +100,24 @@ pub enum Answer {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left_owed: Vec<String>,
     },
-    /// A read past a reader's own position, `flume inbox --after`: every
-    /// delivery naming the reader whose number lies past `after`, in
-    /// order, and the feed's last number for the reader to save; it
-    /// records nothing
+    /// A read past a reader's own position in a drive's store, `flume
+    /// inbox --after`: the drive, every delivery of its store naming the
+    /// reader whose number lies past `after`, in order, and the number of
+    /// the store's last event read, for the reader to save with the drive;
+    /// it records nothing
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     /// a-reader-keeps-its-own-position).
     ReadAfter {
         recipient: String,
+        drive: String,
         after: u64,
         deliveries: Vec<DeliveryRead>,
         last: u64,
     },
     /// Each delivery key a recipient confirmed, with whether it moved the
-    /// recipient's position and when, and the position after the call
-    /// with when it moved there; none where the recipient holds none
+    /// recipient's position and when, and the position after the call in
+    /// the store of the last key, with its drive and when it moved there;
+    /// none where the recipient holds none there
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     Confirmed {
         recipient: String,
@@ -905,19 +908,28 @@ pub struct EndStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_until: Option<Seconds>,
     /// The key of its delivery, `<kind>--<name>/<token>/<end key>`, by
-    /// which a recipient confirms it, given only once the host's
-    /// deliveries record it; none for an end with no recipient, one no
-    /// settle has recorded yet, and one of a document that holds no token
-    /// yet.
+    /// which a recipient confirms it, given only once the store of its
+    /// place's drive holds it; none for an end with no recipient, one
+    /// whose delivery is not recorded, one whose store cannot be read or
+    /// speaks no version of deliveries, and one of a document that holds
+    /// no token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<String>,
+    /// The drive whose store holds its delivery; none where `delivery` is
+    /// none (a-places-drive-is-the-one-its-launch-names).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
+    /// Each hand-over of its delivery, to whom, when and by what, in the
+    /// order added.
+    #[serde(default)]
+    pub deliveries: Vec<Delivery>,
     /// When its delivery expires, by the host's clock, fixed when it was
     /// recorded; none where none is recorded
     /// (a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<Seconds>,
-    /// Its delivery's number in the host's feed, given when it was
-    /// recorded; none where none is recorded
+    /// Its delivery's number in its store's settled order; none where
+    /// none is given
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<u64>,
@@ -944,12 +956,11 @@ impl EndStatus {
     /// them: each hand-over of it, and the recipients it stands pending
     /// for.
     pub fn of(end: &EndHeld, place: &PlaceRecord, owing: &Owing) -> EndStatus {
-        let mut shown = end.clone();
-        shown.deliveries = end.handovers(place, owing);
-        // An end whose delivery is not recorded yet reads as its record
-        // would: owed to each recipient the old form delivered nothing
-        // to, each old delivery confirmed at its time.
-        let (owed, confirmed, expires_at, own) = match end.delivery(place, owing) {
+        // An end whose store gives no delivery of it is owed to each
+        // recipient with no storage of its own, with no key
+        // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        let delivery = end.delivery(place, owing);
+        let (owed, confirmed, expires_at, own) = match delivery {
             Some(delivery) => (
                 delivery.owed.clone(),
                 delivery.confirmed.clone(),
@@ -957,18 +968,6 @@ impl EndStatus {
                 delivery.own.clone(),
             ),
             None => {
-                let mut confirmed: Vec<ConfirmedBy> = vec![];
-                for delivery in &end.deliveries {
-                    if !confirmed
-                        .iter()
-                        .any(|by| by.recipient == delivery.recipient)
-                    {
-                        confirmed.push(ConfirmedBy {
-                            recipient: delivery.recipient.clone(),
-                            at: delivery.at,
-                        });
-                    }
-                }
                 let owed = end
                     .pending(place, owing)
                     .into_iter()
@@ -983,24 +982,23 @@ impl EndStatus {
                     .into_iter()
                     .filter(|recipient| owing.keeps_its_own(recipient))
                     .collect();
-                (owed, confirmed, None, own)
+                (owed, vec![], None, own)
             }
         };
-        // Only a key the host's deliveries hold is named, so a recipient
-        // never confirms a key flume has not recorded.
-        let delivery = end
-            .delivery(place, owing)
-            .map(|delivery| delivery.key.clone());
         EndStatus {
-            end: shown,
+            end: end.clone(),
             key: end.of.end_key(),
             pending_for: owed
                 .iter()
                 .map(|owed: &OwedTo| owed.recipient.clone())
                 .collect(),
-            delivery,
+            // Only a key a store holds is named, so a recipient never
+            // confirms a key flume has not recorded.
+            delivery: delivery.map(|delivery| delivery.key.clone()),
+            drive: delivery.map(|delivery| delivery.drive.clone()),
+            deliveries: end.handovers(place, owing),
             expires_at,
-            number: end.delivery(place, owing).map(|delivery| delivery.number),
+            number: delivery.map(|delivery| delivery.number),
             owed,
             confirmed,
             own,
@@ -1035,12 +1033,14 @@ pub struct Collected {
     pub expired: bool,
 }
 
-/// A delivery a read past a position gave: its number in the host's feed,
-/// its key and its message as recorded, and, for an end while a document
-/// of its place stands, the end whole with its place
+/// A delivery a read past a position gave: the drive whose store holds
+/// it, its number in that store's settled order, its key and its message
+/// as recorded, and, for an end while a document of its place stands, the
+/// end whole with its place
 /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryRead {
+    pub drive: String,
     pub number: u64,
     pub key: String,
     pub message: String,
@@ -1049,22 +1049,26 @@ pub struct DeliveryRead {
 }
 
 /// An end a read past a position gave whole: the place it is of, by its
-/// location and its kind and name, and the end as status gives it.
+/// location and its kind and name, the drive whose store holds its
+/// delivery, and the end as status gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EndRead {
     pub place: PlaceId,
     pub kind: String,
     pub name: String,
+    pub drive: String,
     pub end: EndStatus,
 }
 
-/// A message the inbox collected: its delivery's key, the address it
-/// waits at, who sent it where its first line names one, when it was
-/// recorded, its words, and whether this inbox confirmed it and it is
-/// expired for the recipient.
+/// A message the inbox collected: its delivery's key, the drive whose
+/// store holds it, `local`, the address it waits at, who sent it where its
+/// first line names one, when it was recorded, its words, and whether this
+/// inbox confirmed it and it is expired for the recipient
+/// (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectedMessage {
     pub key: String,
+    pub drive: String,
     pub address: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
@@ -1077,14 +1081,15 @@ pub struct CollectedMessage {
 }
 
 /// An end expired for a recipient on the host, as status gives it: its
-/// place, as `flume status` names it, the end's key, its delivery's key,
-/// the recipient, whether anything was ever confirmed under its name, and
-/// when it expired.
+/// place, as `flume status` names it, the end's key, its delivery's key
+/// and the drive whose store holds it, the recipient, whether anything was
+/// ever confirmed under its name, and when it expired.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpiredEnd {
     pub place: PlaceId,
     pub key: EndKey,
     pub delivery: String,
+    pub drive: String,
     pub recipient: String,
     pub known: bool,
     pub expires_at: Seconds,

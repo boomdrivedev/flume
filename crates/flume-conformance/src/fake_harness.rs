@@ -4,7 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
-    claims::{ClaimsHarness, Made, Served},
+    claim_store::{ClaimStoreHarness, Made, Served},
     drive::DriveStoreHarness,
     history::HistoryHarness,
     kinds::{KindsHarness, SourceDir},
@@ -1357,6 +1357,24 @@ impl DriveStoreHarness for FakeDriveStoreHarness {
         let store = self.store.lock().expect("the fake drive store").clone();
         store.speak(flume_seams::VERSIONS);
     }
+
+    fn fresh(&self) -> Arc<dyn DriveStore> {
+        let fresh = FakeDriveStore::default();
+        fresh.speak(flume_seams::VERSIONS);
+        Arc::new(fresh)
+    }
+}
+
+/// The fake claims, one list every process over the fakes shares.
+#[derive(Default)]
+pub struct FakeClaimsHarness {
+    pub claims: Arc<FakeClaims>,
+}
+
+impl crate::seams::claims::ClaimsHarness for FakeClaimsHarness {
+    fn seam(&self) -> Arc<dyn Claims> {
+        self.claims.clone()
+    }
 }
 
 pub struct FakeHistoryHarness {
@@ -1424,19 +1442,19 @@ impl HistoryHarness for FakeHistoryHarness {
     }
 }
 
-/// The fake claims, scripted for each claims scenario as a store would
-/// stand: the origins it names, the rounds it answers and a read it
-/// cannot run.
+/// The fake claim store, scripted for each claim store scenario as a
+/// store would stand: the origins it names, the rounds it answers and a
+/// read it cannot run.
 #[derive(Default)]
-pub struct FakeClaimsHarness {
-    pub claims: FakeClaims,
+pub struct FakeClaimStoreHarness {
+    pub claims: FakeClaimStore,
 }
 
-impl FakeClaimsHarness {
+impl FakeClaimStoreHarness {
     /// `round` answered on the origin of the place `place`, made between
     /// `between`.
     fn made(&self, place: &str, round: RoundRead, between: (Seconds, Seconds)) -> Made {
-        let origin = FakeClaims::origin_of(place);
+        let origin = FakeClaimStore::origin_of(place);
         self.claims.answer(&origin, round.clone());
         Made {
             origin,
@@ -1447,10 +1465,10 @@ impl FakeClaimsHarness {
     }
 }
 
-impl ClaimsHarness for FakeClaimsHarness {
-    type Seam = FakeClaims;
+impl ClaimStoreHarness for FakeClaimStoreHarness {
+    type Seam = FakeClaimStore;
 
-    fn seam(&self) -> &FakeClaims {
+    fn seam(&self) -> &FakeClaimStore {
         &self.claims
     }
 
@@ -1459,7 +1477,7 @@ impl ClaimsHarness for FakeClaimsHarness {
             repository: REPOSITORY.into(),
             drive: "local".into(),
             place: "study--cache".into(),
-            origin: FakeClaims::origin_of("study--cache"),
+            origin: FakeClaimStore::origin_of("study--cache"),
         }
     }
 
@@ -1477,19 +1495,19 @@ impl ClaimsHarness for FakeClaimsHarness {
     }
 
     fn waiting(&self) -> Made {
-        self.made("study--waits", FakeClaims::waiting(&["a@1"]), (0, 0))
+        self.made("study--waits", FakeClaimStore::waiting(&["a@1"]), (0, 0))
     }
 
     fn accepted(&self) -> Made {
         self.made(
             "study--accepted",
-            FakeClaims::accepted("ada", 12, 100, &["a@1"]),
+            FakeClaimStore::accepted("ada", 12, 100, &["a@1"]),
             (100, 100),
         )
     }
 
     fn sent_back(&self) -> Made {
-        let note = FakeClaims::note(
+        let note = FakeClaimStore::note(
             "note-a-3",
             "a",
             "1",
@@ -1499,7 +1517,7 @@ impl ClaimsHarness for FakeClaimsHarness {
         );
         self.made(
             "study--sent-back",
-            FakeClaims::sent_back("ada", 14, 200, &["a@1"], vec![note]),
+            FakeClaimStore::sent_back("ada", 14, 200, &["a@1"], vec![note]),
             (200, 200),
         )
     }
@@ -1507,14 +1525,14 @@ impl ClaimsHarness for FakeClaimsHarness {
     fn withdrawn(&self) -> Made {
         self.made(
             "study--withdrawn",
-            FakeClaims::withdrawn(16, 300, &["a@1"], "folded into b"),
+            FakeClaimStore::withdrawn(16, 300, &["a@1"], "folded into b"),
             (300, 300),
         )
     }
 
     fn unreadable(&self) -> (String, String) {
         self.claims.cannot_read(Some("the store cannot be opened"));
-        (FakeClaims::origin_of("study--cache"), "local".into())
+        (FakeClaimStore::origin_of("study--cache"), "local".into())
     }
 
     fn kinds(&self) -> Vec<String> {

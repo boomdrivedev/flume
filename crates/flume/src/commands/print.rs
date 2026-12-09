@@ -183,12 +183,15 @@ pub fn person(answer: &Answer) -> String {
         }
         Answer::ReadAfter {
             recipient,
+            drive,
             after,
             deliveries,
             last,
         } => {
             if deliveries.is_empty() {
-                lines.push(format!("nothing for {recipient} past {after}"));
+                lines.push(format!(
+                    "nothing for {recipient} past {after} in the store of {drive}"
+                ));
             }
             for delivery in deliveries {
                 lines.push(format!("{} [{}]", delivery.number, delivery.key));
@@ -197,7 +200,8 @@ pub fn person(answer: &Answer) -> String {
                 }
             }
             lines.push(format!(
-                "the feed's last number: {last}; save it as {recipient}'s position"
+                "the last number of the store of {drive}: {last}; save it with {drive} as \
+                 {recipient}'s position"
             ));
         }
         Answer::Confirmed {
@@ -592,7 +596,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
             line.push_str(&format!("; {}", answered_words(answer)));
         }
         let mut handed: Vec<&str> = vec![];
-        for delivery in &end.end.deliveries {
+        for delivery in &end.deliveries {
             if !handed.contains(&delivery.recipient.as_str()) {
                 handed.push(&delivery.recipient);
             }
@@ -3922,6 +3926,8 @@ mod tests {
                 at: 131,
             }],
             own: vec!["runner".into()],
+            drive: None,
+            deliveries: vec![],
             delivery: Some("fix--one/0a1b2c3d/submission/1/landed".into()),
             expires_at: Some(604_930),
             number: Some(5),
@@ -3937,10 +3943,9 @@ mod tests {
                         },
                     },
                     read_at: 130,
-                    deliveries: vec![],
+                    delivery_recorded: false,
                     answer: None,
                     claim: None,
-                    noticing: vec![],
                 },
                 &["bomdrive", "ops", "boomdrive", "runner"],
             )
@@ -3975,6 +3980,7 @@ mod tests {
             place: PlaceId::new(format!("/d/places/1/fix--{name}")),
             key: "submission/1/landed".parse().unwrap(),
             delivery: format!("fix--{name}/0a1b2c3d/submission/1/landed"),
+            drive: "local".into(),
             recipient: "bomdrive".into(),
             known: false,
             expires_at: 604_930,
@@ -3998,6 +4004,8 @@ mod tests {
         // its session's in a pane, is not the one it is owed under
         // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
         let end = EndStatus {
+            drive: None,
+            deliveries: vec![],
             delivery: Some("fix--one/0a1b2c3d/submission/1/landed".into()),
             ..end_status(
                 &EndHeld {
@@ -4010,10 +4018,9 @@ mod tests {
                         },
                     },
                     read_at: 130,
-                    deliveries: vec![],
+                    delivery_recorded: false,
                     answer: None,
                     claim: None,
-                    noticing: vec![],
                 },
                 &["east/ops"],
             )
@@ -4068,6 +4075,8 @@ mod tests {
                 _ => None,
             },
             confirmed: vec![],
+            drive: None,
+            deliveries: vec![],
             delivery: None,
             expires_at: None,
             number: None,
@@ -4090,10 +4099,9 @@ mod tests {
                         words: None,
                     },
                     read_at: 500,
-                    deliveries: vec![],
+                    delivery_recorded: false,
                     answer: None,
                     claim: None,
-                    noticing: vec![],
                 },
                 &["east/planner", "boomdrive"],
             )],
@@ -5262,15 +5270,16 @@ mod tests {
                     }),
                 },
                 read_at: 54_000,
-                deliveries: vec![],
+                delivery_recorded: false,
                 answer: None,
                 claim: None,
-                noticing: vec![],
             },
             key: "stage/talk/1/lost".parse().unwrap(),
             pending_for: vec!["ops".into()],
             open_until: None,
             confirmed: vec![],
+            drive: None,
+            deliveries: vec![],
             delivery: None,
             expires_at: None,
             owed: vec![],
@@ -5526,10 +5535,9 @@ mod tests {
                 }),
             },
             read_at: 1000,
-            deliveries: vec![],
+            delivery_recorded: false,
             answer: None,
             claim: None,
-            noticing: vec![],
         };
         let inbox = Answer::Inbox {
             recipient: "ops".into(),
@@ -6038,15 +6046,16 @@ mod tests {
                     lapsed: Some("on the user's card".into()),
                 },
                 read_at: 3700,
-                deliveries: vec![],
+                delivery_recorded: false,
                 answer: None,
                 claim: None,
-                noticing: vec![],
             },
             key: "stall/3700".parse().unwrap(),
             pending_for: vec!["east/planner".into()],
             open_until: None,
             confirmed: vec![],
+            drive: None,
+            deliveries: vec![],
             delivery: None,
             expires_at: None,
             owed: vec![],
@@ -6096,7 +6105,7 @@ mod tests {
                     }),
                 },
                 read_at: 1000,
-                deliveries: vec![],
+                delivery_recorded: false,
                 answer: Some(AnswerHeld {
                     words: "2.4, as deployed".into(),
                     act: Act::Retry,
@@ -6106,12 +6115,13 @@ mod tests {
                     key: Some("stage/construct/1/ended-short".parse().unwrap()),
                 }),
                 claim: None,
-                noticing: vec![],
             },
             key: "stage/construct/1/ended-short".parse().unwrap(),
             pending_for: vec![],
             open_until: None,
             confirmed: vec![],
+            drive: None,
+            deliveries: vec![],
             delivery: None,
             expires_at: None,
             owed: vec![],

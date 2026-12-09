@@ -1,122 +1,216 @@
-//! The claims seam: the store of claims a stage proposes to. It names a
-//! place's origin, reads the person's round on an origin once, and gives
-//! the kinds of claims its store keeps
-//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom). A
-//! repository binds it by its `[profiles]` table, as it binds its merge
-//! queue, and only a stage that proposes reaches it
-//! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+//! The claims seam: the hand-overs in flight. A settle claims each
+//! delivery of a batch for its recipient before it sends, so two settles
+//! at once hand it once, and lets go of the claim once the hand-over is
+//! committed or the send was not made (75; core.4). flume host holds every
+//! claim in its memory alone, and every other process reaches them
+//! through flume host's socket: no host keeps a document of claims, and
+//! no claim outlives flume host
+//! (flume-host-holds-the-claims-of-hand-overs-in-flight,
+//! each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+//! It names no tool.
 
-use crate::Seconds;
+use std::sync::Mutex;
+
 use serde::{Deserialize, Serialize};
 
-/// The store of claims a repository's stages propose to. Each call
-/// answers at once and waits for nothing, as the merge queue's submit
-/// holds no wait (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
-pub trait Claims: Send + Sync {
-    /// The origin each claim a stage of the place `place` proposes names,
-    /// for the repository at `repository` on the drive `drive`, or the
-    /// store's words where it cannot name one. `place` is the place's
-    /// folder name, `<kind>--<name>`
-    /// (a-places-drive-is-the-one-its-launch-names).
-    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed;
+use crate::Seconds;
 
-    /// The person's round on `origin`, read once on the drive `drive`,
-    /// with no wait on its end
-    /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
-    fn round(&self, origin: &str, drive: &str) -> RoundRead;
-
-    /// The kinds of claims the store keeps, each once, by the names a
-    /// kind's stage proposes them by.
-    fn kinds(&self) -> Vec<String>;
-}
-
-/// origin: the origin a place's claims name, or why the store names none.
+/// A delivery claimed for a recipient before it is handed: the drive whose
+/// store holds the delivery, its key, the recipient, when it was claimed,
+/// whether its send is still unanswered, and, where a start of a role's
+/// run claimed it for its prompt, that start's identity. A claim holds its
+/// delivery out of every later batch to its recipient.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OriginNamed {
-    Named(String),
-    Refused { reason: String },
+pub struct Claim {
+    pub drive: String,
+    pub key: String,
+    pub recipient: String,
+    pub at: Seconds,
+    /// True from the claim until the send is answered. A claim a settle
+    /// ended mid-send leaves sending is recorded by no other settle, since
+    /// the terminal may have typed it, and its delivery waits for the
+    /// recipient's inbox, a wait or its session's start.
+    pub sending: bool,
+    /// The start of a role's run whose prompt carries the delivery, read
+    /// received before its hand-over is committed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
 }
 
-/// round: the person's round on an origin as one read found it. Waiting
-/// gives each version that waits, none where no version names the origin
-/// yet; ended gives what ended it and each act of it, in the order of the
-/// store's log; could not read gives the words of a read that did not run
-/// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
+/// Which claim: its delivery's key, its recipient and when it was claimed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoundRead {
-    Waiting { versions: Vec<String> },
-    Ended { end: RoundEnd, acts: Vec<RoundAct> },
-    CouldNotRead { reason: String },
+pub struct Claimed {
+    pub key: String,
+    pub recipient: String,
+    pub at: Seconds,
 }
 
-/// What ended a round: an accept, a send back with its notes, or a drop,
-/// which a reject that says neither and a withdrawal by its author make
-/// too (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoundEnd {
-    Accepted,
-    SentBack,
-    Dropped,
-}
-
-impl RoundEnd {
-    /// The end's word, as the held state and status spell it.
-    pub fn word(self) -> &'static str {
-        match self {
-            RoundEnd::Accepted => "accepted",
-            RoundEnd::SentBack => "sent_back",
-            RoundEnd::Dropped => "dropped",
+impl Claim {
+    /// Which claim it is.
+    pub fn which(&self) -> Claimed {
+        Claimed {
+            key: self.key.clone(),
+            recipient: self.recipient.clone(),
+            at: self.at,
         }
+    }
+
+    /// Whether it is the claim `which` names.
+    pub fn is(&self, which: &Claimed) -> bool {
+        self.key == which.key && self.recipient == which.recipient && self.at == which.at
+    }
+
+    /// Whether it claims the delivery under `key` for `recipient`.
+    pub fn holds(&self, key: &str, recipient: &str) -> bool {
+        self.key == key && self.recipient == recipient
     }
 }
 
-/// One act of a round: the entry of the store's log that closed some of
-/// its versions.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoundAct {
-    /// What it did, as the store words it: `accepted`, `sent_back`,
-    /// `dropped`, `rejected`, `withdrawn` or `superseded`.
-    pub act: String,
-    /// Its entry's number in the store's log.
-    pub entry: u64,
-    /// The person who made it, none for an agent's, as a withdrawal is.
-    pub person: Option<String>,
-    /// When, by its maker's clock.
-    pub at: Seconds,
-    /// Its reason, where it gives one.
-    pub reason: Option<String>,
-    /// The versions it closed, each `<name>@<version>`.
-    pub versions: Vec<String>,
-    /// The notes a send back names, in the order written.
-    #[serde(default)]
-    pub notes: Vec<RoundNote>,
+/// The claims seam. flume host implements it in its memory, the socket's
+/// client asks flume host for each call, and the fakes hold their claims
+/// in memory
+/// (flume-host-holds-the-claims-of-hand-overs-in-flight,
+/// each-command-of-flume-asks-flume-host).
+pub trait Claims: Send + Sync {
+    /// Takes each of `claims`, in order, each refused where a claim of its
+    /// delivery's key and its recipient stands, one this call took before
+    /// it among them; the claims taken, in order. It answers why where the
+    /// claims cannot be reached, and takes none then.
+    fn claim(&self, claims: &[Claim]) -> Result<Vec<Claim>, String>;
+
+    /// Each claim that stands, in the order they were taken.
+    fn read(&self) -> Result<Vec<Claim>, String>;
+
+    /// Marks each claim that `which` names answered: its send no longer
+    /// unanswered. A claim that does not stand is passed over.
+    fn answered(&self, which: &[Claimed]) -> Result<(), String>;
+
+    /// Lets go of each claim that `which` names. A claim that does not
+    /// stand is passed over.
+    fn release(&self, which: &[Claimed]) -> Result<(), String>;
 }
 
-/// A person's note on one paragraph of a version a send back names.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoundNote {
-    /// The note's name.
-    pub name: String,
-    /// The claim whose version it is on.
-    pub claim: String,
-    /// The version it is on.
-    pub version: String,
-    /// The paragraph's number.
-    pub paragraph: u64,
-    /// Its words.
-    pub words: String,
-    /// The words selected in the paragraph, none where it is on the
-    /// whole paragraph.
-    pub selected: Option<SelectedWords>,
+/// Claims held in one process's memory, behind a mutex: flume host's, and
+/// an engine's own where it is built with no other. They go with the
+/// process.
+#[derive(Debug, Default)]
+pub struct HeldClaims {
+    claims: Mutex<Vec<Claim>>,
 }
 
-/// The words a note selected, between the words before and after them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SelectedWords {
-    pub words: String,
-    pub before: String,
-    pub after: String,
+impl HeldClaims {
+    fn held(&self) -> std::sync::MutexGuard<'_, Vec<Claim>> {
+        self.claims
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Lets go of every claim, as flume host's restart does.
+    pub fn clear(&self) {
+        self.held().clear();
+    }
+}
+
+impl Claims for HeldClaims {
+    fn claim(&self, claims: &[Claim]) -> Result<Vec<Claim>, String> {
+        let mut held = self.held();
+        let mut taken = vec![];
+        for claim in claims {
+            if held
+                .iter()
+                .any(|standing| standing.holds(&claim.key, &claim.recipient))
+            {
+                continue;
+            }
+            held.push(claim.clone());
+            taken.push(claim.clone());
+        }
+        Ok(taken)
+    }
+
+    fn read(&self) -> Result<Vec<Claim>, String> {
+        Ok(self.held().clone())
+    }
+
+    fn answered(&self, which: &[Claimed]) -> Result<(), String> {
+        for claim in self.held().iter_mut() {
+            if which.iter().any(|which| claim.is(which)) {
+                claim.sending = false;
+            }
+        }
+        Ok(())
+    }
+
+    fn release(&self, which: &[Claimed]) -> Result<(), String> {
+        self.held()
+            .retain(|claim| !which.iter().any(|which| claim.is(which)));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claim(key: &str, at: Seconds) -> Claim {
+        Claim {
+            drive: "local".into(),
+            key: key.into(),
+            recipient: "ops".into(),
+            at,
+            sending: true,
+            start: None,
+        }
+    }
+
+    /// A claim of a delivery for a recipient that stands refuses a second,
+    /// marked answered it reads so, and let go of none stands
+    /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    #[test]
+    fn held_claims_refuse_a_claim_that_stands() {
+        let claims = HeldClaims::default();
+        let first = claim("message/east/ops/0a1b2c3d", 10);
+        assert_eq!(
+            claims.claim(std::slice::from_ref(&first)),
+            Ok(vec![first.clone()])
+        );
+        assert_eq!(
+            claims.claim(&[claim("message/east/ops/0a1b2c3d", 11)]),
+            Ok(vec![])
+        );
+        claims.answered(&[first.which()]).unwrap();
+        let read = claims.read().unwrap();
+        assert_eq!(read.len(), 1);
+        assert!(!read[0].sending);
+        claims.release(&[first.which()]).unwrap();
+        assert_eq!(claims.read(), Ok(vec![]));
+        let both = [claim("a", 12), claim("b", 12)];
+        assert_eq!(claims.claim(&both), Ok(both.to_vec()));
+        claims.clear();
+        assert_eq!(claims.read(), Ok(vec![]));
+    }
+
+    /// A claim reads and writes back as its JSON, `start` only where one
+    /// is named.
+    #[test]
+    fn a_claim_round_trips() {
+        let mut claim = claim("message/east/planner/0a1b2c3d", 1_794_150_180);
+        let json = serde_json::to_value(&claim).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "drive": "local",
+                "key": "message/east/planner/0a1b2c3d",
+                "recipient": "ops",
+                "at": 1_794_150_180,
+                "sending": true,
+            })
+        );
+        claim.start = Some("acme-ops--east-ops-turn-1".into());
+        let back: Claim = serde_json::from_value(serde_json::to_value(&claim).unwrap()).unwrap();
+        assert_eq!(back, claim);
+        let which: Claimed =
+            serde_json::from_value(serde_json::to_value(claim.which()).unwrap()).unwrap();
+        assert!(claim.is(&which));
+    }
 }

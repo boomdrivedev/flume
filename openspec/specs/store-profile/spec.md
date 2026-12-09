@@ -224,19 +224,6 @@ the table and the key (32, 198, C.7).
 - **WHEN** the configuration gives `[agents] keep_open = { claude = "1h" }`
 - **THEN** the configuration is refused naming `agents.keep_open` and that it is one time for every program (198, C.7)
 
-### Requirement: The host's deliveries document in the state directory
-
-The store profile SHALL keep the host's deliveries at `deliveries.json`
-under `$XDG_STATE_HOME/flume/`, with its version, written whole by
-compare-and-set under its own lock, readable by the host's user alone
-and reached by every flume process on the host, its records as weir's
-JSON spells them (C.7; weir 112; core.16).
-
-#### Scenario: Seen by another process
-
-- **WHEN** one engine over a scratch state directory records an end's delivery, and a second engine built over the same directory reads the host's deliveries
-- **THEN** the second reads the delivery as written, and the file's mode is 0600 (C.7)
-
 ### Requirement: The host's span for an end
 
 The host's configuration SHALL read `[host] ends_expire` as `keep_open`

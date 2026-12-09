@@ -23,8 +23,12 @@ fn the_fake_change_passes_the_change_scenarios() {
 
 /// The seam-fakes spec's "The fake passes the claims scenarios".
 #[test]
-fn the_fake_claims_pass_the_claims_scenarios() {
-    pass_all("claims", &claims::scenarios(), FakeClaimsHarness::default);
+fn the_fake_claim_store_passes_the_claim_store_scenarios() {
+    pass_all(
+        "claim store",
+        &claim_store::scenarios(),
+        FakeClaimStoreHarness::default,
+    );
 }
 
 /// A harness of the fake agent by its name, and the parts it degrades.
@@ -469,5 +473,14 @@ fn the_fake_drive_store_passes_the_drive_store_scenarios() {
         "drive store",
         &drive::scenarios(),
         FakeDriveStoreHarness::default,
+    );
+}
+
+#[test]
+fn the_fake_claims_pass_the_claims_scenarios() {
+    pass_all(
+        "claims",
+        &flume_conformance::seams::claims::scenarios(),
+        flume_conformance::fake_harness::FakeClaimsHarness::default,
     );
 }

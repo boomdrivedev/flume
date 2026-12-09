@@ -110,11 +110,15 @@ impl Engine {
 
     /// Reads the place's held state, lets `decide` change it, and writes it
     /// at the version read. After a refused write, it reads and decides
-    /// again. It answers none when the place has no held state. It also
-    /// answers none when flume's store refuses an end of a run, or a wait
-    /// for room's begin or end, that the write records. Then nothing is
-    /// written, and the next read finds the end or the wait again
-    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    /// again. A write that changes nothing is made only where an end's
+    /// delivery waits to be recorded. It answers none when the place has
+    /// no held state. It also answers none when flume's store refuses an
+    /// end of a run, a wait for room's begin or end, or an end's delivery
+    /// that the write records, or the store of its drive cannot be read
+    /// for the delivery. Then nothing is written, and the next read finds
+    /// the end or the wait again
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it,
+    /// an-ends-delivery-is-committed-with-the-write-that-records-the-end).
     pub fn update<T>(
         &self,
         place: &PlaceId,
@@ -126,7 +130,7 @@ impl Engine {
             match decide(&mut next) {
                 Step::Keep(answer) => return Some(answer),
                 Step::Write(answer) => {
-                    if next == read.state {
+                    if next == read.state && !self.owes_deliveries(&next) {
                         return Some(answer);
                     }
                     let Ok(signals) = self.stamp(&read.state, &mut next) else {
@@ -161,12 +165,20 @@ impl Engine {
     ///   each that it holds and that `next` no longer shows, with the ends
     ///   of runs, ends of runs first, in one batch
     ///   (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+    /// - It commits, after the run ends and the waits in that batch, the
+    ///   `v4.Delivery` of each end with recipients whose delivery `next`
+    ///   does not mark recorded, where the store of its place's drive
+    ///   speaks the version of deliveries, and marks each end recorded,
+    ///   one whose key the store holds with no commit. flume's log names
+    ///   each delivery once its store numbers it
+    ///   (an-ends-delivery-is-committed-with-the-write-that-records-the-end,
+    ///   a-delivery-is-recorded-once-per-key-and-never-changes).
     /// - It names the spans of the trace that the write opens. The signals
     ///   go only once the write lands
     ///   (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     ///
-    /// When the store refuses the batch, or holds no run that an end ends,
-    /// it answers the store's words.
+    /// When the store refuses the batch, holds no run that an end ends, or
+    /// cannot be read for an end's delivery, it answers the store's words.
     fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Result<Vec<Signal>, String> {
         let now = self.host.now();
         for (index, stage) in next.stages.iter_mut().enumerate() {
@@ -185,32 +197,53 @@ impl Engine {
         let recorded = record_ends(next, now);
         let ends = self.run_ends(next, recorded, now)?;
         let waits = self.room_waits(next, now);
-        self.commit_write(next, ends, waits)?;
+        let to_record = self.end_deliveries(next)?;
+        let mut deliveries = vec![];
+        let mut keys = vec![];
+        for record in &to_record {
+            if let Some(delivery) = &record.delivery {
+                deliveries.push(flume_seams::event_of_delivery(&delivery.clone().into())?);
+                keys.push(record.key.clone());
+            }
+        }
+        self.commit_write(next, ends, waits, deliveries)?;
+        for record in &to_record {
+            next.ends[record.at].delivery_recorded = true;
+        }
+        self.log_recorded(
+            crate::drive::drive_of(&next.place),
+            &format!("of {}", next.place.id),
+            &keys,
+        );
         Ok(self.trace(Some(was), next))
     }
 
     /// Commits the events of a write of the place `next` to flume's store
-    /// in one batch, its ends of runs first and then its waits for room's
-    /// begins and ends; it commits nothing where the write makes none. When
-    /// the store refuses the batch, it answers the store's words and names
-    /// the place.
+    /// in one batch, its ends of runs first, then its waits for room's
+    /// begins and ends, then its ends' deliveries; it commits nothing where
+    /// the write makes none. When the store refuses the batch, it answers
+    /// the store's words and names the place.
     fn commit_write(
         &self,
         next: &HeldState,
         ends: Vec<flume_seams::Event>,
         waits: Vec<flume_seams::Event>,
+        deliveries: Vec<flume_seams::Event>,
     ) -> Result<(), String> {
-        if ends.is_empty() && waits.is_empty() {
+        if ends.is_empty() && waits.is_empty() && deliveries.is_empty() {
             return Ok(());
         }
-        let what = if ends.is_empty() {
+        let what = if !ends.is_empty() {
+            "an end of a run"
+        } else if !waits.is_empty() {
             "a wait for room"
         } else {
-            "an end of a run"
+            "an end's delivery"
         };
         let drive = self.drive_of(&next.place);
         let mut events = ends;
         events.extend(waits);
+        events.extend(deliveries);
         drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused {what} of the place {}: {why}",
@@ -514,10 +547,9 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
             next.ends.push(EndHeld {
                 of,
                 read_at: now,
-                deliveries: vec![],
+                delivery_recorded: false,
                 answer: None,
                 claim: None,
-                noticing: vec![],
             });
         }
     }
@@ -659,10 +691,9 @@ pub(crate) fn read_stall(
         next.ends.push(EndHeld {
             of,
             read_at: now,
-            deliveries: vec![],
+            delivery_recorded: false,
             answer: None,
             claim: None,
-            noticing: vec![],
         });
     }
 }

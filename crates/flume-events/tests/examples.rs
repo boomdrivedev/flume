@@ -5,7 +5,7 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::{v1, v2, v3, Failure, Refused};
+use flume_events::{v1, v2, v3, v4, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -171,6 +171,19 @@ fn each_example_reads_through_its_type_and_its_schema() {
     ];
     let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     assert_eq!(event_files(3), names);
+
+    // And every event file of version 4.
+    let held = [
+        (
+            "Confirmation",
+            holds_in::<v4::Confirmation>(4, "Confirmation"),
+        ),
+        ("Delivery", holds_in::<v4::Delivery>(4, "Delivery")),
+        ("Handover", holds_in::<v4::Handover>(4, "Handover")),
+        ("Known", holds_in::<v4::Known>(4, "Known")),
+    ];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(4), names);
 }
 
 /// drive-store-schema's "Each example passes the check, and a value past
@@ -895,4 +908,149 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
             "v{version}.{event} past the greatest at {at}"
         );
     }
+}
+
+/// Each example of the event `name` of version 4, each passing its schema,
+/// two at least.
+fn version_four_examples(name: &str) -> Vec<Value> {
+    let examples = read_in(4, &format!("{name}.schema.json"))["examples"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(examples.len() >= 2, "v4.{name} gives two examples");
+    for example in &examples {
+        assert_eq!(
+            fails_in(4, name, example),
+            Vec::<Failure>::new(),
+            "v4.{name}: {example}"
+        );
+    }
+    examples
+}
+
+/// `instance` with the field `field` set to `value`.
+fn setting(instance: &Value, field: &str, value: Value) -> Value {
+    let mut changed = instance.clone();
+    changed[field] = value;
+    changed
+}
+
+/// drive-store-schema's "A delivery's fields": `v4.Delivery` requires the
+/// six fields that weir-delivery spells for `weir-delivery/3` and no other,
+/// and refuses a number, no reader, an earlier format and an empty message
+/// (weir-delivery-alone-spells-a-deliverys-records). weir's schema form
+/// holds no keyword that refuses an item named twice, so weir-delivery's
+/// reader refuses a reader named twice, and flume commits only what weir's
+/// `record` gives, which names none twice.
+#[test]
+fn version_four_delivery_holds_weirs_fields() {
+    assert_eq!(
+        required_in(4, "Delivery"),
+        [
+            "expires_at",
+            "format",
+            "key",
+            "message",
+            "readers",
+            "recorded_at"
+        ]
+    );
+    let examples = version_four_examples("Delivery");
+    let example = &examples[0];
+
+    let numbered = setting(example, "number", json!(3));
+    assert!(!fails_in(4, "Delivery", &numbered).is_empty());
+    let no_reader = setting(example, "readers", json!([]));
+    assert_eq!(
+        fails_in(4, "Delivery", &no_reader),
+        [failure("/readers", "minItems")]
+    );
+    let earlier = setting(example, "format", json!("weir-delivery/2"));
+    assert_eq!(
+        fails_in(4, "Delivery", &earlier),
+        [failure("/format", "const")]
+    );
+    let empty = setting(example, "message", json!(""));
+    assert_eq!(
+        fails_in(4, "Delivery", &empty),
+        [failure("/message", "minLength")]
+    );
+    let long = setting(example, "message", json!("a".repeat(12_001)));
+    assert_eq!(
+        fails_in(4, "Delivery", &long),
+        [failure("/message", "maxLength")]
+    );
+    let key = setting(example, "key", json!("k".repeat(513)));
+    assert_eq!(
+        fails_in(4, "Delivery", &key),
+        [failure("/key", "maxLength")]
+    );
+
+    let twice = setting(example, "readers", json!(["ops", "ops"]));
+    let refused = weir_delivery::json::read(&twice.to_string()).unwrap_err();
+    assert_eq!(refused.field, "readers", "{refused}");
+}
+
+/// drive-store-schema's "A hand-over, a confirm and a known name": each of
+/// `v4.Handover`, `v4.Confirmation` and `v4.Known` requires the fields that
+/// weir-delivery spells for its format and no other; a confirmation with a
+/// number, a hand-over by a way that is not lowercase letters and hyphens,
+/// and a known name with a key are refused
+/// (weir-delivery-alone-spells-a-deliverys-records).
+#[test]
+fn version_four_handover_confirmation_and_known_hold_weirs_fields() {
+    assert_eq!(
+        required_in(4, "Handover"),
+        ["at", "by", "format", "key", "reader"]
+    );
+    assert_eq!(
+        required_in(4, "Confirmation"),
+        ["at", "format", "key", "reader"]
+    );
+    assert_eq!(required_in(4, "Known"), ["format", "known_at", "reader"]);
+
+    let handover = &version_four_examples("Handover")[0];
+    let confirmation = &version_four_examples("Confirmation")[0];
+    let known = &version_four_examples("Known")[0];
+
+    let numbered = setting(confirmation, "number", json!(3));
+    assert!(!fails_in(4, "Confirmation", &numbered).is_empty());
+    let capital = setting(handover, "by", json!("Notice"));
+    assert_eq!(
+        fails_in(4, "Handover", &capital),
+        [failure("/by", "pattern")]
+    );
+    let keyed = setting(
+        known,
+        "key",
+        json!("fix--a/1a2b3c4d/stage/code/1/delivered"),
+    );
+    assert!(!fails_in(4, "Known", &keyed).is_empty());
+    let earlier = setting(confirmation, "format", json!("weir-confirmation/2"));
+    assert_eq!(
+        fails_in(4, "Confirmation", &earlier),
+        [failure("/format", "const")]
+    );
+}
+
+/// drive-store-schema's "Each example through weir's reader": each example
+/// of version 4 reads through weir-delivery's JSON as the event its name
+/// says, and writes back as the same JSON, so a field the schema adds,
+/// renames or leaves out fails here
+/// (weir-delivery-alone-spells-a-deliverys-records).
+#[test]
+fn version_four_examples_read_through_weir_delivery() {
+    let mut read = 0;
+    for name in ["Delivery", "Handover", "Confirmation", "Known"] {
+        for example in version_four_examples(name) {
+            let event = weir_delivery::json::read(&example.to_string())
+                .unwrap_or_else(|refused| panic!("weir refuses v4.{name} {example}: {refused}"));
+            assert_eq!(event.name(), name, "{example}");
+            let written: Value = serde_json::from_str(&weir_delivery::json::write(&event))
+                .expect("weir writes JSON");
+            assert_eq!(written, example, "v4.{name}");
+            read += 1;
+        }
+    }
+    assert!(read >= 8, "{read} examples");
 }

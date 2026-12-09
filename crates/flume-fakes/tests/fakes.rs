@@ -3950,18 +3950,18 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
 /// origin and drive.
 #[test]
 fn the_fake_claims_scripts_rounds_in_turn() {
-    let claims = FakeClaims::new();
+    let claims = FakeClaimStore::new();
     let origin = "elaboration:acme/study--cache";
-    let accepted = FakeClaims::accepted("ada", 12, 100, &["a@1"]);
+    let accepted = FakeClaimStore::accepted("ada", 12, 100, &["a@1"]);
     claims.script(
         origin,
-        vec![FakeClaims::waiting(&["a@1"]), accepted.clone()],
+        vec![FakeClaimStore::waiting(&["a@1"]), accepted.clone()],
     );
     let reads: Vec<RoundRead> = (0..3).map(|_| claims.round(origin, "local")).collect();
     assert_eq!(
         reads,
         vec![
-            FakeClaims::waiting(&["a@1"]),
+            FakeClaimStore::waiting(&["a@1"]),
             accepted.clone(),
             accepted.clone()
         ],
@@ -3992,7 +3992,7 @@ fn the_fake_claims_scripts_rounds_in_turn() {
     // given for a place, and a refusal, are named as given.
     assert_eq!(
         claims.round("elaboration:acme/other", "local"),
-        FakeClaims::waiting(&[])
+        FakeClaimStore::waiting(&[])
     );
     assert_eq!(
         claims.origin("/r", "local", "study--cache"),

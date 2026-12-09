@@ -3,7 +3,7 @@
 //! binding alone
 //! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 
-use crate::{Agent, Binding, Change, Claims, Kinds, MergeQueue, Place, Terminal, Window};
+use crate::{Agent, Binding, Change, ClaimStore, Kinds, MergeQueue, Place, Terminal, Window};
 use std::sync::Arc;
 
 pub trait Resolver: Send + Sync {
@@ -30,7 +30,7 @@ pub trait Resolver: Send + Sync {
 
     /// The claims profile a binding names, none for a name it does not
     /// hold (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-    fn claims(&self, profile: &str) -> Option<Arc<dyn Claims>>;
+    fn claims(&self, profile: &str) -> Option<Arc<dyn ClaimStore>>;
 
     /// The agent profile a stage's settings name by its program.
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>>;

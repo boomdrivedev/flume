@@ -22,7 +22,7 @@ use base64::Engine as _;
 use ed25519_dalek::{Signer as _, SigningKey};
 use flume::profiles::claims::boom::{Boom, KINDS};
 use flume_conformance::scenario::pass_all;
-use flume_conformance::seams::claims::{self, ClaimsHarness, Made, Served};
+use flume_conformance::seams::claim_store::{self, ClaimStoreHarness, Made, Served};
 use flume_seams::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256, Sha512};
@@ -380,7 +380,7 @@ fn act(act: &str, person: Option<&str>, answer: &Value, target: &str) -> RoundAc
     }
 }
 
-impl ClaimsHarness for Harness {
+impl ClaimStoreHarness for Harness {
     type Seam = Boom;
 
     fn seam(&self) -> &Boom {
@@ -495,5 +495,5 @@ impl ClaimsHarness for Harness {
 /// The claims-profile spec's "The claims scenarios against boom".
 #[test]
 fn the_boom_profile_passes_the_claims_scenarios() {
-    pass_all("claims", &claims::scenarios(), Harness::new);
+    pass_all("claim store", &claim_store::scenarios(), Harness::new);
 }

@@ -21,7 +21,7 @@
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Answer;
-use flume_fakes::{FakeAgent, FakeClaims};
+use flume_fakes::{FakeAgent, FakeClaimStore};
 use flume_seams::*;
 
 /// The study place `cache`, its kind's conclude proposing `proposes`,
@@ -235,9 +235,9 @@ fn no_claims_profile(_: &()) -> Outcome {
         ],
     )?;
     ensure!(
-        world.claims.log.calls().is_empty(),
+        world.claim_store.log.calls().is_empty(),
         "the fake claims were asked: {:?}",
-        world.claims.log.calls()
+        world.claim_store.log.calls()
     );
     Ok(())
 }
@@ -247,7 +247,7 @@ fn an_origin_the_claims_profile_refuses(_: &()) -> Outcome {
     world.bind_claims();
     declaring(&world, vec![study(&["decision"])]);
     world
-        .claims
+        .claim_store
         .refuse_origin("study--cache", "boom finds no repository for this folder");
     let reason = refused_whole(&world, "study", "cache")?;
     names_each(
@@ -263,12 +263,12 @@ fn an_origin_the_claims_profile_refuses(_: &()) -> Outcome {
 fn a_kind_of_claim_the_store_does_not_keep(_: &()) -> Outcome {
     let world = World::new();
     world.bind_claims();
-    world.claims.keep_kinds(&["decision", "narrative"]);
+    world.claim_store.keep_kinds(&["decision", "narrative"]);
     declaring(&world, vec![study(&["ruling"])]);
     let reason = refused_whole(&world, "study", "cache")?;
     names_each(&reason, &["study", "conclude", "ruling"])?;
     ensure!(
-        world.claims.log.count("origin") == 0,
+        world.claim_store.log.count("origin") == 0,
         "an origin was named for a kind the store does not keep"
     );
     Ok(())
@@ -298,7 +298,7 @@ fn a_repeating_stage_that_proposes(_: &()) -> Outcome {
 
 fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
     let world = World::new();
-    world.claims.name_origin("study--cache", ORIGIN);
+    world.claim_store.name_origin("study--cache", ORIGIN);
     let id = studying(&world, &["narrative", "decision"])?;
     let gather = World::identity("study", "cache", "gather", 1);
     let gathered = world.prompt(&id, &gather).ok_or("gather's prompt")?;
@@ -391,7 +391,7 @@ pub fn stage_of(world: &World, id: &PlaceId, stage: &str) -> Result<StageHeld, S
 /// quiet, settled, while the fake claims answer `round` on its origin:
 /// the time draft began to wait.
 pub fn delivered_draft(world: &World, id: &PlaceId, round: RoundRead) -> Result<Seconds, String> {
-    world.claims.answer(PAPER, round);
+    world.claim_store.answer(PAPER, round);
     world.commit("paper/cache", &["draft.md"]);
     world.host.advance(60);
     let at = world.host.now();
@@ -438,7 +438,7 @@ fn running(world: &World) -> Result<u32, String> {
 fn a_delivered_stage_waits_on_its_round(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     waits_on_its_round(&world, &id, at, 1)?;
     ensure_eq!(
         world.terminal.log.of("close"),
@@ -464,7 +464,7 @@ fn a_delivered_stage_waits_on_its_round(_: &()) -> Outcome {
 fn a_long_wait(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     let before = world.held(&id).ok_or("no held state")?;
     for _ in 0..4 {
         world.host.advance(60 * 60);
@@ -516,7 +516,9 @@ pub fn finished(world: &World, id: &PlaceId) -> Result<Seconds, String> {
 fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
     let world = World::new();
     let id = concluding(&world, &["narrative"])?;
-    world.claims.answer(ORIGIN, FakeClaims::waiting(&["n@1"]));
+    world
+        .claim_store
+        .answer(ORIGIN, FakeClaimStore::waiting(&["n@1"]));
     let at = finished(&world, &id)?;
     let conclude = stage_of(&world, &id, "conclude")?;
     let start = conclude.start.clone().ok_or("conclude holds no start")?;
@@ -573,7 +575,7 @@ fn watched(world: &World) -> Result<Vec<PlaceId>, String> {
 fn the_round_goes_on(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     let before = world.held(&id).ok_or("no held state")?;
     ensure_eq!(
         before.stages[0]
@@ -583,7 +585,7 @@ fn the_round_goes_on(_: &()) -> Outcome {
         Some(vec!["a@1".to_string()]),
         "the versions that wait, as the settle that hibernated draft read them"
     );
-    world.claims.log.clear();
+    world.claim_store.log.clear();
     for n in 1..=2 {
         world.host.advance(60);
         let places = watched(&world)?;
@@ -592,7 +594,7 @@ fn the_round_goes_on(_: &()) -> Outcome {
             "the watch's settle {n} settled not the place: {places:?}"
         );
         ensure_eq!(
-            world.claims.log.of("round"),
+            world.claim_store.log.of("round"),
             vec![format!("round {PAPER} local"); n],
             "the reads of the round"
         );
@@ -604,9 +606,11 @@ fn the_round_goes_on(_: &()) -> Outcome {
 fn a_read_that_could_not_run(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     let before = world.held(&id).ok_or("no held state")?;
-    world.claims.cannot_read(Some("the store cannot be opened"));
+    world
+        .claim_store
+        .cannot_read(Some("the store cannot be opened"));
     world.host.advance(60);
     world.settle(&id);
     let mut after = world.held(&id).ok_or("no held state")?;
@@ -628,11 +632,11 @@ fn a_read_that_could_not_run(_: &()) -> Outcome {
         Some("the store cannot be opened".to_string()),
         "the words status gives of the read that could not run"
     );
-    world.claims.cannot_read(None);
+    world.claim_store.cannot_read(None);
     world.host.advance(60);
-    world.claims.answer(
+    world.claim_store.answer(
         PAPER,
-        FakeClaims::accepted("ada", 12, world.host.now(), &["a@1"]),
+        FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]),
     );
     world.settle(&id);
     ensure_eq!(
@@ -647,9 +651,9 @@ fn a_read_that_could_not_run(_: &()) -> Outcome {
 /// now, and the place `id` is settled.
 fn accepted_now(world: &World, id: &PlaceId, origin: &str) {
     world.host.advance(60);
-    world.claims.answer(
+    world.claim_store.answer(
         origin,
-        FakeClaims::accepted("ada", 12, world.host.now(), &["a@1"]),
+        FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]),
     );
     world.settle(id);
 }
@@ -657,7 +661,7 @@ fn accepted_now(world: &World, id: &PlaceId, origin: &str) {
 fn an_accept_moves_the_place_on(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     accepted_now(&world, &id, PAPER);
     let draft = stage_of(&world, &id, "draft")?;
     ensure_eq!(
@@ -704,7 +708,9 @@ fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
     )?;
     world.settle(&id);
     let head = world.commit("paper/cache", &["draft.md"]);
-    world.claims.answer(PAPER, FakeClaims::waiting(&["a@1"]));
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
     world.host.advance(60);
     world.settle(&id);
     ensure_eq!(
@@ -739,7 +745,9 @@ fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
 fn an_accept_of_a_conversation(_: &()) -> Outcome {
     let world = World::new();
     let id = concluding(&world, &["narrative"])?;
-    world.claims.answer(ORIGIN, FakeClaims::waiting(&["n@1"]));
+    world
+        .claim_store
+        .answer(ORIGIN, FakeClaimStore::waiting(&["n@1"]));
     finished(&world, &id)?;
     ensure_eq!(
         world.stage_state(&id, "conclude"),
@@ -797,8 +805,8 @@ fn draft_resumed(start: u32, resume: u32) -> Identity {
 /// drive" of paragraph 3.
 fn two_notes() -> Vec<RoundNote> {
     vec![
-        FakeClaims::note("a-2", "a", "1", 2, "say why it is read once", None),
-        FakeClaims::note(
+        FakeClaimStore::note("a-2", "a", "1", 2, "say why it is read once", None),
+        FakeClaimStore::note(
             "a-3",
             "a",
             "1",
@@ -815,12 +823,12 @@ fn two_notes() -> Vec<RoundNote> {
 fn sent_back_twice_noted(world: &World) -> Result<PlaceId, String> {
     carrying(world);
     let id = drafting(world, false)?;
-    delivered_draft(world, &id, FakeClaims::waiting(&["a@1"]))?;
+    delivered_draft(world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world.terminal.comes_up(AgentState::Working);
     world.host.advance(60);
-    world.claims.answer(
+    world.claim_store.answer(
         PAPER,
-        FakeClaims::sent_back("ada", 14, world.host.now(), &["a@1"], two_notes()),
+        FakeClaimStore::sent_back("ada", 14, world.host.now(), &["a@1"], two_notes()),
     );
     world.settle(&id);
     Ok(id)
@@ -896,7 +904,9 @@ fn the_next_round(_: &()) -> Outcome {
     let id = sent_back_twice_noted(&world)?;
     let resumed = draft_resumed(1, 1);
     world.commit("paper/cache", &["draft.md"]);
-    world.claims.answer(PAPER, FakeClaims::waiting(&["a@2"]));
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@2"]));
     world.terminal.set_state(&resumed, AgentState::Waiting);
     world.host.advance(60);
     let at = world.host.now();
@@ -928,9 +938,9 @@ fn the_next_round(_: &()) -> Outcome {
         "the resumed agent closed"
     );
     world.host.advance(60);
-    world.claims.answer(
+    world.claim_store.answer(
         PAPER,
-        FakeClaims::accepted("ada", 20, world.host.now(), &["a@2"]),
+        FakeClaimStore::accepted("ada", 20, world.host.now(), &["a@2"]),
     );
     world.settle(&id);
     ensure_eq!(
@@ -970,10 +980,10 @@ fn dropped_by(
     round: impl Fn(Seconds) -> RoundRead,
 ) -> Result<(String, Option<String>, usize), String> {
     let id = drafting(world, false)?;
-    delivered_draft(world, &id, FakeClaims::waiting(&["a@1"]))?;
+    delivered_draft(world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     let closed = world.terminal.log.count("close");
     world.host.advance(60);
-    world.claims.answer(PAPER, round(world.host.now()));
+    world.claim_store.answer(PAPER, round(world.host.now()));
     world.settle(&id);
     let (outcome, words) = over_end(world, &id)?;
     Ok((outcome, words, world.terminal.log.count("close") - closed))
@@ -981,8 +991,9 @@ fn dropped_by(
 
 fn the_person_drops_the_proposal(_: &()) -> Outcome {
     let world = World::new();
-    let (outcome, words, closed) =
-        dropped_by(&world, |at| FakeClaims::dropped("ada", 16, at, &["a@1"]))?;
+    let (outcome, words, closed) = dropped_by(&world, |at| {
+        FakeClaimStore::dropped("ada", 16, at, &["a@1"])
+    })?;
     ensure_eq!(
         (outcome.as_str(), closed),
         ("dropped", 0),
@@ -999,7 +1010,7 @@ fn the_person_drops_the_proposal(_: &()) -> Outcome {
 fn the_author_withdraws_the_proposal(_: &()) -> Outcome {
     let world = World::new();
     let (outcome, words, closed) = dropped_by(&world, |at| {
-        FakeClaims::withdrawn(16, at, &["a@1"], "folded into b")
+        FakeClaimStore::withdrawn(16, at, &["a@1"], "folded into b")
     })?;
     ensure_eq!(
         (outcome.as_str(), closed),
@@ -1046,7 +1057,7 @@ fn nothing_proposed(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
     let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaims::waiting(&[]))?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&[]))?;
     ended_short_naming_the_origin(&world, &id, 0)?;
     let notices: Vec<String> = world
         .notice_items(CALLER)
@@ -1080,9 +1091,9 @@ fn a_resumed_agent_that_proposes_nothing(_: &()) -> Outcome {
 
 fn a_round_of_an_earlier_place_of_the_same_name(_: &()) -> Outcome {
     let world = World::new();
-    world.claims.answer(
+    world.claim_store.answer(
         PAPER,
-        FakeClaims::accepted("ada", 9, world.host.now(), &["a@1"]),
+        FakeClaimStore::accepted("ada", 9, world.host.now(), &["a@1"]),
     );
     world.host.advance(60 * 60);
     let id = drafting(&world, false)?;
@@ -1099,11 +1110,11 @@ fn a_round_of_an_earlier_place_of_the_same_name(_: &()) -> Outcome {
 fn two_settles_read_one_accept(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world.host.advance(60);
-    world.claims.answer(
+    world.claim_store.answer(
         PAPER,
-        FakeClaims::accepted("ada", 12, world.host.now(), &["a@1"]),
+        FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]),
     );
     let other = world.engine();
     let place = id.clone();
@@ -1131,7 +1142,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
     let world = World::new();
     carrying(&world);
     let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world.terminal.comes_up(AgentState::Working);
     world.host.advance(60);
     let answered = world.engine().message(&id, "add the term too", None);
@@ -1177,7 +1188,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
 fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     let closed = world.terminal.log.count("close");
     world.host.advance(60);
     if let Some(reason) = world.engine().drop_place(&id, false).refusal() {
@@ -1209,9 +1220,11 @@ fn round_of_status(world: &World, id: &PlaceId) -> Result<Option<flume_core::Rou
 
 fn status_of_a_waiting_round(_: &()) -> Outcome {
     let world = World::new();
-    world.claims.name_origin("paper--cache", ORIGIN);
+    world.claim_store.name_origin("paper--cache", ORIGIN);
     let id = drafting(&world, false)?;
-    world.claims.answer(ORIGIN, FakeClaims::waiting(&["a@1"]));
+    world
+        .claim_store
+        .answer(ORIGIN, FakeClaimStore::waiting(&["a@1"]));
     world.commit("paper/cache", &["draft.md"]);
     world.host.advance(60);
     let at = world.host.now();
@@ -1242,10 +1255,10 @@ fn status_of_a_waiting_round(_: &()) -> Outcome {
 
 fn the_origin_kept(_: &()) -> Outcome {
     let world = World::new();
-    world.claims.name_origin("paper--cache", ORIGIN);
+    world.claim_store.name_origin("paper--cache", ORIGIN);
     let id = drafting(&world, false)?;
     world
-        .claims
+        .claim_store
         .name_origin("paper--cache", "elaboration:acme/another");
     ensure_eq!(
         world.status(&id)?.claims_origin,
@@ -1257,15 +1270,17 @@ fn the_origin_kept(_: &()) -> Outcome {
         prompt.contains(ORIGIN) && !prompt.contains("elaboration:acme/another"),
         "draft's prompt names not the origin kept: {prompt}"
     );
-    world.claims.log.clear();
-    world.claims.answer(ORIGIN, FakeClaims::waiting(&["a@1"]));
+    world.claim_store.log.clear();
+    world
+        .claim_store
+        .answer(ORIGIN, FakeClaimStore::waiting(&["a@1"]));
     world.commit("paper/cache", &["draft.md"]);
     world.host.advance(60);
     world.settle(&id);
     world.host.advance(60);
     world.settle(&id);
     ensure_eq!(
-        world.claims.log.of("round"),
+        world.claim_store.log.of("round"),
         vec![format!("round {ORIGIN} local"); 2],
         "the reads of the round"
     );

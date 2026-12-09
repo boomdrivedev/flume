@@ -256,7 +256,7 @@ impl Resolver for BuiltIn {
         }
     }
 
-    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
+    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::ClaimStore>> {
         match profile {
             claims::boom::NAME => Some(Arc::new(claims::boom::Boom::new())),
             _ => None,
@@ -691,7 +691,13 @@ fn core_built(
         Arc::new(GitHistory),
         Arc::new(host),
         defaults(),
-    ))
+    )
+    // Every process reaches the claims of the hand-overs in flight through
+    // flume host's socket, and flume host gives its own cores the claims it
+    // holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    .with_claims(Arc::new(crate::served::SocketClaims::new(
+        crate::served::socket_of(state),
+    ))))
 }
 
 /// The words that `flume hook` takes. Each hook of the agent program's

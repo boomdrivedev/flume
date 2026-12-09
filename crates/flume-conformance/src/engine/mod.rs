@@ -16,6 +16,7 @@ pub mod caller_acts;
 pub mod caller_waits;
 pub mod carried_conversations;
 pub mod command_stages;
+pub mod deliveries;
 pub mod drive_store;
 pub mod end_delivery;
 pub mod held_state;
@@ -72,6 +73,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(place_line::scenarios());
     every.extend(tidying::scenarios());
     every.extend(restart::scenarios());
+    every.extend(deliveries::scenarios());
     every.extend(answers::scenarios());
     every.extend(places::scenarios());
     every.extend(host_queue::scenarios());

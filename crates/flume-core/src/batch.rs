@@ -2,54 +2,46 @@
 //! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 //! A recipient's batch is every delivery whose readers name it, owed to
 //! it, handed to it by nothing and claimed for it by nothing, but a
-//! drop's or a done's end, which no notice carries, in the order the
-//! host's deliveries recorded them: each item the delivery's message
-//! followed by the way that recipient confirms it, the items joined by
-//! one blank line. It is handed only while the recipient's session reads
-//! waiting, never working, asking or unknown: claimed whole beside the
-//! host's deliveries in one write at the version read, the document read
-//! again and each item another way handed to the recipient meanwhile
-//! dropped, sent by the terminal's `send_to`, and, on the send's answer,
-//! each item's hand-over added, by `notice` for an end and by `message`
-//! for a message, at the claim's time, and the claims removed, in one
-//! write; where that write fails, the claims are marked answered, and the
-//! next settle records each at its time, once. A send refused or not
-//! found removes the claims and records nothing, so the next settle hands
-//! the batch again. A claim a settle ended mid-send leaves sending is
-//! recorded by no other settle, and holds its items out of every later
-//! batch, the inbox, a wait or the session's start still handing them; a
-//! claim whose delivery another way handed, or that was let go of, is
-//! removed by the next write. A place's `noticing` claims an earlier
-//! flume wrote are read as before, an answered one recorded once, and
-//! none is written. A settle of one place hands the batch of each
-//! recipient of its ends pending and, for a role's run, of its own
-//! address; a settle of every place hands the batch of every recipient a
-//! delivery is pending for, once each in the pass.
+//! drop's or a done's end, which no notice carries, in the order they
+//! were recorded and by number within one store: each item the
+//! delivery's message followed by the way that recipient confirms it, the
+//! items joined by one blank line. It is handed only while the
+//! recipient's session reads waiting, never working, asking or unknown:
+//! claimed at flume host, the stores read again and each item another way
+//! handed to the recipient meanwhile dropped, sent by the terminal's
+//! `send_to`, and, on the send's answer, each item's hand-over committed
+//! in the store of its delivery, by `notice` for an end and by `message`
+//! for a message, at the claim's time, and the claims let go of; where
+//! that commit fails, the claims are marked answered, and the next settle
+//! records each at its time, once. A send refused or not found lets go of
+//! the claims and records nothing, so the next settle hands the batch
+//! again. A claim a settle ended mid-send leaves sending is recorded by no
+//! other settle, and holds its items out of every later batch, the inbox,
+//! a wait or the session's start still handing them; a claim whose
+//! delivery another way handed is let go of by the next claim. A claim
+//! does not outlive flume host
+//! (flume-host-holds-the-claims-of-hand-overs-in-flight). A settle of one
+//! place hands the batch of each recipient of its ends pending and, for a
+//! role's run, of its own address; a settle of every place hands the batch
+//! of every recipient a delivery is pending for, once each in the pass.
 
-use crate::deliveries::time;
 use crate::ends::notice_to;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
 use crate::{Answer, Engine, Step};
 use flume_seams::*;
-use std::collections::BTreeSet;
-use weir_delivery::Delivered;
 
-/// One delivery of a recipient's batch: its key, its message as recorded,
-/// and the way its hand-over is recorded by, `notice` for an end's and
-/// `message` for a message's.
+/// One delivery of a recipient's batch: the drive whose store holds it,
+/// its key, its message as recorded, and the way its hand-over is
+/// recorded by, `notice` for an end's and `message` for a message's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Item {
+    pub drive: String,
     pub key: String,
     pub message: String,
     pub by: DeliveredBy,
 }
-
-/// Each delivery a place's document holds back from a recipient's batch,
-/// by its key and the recipient: a notice an earlier flume claimed on the
-/// place, and a hand-over the old form recorded there.
-pub(crate) type HeldBack = BTreeSet<(String, String)>;
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
 /// notice carries.
@@ -59,6 +51,16 @@ fn of_an_over(key: &str) -> bool {
             .splitn(3, '/')
             .nth(2)
             .is_some_and(|end| end.starts_with("over/"))
+}
+
+/// The way a hand-over of the delivery under `key` is recorded by at a
+/// recipient's wait: `message` for a message's, `notice` for an end's.
+fn way_of(key: &str) -> DeliveredBy {
+    if is_message_key(key) {
+        DeliveredBy::Message
+    } else {
+        DeliveredBy::Notice
+    }
 }
 
 /// The words a recipient is handed: each item's message and the way that
@@ -82,14 +84,9 @@ fn unhanded(delivery: &EndDelivery, recipient: &str) -> bool {
             .any(|handover| handover.recipient == recipient)
 }
 
-/// `recipient`'s batch as `owing` and `claims` read it, `held_back` kept
-/// out, in the order the deliveries were recorded.
-pub(crate) fn batch(
-    owing: &Owing,
-    claims: &[DeliveryClaim],
-    held_back: &HeldBack,
-    recipient: &str,
-) -> Vec<Item> {
+/// `recipient`'s batch as `owing` and `claims` read it, in the order the
+/// deliveries were recorded.
+pub(crate) fn batch(owing: &Owing, claims: &[Claim], recipient: &str) -> Vec<Item> {
     owing
         .in_order()
         .filter(|delivery| !of_an_over(&delivery.key))
@@ -97,17 +94,13 @@ pub(crate) fn batch(
         .filter(|delivery| {
             !claims
                 .iter()
-                .any(|claim| claim.key == delivery.key && claim.recipient == recipient)
+                .any(|claim| claim.holds(&delivery.key, recipient))
         })
-        .filter(|delivery| !held_back.contains(&(delivery.key.clone(), recipient.to_string())))
         .map(|delivery| Item {
+            drive: delivery.drive.clone(),
             key: delivery.key.clone(),
             message: delivery.message.clone(),
-            by: if is_message_key(&delivery.key) {
-                DeliveredBy::Message
-            } else {
-                DeliveredBy::Notice
-            },
+            by: way_of(&delivery.key),
         })
         .collect()
 }
@@ -131,33 +124,39 @@ fn pending_recipients(owing: &Owing) -> Vec<String> {
 }
 
 /// Whether `claim` still stands: its delivery owed to its recipient and
-/// handed to it by nothing.
-fn stands(claim: &DeliveryClaim, owing: &Owing) -> bool {
-    owing
-        .deliveries
-        .get(&claim.key)
-        .is_some_and(|delivery| unhanded(delivery, &claim.recipient))
+/// handed to it by nothing, or its store not read, so nothing of it is
+/// known.
+fn stands(claim: &Claim, owing: &Owing) -> bool {
+    owing.unread(&claim.drive)
+        || owing
+            .deliveries
+            .get(&claim.key)
+            .is_some_and(|delivery| unhanded(delivery, &claim.recipient))
 }
 
-/// What `documents` hold back from a recipient's batch: each end's notice
-/// an earlier flume claimed on its place, and each delivery its old form
-/// recorded.
-fn held_back(documents: &[HeldState]) -> HeldBack {
-    let mut held_back = HeldBack::new();
-    for held in documents {
-        for end in &held.ends {
-            let Some(key) = held.place.delivery_key(&end.of) else {
-                continue;
-            };
-            for claim in &end.noticing {
-                held_back.insert((key.clone(), claim.recipient.clone()));
-            }
-            for delivery in &end.deliveries {
-                held_back.insert((key.clone(), delivery.recipient.clone()));
-            }
-        }
+/// The claim of `item` for `recipient` at `at`, `start` the start of a
+/// role's run whose prompt carries it.
+fn claim_of(item: &Item, recipient: &str, at: Seconds, start: Option<&str>) -> Claim {
+    Claim {
+        drive: item.drive.clone(),
+        key: item.key.clone(),
+        recipient: recipient.to_string(),
+        at,
+        sending: true,
+        start: start.map(str::to_string),
     }
-    held_back
+}
+
+/// Which claims `items` for `recipient` at `at` are.
+fn claimed_as(items: &[Item], recipient: &str, at: Seconds) -> Vec<Claimed> {
+    items
+        .iter()
+        .map(|item| Claimed {
+            key: item.key.clone(),
+            recipient: recipient.to_string(),
+            at,
+        })
+        .collect()
 }
 
 /// A role's run's start's batch: the start, and the words its prompt
@@ -182,18 +181,36 @@ fn start_of<'a>(documents: &'a [HeldState], identity: &str) -> Option<(StageStat
 }
 
 impl Engine {
+    /// The claims that stand at flume host, or none, its failure logged,
+    /// where they cannot be reached.
+    fn claims_read(&self) -> Vec<Claim> {
+        self.claims.read().unwrap_or_else(|why| {
+            self.log(&format!(
+                "the claims of the hand-overs in flight were not read: {why}"
+            ));
+            vec![]
+        })
+    }
+
+    /// Lets go of each claim `which` names, its failure logged.
+    fn release_claims(&self, which: &[Claimed]) {
+        if which.is_empty() {
+            return;
+        }
+        if let Err(why) = self.claims.release(which) {
+            self.log(&format!(
+                "the claims of the hand-overs in flight were not let go of: {why}"
+            ));
+        }
+    }
+
     /// Claims `address`'s batch for the start `identity` of its run,
     /// whose prompt carries it, every start's claims settled first; none
     /// where nothing is pending at the address.
     pub(crate) fn claim_for_start(&self, address: &str, identity: &Identity) -> Option<StartBatch> {
         let documents = self.documents();
         self.settle_start_claims(&documents);
-        let items = self.claim_batch(
-            address,
-            &held_back(&documents),
-            self.host.now(),
-            Some(identity.to_string()),
-        )?;
+        let items = self.claim_batch(address, self.host.now(), Some(&identity.to_string()))?;
         Some(StartBatch {
             identity: identity.clone(),
             words: batch_words(&items, address),
@@ -204,17 +221,13 @@ impl Engine {
     /// nothing.
     pub(crate) fn release_start(&self, identity: &Identity) {
         let start = identity.to_string();
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            let next: Vec<DeliveryClaim> = claims
-                .iter()
-                .filter(|claim| claim.start.as_deref() != Some(start.as_str()))
-                .cloned()
-                .collect();
-            (next.len() != claims.len()).then(|| (records.to_vec(), next))
-        });
-        if let Err(why) = written {
-            self.log(&why);
-        }
+        let which: Vec<Claimed> = self
+            .claims_read()
+            .iter()
+            .filter(|claim| claim.start.as_deref() == Some(start.as_str()))
+            .map(Claim::which)
+            .collect();
+        self.release_claims(&which);
     }
 
     /// Every place's document on the host, as one read gives them.
@@ -229,79 +242,65 @@ impl Engine {
     /// Settles each claim a start of a role's run holds for its prompt:
     /// recorded handed, at its receipt, once the start's prompt is read
     /// received, by `notice` for an end and by `message` for a message,
-    /// where the claim still stands; kept while the start is live and its
-    /// prompt not yet received; and otherwise let go of, recording
-    /// nothing, as for a start read never begun or ended before its
-    /// prompt was received, so the next start or the next wait takes
+    /// where the claim still stands, and let go of; kept while the start
+    /// is live and its prompt not yet received; and otherwise let go of,
+    /// recording nothing, as for a start read never begun or ended before
+    /// its prompt was received, so the next start or the next wait takes
     /// them, or for a claim that no longer stands, its delivery handed to
-    /// its recipient another way meanwhile, as by its inbox while a
-    /// caller keeps watch; each in one write.
+    /// its recipient another way meanwhile, as by its inbox while a caller
+    /// keeps watch.
     fn settle_start_claims(&self, documents: &[HeldState]) {
-        let mut refused: Vec<String> = vec![];
-        let now = self.host.now();
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            refused.clear();
-            if claims.iter().all(|claim| claim.start.is_none()) {
-                return None;
-            }
-            let owing = self.owing_over(records, now);
-            let mut all = records.to_vec();
-            let mut next: Vec<DeliveryClaim> = vec![];
-            for claim in claims {
-                let Some(start) = claim.start.as_deref() else {
-                    next.push(claim.clone());
-                    continue;
-                };
-                match start_of(documents, start) {
-                    Some((_, start)) if start.prompt.received_at.is_some() => {
-                        if !stands(claim, &owing) {
+        let claims = self.claims_read();
+        if claims.iter().all(|claim| claim.start.is_none()) {
+            return;
+        }
+        let owing = self.owing();
+        let mut let_go: Vec<Claimed> = vec![];
+        for claim in claims.iter().filter(|claim| claim.start.is_some()) {
+            let start = claim.start.as_deref().unwrap_or_default();
+            match start_of(documents, start) {
+                Some((_, start)) if start.prompt.received_at.is_some() => {
+                    if stands(claim, &owing) && !owing.unread(&claim.drive) {
+                        let at = start.prompt.received_at.unwrap_or(claim.at);
+                        let recorded = self.hand_over_each(
+                            &[(claim.key.clone(), way_of(&claim.key))],
+                            &claim.recipient,
+                            at,
+                            false,
+                        );
+                        if let Some(Err(why)) = recorded.first() {
+                            self.log(&format!(
+                                "a delivery a run's prompt carried was not recorded: {why}"
+                            ));
                             continue;
                         }
-                        let by = if is_message_key(&claim.key) {
-                            DeliveredBy::Message
-                        } else {
-                            DeliveredBy::Notice
-                        };
-                        let at = time(start.prompt.received_at.unwrap_or(claim.at));
-                        match weir_delivery::deliver(
-                            &all,
-                            &claim.key,
-                            &claim.recipient,
-                            by.way(),
-                            &at,
-                            false,
-                        ) {
-                            Ok(Delivered::Add(added)) => all.extend(added),
-                            Ok(Delivered::AlreadyConfirmed(_)) => {}
-                            Err(refusal) => refused.push(format!("{}: {refusal}", claim.key)),
-                        }
                     }
-                    Some((StageState::Starting | StageState::Started, start)) if start.live => {
-                        next.push(claim.clone());
-                    }
-                    _ => {}
+                    let_go.push(claim.which());
                 }
+                Some((StageState::Starting | StageState::Started, start)) if start.live => {}
+                _ => let_go.push(claim.which()),
             }
-            (next.len() != claims.len()).then_some((all, next))
-        });
-        if let Err(why) = written {
-            self.log(&why);
         }
-        for why in refused {
-            self.log(&format!(
-                "a delivery a run's prompt carried was not recorded: {why}"
-            ));
-        }
+        self.release_claims(&let_go);
     }
 
     /// Settles the claims of the starts of roles' runs, where any stands.
     fn settle_any_start_claims(&self) {
-        let any = self
-            .deliveries()
-            .map(|whole| whole.claims.iter().any(|claim| claim.start.is_some()))
-            .unwrap_or(false);
-        if any {
+        if self.claims_read().iter().any(|claim| claim.start.is_some()) {
             self.settle_start_claims(&self.documents());
+        }
+    }
+
+    /// Writes the place `id` where an end of it has a delivery to record,
+    /// so its delivery is committed with that write
+    /// (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
+    pub(crate) fn record_owed_deliveries(&self, id: &PlaceId) {
+        let owes = self
+            .store
+            .read(id)
+            .is_some_and(|read| self.owes_deliveries(&read.state));
+        if owes {
+            self.update(id, |_| Step::Write(()));
         }
     }
 
@@ -311,10 +310,10 @@ impl Engine {
     pub(crate) fn hand_batches(&self, place: Option<&PlaceId>) {
         let recipients: Vec<String> = match place {
             Some(id) => {
-                let Some(held) = self.with_token(id) else {
+                self.record_owed_deliveries(id);
+                let Some(held) = self.store.read(id).map(|read| read.state) else {
                     return;
                 };
-                self.record_deliveries(std::slice::from_ref(&held));
                 let owing = self.owing();
                 let mut recipients: Vec<String> = vec![];
                 for end in held.ends.iter().filter(|end| end.noticed()) {
@@ -338,22 +337,9 @@ impl Engine {
         if recipients.is_empty() {
             return;
         }
-        let documents: Vec<HeldState> = self
-            .store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect();
-        for held in documents
-            .iter()
-            .filter(|held| held.ends.iter().any(|end| !end.noticing.is_empty()))
-        {
-            self.record_claims(held, &self.owing());
-        }
-        let held_back = held_back(&documents);
         let mut standing = None;
         for recipient in recipients {
-            self.hand_batch(&recipient, &mut standing, &held_back);
+            self.hand_batch(&recipient, &mut standing);
         }
     }
 
@@ -361,32 +347,13 @@ impl Engine {
     /// but a drop's or a done's, handed to it and claimed for it by
     /// nothing.
     pub(crate) fn batch_pending(&self, recipient: &str) -> bool {
-        let whole = match self.deliveries() {
-            Ok(whole) => whole,
-            Err(why) => {
-                self.log(&why);
-                return false;
-            }
-        };
-        !batch(
-            &self.owing_of(&whole),
-            &whole.claims,
-            &held_back(&self.documents()),
-            recipient,
-        )
-        .is_empty()
+        !batch(&self.owing(), &self.claims_read(), recipient).is_empty()
     }
 
     /// Hands `recipient` its batch alone, as a settle would, where its
     /// session reads waiting.
     pub(crate) fn hand_batch_to(&self, recipient: &str) {
-        let documents: Vec<HeldState> = self
-            .store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect();
-        self.hand_batch(recipient, &mut None, &held_back(&documents));
+        self.hand_batch(recipient, &mut None);
     }
 
     /// Hands `recipient` its batch where it has one and its session reads
@@ -395,16 +362,9 @@ impl Engine {
     /// a role's address whose run's stage hibernates, which has no
     /// session, resumes that stage by its delivery in place of a send
     /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
-    fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>, held_back: &HeldBack) {
-        let whole = match self.deliveries() {
-            Ok(whole) => whole,
-            Err(why) => {
-                self.log(&why);
-                return;
-            }
-        };
+    fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>) {
         let now = self.host.now();
-        if batch(&self.owing_of(&whole), &whole.claims, held_back, recipient).is_empty() {
+        if batch(&self.owing(), &self.claims_read(), recipient).is_empty() {
             return;
         }
         if self.takes_itself(recipient) {
@@ -422,7 +382,7 @@ impl Engine {
         else {
             return;
         };
-        let Some(items) = self.claim_batch(recipient, held_back, now, None) else {
+        let Some(items) = self.claim_batch(recipient, now, None) else {
             return;
         };
         // An inbox, a wait or a session's start that handed an item over
@@ -459,122 +419,82 @@ impl Engine {
         self.release(recipient, now, &items);
     }
 
-    /// Claims `recipient`'s batch whole beside the host's deliveries in
-    /// one write at the version read, `start` the start of a role's run
-    /// whose prompt carries it, and removes every claim that no longer
-    /// stands; the items claimed, none where there were none or the write
-    /// failed.
+    /// Claims `recipient`'s batch at flume host, `start` the start of a
+    /// role's run whose prompt carries it, every claim that no longer
+    /// stands let go of first; the items claimed, none where there were
+    /// none or the claims could not be reached. An item another claim
+    /// holds meanwhile is not claimed, so two settles hand it once (75).
     pub(crate) fn claim_batch(
         &self,
         recipient: &str,
-        held_back: &HeldBack,
         now: Seconds,
-        start: Option<String>,
+        start: Option<&str>,
     ) -> Option<Vec<Item>> {
-        let mut claimed: Vec<Item> = vec![];
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            claimed.clear();
-            let owing = self.owing_over(records, now);
-            let kept: Vec<DeliveryClaim> = claims
-                .iter()
-                .filter(|claim| stands(claim, &owing))
-                .cloned()
-                .collect();
-            let items = batch(&owing, &kept, held_back, recipient);
-            if items.is_empty() && kept.len() == claims.len() {
-                return None;
-            }
-            let mut next = kept;
-            next.extend(items.iter().map(|item| DeliveryClaim {
-                key: item.key.clone(),
-                recipient: recipient.to_string(),
-                at: now,
-                sending: true,
-                start: start.clone(),
-            }));
-            claimed = items;
-            Some((records.to_vec(), next))
-        });
-        if let Err(why) = written {
-            self.log(&why);
+        let owing = self.owing();
+        let claims = self.claims_read();
+        let (kept, gone): (Vec<Claim>, Vec<Claim>) =
+            claims.into_iter().partition(|claim| stands(claim, &owing));
+        self.release_claims(&gone.iter().map(Claim::which).collect::<Vec<_>>());
+        let items = batch(&owing, &kept, recipient);
+        if items.is_empty() {
             return None;
         }
+        let wanted: Vec<Claim> = items
+            .iter()
+            .map(|item| claim_of(item, recipient, now, start))
+            .collect();
+        let taken = match self.claims.claim(&wanted) {
+            Ok(taken) => taken,
+            Err(why) => {
+                self.log(&format!(
+                    "the deliveries for {recipient} were not claimed: {why}"
+                ));
+                return None;
+            }
+        };
+        let claimed: Vec<Item> = items
+            .into_iter()
+            .filter(|item| taken.iter().any(|claim| claim.holds(&item.key, recipient)))
+            .collect();
         (!claimed.is_empty()).then_some(claimed)
     }
 
-    /// Removes the claims of `items` for `recipient` made at `at`,
+    /// Lets go of the claims of `items` for `recipient` made at `at`,
     /// recording nothing, so the next wait takes them.
     pub(crate) fn release(&self, recipient: &str, at: Seconds, items: &[Item]) {
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            let next: Vec<DeliveryClaim> = claims
-                .iter()
-                .filter(|claim| !claimed_as(claim, recipient, at, items))
-                .cloned()
-                .collect();
-            (next.len() != claims.len()).then(|| (records.to_vec(), next))
-        });
-        if let Err(why) = written {
-            self.log(&why);
-        }
+        self.release_claims(&claimed_as(items, recipient, at));
     }
 
     /// Records each of `items` handed to `recipient` by its way at `at`,
-    /// the claim's time, through weir's `deliver`, and removes its claim, in
-    /// one write; an item its recipient confirmed meanwhile adds nothing,
-    /// and flume's log names each hand-over weir refused.
+    /// the claim's time, through weir's `deliver`, in the store of its
+    /// delivery, one commit for each store, and lets go of its claim; an
+    /// item its recipient confirmed meanwhile adds nothing, and flume's
+    /// log names each hand-over refused. Where a store refused the commit,
+    /// the send was answered: those claims are marked so, and the next
+    /// settle records their hand-overs at the claim's time, once.
     pub(crate) fn handed(&self, recipient: &str, at: Seconds, items: &[Item]) {
-        let when = time(at);
-        let mut refused: Vec<String> = vec![];
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            refused.clear();
-            let mut all = records.to_vec();
-            for item in items {
-                match weir_delivery::deliver(
-                    &all,
-                    &item.key,
-                    recipient,
-                    item.by.way(),
-                    &when,
-                    false,
-                ) {
-                    Ok(Delivered::Add(added)) => all.extend(added),
-                    Ok(Delivered::AlreadyConfirmed(_)) => {}
-                    Err(refusal) => refused.push(format!("{}: {refusal}", item.key)),
+        let wanted: Vec<(String, DeliveredBy)> = items
+            .iter()
+            .map(|item| (item.key.clone(), item.by))
+            .collect();
+        let answers = self.hand_over_each(&wanted, recipient, at, false);
+        let (mut done, mut answered): (Vec<Item>, Vec<Item>) = (vec![], vec![]);
+        for (item, answer) in items.iter().zip(answers) {
+            match answer {
+                Ok(_) => done.push(item.clone()),
+                Err(why) => {
+                    self.log(&format!(
+                        "a delivery handed to {recipient} was not recorded: {why}"
+                    ));
+                    answered.push(item.clone());
                 }
             }
-            let next: Vec<DeliveryClaim> = claims
-                .iter()
-                .filter(|claim| !claimed_as(claim, recipient, at, items))
-                .cloned()
-                .collect();
-            Some((all, next))
-        });
-        for why in refused {
-            self.log(&format!(
-                "a delivery handed to {recipient} was not recorded: {why}"
-            ));
         }
-        let Err(why) = written else {
+        self.release(recipient, at, &done);
+        if answered.is_empty() {
             return;
-        };
-        self.log(&format!(
-            "the deliveries handed to {recipient} were not recorded: {why}"
-        ));
-        // The send was answered: its claims are marked so, and the next
-        // settle records their hand-overs at the claim's time, once.
-        let marked = self.rewrite_deliveries_whole(|records, claims| {
-            let mut next = claims.to_vec();
-            let mut changed = false;
-            for claim in next
-                .iter_mut()
-                .filter(|claim| claimed_as(claim, recipient, at, items) && claim.sending)
-            {
-                claim.sending = false;
-                changed = true;
-            }
-            changed.then(|| (records.to_vec(), next))
-        });
-        if let Err(why) = marked {
+        }
+        if let Err(why) = self.claims.answered(&claimed_as(&answered, recipient, at)) {
             self.log(&format!(
                 "the deliveries handed to {recipient} were not marked answered: {why}"
             ));
@@ -582,51 +502,37 @@ impl Engine {
     }
 
     /// Records, at the claim's time, the hand-over of each claim answered
-    /// sent whose hand-over the host's deliveries lack, by `notice` for
-    /// an end and by `message` for a message, and removes it, in one
-    /// write; a claim still sending is recorded by none, since its send
-    /// may never have typed.
+    /// sent whose hand-over its store lacks, by `notice` for an end and by
+    /// `message` for a message, in the store of its delivery, and lets go
+    /// of it; a claim still sending is recorded by none, since its send
+    /// may never have typed, and one whose store cannot be read stays.
     fn record_answered(&self) {
-        let mut refused: Vec<String> = vec![];
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            refused.clear();
-            if claims.iter().all(|claim| claim.sending) {
-                return None;
+        let claims = self.claims_read();
+        if claims.iter().all(|claim| claim.sending) {
+            return;
+        }
+        let owing = self.owing();
+        let mut let_go: Vec<Claimed> = vec![];
+        for claim in claims.iter().filter(|claim| !claim.sending) {
+            if owing.unread(&claim.drive) {
+                continue;
             }
-            let mut all = records.to_vec();
-            for claim in claims.iter().filter(|claim| !claim.sending) {
-                let by = if is_message_key(&claim.key) {
-                    DeliveredBy::Message
-                } else {
-                    DeliveredBy::Notice
-                };
-                match weir_delivery::deliver(
-                    &all,
-                    &claim.key,
+            if stands(claim, &owing) {
+                let recorded = self.hand_over_each(
+                    &[(claim.key.clone(), way_of(&claim.key))],
                     &claim.recipient,
-                    by.way(),
-                    &time(claim.at),
+                    claim.at,
                     false,
-                ) {
-                    Ok(Delivered::Add(added)) => all.extend(added),
-                    Ok(Delivered::AlreadyConfirmed(_)) => {}
-                    Err(refusal) => refused.push(format!("{}: {refusal}", claim.key)),
+                );
+                if let Some(Err(why)) = recorded.first() {
+                    self.host
+                        .log(&format!("a claim answered sent was not recorded: {why}"));
+                    continue;
                 }
             }
-            let next: Vec<DeliveryClaim> = claims
-                .iter()
-                .filter(|claim| claim.sending)
-                .cloned()
-                .collect();
-            Some((all, next))
-        });
-        if let Err(why) = written {
-            self.log(&why);
+            let_go.push(claim.which());
         }
-        for why in refused {
-            self.host
-                .log(&format!("a claim answered sent was not recorded: {why}"));
-        }
+        self.release_claims(&let_go);
     }
 }
 
@@ -714,7 +620,7 @@ impl Engine {
         let Some(address) = held.role.as_deref().filter(|_| !waits) else {
             return none;
         };
-        let items = self.take_batch(address, &held_back(&self.documents()), at);
+        let items = self.take_batch(address, at);
         if items.is_empty() {
             return none;
         }
@@ -723,41 +629,34 @@ impl Engine {
         }
     }
 
-    /// `recipient`'s batch taken by its agent's deliver part: computed
-    /// and recorded handed, each by its way at `at`, in one write at the
-    /// version read, every claim that no longer stands removed; the items
-    /// taken.
-    fn take_batch(&self, recipient: &str, held_back: &HeldBack, at: Seconds) -> Vec<Item> {
-        let when = time(at);
-        let mut taken: Vec<Item> = vec![];
-        let written = self.rewrite_deliveries_whole(|records, claims| {
-            taken.clear();
-            let owing = self.owing_over(records, at);
-            let kept: Vec<DeliveryClaim> = claims
-                .iter()
-                .filter(|claim| stands(claim, &owing))
-                .cloned()
-                .collect();
-            let items = batch(&owing, &kept, held_back, recipient);
-            if items.is_empty() && kept.len() == claims.len() {
-                return None;
-            }
-            let mut all = records.to_vec();
-            for item in &items {
-                if let Ok(Delivered::Add(added)) =
-                    weir_delivery::deliver(&all, &item.key, recipient, item.by.way(), &when, false)
-                {
-                    all.extend(added);
-                    taken.push(item.clone());
-                }
-            }
-            Some((all, kept))
-        });
-        if let Err(why) = written {
-            self.log(&why);
+    /// `recipient`'s batch taken by its agent's deliver part: claimed at
+    /// flume host and recorded handed, each by its way at `at`, in the
+    /// store of its delivery, one commit for each store, with no send
+    /// between, and its claims let go of; the items taken.
+    fn take_batch(&self, recipient: &str, at: Seconds) -> Vec<Item> {
+        let Some(items) = self.claim_batch(recipient, at, None) else {
             return vec![];
-        }
-        taken
+        };
+        let wanted: Vec<(String, DeliveredBy)> = items
+            .iter()
+            .map(|item| (item.key.clone(), item.by))
+            .collect();
+        let answers = self.hand_over_each(&wanted, recipient, at, false);
+        self.release(recipient, at, &items);
+        items
+            .into_iter()
+            .zip(answers)
+            .filter_map(|(item, answer)| match answer {
+                Ok(true) => Some(item),
+                Ok(false) => None,
+                Err(why) => {
+                    self.log(&format!(
+                        "a delivery {recipient}'s agent took was not recorded: {why}"
+                    ));
+                    None
+                }
+            })
+            .collect()
     }
 
     /// Whether `recipient` is a role's address whose run's live agent's
@@ -776,12 +675,6 @@ impl Engine {
     }
 }
 
-/// Whether `claim` is the claim of one of `items` for `recipient` made at
-/// `at`.
-fn claimed_as(claim: &DeliveryClaim, recipient: &str, at: Seconds, items: &[Item]) -> bool {
-    claim.recipient == recipient && claim.at == at && items.iter().any(|item| item.key == claim.key)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -798,11 +691,13 @@ mod tests {
     fn items_are_joined_by_one_blank_line() {
         let items = vec![
             Item {
+                drive: "local".into(),
                 key: "message/east/ops/0a1b2c3d".into(),
                 message: "ops messages east/ops:\nlook".into(),
                 by: DeliveredBy::Message,
             },
             Item {
+                drive: "local".into(),
                 key: "fix--one/0a1b2c3d/stage/code/1/delivered".into(),
                 message: "flume: fix--one code delivered".into(),
                 by: DeliveredBy::Notice,

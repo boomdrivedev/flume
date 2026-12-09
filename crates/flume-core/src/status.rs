@@ -136,8 +136,8 @@ impl Engine {
     }
 
     /// Each end expired for a recipient on the host, of every place and
-    /// every tidied document, as `owing`, one read of the host's
-    /// deliveries, gives them.
+    /// every tidied document, as `owing`, one read of each store's
+    /// delivery events, gives them, each naming the drive of its store.
     pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
         let mut expired = vec![];
         for read in self.store.read_every() {
@@ -151,6 +151,7 @@ impl Engine {
                         place: PlaceId::new(place.location.clone()),
                         key: end.of.end_key(),
                         delivery: delivery.key.clone(),
+                        drive: delivery.drive.clone(),
                         recipient: owed.recipient.clone(),
                         known: owed.known,
                         expires_at: delivery.expires_at,

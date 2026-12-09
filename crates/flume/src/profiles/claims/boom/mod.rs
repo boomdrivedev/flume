@@ -29,7 +29,9 @@
 //! weir-resident's child call, and the process ends before the call
 //! returns (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
-use flume_seams::{Claims, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords};
+use flume_seams::{
+    ClaimStore, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
+};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -388,7 +390,7 @@ fn round_of(code: Option<i32>, stdout: &str, stderr: &str) -> RoundRead {
     }
 }
 
-impl Claims for Boom {
+impl ClaimStore for Boom {
     fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
         let refused = |reason: String| OriginNamed::Refused { reason };
         if !an_elaborations_name(place) {
