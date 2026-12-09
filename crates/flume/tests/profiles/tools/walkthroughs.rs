@@ -6,8 +6,9 @@
 //! binary carry a whole run with the pinned tools; the conformance scenarios
 //! prove each behaviour of the core over the fakes. A fix lands through
 //! flume's own submission; a failed submission goes back to code with
-//! sluice's words and lands on the second; a bare `change` runs flume's
-//! newest through construct, code and verify; a standing agent under herdr
+//! sluice's words and lands on the second; a `change@5` named runs through
+//! construct, code and verify, and a bare `change` runs flume's newest,
+//! change@6, through propose, apply and verify; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
 //! under herdr through `flume relay`; a brief that quotes the paste tag is
@@ -185,15 +186,15 @@ fn in_full_from_the_kind(status: &Value) {
 
 #[test]
 fn a_change_runs_construct_code_and_verify() {
-    // A bare `change` runs flume's newest, change@5, each stage's agent
-    // started in `full` from the kind
-    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
-    // Construct writes the change. Code's one agent ticks its tasks, status
-    // read after a settle showing them ticked along the way. Verify commits
-    // its report and archives the change, the code stage started once. The
-    // place lands with the report in the archive.
+    // A `change@5` launched by name runs change@5, the newest simple
+    // version, each stage's agent started in `full` from the kind
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask); a bare
+    // `change` runs change@6. Construct writes the change. Code's one agent
+    // ticks its tasks, status read after a settle showing them ticked along
+    // the way. Verify commits its report and archives the change, the code
+    // stage started once. The place lands with the report in the archive.
     let walk = Walk::new("walk-change");
-    let place = walk.launch("change", "add-parser", &["--brief", "add a parser"]);
+    let place = walk.launch("change@5", "add-parser", &["--brief", "add a parser"]);
     let status = walk.until(&place, "its construct's agent", |status| {
         status["current"] == "construct" && !status["agent"].is_null()
     });
@@ -259,6 +260,79 @@ fn a_change_runs_construct_code_and_verify() {
     assert_eq!(ticked(&status), vec![true, true], "{status}");
     assert_eq!(stage(&status, "code")["starts"], 1, "{status}");
     in_full_from_the_kind(&status);
+    walk.agent(&place, verify_holds("add-parser"));
+    until_landed(&walk, &place);
+
+    let files = walk.remote_files();
+    let report = files
+        .iter()
+        .find(|file| {
+            file.starts_with("openspec/changes/archive/") && file.ends_with("-add-parser/verify.md")
+        })
+        .unwrap_or_else(|| panic!("no report in the archive: {files:?}"));
+    assert!(walk.on_remote(report).is_some());
+    assert!(
+        !files
+            .iter()
+            .any(|file| file.starts_with("openspec/changes/add-parser/")),
+        "the change is left unarchived: {files:?}"
+    );
+    assert!(
+        files.contains(&"openspec/specs/parser/spec.md".to_string()),
+        "{files:?}"
+    );
+    assert!(!walk.has_branch("change/add-parser"));
+}
+
+#[test]
+fn a_bare_change_runs_propose_apply_and_verify() {
+    // A bare `change` runs flume's newest, change@6, a statechart kind,
+    // each stage's agent started in `full` from the kind
+    // (each-next-version-of-a-family-kind-is-a-statechart-kind,
+    // flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+    // propose writes the change. apply's one agent ticks its tasks. verify
+    // commits its report and archives the change, each session started
+    // once. The place lands with the report in the archive.
+    let walk = Walk::new("walk-change-6");
+    let place = walk.launch("change", "add-parser", &["--brief", "add a parser"]);
+    let status = walk.until(&place, "its propose's agent", |status| {
+        status["current"] == "main.propose#1/1" && !status["agent"].is_null()
+    });
+    assert_eq!(status["identity"], "flume/change@6", "{status}");
+    assert_eq!(status["version"], 6, "{status}");
+    in_full_from_the_kind(&status);
+    walk.agent(&place, construct("add-parser"));
+    let status = walk.until(&place, "its apply's agent", |status| {
+        status["current"] == "main.apply#1/1" && !status["agent"].is_null()
+    });
+    in_full_from_the_kind(&status);
+    let tasks = "openspec/changes/add-parser/tasks.md";
+    walk.agent(
+        &place,
+        json!([
+            { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+            { "tick": { "path": tasks } },
+            { "bash": "git add -A && git commit --quiet -m 'write and test the parser'" },
+        ]),
+    );
+    let status = walk.until(&place, "its verify's agent", |status| {
+        status["current"] == "main.verify#1/1" && !status["agent"].is_null()
+    });
+    in_full_from_the_kind(&status);
+    let sessions: Vec<&str> = status["stages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|stage| stage["name"].as_str())
+        .collect();
+    assert_eq!(
+        sessions,
+        ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"],
+        "{status}"
+    );
+    for session in sessions {
+        assert_eq!(stage(&status, session)["starts"], 1, "{session}: {status}");
+    }
     walk.agent(&place, verify_holds("add-parser"));
     until_landed(&walk, &place);
 
