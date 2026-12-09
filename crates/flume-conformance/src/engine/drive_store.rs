@@ -2992,13 +2992,14 @@ fn a_begin_the_store_refuses(_: &()) -> Outcome {
 }
 
 /// drive-stores' "A store that speaks versions 1 and 2": on a host of one
-/// agent whose store speaks the cloud's versions, a second fix waits for
+/// agent whose store speaks versions 1 and 2, a second fix waits for
 /// room, its priority is raised and its code stage starts once the first
 /// lands, and the store is given `v1.PlaceLaunched` of each, no event of
 /// version 3, and refuses no commit
 /// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
 fn a_store_of_versions_one_and_two(_: &()) -> Outcome {
     let world = World::new();
+    world.drive.speak(&[1, 2]);
     ensure!(
         world.drive.speaks(2) && !world.drive.speaks(drive::WAITS),
         "the world's store speaks version 3"
