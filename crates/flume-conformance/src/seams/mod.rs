@@ -9,6 +9,7 @@
 
 pub mod agent;
 pub mod change;
+pub mod claims;
 pub mod drive;
 pub mod history;
 pub mod kinds;

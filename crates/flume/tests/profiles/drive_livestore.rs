@@ -85,6 +85,9 @@ struct Harness {
     every_version: Mutex<bool>,
     runtime: Handle,
     opened: Mutex<Option<Opened>>,
+    /// The fresh store a case of weir's pack last ran over, and how many
+    /// were opened, each in a scratch folder of its own.
+    fresh: Mutex<(Option<Opened>, usize)>,
 }
 
 impl DriveStoreHarness for Harness {
@@ -118,6 +121,21 @@ impl DriveStoreHarness for Harness {
         *self.every_version.lock().expect("the versions") = true;
         self.open_again();
     }
+
+    /// A store of its own in a fresh scratch state folder, speaking every
+    /// version of flume's schema; the one before it stopped.
+    fn fresh(&self) -> Arc<dyn DriveStore> {
+        let mut fresh = self.fresh.lock().expect("the fresh store");
+        if let Some(before) = fresh.0.take() {
+            self.runtime.block_on(before.stop());
+        }
+        fresh.1 += 1;
+        let state = self.state.join(format!("fresh-{}", fresh.1));
+        let opened = self.runtime.block_on(Opened::of_every_version(&state));
+        let drive = opened.drive.clone();
+        fresh.0 = Some(opened);
+        drive
+    }
 }
 
 /// The drive store seam's scenarios over the profile, drive-store-profile's
@@ -141,6 +159,7 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
                         every_version: Mutex::new(false),
                         runtime: runtime.clone(),
                         opened: Mutex::new(Some(opened)),
+                        fresh: Mutex::new((None, 0)),
                     }
                 })
             })
@@ -172,6 +191,95 @@ fn a_place(id: &str) -> PlaceFacts {
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
+/// A delivery event of version 4 holding `event`.
+fn delivery_event(event: weir_delivery::Event) -> Event {
+    event_of_delivery(&event).expect("a delivery's event")
+}
+
+/// drive-store-profile's "Delivery events of a store of local" and "Read
+/// again after an opening": a store of `local` opened speaking every
+/// version gives the delivery events its own copy committed after a
+/// number, each with its number in the store's order, the confirmation's
+/// past the delivery's, and no event of version 1; read after the
+/// delivery's number, the confirmation alone; and once shut and opened
+/// again, the same two with the same numbers
+/// (a-reader-keeps-its-own-position).
+#[test]
+fn the_profile_reads_its_delivery_events_after_a_number() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let key = "fix--store-drives/0a1b2c3d/over/dropped";
+        let weir_delivery::Recorded::Add(delivery) = weir_delivery::record(
+            &[],
+            key,
+            "fix--store-drives dropped",
+            &["ops"],
+            "2026-11-30T09:20:00Z",
+            604_800,
+        )
+        .expect("recorded") else {
+            panic!("a first record held its key");
+        };
+        let weir_delivery::Confirmed::Add(confirmed) = weir_delivery::confirm(
+            &[weir_delivery::Numbered {
+                number: weir_delivery::Number::new(1).expect("a number"),
+                event: delivery.clone().into(),
+            }],
+            key,
+            "ops",
+            "2026-11-30T09:30:00Z",
+        )
+        .expect("confirmed") else {
+            panic!("a first confirm was before the position");
+        };
+        let mut place = a_place(PLACE);
+        place.ended = Some(EndedFacts {
+            outcome: "dropped".into(),
+            commit: None,
+            ended_at: "2026-11-30T09:25:00Z".into(),
+        });
+        let events = vec![
+            place.launched_event(),
+            delivery_event(delivery.into()),
+            place.ended_event().expect("its end"),
+            delivery_event(confirmed[0].clone()),
+        ];
+        let drive = opened.drive.clone();
+        let (first, after) = kit
+            .tasks()
+            .core(move || {
+                for event in &events {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                let first = drive.deliveries(0).expect("read after 0");
+                let after = drive
+                    .deliveries(first[0].number.get())
+                    .expect("read after the delivery");
+                (first, after)
+            })
+            .await;
+        let read: Vec<&str> = first.iter().map(|numbered| numbered.event.name()).collect();
+        assert_eq!(read, ["Delivery", "Confirmation"]);
+        assert!(first[0].number < first[1].number, "{first:?}");
+        assert_eq!(
+            after,
+            first[1..].to_vec(),
+            "read after the delivery's number"
+        );
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let drive = again.drive.clone();
+        let reread = kit
+            .tasks()
+            .core(move || drive.deliveries(0).expect("read after 0 again"))
+            .await;
+        assert_eq!(reread, first, "read again after an opening");
+        again.stop().await;
+    });
+}
 
 /// The store's folder: the store of `local`, opened with no attachment,
 /// has no backend (an-unattached-host-keeps-one-drive-of-its-own-named-local).
@@ -571,9 +679,11 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
     schema["examples"].as_array().cloned().unwrap_or_default()
 }
 
-/// drive-store-profile's "Each event of version 3": through the profile
-/// opened speaking every version of the schema and through the fold, the
-/// examples of each event of a place, version 3's among them, then a
+/// drive-store-profile's "Each event of version 3" and "A place beside its
+/// deliveries": through the profile opened speaking every version of the
+/// schema and through the fold, the examples of each event of a place,
+/// version 3's among them, and of each of version 4's, which make no
+/// table, then a
 /// change of priority, the begin of two waits, the end of one and the
 /// place's end, give the same places
 /// (each-event-of-a-place-holds-its-own-facts).
@@ -620,6 +730,10 @@ fn the_tables_give_what_the_events_mean() {
             (1, "LeaseTaken"),
             (1, "LiveControlAsked"),
             (1, "LiveControlAnswered"),
+            (4, "Delivery"),
+            (4, "Handover"),
+            (4, "Confirmation"),
+            (4, "Known"),
         ] {
             let mut examples = examples_in(version, event);
             match (version, event) {

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A delivery handed to one of its readers, by the way flume names, and when. It moves no reader's position.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "key", "reader", "by", "at"],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "weir-handover/1",
+      "description": "The hand-over's format and major."
+    },
+    "key": {
+      "$ref": "shared.schema.json#/$defs/key"
+    },
+    "reader": {
+      "$ref": "shared.schema.json#/$defs/reader"
+    },
+    "by": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[a-z-]+$",
+      "description": "The way it was handed over, such as `notice`, `inbox`, `wait` or `message`."
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When it was handed over."
+    }
+  },
+  "examples": [
+    {
+      "format": "weir-handover/1",
+      "key": "fix--tidy-logs/1a2b3c4d/stage/code/1/delivered",
+      "reader": "ops",
+      "by": "notice",
+      "at": "2026-12-08T09:40:05Z"
+    },
+    {
+      "format": "weir-handover/1",
+      "key": "message/east/planner/0f1e2d3c",
+      "reader": "east/planner",
+      "by": "inbox",
+      "at": "2026-12-08T10:25:00Z"
+    }
+  ]
+}

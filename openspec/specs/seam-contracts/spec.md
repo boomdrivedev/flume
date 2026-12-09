@@ -1018,42 +1018,6 @@ as naming no fix, no forecast and no fixes (21, 61, 203, 210).
 - **WHEN** `round_trip.rs` writes each new type and each new variant and reads it back, and reads a held state written before this change
 - **THEN** each reads as written, and the held state written before reads unchanged, naming no fix kind, no forecast, no fixes and no base place (61)
 
-### Requirement: The types of the host's deliveries and a place's token
-
-`flume-seams` SHALL hold `HostKey::Deliveries` and
-`HostDocument::Deliveries`, its records each a `DeliveryRecord` written
-and read through `weir-delivery`'s JSON; `PlaceRecord::token`;
-`EndHeld::noticing`, each notice claimed with its recipient and when;
-and `DeliveredBy::SessionStart`; each written and read back by its round
-trip, and a held state written before reading with no token, no claim
-and its old `deliveries` as written (43, 61, C.7; weir C.8; core.4).
-
-#### Scenario: Round trips
-
-- **WHEN** `round_trip.rs` writes a deliveries document holding one record of each of weir's four formats, a place's record with a token, an end with a notice claimed, and a delivery by `session_start`, and reads each back
-- **THEN** each reads as written, the document's records spelled as weir's `json::write` spells them
-
-#### Scenario: A record weir refuses
-
-- **WHEN** a deliveries document holding a `weir-delivery/1` record with no reader is read
-- **THEN** it is refused naming the field `readers`, in weir's words (weir 100)
-
-#### Scenario: State written before
-
-- **WHEN** held state written before this change, an end holding deliveries by notice and by the inbox, is read and written back
-- **THEN** it reads with no token and no claim, and its deliveries read and write back as they were (61, 75)
-
-### Requirement: A notice's claim says whether its send is unanswered
-
-`NoticeClaim` SHALL hold `sending`, true from the claim until the
-terminal answers its send sent and written only while true, so a claim
-written before, which has none, reads answered (43, 61, 75).
-
-#### Scenario: A claim sending and a claim answered
-
-- **WHEN** `round_trip.rs` writes an end with a notice claimed answered and one claimed sending, and reads each back
-- **THEN** each reads as written, and the answered claim is written with no `sending`, as a claim written before
-
 ### Requirement: The agent seam's deliver part
 
 The agent seam SHALL say whether the program takes words as one prompt
@@ -1663,3 +1627,35 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 - **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2 and 3
 - **THEN** the first speaks versions 1 and 2 and not 3, and the second speaks all three
+
+### Requirement: The drive store gives its host's delivery events after a number
+
+The drive store seam SHALL give the events of version 4 that the host's copy of the store committed after a number, each with its number in the store's settled order, the numbers rising, or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL ask flume host for it (`a-reader-keeps-its-own-position`, `each-command-of-flume-asks-flume-host`).
+
+#### Scenario: The drive store's delivery events over the fake and the profile
+
+- **WHEN** the drive store scenario `delivery_events_after_a_number` commits a place's launch, two `v4.Delivery` events and a `v4.Handover`, and reads the delivery events after 0, then after the first delivery's number
+- **THEN** the first read gives the three in order with rising numbers and no event of version 1, and the second gives the second delivery and the hand-over alone
+
+#### Scenario: Through flume host's socket
+
+- **WHEN** the unit test `a_deliveries_ask_gives_the_stores_delivery_events` commits a `v4.Delivery` to `local` through flume host's socket and asks `deliveries` naming `local` after 0
+- **THEN** the answer gives the delivery with the number the store gave it, as the open store gives it
+
+### Requirement: The claims of hand-overs in flight are a seam that flume host holds
+
+`flume-seams` SHALL hold the claims seam: claim a delivery for a recipient, refused where a claim of it stands; read the claims that stand; mark a claim's send answered; and let go of a claim. flume host SHALL implement it in its memory, the socket's client SHALL ask flume host for each call, and the fakes SHALL hold their claims in memory (75; core.4).
+
+#### Scenario: A claim through the seam
+
+- **WHEN** the claims scenario `a_claim_stands_until_it_is_let_go` claims a delivery for `ops` twice, marks the first answered, reads the claims and lets go of it, over the fake and over flume host's socket
+- **THEN** the second claim is refused, the read gives one claim answered, and after the let-go no claim stands
+
+### Requirement: The type of a place's token and an end's recorded delivery
+
+`flume-seams` SHALL hold `PlaceRecord::token`, and on each end whether its delivery is recorded, each written and read back by its round trip; an end SHALL hold no deliveries of an earlier form and no notice claim (43, C.7; core.4).
+
+#### Scenario: Round trips
+
+- **WHEN** `round_trip.rs` writes a place's record with a token and an end whose delivery is recorded, and reads each back
+- **THEN** each reads as written

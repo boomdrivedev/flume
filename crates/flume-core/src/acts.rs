@@ -794,13 +794,11 @@ impl Engine {
             .is_some_and(|read| !matches!(read.state.phase, Phase::Tidied { .. }));
         let tidied = if live { vec![] } else { self.tidied_of(place) };
         if !tidied.is_empty() {
-            let documents: Vec<HeldState> = self.recorded(
-                tidied
-                    .iter()
-                    .filter_map(|id| self.store.read(id))
-                    .map(|read| read.state)
-                    .collect(),
-            );
+            let documents: Vec<HeldState> = tidied
+                .iter()
+                .filter_map(|id| self.store.read(id))
+                .map(|read| read.state)
+                .collect();
             let owing = self.owing();
             let mut pending: Vec<String> = vec![];
             for held in &documents {
@@ -821,13 +819,7 @@ impl Engine {
             }
             let removed = documents
                 .iter()
-                .filter(|held| {
-                    let removed = self.remove_held(&held.place.id);
-                    if removed {
-                        self.let_go_of(held);
-                    }
-                    removed
-                })
+                .filter(|held| self.remove_held(&held.place.id))
                 .map(|held| held.place.id.clone())
                 .collect();
             return Answer::Acted {

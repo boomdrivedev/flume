@@ -1058,7 +1058,7 @@ pub fn talking(world: &World) -> Result<PlaceId, String> {
 /// The host restarts: the core is rebuilt over the same fake store, the
 /// fake terminal holds no agent, and a settle reads talk lost.
 pub fn lost_with_host(world: &World, id: &PlaceId) -> Outcome {
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.engine().settle(None);
     ensure_eq!(
@@ -1478,7 +1478,7 @@ fn s116_a_lost_code_stages_retry_carries_nothing(_: &()) -> Outcome {
     world.agent.set_session(&first, "s-1");
     world.terminal.set_state(&first, AgentState::Working);
     world.settle(&id);
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&first);
     world.engine().settle(None);

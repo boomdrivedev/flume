@@ -12,7 +12,7 @@ use crate::Seconds;
 pub use flume_events::{
     unanswered_of, AnswerFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
     MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
-    RunFacts, StageFacts, SPOKEN, VERSIONS,
+    RunFacts, StageFacts, DELIVERIES, SPOKEN, VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -37,6 +37,18 @@ pub trait DriveStore: Send + Sync {
     /// answers why when the store cannot be read
     /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String>;
+
+    /// The events of version 4, a delivery's, that the host's own copy of
+    /// the store committed after the number `after`, in the store's
+    /// settled order, each read through weir-delivery's JSON with its
+    /// number in that order, the numbers rising
+    /// (a-reader-keeps-its-own-position,
+    /// a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
+    /// No event of another version, and none that another host's copy
+    /// committed, is among them. It answers why when the store cannot be
+    /// read. A store that wraps another forwards it, and the socket's
+    /// client asks flume host for it (each-command-of-flume-asks-flume-host).
+    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
 
     /// Commits `events` in order, all or none. The guard against a repeated
     /// commit ([`Places::admit`]) chooses which events the store takes. It
@@ -64,6 +76,28 @@ pub trait DriveStore: Send + Sync {
     /// cannot give its sync. Each store answers on its own, so a store that
     /// wraps another forwards it.
     fn sync(&self) -> Result<StoreSync, String>;
+}
+
+/// The delivery event that `event` holds, read through weir-delivery's
+/// JSON from its arguments: none for an event of another version than
+/// [`DELIVERIES`], and why where weir refuses it
+/// (weir-delivery-alone-spells-a-deliverys-records).
+pub fn delivery_of(event: &Event) -> Option<Result<weir_delivery::Event, String>> {
+    (event.version() == DELIVERIES).then(|| {
+        weir_delivery::json::read(&event.args().to_string())
+            .map_err(|refused| format!("the event {} {refused}", event.name()))
+    })
+}
+
+/// The event of version [`DELIVERIES`] of flume's store that holds
+/// `event`, `v4.<Name>`, its arguments as weir-delivery's JSON spells
+/// them; why where the store's schema refuses them
+/// (weir-delivery-alone-spells-a-deliverys-records).
+pub fn event_of_delivery(event: &weir_delivery::Event) -> Result<Event, String> {
+    let name = format!("v{DELIVERIES}.{}", event.name());
+    let args: serde_json::Value = serde_json::from_str(&weir_delivery::json::write(event))
+        .map_err(|error| format!("weir's {name} is no JSON: {error}"))?;
+    Event::read(&name, args).map_err(|refused| refused.to_string())
 }
 
 /// The stores of the drives that the host serves, beside the drive store

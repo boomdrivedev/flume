@@ -634,7 +634,8 @@ impl Places {
     ///   held.
     ///
     /// The error names the place, the stage and run, the run, the question
-    /// or the move. Every other event passes.
+    /// or the move. Every other event passes, a delivery's event of
+    /// version 4 among them.
     pub fn admit(events: &[Event], held: &[PlaceFacts]) -> Result<Vec<Event>, String> {
         let mut working = Places::holding(held);
         let mut taken = vec![];
@@ -929,8 +930,10 @@ impl Places {
     ///
     /// Any other run or end, and any event of a place that does not exist,
     /// changes nothing. An offer, a lease and a live control change no
-    /// place. A place launches once and ends once, so a second launch or
-    /// end changes nothing.
+    /// place, nor does a delivery's event of version 4, which names no
+    /// place (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    /// A place launches once and ends once, so a second launch or end
+    /// changes nothing.
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::PlaceLaunched(launched) => {
@@ -1118,7 +1121,11 @@ impl Places {
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LiveControlAsked(_)
-            | Event::LiveControlAnswered(_) => {}
+            | Event::LiveControlAnswered(_)
+            | Event::Delivery(_)
+            | Event::Handover(_)
+            | Event::Confirmation(_)
+            | Event::Known(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
                     return;

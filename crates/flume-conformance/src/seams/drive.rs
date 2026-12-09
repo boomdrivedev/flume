@@ -33,6 +33,11 @@ pub trait DriveStoreHarness {
     /// test may open it; the store speaks them until the scenario ends
     /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
     fn speak_every_version(&self);
+
+    /// A fresh store of the harness's own, empty and speaking every
+    /// version of flume's store's schema, as each case of weir's pack runs
+    /// over one.
+    fn fresh(&self) -> Arc<dyn DriveStore>;
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -172,6 +177,16 @@ fn places(store: &dyn DriveStore) -> Result<Vec<PlaceFacts>, String> {
 
 pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
     vec![
+        Scenario {
+            name: "drive store: a place's launch, two v4.Delivery events and a v4.Handover committed, the delivery events read after 0 are the three in order with rising numbers and no event of version 1, and read after the first delivery's number the second delivery and the hand-over alone",
+            cites: &["43", "102", "103"],
+            run: delivery_events_after_a_number::<H>,
+        },
+        Scenario {
+            name: "drive store: flume's store of deliveries over the drive store passes every delivery case of weir's pack, over a fresh store per case (weir 87, 112, 113)",
+            cites: &["43", "102", "103"],
+            run: the_pack_over_the_drive_store::<H>,
+        },
         Scenario {
             name: "drive store: a commit read back through places, and each place through place",
             cites: &["102", "103"],
@@ -919,6 +934,100 @@ fn two_waits_and_an_end<H: DriveStoreHarness>(harness: &H) -> Outcome {
         places(&*store)?,
         vec![held],
         "the place ended, each of its waits ended"
+    );
+    Ok(())
+}
+
+/// A delivery event of version 4 holding `event`.
+fn delivery_event(event: weir_delivery::Event) -> Result<Event, String> {
+    event_of_delivery(&event)
+}
+
+/// The delivery under `key` for `ops` and `boomdrive`, recorded at `at`.
+fn a_delivery(key: &str, at: &str) -> Result<Event, String> {
+    match weir_delivery::record(&[], key, "an end", &["ops", "boomdrive"], at, 604_800)
+        .map_err(|refusal| refusal.to_string())?
+    {
+        weir_delivery::Recorded::Add(delivery) => delivery_event(delivery.into()),
+        weir_delivery::Recorded::Held { .. } => Err("a first record held its key".into()),
+    }
+}
+
+/// drive-store-profile's "Delivery events of a store of local" and
+/// seam-contracts' "The drive store's delivery events over the fake and
+/// the profile": the store gives its delivery events after a number, each
+/// with its number in its settled order, the numbers rising, and no event
+/// of another version (a-reader-keeps-its-own-position).
+fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    store.commit(&[place(PLACE, "fix/store-drives").launched_event()])?;
+    let first = "fix--store-drives/0a1b2c3d/stage/code/1/delivered";
+    let second = "fix--store-drives/0a1b2c3d/submission/1/landed";
+    store.commit(&[a_delivery(first, "2026-11-30T09:40:00Z")?])?;
+    store.commit(&[
+        a_delivery(second, "2026-11-30T09:50:00Z")?,
+        delivery_event(
+            weir_delivery::Handover {
+                key: weir_delivery::Key::parse(second).map_err(|why| why.to_string())?,
+                reader: weir_delivery::Reader::parse("ops").map_err(|why| why.to_string())?,
+                by: weir_delivery::Way::parse("notice").map_err(|why| why.to_string())?,
+                at: weir_delivery::Time::parse("2026-11-30T09:51:00Z", "at")
+                    .map_err(|why| why.to_string())?,
+            }
+            .into(),
+        )?,
+    ])?;
+    let read = store.deliveries(0)?;
+    let names: Vec<&str> = read.iter().map(|numbered| numbered.event.name()).collect();
+    ensure_eq!(
+        names,
+        vec!["Delivery", "Delivery", "Handover"],
+        "the delivery events read after 0"
+    );
+    let numbers: Vec<u64> = read.iter().map(|numbered| numbered.number.get()).collect();
+    ensure!(
+        numbers.windows(2).all(|pair| pair[0] < pair[1]),
+        "the numbers do not rise: {numbers:?}"
+    );
+    let after = store.deliveries(numbers[0])?;
+    ensure_eq!(
+        after
+            .iter()
+            .map(|numbered| (numbered.number.get(), numbered.event.name()))
+            .collect::<Vec<_>>(),
+        vec![(numbers[1], "Delivery"), (numbers[2], "Handover")],
+        "the delivery events read after the first delivery's number"
+    );
+    match &after[0].event {
+        weir_delivery::Event::Delivery(delivery) => {
+            ensure_eq!(delivery.key().as_str(), second, "the second delivery's key")
+        }
+        other => return Err(format!("the second event read: {other:?}")),
+    }
+    Ok(())
+}
+
+/// deliveries' "The pack over the fakes' store" and "The pack over the
+/// state directory": flume's store of deliveries over a fresh drive store
+/// per case passes every delivery case of weir's pack (weir 87, 112, 113).
+fn the_pack_over_the_drive_store<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let verdicts = weir_pack::conform_deliveries(&weir_pack::Pack::embedded(), || {
+        flume_core::deliveries::DriveDeliveries::new(harness.fresh())
+    });
+    ensure!(!verdicts.is_empty(), "weir's pack ran no delivery case");
+    let failed: Vec<String> = verdicts
+        .into_iter()
+        .filter_map(|(case, verdict)| {
+            verdict
+                .err()
+                .map(|why| format!("{case}: {}", why.join("; ")))
+        })
+        .collect();
+    ensure!(
+        failed.is_empty(),
+        "cases of weir's pack failed: {}",
+        failed.join(" | ")
     );
     Ok(())
 }

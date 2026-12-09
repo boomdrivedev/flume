@@ -14,10 +14,12 @@
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 //! The host's own documents lie beside the places, an account's spent
 //! time at `accounts/<pool>/<account>.json`, an intent's affinity at
-//! `intents/<digest>.json`, the host's watch at `watch.json` and the
-//! host's deliveries, weir's records as its JSON spells them, at
-//! `deliveries.json`, each written whole the same way under its own lock,
-//! readable by the host's user alone. A file an agent's command lists is
+//! `intents/<digest>.json` and the host's watch at `watch.json`, each
+//! written whole the same way under its own lock, readable by the host's
+//! user alone. No document of deliveries lies here: each delivery is an
+//! event of the store of its drive, and a `deliveries.json` an earlier
+//! release left is read by nothing
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it). A file an agent's command lists is
 //! written into the place's folder whole, beside and renamed over,
 //! readable by the host's user alone, and goes with the folder. Nothing is
 //! written into a repository
@@ -111,7 +113,6 @@ impl StateDir {
             ),
             HostKey::Intent { digest } => (self.root.join("intents"), flat_name(digest)),
             HostKey::Watch => (self.root.clone(), "watch".into()),
-            HostKey::Deliveries => (self.root.clone(), "deliveries".into()),
         };
         (
             directory.join(format!("{name}.json")),

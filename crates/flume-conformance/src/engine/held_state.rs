@@ -145,7 +145,7 @@ fn a_restart_between_two_settles(_: &()) -> Outcome {
         .chart
         .clone()
         .ok_or("the place holds no statechart")?;
-    world.host.restart();
+    world.restart();
     let rebuilt = world.engine();
     let read = world.kinds.log.count("read_statechart");
     rebuilt.settle(Some(&id));
@@ -226,7 +226,7 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
     }
     let read: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
     ensure_eq!(read, held, "the held state written before, read back");
-    world.host.restart();
+    world.restart();
     as_before(&world, &id, "after its launch")?;
     world.tick_groups("change/plan", "plan", GROUPS, 2);
     world.engine().settle(Some(&id));

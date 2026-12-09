@@ -888,7 +888,6 @@ fn stall_reached(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
     let held = world.held(id).ok_or("no place")?;
     let mut reached: Vec<String> = world
         .end_status(&held, &stall)
-        .end
         .deliveries
         .into_iter()
         .map(|delivery| delivery.recipient)
@@ -925,7 +924,6 @@ fn the_stall_reaches_the_answerer(_: &()) -> Outcome {
     ensure_eq!(
         world
             .end_status(&held, &stall)
-            .end
             .deliveries
             .iter()
             .map(|delivery| delivery.recipient.clone())
@@ -1082,21 +1080,23 @@ fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
     world.settle(&id);
     // The held state as an earlier flume wrote it: a place with no
     // recipient, its stall delivered to nobody, naming no answerer and no
-    // stop-short.
+    // stop-short, its ends keyed by a token of its own, so no store holds
+    // a delivery of them.
     let read = world.store.versioned(&id).ok_or("no place")?;
     let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
     json["place"]["recipients"] = serde_json::json!([]);
-    json["place"]
-        .as_object_mut()
-        .ok_or("a place")?
-        .remove("token");
+    json["place"]["token"] = serde_json::json!("0e0e0e0e");
     for end in json["ends"].as_array_mut().ok_or("no ends")? {
         if end["of"] == "stall" {
             let end = end.as_object_mut().ok_or("an end")?;
-            for field in ["answerer", "stop_short", "answerer_read"] {
+            for field in [
+                "answerer",
+                "stop_short",
+                "answerer_read",
+                "delivery_recorded",
+            ] {
                 end.remove(field);
             }
-            end.insert("deliveries".into(), serde_json::json!([]));
         }
     }
     let earlier: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
@@ -1122,7 +1122,6 @@ fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
     ensure_eq!(
         world
             .end_status(&held, &stall)
-            .end
             .deliveries
             .iter()
             .map(|delivery| delivery.recipient.clone())
