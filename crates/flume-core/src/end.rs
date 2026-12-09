@@ -36,7 +36,11 @@ use flume_seams::*;
 
 impl Engine {
     /// Reads the begun stage at `at`, else the current one, a session of a
-    /// statechart kind's stage among them. True when it ended or was lost.
+    /// statechart kind's stage among them. True when it ended or was lost,
+    /// or, for a delivered stage that proposes, its agent hibernated to
+    /// wait on the person's round in place of its end
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     pub(crate) fn read_end(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -76,6 +80,9 @@ impl Engine {
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.conversation {
             let facts = self.facts(&held, &bound, Some(index));
+            if facts.delivered && declared.proposes() {
+                return self.wait_on_round(id, index, &start, false);
+            }
             if facts.delivered {
                 let state = delivered_state(&held, index, &facts);
                 return self.ended(id, &identity, state, facts.head, facts.report);
@@ -116,6 +123,15 @@ impl Engine {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
         let facts = self.facts(&held, &bound, Some(index));
+        // A delivered stage that proposes waits on the person's round in
+        // place of its end, its agent hibernated and its session kept; the
+        // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+        // which departs from
+        // a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows
+        // by that wait alone).
+        if facts.delivered && reading.quiet() && declared.proposes() {
+            return self.wait_on_round(id, index, &start, true);
+        }
         if facts.delivered && reading.quiet() {
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 self.failed_end(id, &identity, &reason);

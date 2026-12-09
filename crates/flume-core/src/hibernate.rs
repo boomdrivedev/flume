@@ -430,6 +430,65 @@ impl Engine {
         self.end_hibernated(id, due, !stopped)
     }
 
+    /// Where the stage at `index`, which proposes, would end, its start
+    /// `start`'s agent hibernates in place of its end, whatever its kind
+    /// says of hibernating, and the stage waits on the person's round on
+    /// its place's origin, its session kept: the same claim on the start
+    /// as any hibernation, recording the stage's round in the same write,
+    /// `began` when the start that proposed began, the last resume's start
+    /// for a resumed session, `since` now, and the round it last took
+    /// kept; then the agent closed where `close` says it still runs, and
+    /// the start read not live, the stage hibernating with no end
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
+    /// True when it changed something.
+    pub(crate) fn wait_on_round(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        start: &StartHeld,
+        close: bool,
+    ) -> bool {
+        let identity = start.identity.clone();
+        let now = self.host.now();
+        let began = start
+            .resumes
+            .last()
+            .map_or(start.started_at, |resume| resume.at);
+        let claimed = self
+            .update(id, |held| {
+                let Some(start) = current_start(held, index, &identity) else {
+                    return Step::Keep(false);
+                };
+                if !start.live || start.hibernated.is_some() {
+                    return Step::Keep(false);
+                }
+                start.hibernated = Some(HibernationHeld {
+                    since: now,
+                    why: HibernatedBy::Round,
+                    account: start.account.as_ref().map(|account| account.name.clone()),
+                });
+                let stage = &mut held.stages[index];
+                let taken = stage.round.as_ref().and_then(|round| round.taken);
+                stage.round = Some(RoundHeld {
+                    began,
+                    since: now,
+                    taken,
+                    ..RoundHeld::default()
+                });
+                Step::Write(true)
+            })
+            .unwrap_or(false);
+        if !claimed {
+            return false;
+        }
+        let due = Due {
+            index,
+            start: start.clone(),
+        };
+        self.end_hibernated(id, &due, close).unwrap_or(false)
+    }
+
     /// Ends the agent of the start `due` holds, whose hibernation is
     /// claimed, where `close` says it still runs, and records the start
     /// not live; a close the terminal refuses is a failed end, and lets

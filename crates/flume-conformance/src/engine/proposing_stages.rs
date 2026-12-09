@@ -3,12 +3,17 @@
 //! and the place keeps its origin
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 //! flume-refuses-a-launch-that-asks-for-more-than-it-runs). Its prompt
-//! gives its origin and its wait on the person's round. The statement's
-//! clause list holds no clause of this decision's own, so each scenario
-//! cites its kin's: 4 for a refusal, 28 for a prompt.
+//! gives its origin and its wait on the person's round. Where it would end
+//! delivered, or a conversation at its caller's finish, its agent
+//! hibernates and its session is kept, and it waits on the person's round,
+//! never stuck, lost or past its limit. The statement's clause list holds
+//! no clause of this decision's own, so each scenario cites its kin's: 4
+//! for a refusal, 28 for a prompt, 212 for the wait.
 
 use super::world::*;
-use crate::{ensure, Outcome, Scenario};
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::Answer;
+use flume_fakes::FakeClaims;
 use flume_seams::*;
 
 /// The study place `cache`, its kind's conclude proposing `proposes`,
@@ -55,6 +60,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: The words of a stage that proposes: conclude, proposing narrative and decision, is given its own text, then its place's origin, the kinds, and that flume waits on the person's round, then the way to stop short; gather, which proposes nothing, none of them",
             cites: &["28"],
             run: the_words_of_a_stage_that_proposes,
+        },
+        Scenario {
+            name: "proposing stages: A delivered stage waits on its round: draft, proposing decision and not hibernated by its kind, commits its deliverable and goes quiet while a@1 waits, and its agent is closed, its start not live with its session kept, no end, waiting on the person's round, review not started and no room or account held",
+            cites: &["212"],
+            run: a_delivered_stage_waits_on_its_round,
+        },
+        Scenario {
+            name: "proposing stages: A long wait: draft waiting on its round three hours past its quiet limit is never read stuck, lost or working past its limit, and nothing of the place changes",
+            cites: &["212"],
+            run: a_long_wait,
         },
     ]
 }
@@ -216,5 +231,160 @@ fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
             "gather's prompt holds {words:?}: {gathered}"
         );
     }
+    Ok(())
+}
+
+/// The repository's kind `paper`, landing where `lands` says: `draft`,
+/// delivering commits and proposing decision, which its kind does not
+/// hibernate, then `review`, delivering commits.
+pub fn paper(lands: bool) -> Kind {
+    let mut draft = stage(
+        "draft",
+        Some(Deliverable::Commits),
+        "Draft {{name}}.\n\n{{brief}}\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+    );
+    draft.proposes = vec!["decision".into()];
+    let review = stage(
+        "review",
+        Some(Deliverable::Commits),
+        "Review {{name}}.\n\n{{needs}}",
+    );
+    kind("paper", lands, vec![draft, review])
+}
+
+/// The origin the fake claims name for the paper place `cache`.
+pub const PAPER: &str = "elaboration:acme/paper--cache";
+
+/// draft's start `start` of the paper place `cache`.
+pub fn draft_of(start: u32) -> Identity {
+    World::identity("paper", "cache", "draft", start)
+}
+
+/// The paper place `cache`, of a kind landing where `lands` says, launched
+/// with the repository binding the fake claims and draft begun.
+pub fn drafting(world: &World, lands: bool) -> Result<PlaceId, String> {
+    world.bind_claims();
+    declaring(world, vec![paper(lands)]);
+    let id = World::id("paper", "cache");
+    launched(
+        &world
+            .engine
+            .launch(&launch("paper", "cache", Some("weigh it"))),
+    )?;
+    world.settle(&id);
+    match world.stage_state(&id, "draft") {
+        Some(StageState::Begun) => Ok(id),
+        other => Err(format!("draft did not begin: {other:?}")),
+    }
+}
+
+/// The stage `stage` of the place `id` as its held state gives it.
+pub fn stage_of(world: &World, id: &PlaceId, stage: &str) -> Result<StageHeld, String> {
+    world
+        .held(id)
+        .ok_or("no held state")?
+        .stages
+        .into_iter()
+        .find(|held| held.name == stage)
+        .ok_or_else(|| format!("no stage {stage}"))
+}
+
+/// The paper place `cache` whose draft committed its deliverable and went
+/// quiet, settled, while the fake claims answer `round` on its origin:
+/// the time draft began to wait.
+pub fn delivered_draft(world: &World, id: &PlaceId, round: RoundRead) -> Result<Seconds, String> {
+    world.claims.answer(PAPER, round);
+    world.commit("paper/cache", &["draft.md"]);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(id);
+    Ok(at)
+}
+
+/// draft waits on its round since `since`: hibernating by its round with
+/// its start not live and no end, its starts `starts`, and its round
+/// recorded since then.
+pub fn waits_on_its_round(world: &World, id: &PlaceId, since: Seconds, starts: u32) -> Outcome {
+    let draft = stage_of(world, id, "draft")?;
+    let start = draft.start.clone().ok_or("draft holds no start")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.starts,
+            draft.end.is_none(),
+            start.live,
+            start.hibernated.map(|held| (held.since, held.why)),
+            draft.round.as_ref().map(|round| round.since),
+        ),
+        (
+            StageState::Hibernating,
+            starts,
+            true,
+            false,
+            Some((since, HibernatedBy::Round)),
+            Some(since),
+        ),
+        "draft's state, its starts, whether its end is none, whether its start is live, its hibernation and since when its round"
+    );
+    Ok(())
+}
+
+/// How many agents the host runs, as status gives it.
+fn running(world: &World) -> Result<u32, String> {
+    match world.engine().status(None) {
+        Answer::Status { host, .. } => Ok(host.running),
+        other => Err(format!("status answered {other:?}")),
+    }
+}
+
+fn a_delivered_stage_waits_on_its_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    waits_on_its_round(&world, &id, at, 1)?;
+    ensure_eq!(
+        world.terminal.log.of("close"),
+        vec![format!("close {}", draft_of(1))],
+        "the agents closed through the fake terminal"
+    );
+    let draft = stage_of(&world, &id, "draft")?;
+    let start = draft.start.ok_or("draft holds no start")?;
+    ensure_eq!(
+        draft.round.map(|round| round.began),
+        Some(start.started_at),
+        "the round began when draft's start did"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "review"),
+        Some(StageState::NotReached),
+        "review"
+    );
+    ensure_eq!(running(&world)?, 0, "the agents the host runs");
+    Ok(())
+}
+
+fn a_long_wait(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let at = delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    let before = world.held(&id).ok_or("no held state")?;
+    for _ in 0..4 {
+        world.host.advance(60 * 60);
+        world.settle(&id);
+    }
+    waits_on_its_round(&world, &id, at, 1)?;
+    let after = world.held(&id).ok_or("no held state")?;
+    let start = stage_of(&world, &id, "draft")?
+        .start
+        .ok_or("draft holds no start")?;
+    ensure!(
+        !start.past_limit && start.first_quiet.is_none(),
+        "draft read working past its limit or quiet: {start:?}"
+    );
+    ensure_eq!(
+        (after.phase.clone(), after.current, after.ends.len()),
+        (before.phase.clone(), before.current, before.ends.len()),
+        "the place's phase, its current stage and its ends"
+    );
     Ok(())
 }
