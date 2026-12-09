@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-change-is-checked-as-it-will-archive",
+  "log": "sluice/log@1",
+  "base": "07a460e1fddf2d4c537a2ff7bcba9569d9b14a20",
+  "verified": true,
+  "covered_by": {
+    "at": "07a460e1fddf2d4c537a2ff7bcba9569d9b14a20",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 12
+  },
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "07a460e1fddf2d4c537a2ff7bcba9569d9b14a20",
+  "kept": "2026-12-09T18:49:08Z"
+}

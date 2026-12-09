@@ -1,0 +1,5 @@
+{"format": "weir-known/1", "reader": "change/a-changes-construct-checks-that-it-archives-cleanly", "known_at": "2026-12-09T18:12:24Z"}
+{"format": "weir-delivery/1", "key": "57:landed", "readers": ["fix/a-change-is-checked-as-it-will-archive-1"], "message": "[sluice] #57 landed on bolt/a-change-is-checked-as-it-will-archive as 07a460e.", "recorded_at": "2026-12-09T18:48:39Z", "expires_at": "2026-12-16T18:48:39Z"}
+{"format": "weir-handover/1", "key": "57:landed", "reader": "fix/a-change-is-checked-as-it-will-archive-1", "by": "inbox", "at": "2026-12-09T18:48:45Z"}
+{"format": "weir-confirmation/1", "key": "57:landed", "reader": "fix/a-change-is-checked-as-it-will-archive-1", "at": "2026-12-09T18:49:07Z"}
+{"format": "weir-known/1", "reader": "fix/a-change-is-checked-as-it-will-archive-1", "known_at": "2026-12-09T18:49:07Z"}

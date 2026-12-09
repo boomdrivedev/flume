@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 57,
+  "branch": "bolt/a-change-is-checked-as-it-will-archive",
+  "head": "ba0c55e7aaff48b57c80d144abac797d71c343de",
+  "from": {
+    "agent": "fix/a-change-is-checked-as-it-will-archive-1",
+    "worktree": "fix/a-change-is-checked-as-it-will-archive-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-change-is-checked-as-it-will-archive-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T18:47:37Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "78580e8e8ba8ae0fa30c5b791690d56f79a5c649",
+    "on": "801c1aee81ce158c5985fee6c613c8c32db7e28e",
+    "submissions": [
+      57
+    ]
+  },
+  "result": "passed",
+  "landed_as": "07a460e1fddf2d4c537a2ff7bcba9569d9b14a20",
+  "drive": "local",
+  "under_test_ms": 32000
+}
