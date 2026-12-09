@@ -14,8 +14,10 @@
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 //! The host's own documents lie beside the places, an account's spent
 //! time at `accounts/<pool>/<account>.json`, an intent's affinity at
-//! `intents/<digest>.json` and the host's watch at `watch.json`, each
-//! written whole the same way under its own lock, readable by the host's
+//! `intents/<digest>.json`, the host's watch at `watch.json` and a drive's
+//! notes at `notes/<drive>.json`, its id escaped as a digest is
+//! (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work),
+//! each written whole the same way under its own lock, readable by the host's
 //! user alone. No document of deliveries lies here: each delivery is an
 //! event of the store of its drive, and a `deliveries.json` an earlier
 //! release left is read by nothing

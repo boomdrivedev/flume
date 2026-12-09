@@ -790,3 +790,96 @@ fn a_file_of_a_places_folder_is_written_whole_for_the_hosts_user_alone() {
 fn read_version(harness: &Harness, id: &PlaceId) -> u64 {
     harness.seam.read(id).expect("held state").version
 }
+
+/// A drive's notes holding one origin, read as of `position`.
+fn notes_of(position: u64) -> HostDocument {
+    HostDocument::Notes(DriveNotes {
+        origins: std::collections::BTreeMap::from([(
+            "elaboration:acme/study--cache".into(),
+            OriginKept {
+                profile: "boom".into(),
+                repository: "/r".into(),
+                place: PlaceId::new("/r/places/study--cache"),
+                kind: "repo/study".into(),
+                declaration: None,
+                name: "cache".into(),
+                stem: "cache".into(),
+                base: "main".into(),
+                stream: "east".into(),
+                priority: 3,
+                recipients: vec!["ops".into()],
+                intent: None,
+                launched_at: 1_796_600_000,
+            },
+        )]),
+        reads: std::collections::BTreeMap::from([(
+            "boom".into(),
+            NotesRead {
+                position: Some(position),
+                unread: None,
+                read_at: 1_796_641_260,
+            },
+        )]),
+        launches: vec![],
+    })
+}
+
+/// The design's decision 3: each drive's notes lie in a file of their
+/// own under `notes/`, the drive's id escaped as an intent's digest is,
+/// written by compare-and-set and read by another process's store
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[test]
+fn a_drives_notes_lie_in_their_own_file() {
+    let harness = Harness::new();
+    let root = harness.scratch.path("state/flume");
+    for (drive, file) in [("local", "local.json"), ("drv/a", "drv%2Fa.json")] {
+        let key = HostKey::Notes {
+            drive: drive.into(),
+        };
+        let Written::Written { version } = harness.seam.write_host(&key, None, Some(&notes_of(0)))
+        else {
+            panic!("the first write of {drive}'s notes moved");
+        };
+        assert_eq!(
+            harness.seam.write_host(&key, None, Some(&notes_of(1))),
+            Written::Moved,
+            "a first write over {drive}'s notes"
+        );
+        assert!(matches!(
+            harness
+                .seam
+                .write_host(&key, Some(version), Some(&notes_of(3720))),
+            Written::Written { .. }
+        ));
+        assert_eq!(
+            harness
+                .seam
+                .write_host(&key, Some(version), Some(&notes_of(1))),
+            Written::Moved,
+            "a write at {drive}'s notes' earlier version"
+        );
+        assert_eq!(
+            harness.another().read_host(&key).map(|read| read.document),
+            Some(notes_of(3720)),
+            "{drive}'s notes through another process's store"
+        );
+        assert!(
+            root.join("notes").join(file).is_file(),
+            "{drive}'s notes at notes/{file}"
+        );
+        assert!(
+            root.join("notes")
+                .join(file.replace(".json", ".lock"))
+                .is_file(),
+            "{drive}'s lock beside its notes"
+        );
+    }
+    let mut files: Vec<String> = std::fs::read_dir(root.join("notes"))
+        .expect("the notes' directory")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    files.sort();
+    assert_eq!(files, vec!["drv%2Fa.json", "local.json"], "one file each");
+}
