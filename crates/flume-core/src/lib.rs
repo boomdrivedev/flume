@@ -499,6 +499,7 @@ mod tests {
         PlaceRecord {
             params: None,
             claims_origin: None,
+            notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
             address: None,

@@ -941,6 +941,7 @@ impl Engine {
                 stream,
                 intent,
                 fix_of: fix_of.cloned(),
+                notes_of: None,
                 fixes_as,
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),

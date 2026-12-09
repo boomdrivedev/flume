@@ -371,6 +371,7 @@ mod tests {
         let place = PlaceRecord {
             params: None,
             claims_origin: None,
+            notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
             address: None,
