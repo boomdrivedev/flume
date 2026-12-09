@@ -2057,6 +2057,16 @@ mod tests {
         refused("drv-a", "flume host has stopped");
     }
 
+    /// The world of the conformance suite, its stores speaking the
+    /// versions flume host's stores speak, so the host's store takes each
+    /// event the world's stores hold
+    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    fn a_hosts_world() -> flume_conformance::engine::world::World {
+        let world = flume_conformance::engine::world::World::new();
+        world.drives.speak(flume_events::SPOKEN);
+        world
+    }
+
     /// A fix in the world of the conformance suite, settled after its code
     /// stage began and its agent was lost. It answers the world, the place
     /// and the place's id in the store.
@@ -2066,7 +2076,7 @@ mod tests {
         String,
     ) {
         use flume_conformance::engine::{settling::fix_begun, world::World};
-        let world = Arc::new(World::new());
+        let world = Arc::new(a_hosts_world());
         let id = fix_begun(&world, "one").expect("the fix begins");
         world
             .terminal
@@ -2510,7 +2520,7 @@ mod tests {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             // A fix in the world, on the attached drive, whose agent is lost.
-            let world = Arc::new(World::new());
+            let world = Arc::new(a_hosts_world());
             world.host.set_attached_drives(&["drv-a"]);
             let fakes = world.drives.open("drv-a");
             let named = flume_seams::Launch {
