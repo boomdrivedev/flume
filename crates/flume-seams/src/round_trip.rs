@@ -322,6 +322,7 @@ fn held() -> HeldState {
                 digest: "d1".into(),
             },
             fix_of: None,
+            notes_of: None,
             fixes_as: None,
             token: None,
             checkouts: Vec::new(),
@@ -7430,5 +7431,142 @@ fn a_held_state_written_before_its_trace() {
         serde_json::to_value(&read).expect("written again"),
         before,
         "nothing of a trace written where none is held"
+    );
+}
+
+/// A place written before flume kept the notes a place was launched for
+/// reads with none and writes none; a drive's notes, with an origin, a
+/// read, an owed and a refused launch, and a place launched for notes
+/// read back as written
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[test]
+fn a_drives_notes_and_a_places_notes_of_round_trip() {
+    let before = serde_json::to_value(held()).expect("held state as JSON");
+    assert!(before["place"].get("notes_of").is_none());
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.place.notes_of, None);
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        before,
+        "written the same"
+    );
+
+    let mut state = held();
+    state.place.name = "cache-notes-3712".into();
+    state.place.notes_of = Some(NotesOf {
+        place: PlaceId::new("/r/places/study--cache"),
+        origin: "elaboration:acme/study--cache".into(),
+        entry: 3712,
+        notes: 2,
+        stem: "cache".into(),
+    });
+    assert_eq!(
+        serde_json::to_value(&state).unwrap()["place"]["notes_of"],
+        serde_json::json!({
+            "place": "/r/places/study--cache",
+            "origin": "elaboration:acme/study--cache",
+            "entry": 3712,
+            "notes": 2,
+            "stem": "cache"
+        })
+    );
+    round_trips(state);
+
+    let key = HostKey::Notes {
+        drive: "drv/a".into(),
+    };
+    round_trips(key.clone());
+    assert_eq!(
+        serde_json::to_value(&key).unwrap(),
+        serde_json::json!({"of": "notes", "drive": "drv/a"})
+    );
+    let note = SentNote {
+        name: "a-3-a-drive".into(),
+        claim: "a".into(),
+        version: "1".into(),
+        paragraph: 3,
+        words: "say what a drive is".into(),
+        person: "ada".into(),
+        selected: Some(SelectedWords {
+            words: "a drive".into(),
+            before: "each place names ".into(),
+            after: " when it is made".into(),
+        }),
+        origin: Some("elaboration:acme/study--cache".into()),
+    };
+    let owed = NotesLaunch {
+        entry: 3800,
+        person: "ada".into(),
+        at: 1_796_641_200,
+        origin: "elaboration:acme/study--cache".into(),
+        name: "cache-notes-3800".into(),
+        notes: vec![note.clone()],
+        refused: None,
+    };
+    let notes = DriveNotes {
+        origins: BTreeMap::from([(
+            "elaboration:acme/study--cache".into(),
+            OriginKept {
+                profile: "boom".into(),
+                repository: "/r".into(),
+                address: Some("acme/r".into()),
+                place: PlaceId::new("/r/places/study--cache"),
+                source: "repo".into(),
+                kind: "study".into(),
+                declaration: Some("/r/kinds/study.toml".into()),
+                name: "cache".into(),
+                stem: "cache".into(),
+                base: "main".into(),
+                stream: "east".into(),
+                priority: 3,
+                recipients: vec!["ops".into()],
+                intent: Some("spring".into()),
+                launched_at: 1_796_600_000,
+            },
+        )]),
+        reads: BTreeMap::from([(
+            "boom".into(),
+            NotesRead {
+                position: Some(3720),
+                unread: Some("the store cannot be opened".into()),
+                read_at: 1_796_641_260,
+            },
+        )]),
+        launches: vec![
+            owed.clone(),
+            NotesLaunch {
+                entry: 3712,
+                name: "cache-notes-3712".into(),
+                refused: Some("the base train/spring stands neither at origin nor here".into()),
+                ..owed
+            },
+        ],
+    };
+    round_trips(notes.clone());
+    round_trips(HostVersioned {
+        version: 3,
+        document: HostDocument::Notes(notes.clone()),
+    });
+    let written = serde_json::to_value(HostDocument::Notes(notes)).unwrap();
+    assert_eq!(written["of"], "notes");
+    assert_eq!(written["reads"]["boom"]["position"], 3720);
+    assert!(written["launches"][0].get("refused").is_none());
+
+    // A read before its first ran and an origin whose launch named no
+    // intent and carried no declaration write none of them.
+    let first = NotesRead {
+        position: None,
+        unread: None,
+        read_at: 10,
+    };
+    assert_eq!(
+        serde_json::to_value(&first).unwrap(),
+        serde_json::json!({"read_at": 10})
+    );
+    round_trips(first);
+    round_trips(DriveNotes::default());
+    assert_eq!(
+        serde_json::from_value::<DriveNotes>(serde_json::json!({})).unwrap(),
+        DriveNotes::default()
     );
 }

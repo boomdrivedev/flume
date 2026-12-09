@@ -742,6 +742,7 @@ fn place_status() -> PlaceStatus {
                 submission: "40".into(),
             },
         }),
+        notes_of: None,
         statechart: None,
         agents: vec![],
         checkouts: vec![],
@@ -769,6 +770,7 @@ fn line() -> PlaceLine {
         state: "working".into(),
         full: "fix--one · fix@1 · code · run 2 · tasks 1/3 · working".into(),
         short: "code · run 2 · tasks 1/3 · working".into(),
+        notes: None,
     }
 }
 
@@ -798,6 +800,7 @@ fn host_status() -> HostStatus {
             known: false,
             expires_at: 605_220,
         }],
+        notes: vec![],
         running: 2,
         bound: Some(2),
         room: Some(0),

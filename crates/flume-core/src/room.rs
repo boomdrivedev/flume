@@ -1300,6 +1300,7 @@ impl Engine {
             configuration,
             sources: self.host_sources(&roles),
             expired: self.expired(owing),
+            notes: self.notes_status(),
         }
     }
 
