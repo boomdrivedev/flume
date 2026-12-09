@@ -5,7 +5,10 @@
 //! (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
 //! Its branch goes only through remove-branch's judgement, and is named
 //! once when kept (a-branch-goes-only-when-its-base-holds-each-change-of-it).
-//! Nothing is removed while the merge queue cannot be read. What the
+//! Nothing is removed while the merge queue cannot be read. Every hold
+//! of its starts ends before anything of it is removed, and an end that
+//! leaves a process keeps it, named with the host's words
+//! (every-process-of-a-stages-agent-ends-with-the-agent). What the
 //! terminal made for the place is tidied, and kept where what flume did
 //! not make holds it
 //! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
@@ -159,6 +162,21 @@ impl Engine {
                 if let Some(why) = self.checkouts_kept(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
                 }
+            }
+            // Every hold of the place ends before anything of it is
+            // removed, and one that leaves a process keeps the place, so no
+            // process of its agents runs on in a place flume removed
+            // (every-process-of-a-stages-agent-ends-with-the-agent).
+            let left = self.end_holds(id);
+            if !left.is_empty() {
+                return self.keep(
+                    id,
+                    Kept::Teardown {
+                        step: PROCESSES_LEFT.into(),
+                        words: left.join("; "),
+                    },
+                    tidied,
+                );
             }
             // A place read gone, its worktree gone to its repository, is
             // still removed through the place seam, so nothing of it stands
@@ -322,6 +340,10 @@ impl Engine {
         false
     }
 }
+
+/// The step of a place's removal that an end of its agents' processes
+/// keeps it at, while one left a process.
+const PROCESSES_LEFT: &str = "the end of its agents' processes";
 
 /// The last start of the place's last stage declared a conversation that
 /// started, none where its kind holds no conversation or none started.

@@ -8,7 +8,9 @@
 //! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Each
 //! settle ends once the hold of each start no longer live, a start written
 //! before any hold among them, and names a hold that left a process once,
-//! ending it again at each settle until it ends.
+//! ending it again at each settle until it ends. A tidy ends every hold
+//! before anything of the place is removed, and keeps the place, named
+//! with the host's words, while an end leaves a process.
 
 use super::command_stages::{begun_move, the_move};
 use super::world::*;
@@ -62,6 +64,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "agent processes: where the host leaves 41 sleep at its next end and a fix's code agent stops by itself, three settles name 41 sleep once among the failures, ask the end at the first and the second alone, and record it ended at the second",
             cites: &["45"],
             run: a_process_left_then_ended,
+        },
+        Scenario {
+            name: "agent processes: a caller's drop of a fix whose code agent is quiet ends the start's hold while the place's location still stands, and its tidy removes the place",
+            cites: &["16", "64"],
+            run: a_dropped_place,
+        },
+        Scenario {
+            name: "agent processes: where the host leaves 41 sleep at its next end, a dropped fix whose code agent stopped by itself is kept named with 41 sleep, and the next tidy ends the hold and removes the place",
+            cites: &["16", "64"],
+            run: a_process_left_at_the_tidy,
         },
     ]
 }
@@ -400,6 +412,96 @@ fn a_process_left_then_ended(_: &()) -> Outcome {
             .count(),
         1,
         "the failures naming 41 sleep: {failures:?}"
+    );
+    Ok(())
+}
+
+/// The tidy a drop of `id` answered.
+fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
+    match world.engine.drop_place(id, false) {
+        flume_core::Answer::Acted {
+            tidy: Some(tidy), ..
+        } => Ok(tidy),
+        other => Err(format!("the drop answered {other:?}")),
+    }
+}
+
+/// The agent-processes spec's scenario "A dropped place".
+fn a_dropped_place(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, start) = code_started(&world, "one")?;
+    let location = world
+        .held(&id)
+        .ok_or("the place holds no state")?
+        .place
+        .location;
+    let stood = Arc::new(Mutex::new(None));
+    let (into, place, at) = (stood.clone(), world.place.clone(), location.clone());
+    world.host.during_next_end(move || {
+        *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(place.stands(&at));
+    });
+    let tidy = dropped(&world, &id)?;
+    ensure_eq!(
+        *stood
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        Some(true),
+        "the place's location standing while the hold ended"
+    );
+    ensure!(
+        ends_asked(&world).contains(&start.secret.0),
+        "the start's hold was not ended: {:?}",
+        ends_asked(&world)
+    );
+    ensure_eq!(
+        tidy.removed,
+        vec![id.clone()],
+        "the places the drop's tidy removed"
+    );
+    ensure!(
+        !world.place.stands(&location),
+        "the place's location stands"
+    );
+    Ok(())
+}
+
+/// The agent-processes spec's scenario "A process left at the tidy".
+fn a_process_left_at_the_tidy(_: &()) -> Outcome {
+    let world = World::new();
+    // A caller keeps watch, so the drop settles no place before it acts
+    // and the tidy's end is the first of the hold.
+    world.keep_watch();
+    let (id, _) = code_stopped(&world, "one")?;
+    world.host.leave_at_next_end("41 sleep");
+    let tidy = dropped(&world, &id)?;
+    let kept: Vec<Kept> = tidy
+        .kept
+        .iter()
+        .filter(|kept| kept.place == id)
+        .map(|kept| kept.why.clone())
+        .collect();
+    ensure!(
+        matches!(kept.as_slice(), [Kept::Teardown { words, .. }] if words.contains("41 sleep")),
+        "why the drop's tidy kept the place: {kept:?} {tidy:?} {:?} {:?}",
+        world
+            .host
+            .log
+            .calls()
+            .iter()
+            .filter(|l| l.contains("hold"))
+            .collect::<Vec<_>>(),
+        world
+            .held(&id)
+            .map(|h| (h.phase, h.failures, h.start_holds))
+    );
+    ensure!(world.held(&id).is_some(), "the place's held state is gone");
+    let flume_core::Answer::Tidied { tidy } = world.engine.tidy(Some(&id)) else {
+        return Err("the tidy answered otherwise".into());
+    };
+    ensure_eq!(
+        tidy.removed,
+        vec![id.clone()],
+        "the places the next tidy removed"
     );
     Ok(())
 }

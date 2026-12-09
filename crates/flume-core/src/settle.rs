@@ -285,12 +285,12 @@ impl Engine {
         // The hold of each start no longer live ends before any step can
         // start a stage, so a start replaced in this settle was ended
         // first (every-process-of-a-stages-agent-ends-with-the-agent).
-        self.end_holds(id);
+        self.end_live_holds(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
             }
-            self.end_holds(id);
+            self.end_live_holds(id);
         }
         self.collect_take(id);
         self.forecast_base(id);

@@ -15,18 +15,33 @@ use crate::{Engine, Step};
 use flume_seams::*;
 
 impl Engine {
+    /// The settle's ends of holds: those of a live place alone, since a
+    /// place whose work is over has its holds ended by its tidy, which
+    /// keeps it while an end leaves a process.
+    pub(crate) fn end_live_holds(&self, id: &PlaceId) -> Vec<String> {
+        self.end_holds_of(id, true)
+    }
+
+    /// The tidy's ends of holds, before anything of the place is removed.
+    pub(crate) fn end_holds(&self, id: &PlaceId) -> Vec<String> {
+        self.end_holds_of(id, false)
+    }
+
     /// Ends the hold of each start of the place that is not live and whose
     /// end the place does not record, first giving a stage's start that
     /// is not live and has no hold recorded one with no scope. It records
     /// each end the host answers ended at the host's clock, and names each
     /// that left a process among the place's failures where the last
     /// failure is not the same. It gives the words of each end that left
-    /// one, none where every end ended.
-    pub(crate) fn end_holds(&self, id: &PlaceId) -> Vec<String> {
+    /// one, none where every end ended. Where `live_only` says so, a place
+    /// that is not live is left as it is.
+    fn end_holds_of(&self, id: &PlaceId, live_only: bool) -> Vec<String> {
         let due = self
             .update(id, |held| {
                 // A tidied place's tidy ended every hold of it.
-                if matches!(held.phase, Phase::Tidied { .. }) {
+                if matches!(held.phase, Phase::Tidied { .. })
+                    || (live_only && held.phase != Phase::Live)
+                {
                     return Step::Keep(vec![]);
                 }
                 let written_before: Vec<HoldHeld> = held
