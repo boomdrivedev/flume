@@ -37,6 +37,7 @@ mod line;
 mod list;
 mod live;
 pub mod message;
+mod notes;
 mod open;
 mod open_sessions;
 mod own;

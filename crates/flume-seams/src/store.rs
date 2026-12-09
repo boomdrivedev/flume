@@ -191,7 +191,10 @@ pub struct OriginKept {
     pub repository: String,
     /// The place that named it.
     pub place: PlaceId,
-    /// The place's kind by `<source>/<name>`, with no version.
+    /// The source of the place's kind, and its name, with no version: a
+    /// launch names the kind again as `<source>/<name>`, so it resolves at
+    /// its base's revision then.
+    pub source: String,
     pub kind: String,
     /// The file of the declaration the place's launch carried; none where
     /// it carried none.

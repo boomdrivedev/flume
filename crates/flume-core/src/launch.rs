@@ -55,7 +55,7 @@ impl Engine {
     /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub fn launch(&self, launch: &Launch) -> Answer {
         self.settle_attended();
-        match self.make_place(launch, None, None, None) {
+        match self.make_place(launch, None, None, None, None) {
             Ok(held) => Answer::Launched {
                 place: self.place_status(&held),
             },
@@ -661,11 +661,32 @@ impl Engine {
     /// names a base place, the place is that base place's fix, which holds
     /// it. Its recipients are the base place's, as the launch carries them
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    /// When `notes_of` names the notes the person sent on what an earlier
+    /// place proposed, the place is launched for them and keeps them, its
+    /// recipients the earlier place's, as the launch carries them. Once the
+    /// place is made, the origin it names is kept in its drive's notes
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
     pub(crate) fn make_place(
         &self,
         launch: &Launch,
         role: Option<&str>,
         fix_of: Option<&FixOf>,
+        notes_of: Option<&NotesOf>,
+        checkouts: Option<&[CheckoutHeld]>,
+    ) -> Result<HeldState, String> {
+        let held = self.make_place_whole(launch, role, fix_of, notes_of, checkouts)?;
+        self.keep_origin(&held);
+        Ok(held)
+    }
+
+    /// Makes the launch's place, as [`Engine::make_place`] says, its
+    /// origin not yet kept.
+    fn make_place_whole(
+        &self,
+        launch: &Launch,
+        role: Option<&str>,
+        fix_of: Option<&FixOf>,
+        notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
     ) -> Result<HeldState, String> {
         let repository = &launch.repository;
@@ -908,9 +929,13 @@ impl Engine {
             },
             _ => None,
         };
-        let (recipients, recipients_from) = match fix_of {
-            Some(_) => (launch.recipients.clone(), Some(RecipientsFrom::BasePlace)),
-            None => self.recipients_of(launch, role, &stream.name)?,
+        let (recipients, recipients_from) = match (fix_of, notes_of) {
+            (Some(_), _) => (launch.recipients.clone(), Some(RecipientsFrom::BasePlace)),
+            (None, Some(_)) => (
+                launch.recipients.clone(),
+                (!launch.recipients.is_empty()).then_some(RecipientsFrom::Launch),
+            ),
+            (None, None) => self.recipients_of(launch, role, &stream.name)?,
         };
         let held = HeldState {
             place: PlaceRecord {
@@ -941,7 +966,7 @@ impl Engine {
                 stream,
                 intent,
                 fix_of: fix_of.cloned(),
-                notes_of: None,
+                notes_of: notes_of.cloned(),
                 fixes_as,
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),

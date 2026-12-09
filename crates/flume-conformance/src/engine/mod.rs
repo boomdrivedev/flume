@@ -42,6 +42,7 @@ pub mod repeating_stages;
 pub mod restart;
 pub mod role_waking;
 pub mod running_through;
+pub mod sent_notes;
 pub mod sessions;
 pub mod settling;
 pub mod stage_runs;
