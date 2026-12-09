@@ -5,9 +5,11 @@
 //! the agent program's, for the program its hook runs under
 //! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word);
 //! a program run to its end under a bound, as a window's profile runs the
-//! program that hands the display its window; and every process of the
+//! program that hands the display its window; every process of the
 //! host's user, as the agent program's profile reads which of them runs a
-//! session. No tool is named here (code-outside-a-profile-names-no-tool),
+//! session; and a process's environment, as the host's end of a start's
+//! hold reads which processes carry the start's mark
+//! (every-process-of-a-stages-agent-ends-with-the-agent). No tool is named here (code-outside-a-profile-names-no-tool),
 //! and no profile calls another for it
 //! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
@@ -270,10 +272,23 @@ mod macos {
         (read == size).then_some(info.pbi_start_tvsec)
     }
 
-    /// The process `pid`'s arguments, from `KERN_PROCARGS2`: the count of
-    /// arguments, the program's path, then each argument, every one ended
-    /// by a NUL.
+    /// The process `pid`'s arguments, from `KERN_PROCARGS2`.
     pub fn args(pid: libc::pid_t) -> Option<Vec<String>> {
+        procargs(pid).map(|(args, _)| args)
+    }
+
+    /// The environment the process `pid` started with, from
+    /// `KERN_PROCARGS2`, each `NAME=value`.
+    pub fn environment(pid: libc::pid_t) -> Option<Vec<String>> {
+        procargs(pid).map(|(_, environment)| environment)
+    }
+
+    /// The process `pid`'s arguments and the environment it started with,
+    /// from `KERN_PROCARGS2`: the count of arguments, the program's path,
+    /// then each argument, then each variable up to an empty string, every
+    /// one ended by a NUL. None for a process of another user's or one
+    /// that ended.
+    fn procargs(pid: libc::pid_t) -> Option<(Vec<String>, Vec<String>)> {
         let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
         let mut size: libc::size_t = 0;
         // SAFETY: a null buffer asks only for the size.
@@ -311,13 +326,12 @@ mod macos {
         let path_end = rest.iter().position(|byte| *byte == 0)?;
         let rest = &rest[path_end..];
         let start = rest.iter().position(|byte| *byte != 0)?;
-        Some(
-            rest[start..]
-                .split(|byte| *byte == 0)
-                .take(count)
-                .map(|arg| String::from_utf8_lossy(arg).into_owned())
-                .collect(),
-        )
+        let mut words = rest[start..]
+            .split(|byte| *byte == 0)
+            .map(|word| String::from_utf8_lossy(word).into_owned());
+        let args = words.by_ref().take(count).collect();
+        let environment = words.take_while(|word| !word.is_empty()).collect();
+        Some((args, environment))
     }
 }
 
@@ -370,6 +384,35 @@ pub fn listed() -> Option<Vec<Listed>> {
 /// read: none.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn listed() -> Option<Vec<Listed>> {
+    None
+}
+
+/// The environment the process `pid` started with, each `NAME=value`, as
+/// the host's process table gives it; none for a process of another
+/// user's, one that ended, or where the table cannot be read.
+#[cfg(target_os = "macos")]
+pub fn environment(pid: u32) -> Option<Vec<String>> {
+    macos::environment(libc::pid_t::try_from(pid).ok()?)
+}
+
+/// The environment the process `pid` started with, from its `environ`,
+/// each `NAME=value`; none for a process of another user's, or one that
+/// ended, whose `environ` holds nothing.
+#[cfg(target_os = "linux")]
+pub fn environment(pid: u32) -> Option<Vec<String>> {
+    let bytes = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    let environment: Vec<String> = bytes
+        .split(|byte| *byte == 0)
+        .filter(|word| !word.is_empty())
+        .map(|word| String::from_utf8_lossy(word).into_owned())
+        .collect();
+    (!environment.is_empty()).then_some(environment)
+}
+
+/// A process's environment, on a system whose process table flume does
+/// not read: none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn environment(_pid: u32) -> Option<Vec<String>> {
     None
 }
 

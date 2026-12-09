@@ -265,6 +265,27 @@ fn a_command_lives_while_its_process_does() {
     assert!(!host.alive("no command"));
 }
 
+/// The agent-processes spec's scenario "A child's environment read".
+#[test]
+fn a_processs_environment_is_read() {
+    use flume::host::process::environment;
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .env("FLUME_TEST_MARK", "here")
+        .spawn()
+        .expect("a child");
+    let read = environment(child.id());
+    child.kill().expect("the child ended");
+    child.wait().expect("the child reaped");
+    let read = read.expect("the child's environment");
+    assert!(
+        read.iter().any(|word| word == "FLUME_TEST_MARK=here"),
+        "{read:?}"
+    );
+    // Above the largest process ID Linux or macOS gives.
+    assert_eq!(environment(99_999_999), None);
+}
+
 #[test]
 fn a_files_write_time_by_the_hosts_clock() {
     let scratch = Scratch::new("write-time");
