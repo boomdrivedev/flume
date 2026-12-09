@@ -20,7 +20,12 @@
 //! reject that says neither or a withdrawal drops the place as its
 //! caller's drop does, with no agent to end, its end over/dropped in
 //! flume's words naming each act and who made it
-//! (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
+//! (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+//! A round that waits on no version, or whose newest act came before the
+//! start that proposed began or at most at the last round the stage took,
+//! is no round of the stage's own: the stage ends short in flume's words
+//! naming the origin, with one notice naming `flume retry <place>`, as a
+//! stuck stage ends (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
 //! every-act-of-flume-is-safe-to-repeat).
 
 use crate::{Engine, Step};
@@ -85,12 +90,13 @@ impl Engine {
             RoundRead::Ended { end, acts } => {
                 let round = held.stages[index].round.clone().unwrap_or_default();
                 let Some(newest) = acts.iter().max_by_key(|act| act.entry) else {
-                    return false;
+                    return self.no_round_of_its_own(id, &held, index, NoRound::Nothing);
                 };
-                let own = newest.at >= round.began
-                    && round.taken.is_none_or(|taken| newest.entry > taken);
-                if !own {
-                    return false;
+                if newest.at < round.began {
+                    return self.no_round_of_its_own(id, &held, index, NoRound::Before);
+                }
+                if round.taken.is_some_and(|taken| newest.entry <= taken) {
+                    return self.no_round_of_its_own(id, &held, index, NoRound::Taken);
                 }
                 match end {
                     RoundEnd::Accepted => self.round_accepted(id, &held, index, newest.entry),
@@ -100,8 +106,51 @@ impl Engine {
                     RoundEnd::Dropped => self.round_dropped(id, &held, index, &acts, newest.entry),
                 }
             }
-            RoundRead::Waiting { .. } => false,
+            RoundRead::Waiting { .. } => {
+                self.no_round_of_its_own(id, &held, index, NoRound::Nothing)
+            }
         }
+    }
+
+    /// The stage at `index` read no round of its own, as `why` says: it
+    /// ends short in flume's words naming its place's origin, needing an
+    /// answer, as a stuck stage ends, in one write where it still waits on
+    /// its round. Its agent hibernated, so none is ended; its end is the
+    /// one notice its place's recipients are sent, naming the command that
+    /// clears it.
+    fn no_round_of_its_own(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        why: NoRound,
+    ) -> bool {
+        let Some(start) = held.stages[index].start.clone() else {
+            return false;
+        };
+        let origin = held.place.claims_origin.clone().unwrap_or_default();
+        let stage = &held.stages[index].name;
+        let words = format!(
+            "flume ended {stage} short: the store holds no round of its own on {origin}, since {}. To clear it, run `{}`, which starts {stage} again with a fresh agent.",
+            why.words(stage),
+            crate::ends::clear_command(held, stage)
+        );
+        let end = StageEnd {
+            words: Some(words),
+            needs: Some(StopKind::NeedsAnswer),
+            no_round_on: Some(origin),
+            ..self.read_out(held, &start, false)
+        };
+        self.update(id, |held| {
+            if waits_on_round(held) != Some(index) {
+                return Step::Keep(false);
+            }
+            let stage = &mut held.stages[index];
+            stage.state = StageState::EndedShort;
+            stage.end = Some(end.clone());
+            Step::Write(true)
+        })
+        .unwrap_or(false)
     }
 
     /// The round on the stage at `index` ended accepted, its newest act in
@@ -287,4 +336,30 @@ fn act_words(act: &RoundAct) -> String {
         words.push_str(&format!(" ({reason})"));
     }
     words
+}
+
+/// Why a read found no round of the stage's own.
+#[derive(Clone, Copy)]
+enum NoRound {
+    /// No version of the origin waits, and no round of it ended.
+    Nothing,
+    /// The round that ended last ended before the start that proposed
+    /// began: an earlier place's of the same name, or one before.
+    Before,
+    /// The round that ended last is one the stage took already.
+    Taken,
+}
+
+impl NoRound {
+    fn words(self, stage: &str) -> String {
+        match self {
+            NoRound::Nothing => format!("{stage} proposed nothing under it"),
+            NoRound::Before => {
+                format!("the round that ended last there ended before this start of {stage} began")
+            }
+            NoRound::Taken => format!(
+                "the round that ended last there is one {stage} took already, and it proposed nothing after it"
+            ),
+        }
+    }
 }

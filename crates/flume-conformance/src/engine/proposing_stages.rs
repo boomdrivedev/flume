@@ -9,10 +9,12 @@
 //! never stuck, lost or past its limit. Each settle reads its round once;
 //! an accept ends it as it would have ended, and a send back resumes its
 //! own session with the person's notes, and a drop or a withdrawal drops
-//! the place. The statement's clause list holds no clause of this
-//! decision's own, so each scenario cites its kin's: 4 for a refusal, 28
-//! for a prompt, 212 for the wait, 24 and 46 for a stage's end and the
-//! place going on, 213 for a resume, 52 for a drop.
+//! the place. A stage that finds no round of its own ends short in
+//! flume's words, as a stuck stage does, and each round's end is taken
+//! once. The statement's clause list holds no clause of this decision's
+//! own, so each scenario cites its kin's: 4 for a refusal, 28 for a
+//! prompt, 212 for the wait, 24 and 46 for a stage's end and the place
+//! going on, 213 for a resume, 42 for an end short, 52 for a drop.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -124,6 +126,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: The author withdraws the proposal: draft waits, and its origin's round ends dropped by a withdrawal with the reason \"folded into b\", and the place's work is over with the end over/dropped, its words naming the withdrawal and \"folded into b\"",
             cites: &["52"],
             run: the_author_withdraws_the_proposal,
+        },
+        Scenario {
+            name: "proposing stages: Nothing proposed: draft commits its deliverable and goes quiet having proposed nothing, the fake claims answering its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice naming flume retry",
+            cites: &["42", "213"],
+            run: nothing_proposed,
+        },
+        Scenario {
+            name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claims answer the same send back again, and draft is not resumed a second time and ends short in flume's words naming the origin",
+            cites: &["42", "213"],
+            run: a_resumed_agent_that_proposes_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A round of an earlier place of the same name: a place launched after an earlier place of its kind and name, whose round on the same origin ended accepted before the new stage began, goes quiet having proposed nothing, and its stage ends short naming the origin and is not read delivered",
+            cites: &["42", "213"],
+            run: a_round_of_an_earlier_place_of_the_same_name,
+        },
+        Scenario {
+            name: "proposing stages: Two settles read one accept: two settles at once read the round on draft's origin ended accepted, and draft ends once and review starts once",
+            cites: &["42", "213"],
+            run: two_settles_read_one_accept,
         },
     ]
 }
@@ -472,6 +494,7 @@ pub fn finished(world: &World, id: &PlaceId) -> Result<Seconds, String> {
 fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
     let world = World::new();
     let id = concluding(&world, &["narrative"])?;
+    world.claims.answer(ORIGIN, FakeClaims::waiting(&["n@1"]));
     let at = finished(&world, &id)?;
     let conclude = stage_of(&world, &id, "conclude")?;
     let start = conclude.start.clone().ok_or("conclude holds no start")?;
@@ -960,6 +983,119 @@ fn the_author_withdraws_the_proposal(_: &()) -> Outcome {
     ensure!(
         words.contains("withdrawn by its author") && words.contains("folded into b"),
         "the end's words name not the withdrawal and its reason: {words}"
+    );
+    Ok(())
+}
+
+/// draft ended short in flume's words naming its origin, its start's
+/// resumes `resumes`.
+fn ended_short_naming_the_origin(world: &World, id: &PlaceId, resumes: usize) -> Outcome {
+    let draft = stage_of(world, id, "draft")?;
+    let end = draft.end.clone().ok_or("draft has no end")?;
+    let words = end.words.clone().unwrap_or_default();
+    ensure_eq!(
+        (
+            draft.state,
+            end.needs,
+            end.no_round_on.as_deref(),
+            draft.start.map(|start| start.resumes.len()),
+        ),
+        (
+            StageState::EndedShort,
+            Some(StopKind::NeedsAnswer),
+            Some(PAPER),
+            Some(resumes),
+        ),
+        "draft's state, what its end needs, the origin it found no round on, and its resumes"
+    );
+    ensure!(
+        words.contains(PAPER) && words.contains("flume retry paper--cache"),
+        "draft's end's words name not the origin and the command that clears it: {words}"
+    );
+    Ok(())
+}
+
+fn nothing_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session(CALLER, AgentState::Waiting);
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaims::waiting(&[]))?;
+    ended_short_naming_the_origin(&world, &id, 0)?;
+    let notices: Vec<String> = world
+        .notice_items(CALLER)
+        .into_iter()
+        .filter(|item| item.contains("draft"))
+        .collect();
+    ensure!(
+        notices.len() == 1
+            && notices[0].contains(&format!("draft found no round of its own on {PAPER}"))
+            && notices[0].contains("clear: flume retry paper--cache"),
+        "the notices of draft's end: {notices:?}"
+    );
+    Ok(())
+}
+
+fn a_resumed_agent_that_proposes_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_twice_noted(&world)?;
+    world
+        .terminal
+        .set_state(&draft_resumed(1, 1), AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ended_short_naming_the_origin(&world, &id, 1)?;
+    ensure!(
+        world.terminal.opened(&draft_resumed(1, 2)).is_none(),
+        "draft was resumed a second time"
+    );
+    Ok(())
+}
+
+fn a_round_of_an_earlier_place_of_the_same_name(_: &()) -> Outcome {
+    let world = World::new();
+    world.claims.answer(
+        PAPER,
+        FakeClaims::accepted("ada", 9, world.host.now(), &["a@1"]),
+    );
+    world.host.advance(60 * 60);
+    let id = drafting(&world, false)?;
+    world.commit("paper/cache", &["draft.md"]);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure!(
+        world.stage_state(&id, "draft") != Some(StageState::Delivered),
+        "draft was read delivered by an earlier place's round"
+    );
+    ended_short_naming_the_origin(&world, &id, 0)
+}
+
+fn two_settles_read_one_accept(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaims::waiting(&["a@1"]))?;
+    world.host.advance(60);
+    world.claims.answer(
+        PAPER,
+        FakeClaims::accepted("ada", 12, world.host.now(), &["a@1"]),
+    );
+    let other = world.engine();
+    let place = id.clone();
+    world.store.before_next_write(move || {
+        other.settle(Some(&place));
+    });
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    let ends: Vec<&EndHeld> = held
+        .ends
+        .iter()
+        .filter(|end| matches!(&end.of, EndOf::Stage { stage, state: StageState::Delivered, .. } if stage == "draft"))
+        .collect();
+    ensure_eq!(ends.len(), 1, "draft's ends delivered");
+    let review = stage_of(&world, &id, "review")?;
+    ensure_eq!(
+        (review.state.running(), review.starts),
+        (true, 1),
+        "whether review runs, and its starts"
     );
     Ok(())
 }

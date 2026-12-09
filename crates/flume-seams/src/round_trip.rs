@@ -362,6 +362,7 @@ fn held() -> HeldState {
                 open_until: None,
                 closed: None,
                 idle_since: Some(1700),
+                no_round_on: None,
             }),
             room: Some(RoomWait {
                 live_unread: None,

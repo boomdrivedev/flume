@@ -2500,6 +2500,13 @@ pub struct StageEnd {
     /// written before (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_since: Option<Seconds>,
+    /// For a stage that proposes flume ended short because the store held
+    /// no round of its own on its place's origin, that origin; none for
+    /// every other end, and in an end written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+    /// a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_round_on: Option<String>,
     /// For a command stage's run, what it ran to: its exit, and the path
     /// of its output. None for an agent's end, and in an end written
     /// before.

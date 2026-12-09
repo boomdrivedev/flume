@@ -50,11 +50,14 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     } else {
         format!("flume status {short}")
     };
-    // A stage flume ended short for its quiet agent names the one command
-    // that clears it
-    // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    // A stage flume ended short for its quiet agent, or for finding no
+    // round of its own, names the one command that clears it
+    // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
+    // a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     let clear = match of {
-        EndOf::Stage { stage, end, .. } if end.idle_since.is_some() => {
+        EndOf::Stage { stage, end, .. }
+            if end.idle_since.is_some() || end.no_round_on.is_some() =>
+        {
             format!("; clear: {}", clear_command(held, stage))
         }
         _ => String::new(),
@@ -197,6 +200,10 @@ pub fn what_ended(of: &EndOf) -> String {
                 StageState::EndedShort if end.idle_since.is_some() => {
                     format!("{stage} idle, ended short by flume")
                 }
+                StageState::EndedShort if end.no_round_on.is_some() => format!(
+                    "{stage} found no round of its own on {}, ended short by flume",
+                    end.no_round_on.as_deref().unwrap_or_default()
+                ),
                 StageState::EndedShort => format!("{stage} needs an answer"),
                 StageState::Finished => format!("{stage} finished"),
                 StageState::Lost if end.left_in_pane => format!(
