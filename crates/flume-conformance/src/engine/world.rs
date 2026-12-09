@@ -30,6 +30,9 @@ pub struct World {
     pub window: Arc<FakeWindow>,
     pub agent: Arc<FakeAgent>,
     pub queue: Arc<FakeMergeQueue>,
+    /// The resolver's `claims`, which the repository's binding names only
+    /// where a scenario binds it ([`World::bind_claims`]).
+    pub claims: Arc<FakeClaims>,
     pub store: Arc<FakeStore>,
     /// flume's store of `local`, which every engine of the world reads
     /// each place of `local` from and commits its events to: the fake that
@@ -101,6 +104,7 @@ impl World {
         let window = Arc::new(FakeWindow::default());
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
+        let claims = Arc::new(FakeClaims::new());
         let store = Arc::new(FakeStore::default());
         let drives = Arc::new(FakeDriveStores::default());
         let drive = drives.local();
@@ -110,6 +114,7 @@ impl World {
         resolver.bind_place("trees", place.clone());
         resolver.bind_change("plans", change.clone());
         resolver.bind_merge_queue("queue", queue.clone());
+        resolver.bind_claims("claims", claims.clone());
         resolver.bind_agent("agent", agent.clone());
         resolver.with_terminal("fake", terminal.clone());
         resolver.with_window("fake-window", window.clone());
@@ -141,6 +146,7 @@ impl World {
             window,
             agent,
             queue,
+            claims,
             store,
             drive,
             drives,
@@ -161,6 +167,20 @@ impl World {
         world.kinds.set_own(flumes_own());
         world.agent.map_mode(Mode::Full, "full");
         world
+    }
+
+    /// The repository's binding names the fake claims, `claims`, beside
+    /// the fake place, change and merge queue.
+    pub fn bind_claims(&self) {
+        self.kinds.set_binding(
+            REPOSITORY,
+            Binding {
+                place: Some("trees".into()),
+                change: Some("plans".into()),
+                merge_queue: Some("queue".into()),
+                claims: Some("claims".into()),
+            },
+        );
     }
 
     /// A new engine over the same fakes, as the next command builds one.
