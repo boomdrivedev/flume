@@ -1,0 +1,110 @@
+# flume's own change@6, one version of one kind, built into the binary and
+# read through weir-kinds like any other declaration. It is change@5 as a
+# statechart kind, its stages propose, apply and verify for change@5's
+# construct, code and verify
+# (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+# each-next-version-of-a-family-kind-is-a-statechart-kind). Each stage runs the
+# stage template with one agent in `full`, and each prompt says that stopping
+# short is its agent's one way to ask
+# (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask). The kind names
+# only the template `stage` and the atoms `place.submission` and
+# `place.submissions`
+# (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds). Each
+# prompt is a path beside this file, in this version's own directory. A kind a
+# repository or a launch declares by the same name stands over flume's own.
+
+[kinds.change]
+version = 6
+title = "Change"
+branch = "change"
+lands = true
+
+[kinds.change.regions.main]
+initial = "propose"
+
+# propose writes the change and commits it only once it archives cleanly into a
+# scratch copy of the specs, which its agent checks with OpenSpec's own
+# commands and flume runs none of (open-changes-archive-cleanly,
+# a-change-place-checks-its-specs-as-they-would-archive-before-it-commits-them).
+# A finding at propose, which has no stage before it, runs propose again.
+[kinds.change.regions.main.states.propose]
+machine = "stage"
+params = { agents = [
+  { mode = "full" },
+], max_send_backs = 3, deliverables = [
+  "change",
+], prompt = "prompts/propose.md" }
+transitions = [
+  { when = { final = "passed" }, to = "apply" },
+  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "stopped" }, to = "waiting-to-propose" },
+]
+
+# One agent for the whole change, each task checked by its own check alone
+# (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify). A finding
+# at apply is work for propose.
+[kinds.change.regions.main.states.apply]
+machine = "stage"
+params = { agents = [
+  { mode = "full" },
+], max_send_backs = 3, deliverables = [
+  "tasks",
+], prompt = "prompts/apply.md" }
+transitions = [
+  { when = { final = "passed" }, to = "verify" },
+  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "stopped" }, to = "waiting" },
+]
+
+# The whole checks run once, here, and a finding goes back to apply.
+[kinds.change.regions.main.states.verify]
+machine = "stage"
+params = { agents = [
+  { mode = "full" },
+], max_send_backs = 3, deliverables = [
+  "archived",
+], prompt = "prompts/verify.md" }
+transitions = [
+  { when = { final = "passed" }, to = "landing" },
+  { when = { final = "sent-back" }, to = "apply" },
+  { when = { final = "stopped" }, to = "waiting" },
+]
+
+# The place is submitted once the region reaches here. A failed or conflicting
+# submission goes back to apply with the merge queue's words, within the same
+# bound of three as each stage's sends-back, and past it waits on its caller
+# (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+# A submission refused or withdrawn matches no transition, and the place waits
+# on its caller with the merge queue's words.
+[kinds.change.regions.main.states.landing]
+final = true
+transitions = [
+  { when = { all = [
+    { ev = "place.submission", in = [
+      "failed",
+      "conflict",
+    ] },
+    { ev = "place.submissions", lte = 3 },
+  ] }, to = "apply" },
+  { when = { all = [
+    { ev = "place.submission", in = [
+      "failed",
+      "conflict",
+    ] },
+    { ev = "place.submissions", gt = 3 },
+  ] }, to = "waiting" },
+]
+
+# Past the bound the place waits in one decision, which its caller answers
+# `retry` or drops the place with its own act, never by an answer that would
+# reach a final state and submit it (a-drop-or-a-done-makes-the-work-over).
+# `retry` runs apply again for apply, verify and the landing.
+[kinds.change.regions.main.states.waiting]
+decision = { kind = "past the bound", answers = ["retry"] }
+transitions = [{ when = { response = "retry" }, to = "apply" }]
+
+# A propose stopped has no change for apply to code, so its `retry` runs
+# propose again.
+[kinds.change.regions.main.states.waiting-to-propose]
+decision = { kind = "past the bound", answers = ["retry"] }
+transitions = [{ when = { response = "retry" }, to = "propose" }]

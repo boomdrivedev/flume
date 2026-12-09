@@ -2229,6 +2229,86 @@ fn change_5s_verify_prompt_archives_nothing_where_the_archive_refuses() {
     );
 }
 
+#[test]
+fn change_6_is_read_as_a_statechart_kind() {
+    // change@6 is change@5 as a statechart kind on `change/` that lands and
+    // names no landing fix: one region `main` starting at propose, its
+    // stages propose, apply and verify each one agent in `full` from the
+    // kind, delivering what change@5's construct, code and verify deliver,
+    // each sent back at most three times
+    // (each-next-version-of-a-family-kind-is-a-statechart-kind,
+    // flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+    // flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+    let six = own("change", 6);
+    assert!(six.is_statechart(), "change@6 is no statechart kind");
+    assert_eq!(
+        (
+            six.branch_prefix.as_str(),
+            six.lands,
+            six.fix.as_deref(),
+            six.stages.len()
+        ),
+        ("change", true, None, 0),
+        "change@6's branch, landing, landing fix and simple stages"
+    );
+    let chart = six.statechart.clone().expect("change@6's statechart");
+    assert_eq!(chart.title, "Change");
+    let read = Weir
+        .read_statechart(&chart, flume_core::atoms::TEMPLATES)
+        .expect("change@6's statechart reads back");
+    assert_eq!(
+        read.chart.regions.keys().collect::<Vec<_>>(),
+        vec!["main"],
+        "change@6's regions"
+    );
+    assert_eq!(read.chart.regions["main"].initial, "propose");
+    let full = Settings {
+        mode: Some(ModeSetting::Flume(Mode::Full)),
+        ..Settings::default()
+    };
+    let stages: Vec<(&str, &ChartAgents, &[Deliverable], Option<u32>)> = chart
+        .stages
+        .iter()
+        .map(|(path, stage)| {
+            (
+                path.as_str(),
+                &stage.agents,
+                stage.deliverables.as_slice(),
+                stage.send_back_limit,
+            )
+        })
+        .collect();
+    let one_full = ChartAgents::Entries(vec![full]);
+    assert_eq!(
+        stages,
+        vec![
+            (
+                "main.apply",
+                &one_full,
+                &[Deliverable::TasksTicked][..],
+                Some(3)
+            ),
+            (
+                "main.propose",
+                &one_full,
+                &[Deliverable::ChangeWritten][..],
+                Some(3)
+            ),
+            (
+                "main.verify",
+                &one_full,
+                &[Deliverable::ChangeArchived][..],
+                Some(3)
+            ),
+        ],
+        "change@6's stages"
+    );
+    for (path, stage) in &chart.stages {
+        let prompt = stage.prompt.as_deref().unwrap_or_default();
+        assert!(prompt.contains("{{needs}}"), "{path}'s prompt: {prompt}");
+    }
+}
+
 /// The change place `name` launched at the change flume holds, written as
 /// `GROUPS` none ticked, and code's first start begun.
 fn change_code_begun(world: &World, name: &str) -> PlaceId {
