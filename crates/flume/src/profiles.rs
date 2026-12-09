@@ -55,6 +55,11 @@ pub mod merge_queue {
     pub mod sluice;
 }
 
+// ---- the claims seam's profiles: a profile unit appends its module line below ----
+pub mod claims {
+    pub mod boom;
+}
+
 // ---- the store seam's profiles: a profile unit appends its module line below ----
 pub mod store {
     pub mod state_dir;
@@ -251,8 +256,11 @@ impl Resolver for BuiltIn {
         }
     }
 
-    fn claims(&self, _profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
-        None
+    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
+        match profile {
+            claims::boom::NAME => Some(Arc::new(claims::boom::Boom::new())),
+            _ => None,
+        }
     }
 
     /// Claude Code's profile, with flume's plugin, for the program that

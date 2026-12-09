@@ -11,6 +11,7 @@ mod agent_claude;
 mod agent_common;
 mod built_in;
 mod change_openspec;
+mod claims_boom;
 mod drive_livestore;
 mod hooks;
 mod hooks_claude;
