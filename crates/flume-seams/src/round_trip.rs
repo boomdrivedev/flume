@@ -292,6 +292,7 @@ fn held() -> HeldState {
                 place: Some("place-tool".into()),
                 change: Some("change-tool".into()),
                 merge_queue: Some("queue-tool".into()),
+                claims: None,
             },
             brief: Some("bump it".into()),
             mark: Some("team-a".into()),

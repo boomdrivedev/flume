@@ -782,6 +782,7 @@ fn profiles(text: &str) -> Result<Binding, String> {
         place: named("place"),
         change: named("change"),
         merge_queue: named("merge_queue"),
+        claims: named("claims"),
     };
     if problems.is_empty() {
         Ok(binding)
@@ -2624,6 +2625,7 @@ agents = [{ instructions = "keep it short" }]
                 place: Some("git-worktree".into()),
                 change: Some("openspec".into()),
                 merge_queue: Some("sluice".into()),
+                claims: None,
             })
         );
     }

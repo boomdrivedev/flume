@@ -985,13 +985,18 @@ pub enum KindsRead {
 }
 
 /// A repository's binding: the profile it names for each of the place,
-/// change and merge-queue seams, or none
+/// change, merge-queue and claims seams, or none
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub place: Option<String>,
     pub change: Option<String>,
     pub merge_queue: Option<String>,
+    /// The claims profile its stages that propose propose through, none
+    /// where it names none and in a held state written before
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

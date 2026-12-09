@@ -557,6 +557,7 @@ mod tests {
                 place: Some("trees".into()),
                 change: None,
                 merge_queue: Some("queue".into()),
+                claims: None,
             }))
             .ok()
             .unwrap();

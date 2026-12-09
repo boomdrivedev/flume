@@ -1789,6 +1789,7 @@ fn one_resolver_from_profile_names_to_fakes() {
         place: place.map(str::to_string),
         change: None,
         merge_queue: Some("queue".into()),
+        claims: None,
     };
     assert!(resolver.place("/r", &binding(None)).is_some());
     assert!(resolver.place("/r", &binding(Some("trees"))).is_some());

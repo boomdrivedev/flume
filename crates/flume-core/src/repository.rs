@@ -350,6 +350,7 @@ mod tests {
             place: None,
             change: change.map(str::to_string),
             merge_queue: merge_queue.map(str::to_string),
+            claims: None,
         }
     }
 

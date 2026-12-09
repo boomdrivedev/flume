@@ -397,6 +397,10 @@ impl Resolver for StandIn {
             _ => self.0.merge_queue(profile),
         }
     }
+
+    fn claims(&self, profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
+        self.0.claims(profile)
+    }
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
         let says_started = match program {
             STAND_IN => true,

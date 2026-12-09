@@ -110,6 +110,7 @@ fn repository_status() -> RepositoryStatus {
                 place: Some("places".into()),
                 change: Some("changes".into()),
                 merge_queue: Some("queue".into()),
+                claims: None,
             },
         },
         merge_queue: MergeQueueBound {

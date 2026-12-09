@@ -93,6 +93,7 @@ impl World {
                 place: Some("trees".into()),
                 change: Some("plans".into()),
                 merge_queue: Some("queue".into()),
+                claims: None,
             },
         );
         let change = Arc::new(FakeChange::new(git.clone()));

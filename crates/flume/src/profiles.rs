@@ -251,6 +251,10 @@ impl Resolver for BuiltIn {
         }
     }
 
+    fn claims(&self, _profile: &str) -> Option<Arc<dyn flume_seams::Claims>> {
+        None
+    }
+
     /// Claude Code's profile, with flume's plugin, for the program that
     /// [`DEFAULT_PROGRAM`] names, and the common profile over its entry
     /// for every other program an entry of [`agent::programs`] names, each
