@@ -2,7 +2,7 @@
 
 ## 1. Version 4 spoken
 
-- [ ] 1.1 `flume_events::SPOKEN` is `[1, 2, 4]`. Its doc comment and the doc comment of `DELIVERIES` say that the cloud's pin on main marks versions 1, 2 and 4 spoken and version 3 not, so flume commits a delivery to each store that flume host opens (design decision 1). `the_store_as_the_cloud_speaks_it` in `crates/flume-events/tests/schema.rs`, with its doc comment, proves drive-store-schema's "The spoken versions and the maker of a move" as the delta words it: the list is 1, 2 and 4, each one of `VERSIONS`, `DELIVERIES` among them and 3 not. Check: `devenv shell -- cargo test -p flume-events the_store_as_the_cloud_speaks_it`.
+- [x] 1.1 `flume_events::SPOKEN` is `[1, 2, 4]`. Its doc comment and the doc comment of `DELIVERIES` say that the cloud's pin on main marks versions 1, 2 and 4 spoken and version 3 not, so flume commits a delivery to each store that flume host opens (design decision 1). `the_store_as_the_cloud_speaks_it` in `crates/flume-events/tests/schema.rs`, with its doc comment, proves drive-store-schema's "The spoken versions and the maker of a move" as the delta words it: the list is 1, 2 and 4, each one of `VERSIONS`, `DELIVERIES` among them and 3 not. Check: `devenv shell -- cargo test -p flume-events the_store_as_the_cloud_speaks_it`.
 - [ ] 1.2 flume-core's unit tests pass over fake drive stores that speak `SPOKEN` by default, now with version 4. Where a test relied on a store that does not speak version 4, it gives its fake versions 1 and 2, as `a_message_is_a_delivery_of_the_store_of_local` does, and says why in its comment. The core's `speaks(DELIVERIES)` checks stay as they are (design decision 2). Check: `devenv shell -- cargo test -p flume-core`.
 
 ## 2. The fakes and the conformance suite
