@@ -11,6 +11,14 @@
 //! address
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 //! Each call builds the core afresh, as each command does.
+//!
+//! Before each tool call the server reads the host's release from flume
+//! host's hello. Where its own release and the host's each name one and
+//! its own is the older, it refuses the call, marked an error, naming both
+//! releases and how to reconnect, and builds no core and asks flume host
+//! nothing more, so it reads and writes nothing of the host's state
+//! (an-older-flume-mcp-server-refuses-each-call). The session's start and
+//! the tools listed read nothing of that state, so they pass no gate.
 
 use super::place;
 use flume_core::{Answer, Engine};
@@ -262,6 +270,32 @@ fn status(arguments: &Value, repository: Option<&Path>) -> Value {
     })
 }
 
+/// The release a server reads flume host's from: the version flume host's
+/// hello names, or the words that say why no answer came
+/// ([`crate::served::version`]).
+pub type HostRelease<'a> = dyn Fn() -> Result<String, String> + 'a;
+
+/// The refusal of a tool call where the server's own release, `own`, is
+/// older than the host's, which `host` reads; none where both are the
+/// same, where `own` is the newer, where either names no release, as a
+/// build of main names none ([`crate::release::of`]), or where no flume
+/// host answers, since each tool then refuses as it does without the gate
+/// (an-older-flume-mcp-server-refuses-each-call).
+fn older(own: &str, host: &HostRelease<'_>) -> Option<Value> {
+    let hosts = host().ok()?;
+    let (own, hosts) = (own.trim(), hosts.trim());
+    if crate::release::of(own)? >= crate::release::of(hosts)? {
+        return None;
+    }
+    let answer = Answer::refused(format!(
+        "this flume MCP server runs flume {own}, older than the host's flume {hosts}, so it refuses each call and reads and writes nothing of the host's state: reconnect the server, or start a new session, and the host's flume {hosts} answers"
+    ));
+    Some(json!({
+        "content": [{ "type": "text", "text": answer.to_json() }],
+        "isError": true,
+    }))
+}
+
 /// Whether `name` names a tool of an act's: `message`, `launch`, `wake`,
 /// `hibernate` or `resume`.
 fn act_named(name: &Value) -> bool {
@@ -271,12 +305,17 @@ fn act_named(name: &Value) -> bool {
     )
 }
 
-/// The answer to one request, none for a notification.
+/// The answer to one request, none for a notification. A tool call is
+/// first held to the server's own release, `own`, against the host's,
+/// which `host` reads afresh for each call, since the host moves during a
+/// session.
 fn answer(
     request: &Value,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     repository: Option<&Path>,
+    own: &str,
+    host: &HostRelease<'_>,
 ) -> Option<Value> {
     let id = request.get("id")?.clone();
     let method = request["method"].as_str().unwrap_or_default();
@@ -290,16 +329,17 @@ fn answer(
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
-        "tools/call" if request["params"]["name"] == "status" => {
-            status(&request["params"]["arguments"], repository)
+        "tools/call"
+            if request["params"]["name"] == "status" || act_named(&request["params"]["name"]) =>
+        {
+            let name = request["params"]["name"].as_str().unwrap_or_default();
+            let arguments = &request["params"]["arguments"];
+            match older(own, host) {
+                Some(refused) => refused,
+                None if name == "status" => status(arguments, repository),
+                None => act(name, arguments, env, build, repository)?,
+            }
         }
-        "tools/call" if act_named(&request["params"]["name"]) => act(
-            request["params"]["name"].as_str().unwrap_or_default(),
-            &request["params"]["arguments"],
-            env,
-            build,
-            repository,
-        )?,
         "tools/call" => {
             return Some(json!({
                 "jsonrpc": "2.0",
@@ -319,13 +359,16 @@ fn answer(
 }
 
 /// Serves requests read from `input`, one a line, answering each on
-/// `output`, until `input` ends.
+/// `output`, until `input` ends: a server of release `own`, which reads
+/// the host's release through `host` at each tool call.
 pub fn serve(
     input: impl BufRead,
     mut output: impl Write,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     repository: Option<&Path>,
+    own: &str,
+    host: &HostRelease<'_>,
 ) {
     for line in input.lines() {
         let Ok(line) = line else {
@@ -335,7 +378,7 @@ pub fn serve(
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => answer(&request, env, build, repository),
+            Ok(request) => answer(&request, env, build, repository, own, host),
             Err(error) => Some(json!({
                 "jsonrpc": "2.0",
                 "id": null,
@@ -356,6 +399,131 @@ pub fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    /// The replies a server of release `own` gives `requests`, one a line,
+    /// flume host's release read through `host` and the core built by
+    /// `build`, in an environment that names nothing.
+    fn session(
+        requests: &[Value],
+        own: &str,
+        host: &HostRelease<'_>,
+        build: &dyn Fn() -> Result<Engine, String>,
+    ) -> Vec<Value> {
+        let input: String = requests
+            .iter()
+            .map(|request| format!("{request}\n"))
+            .collect();
+        let mut output = Vec::new();
+        serve(
+            input.as_bytes(),
+            &mut output,
+            &|_: &str| None,
+            build,
+            None,
+            own,
+            host,
+        );
+        String::from_utf8(output)
+            .expect("the replies are text")
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("a JSON-RPC reply"))
+            .collect()
+    }
+
+    /// The reason of the refusal a tool call's `reply` gives as its text.
+    fn refusal(reply: &Value) -> String {
+        let text = reply["result"]["content"][0]["text"]
+            .as_str()
+            .expect("the tool's text");
+        serde_json::from_str::<Answer>(text)
+            .expect("an answer")
+            .refusal()
+            .expect("a refusal")
+            .to_string()
+    }
+
+    #[test]
+    fn an_older_server_refuses_each_call() {
+        // A server of 0.47.0 while flume host's hello names 0.48.0: the
+        // session's start and the tools listed answer as they do with the
+        // releases the same, and each tool's call is refused, marked an
+        // error, naming both releases and how to reconnect, the host's
+        // release read once a call and no core built
+        // (an-older-flume-mcp-server-refuses-each-call).
+        let start = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+        ];
+        let calls = [
+            ("status", json!({})),
+            (
+                "message",
+                json!({"target": "east/planner", "words": "look"}),
+            ),
+            (
+                "launch",
+                json!({"kind": "fix", "name": "one", "brief": "tidy the notes"}),
+            ),
+            ("wake", json!({"address": "east/planner"})),
+            ("hibernate", json!({"place": "fix--one"})),
+            ("resume", json!({"place": "fix--one"})),
+        ];
+        let requests: Vec<Value> = start
+            .iter()
+            .cloned()
+            .chain(calls.iter().zip(4..).map(|((name, arguments), id)| {
+                json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+            }))
+            .collect();
+        let read = Cell::new(0);
+        let host = || {
+            read.set(read.get() + 1);
+            Ok("0.48.0".to_string())
+        };
+        let built = Cell::new(0);
+        let build = || -> Result<Engine, String> {
+            built.set(built.get() + 1);
+            Err("this test builds no core".into())
+        };
+        let replies = session(&requests, "0.47.0", &host, &build);
+        assert_eq!(replies.len(), 3 + calls.len(), "one reply a request");
+
+        let same = session(&start, "0.47.0", &|| Ok("0.47.0".to_string()), &build);
+        assert_eq!(
+            replies[..3],
+            same[..],
+            "the start answers as with the releases the same"
+        );
+        let listed: Vec<&str> = replies[2]["result"]["tools"]
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .inspect(|tool| assert!(tool["inputSchema"].is_object(), "{tool}"))
+            .map(|tool| tool["name"].as_str().expect("a tool's name"))
+            .collect();
+        assert_eq!(
+            listed,
+            ["status", "message", "launch", "wake", "hibernate", "resume"]
+        );
+
+        for (reply, (name, _)) in replies[3..].iter().zip(&calls) {
+            assert_eq!(reply["result"]["isError"], true, "{name}: {reply}");
+            assert_eq!(
+                refusal(reply),
+                "this flume MCP server runs flume 0.47.0, older than the host's flume 0.48.0, so it refuses each call and reads and writes nothing of the host's state: reconnect the server, or start a new session, and the host's flume 0.48.0 answers",
+                "{name}"
+            );
+        }
+        assert_eq!(
+            read.get(),
+            calls.len(),
+            "the host's release read once a call"
+        );
+        assert_eq!(built.get(), 0, "no core built");
+    }
 
     #[test]
     fn each_acts_tool_gives_the_command_lines_words() {

@@ -922,6 +922,11 @@ fn mcp(world: &World, env: &[(&str, &str)], requests: &[Value]) -> Vec<Value> {
         },
         &|| Ok(world.engine()),
         None,
+        // The server and the host each of the tree's release, so no call
+        // is refused for its release
+        // (an-older-flume-mcp-server-refuses-each-call).
+        flume::VERSION,
+        &|| Ok(flume::VERSION.to_string()),
     );
     String::from_utf8(output)
         .expect("the replies")
