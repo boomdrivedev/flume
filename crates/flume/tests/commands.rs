@@ -1834,8 +1834,8 @@ fn a_key_confirmed_through_the_binary() {
 fn an_inbox_reads_no_document_an_earlier_release_left() {
     // deliveries' "A document an earlier release left": the scratch state
     // directory holds a `deliveries.json` that owes an end to `ops`, and
-    // `flume inbox --recipient ops` gives nothing owed, the file as it was
-    // (an-upgrade-of-flume-or-sluice-starts-with-no-state).
+    // `flume inbox --recipient ops` gives nothing owed, the file as it was,
+    // since a breaking release starts with no state and converts none.
     let host = Host::new("inbox-earlier");
     let repository = repository("inbox-earlier", None);
     let dir = &repository.dir;
