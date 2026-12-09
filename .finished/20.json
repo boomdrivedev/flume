@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 20,
+  "branch": "bolt/an-older-flume-mcp-server-touches-nothing",
+  "head": "5447b095b5bf70cc69e6ce16d68993c58413f92a",
+  "from": {
+    "agent": "change/an-older-flume-mcp-server-refuses-each-call",
+    "worktree": "change/an-older-flume-mcp-server-refuses-each-call",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--an-older-flume-mcp-server-refuses-each-call",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T04:51:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "aae4ca64f0b480de7ccff424dcdd01ed1336b575",
+    "on": "39a38e2766a1ea9d0b8722a89afa6ee4c0c1119b",
+    "submissions": [
+      20
+    ]
+  },
+  "result": "passed",
+  "landed_as": "56cb19e571f1d5ae1b3fb9104c5982edc753bc6f",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 107000
+}

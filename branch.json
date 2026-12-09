@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/an-older-flume-mcp-server-touches-nothing",
+  "log": "sluice/log@1",
+  "base": "56cb19e571f1d5ae1b3fb9104c5982edc753bc6f",
+  "verified": true,
+  "covered_by": {
+    "at": "56cb19e571f1d5ae1b3fb9104c5982edc753bc6f",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "56cb19e571f1d5ae1b3fb9104c5982edc753bc6f",
+  "kept": "2026-12-09T04:54:26Z"
+}

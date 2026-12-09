@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "20:landed", "readers": ["change/an-older-flume-mcp-server-refuses-each-call"], "message": "[sluice] #20 landed on bolt/an-older-flume-mcp-server-touches-nothing as 56cb19e.", "recorded_at": "2026-12-09T04:53:57Z", "expires_at": "2026-12-16T04:53:57Z"}
+{"format": "weir-handover/1", "key": "20:landed", "reader": "change/an-older-flume-mcp-server-refuses-each-call", "by": "inbox", "at": "2026-12-09T04:54:11Z"}
+{"format": "weir-confirmation/1", "key": "20:landed", "reader": "change/an-older-flume-mcp-server-refuses-each-call", "at": "2026-12-09T04:54:25Z"}
+{"format": "weir-known/1", "reader": "change/an-older-flume-mcp-server-refuses-each-call", "known_at": "2026-12-09T04:54:25Z"}
