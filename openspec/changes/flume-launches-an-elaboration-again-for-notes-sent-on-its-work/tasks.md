@@ -36,4 +36,4 @@
 
 ## 7. The site
 
-- [ ] 7.1 `site/src/content/docs/guides/kinds.mdx` says, beside a stage that proposes, what a note sent from the book does: the place launched for each noted origin of a place that proposed, its name, its base and recipients, its brief, and where status gives a refused launch; it names no cloud's product (design 13, `flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec bolt/flume-launches-an-elaboration-again-for-sent-notes -- moon run site:build`.
+- [x] 7.1 `site/src/content/docs/guides/kinds.mdx` says, beside a stage that proposes, what a note sent from the book does: the place launched for each noted origin of a place that proposed, its name, its base and recipients, its brief, and where status gives a refused launch; it names no cloud's product (design 13, `flumes-pages-and-help-speak-to-any-hosts-operator`). Check: `sluice exec bolt/flume-launches-an-elaboration-again-for-sent-notes -- moon run site:build`.
