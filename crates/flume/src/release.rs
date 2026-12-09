@@ -2,8 +2,8 @@
 //! one: the version, trimmed, is three parts joined by `.`, each of ASCII
 //! digits alone, read as numbers so that releases compare part by part.
 //! Anything else names none, and so does `0.0.0`, the version a build of
-//! main names (main-names-version-0-0-0). The sluice profile reads
-//! `sluice --version` through it
+//! main names (main-names-version-0-0-0). A merge-queue profile reads
+//! the version its tool names through it
 //! (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself),
 //! and `flume mcp` reads its own release and flume host's through it
 //! (an-older-flume-mcp-server-refuses-each-call).
