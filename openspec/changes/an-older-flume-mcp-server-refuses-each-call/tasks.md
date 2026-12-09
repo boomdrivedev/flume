@@ -10,7 +10,7 @@ that shows it done, run as written.
 
 ## 2. flume host's release
 
-- [ ] 2.1 `crates/flume/src/served.rs` gives `version_at(socket)` and `version()`, this host's, beside `reach_at` and `reach`: each sends the hello, reads the answer's `version`, closes the connection and asks nothing, and gives the version, or the words `reach_at` gives where no answer came or the answer names no version (design 1). `reach_at` and `reach` keep their behavior. The new test `the_hello_gives_flume_hosts_release` in its tests finds `crate::VERSION` from a served socket, run off the runtime as the tests of `status_at` run it, and finds the words that name the socket where nothing listens on it. Check: `devenv shell -- cargo test -p flume --lib the_hello_gives_flume_hosts_release`.
+- [x] 2.1 `crates/flume/src/served.rs` gives `version_at(socket)` and `version()`, this host's, beside `reach_at` and `reach`: each sends the hello, reads the answer's `version`, closes the connection and asks nothing, and gives the version, or the words `reach_at` gives where no answer came or the answer names no version (design 1). `reach_at` and `reach` keep their behavior. The new test `the_hello_gives_flume_hosts_release` in its tests finds `crate::VERSION` from a served socket, run off the runtime as the tests of `status_at` run it, and finds the words that name the socket where nothing listens on it. Check: `devenv shell -- cargo test -p flume --lib the_hello_gives_flume_hosts_release`.
 
 ## 3. The gate before each call
 
