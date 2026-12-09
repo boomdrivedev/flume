@@ -189,6 +189,12 @@ pub struct OriginKept {
     pub profile: String,
     /// The repository's folder on the host.
     pub repository: String,
+    /// The repository's address, `<owner>/<name>`, as the place's launch
+    /// read it, none where its clone had no forge origin: with the new
+    /// place's name and base, it finds that place in flume's store once
+    /// its document is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// The place that named it.
     pub place: PlaceId,
     /// The source of the place's kind, and its name, with no version: a

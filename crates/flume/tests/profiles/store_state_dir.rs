@@ -799,6 +799,7 @@ fn notes_of(position: u64) -> HostDocument {
             OriginKept {
                 profile: "boom".into(),
                 repository: "/r".into(),
+                address: None,
                 place: PlaceId::new("/r/places/study--cache"),
                 source: "repo".into(),
                 kind: "study".into(),

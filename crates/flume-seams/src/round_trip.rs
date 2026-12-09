@@ -7417,6 +7417,7 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
             OriginKept {
                 profile: "boom".into(),
                 repository: "/r".into(),
+                address: Some("acme/r".into()),
                 place: PlaceId::new("/r/places/study--cache"),
                 source: "repo".into(),
                 kind: "study".into(),

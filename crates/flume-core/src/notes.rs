@@ -44,6 +44,7 @@ fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
     let kept = OriginKept {
         profile,
         repository: place.repository.clone(),
+        address: place.address.clone(),
         place: place.id.clone(),
         source: from.identity.source.clone(),
         kind: from.identity.name.clone(),
@@ -441,7 +442,7 @@ impl Engine {
         };
         let id = self.notes_place(&kept, &owed.name);
         let on = self.drive_named(&launch);
-        let made = || id.as_ref().is_some_and(|id| self.launch_made(&on, id));
+        let made = || self.launch_made(&on, id.as_ref(), &kept, &owed.name);
         if made() {
             self.owed_taken(drive, entry, origin, None);
             return;
@@ -489,15 +490,31 @@ impl Engine {
             .map(PlaceId::new)
     }
 
-    /// Whether the launch of the place `id` on `drive` was made: its
-    /// document stands, or flume's store of the drive holds it launched
-    /// with no refused end.
-    fn launch_made(&self, drive: &str, id: &PlaceId) -> bool {
-        self.store.read(id).is_some()
-            || matches!(
-                self.drives.store(drive).place(&id.0),
-                Ok(Some(facts)) if facts.ended.as_ref().is_none_or(|ended| ended.outcome != "refused")
-            )
+    /// Whether the launch of the place for notes named `name` of the
+    /// earlier place `kept` was made: its document stands at `id`, or
+    /// flume's store of `drive` holds a place launched by that name on
+    /// `kept`'s base in its repository with no refused end. flume's store
+    /// holds a place by its trace, so it is found by its launch
+    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    fn launch_made(
+        &self,
+        drive: &str,
+        id: Option<&PlaceId>,
+        kept: &OriginKept,
+        name: &str,
+    ) -> bool {
+        id.is_some_and(|id| self.store.read(id).is_some())
+            || self.drives.store(drive).places().is_ok_and(|places| {
+                places.iter().any(|facts| {
+                    facts.launch.name == name
+                        && facts.launch.base == kept.base
+                        && facts.launch.repository == kept.address
+                        && facts
+                            .ended
+                            .as_ref()
+                            .is_none_or(|ended| ended.outcome != "refused")
+                })
+            })
     }
 
     /// Takes the launch owed on `drive` for `entry` and `origin` out of
