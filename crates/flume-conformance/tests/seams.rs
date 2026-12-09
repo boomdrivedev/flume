@@ -21,7 +21,7 @@ fn the_fake_change_passes_the_change_scenarios() {
     pass_all("change", &change::scenarios(), FakeChangeHarness::default);
 }
 
-/// The seam-fakes spec's "The fake passes the claims scenarios".
+/// The seam-fakes spec's "The fake passes the claim store scenarios".
 #[test]
 fn the_fake_claim_store_passes_the_claim_store_scenarios() {
     pass_all(

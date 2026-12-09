@@ -1,4 +1,4 @@
-//! The claims profile over the pinned boom: the claims seam's scenarios
+//! The claims profile over the pinned boom: the claim store's scenarios
 //! against it, each over a scratch store of a scratch drive under the
 //! test's own `XDG_DATA_HOME`, made by `boom init` with ada its first
 //! owner, and a scratch repository whose remote `boom repo add` registers
@@ -492,8 +492,8 @@ impl ClaimStoreHarness for Harness {
     }
 }
 
-/// The claims-profile spec's "The claims scenarios against boom".
+/// The claims-profile spec's "The claim store scenarios against boom".
 #[test]
-fn the_boom_profile_passes_the_claims_scenarios() {
+fn the_boom_profile_passes_the_claim_store_scenarios() {
     pass_all("claim store", &claim_store::scenarios(), Harness::new);
 }

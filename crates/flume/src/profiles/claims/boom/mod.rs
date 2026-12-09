@@ -125,7 +125,7 @@ impl BoomRuns for Process {
     }
 }
 
-/// The claims seam through boom.
+/// The claim store through boom.
 #[derive(Clone, Debug)]
 pub struct Boom {
     program: PathBuf,

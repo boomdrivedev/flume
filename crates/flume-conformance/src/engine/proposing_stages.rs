@@ -25,7 +25,7 @@ use flume_fakes::{FakeAgent, FakeClaimStore};
 use flume_seams::*;
 
 /// The study place `cache`, its kind's conclude proposing `proposes`,
-/// launched with the repository binding the fake claims and gather begun.
+/// launched with the repository binding the fake claim store and gather begun.
 pub fn studying(world: &World, proposes: &[&str]) -> Result<PlaceId, String> {
     world.bind_claims();
     declaring(world, vec![study(proposes)]);
@@ -50,12 +50,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_claims_profile,
         },
         Scenario {
-            name: "proposing stages: An origin the claims profile refuses: the fake claims refusing the place's origin, the launch is refused naming the kind, conclude and the profile's words, and nothing is made",
+            name: "proposing stages: An origin the claims profile refuses: the fake claim store refusing the place's origin, the launch is refused naming the kind, conclude and the profile's words, and nothing is made",
             cites: &["4"],
             run: an_origin_the_claims_profile_refuses,
         },
         Scenario {
-            name: "proposing stages: A kind of claim the store does not keep: conclude proposing ruling, which the fake claims do not keep, the launch is refused naming the kind, conclude and ruling, and nothing is made",
+            name: "proposing stages: A kind of claim the store does not keep: conclude proposing ruling, which the fake claim store does not keep, the launch is refused naming the kind, conclude and ruling, and nothing is made",
             cites: &["4"],
             run: a_kind_of_claim_the_store_does_not_keep,
         },
@@ -85,17 +85,17 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_conversation_finished_by_its_caller,
         },
         Scenario {
-            name: "proposing stages: The round goes on: draft waits while the fake claims answer a@1 waiting at two settles of the watch, and the place is among those the watch settles, the fake claims record one read of its origin for each, and nothing of the place changes",
+            name: "proposing stages: The round goes on: draft waits while the fake claim store answers a@1 waiting at two settles of the watch, and the place is among those the watch settles, the fake claim store records one read of its origin for each, and nothing of the place changes",
             cites: &["212"],
             run: the_round_goes_on,
         },
         Scenario {
-            name: "proposing stages: A read that could not run: draft waits, the fake claims cannot read at a settle with \"the store cannot be opened\", and that settle records the words and changes nothing else",
+            name: "proposing stages: A read that could not run: draft waits, the fake claim store cannot read at a settle with \"the store cannot be opened\", and that settle records the words and changes nothing else",
             cites: &["212"],
             run: a_read_that_could_not_run,
         },
         Scenario {
-            name: "proposing stages: An accept moves the place on: draft waits, and the fake claims answer its origin's round ended accepted by ada, and draft reads delivered, review starts and no agent of draft starts again",
+            name: "proposing stages: An accept moves the place on: draft waits, and the fake claim store answers its origin's round ended accepted by ada, and draft reads delivered, review starts and no agent of draft starts again",
             cites: &["24", "46"],
             run: an_accept_moves_the_place_on,
         },
@@ -130,12 +130,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_author_withdraws_the_proposal,
         },
         Scenario {
-            name: "proposing stages: Nothing proposed: draft commits its deliverable and goes quiet having proposed nothing, the fake claims answering its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice naming flume retry",
+            name: "proposing stages: Nothing proposed: draft commits its deliverable and goes quiet having proposed nothing, the fake claim store answering its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice naming flume retry",
             cites: &["42", "213"],
             run: nothing_proposed,
         },
         Scenario {
-            name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claims answer the same send back again, and draft is not resumed a second time and ends short in flume's words naming the origin",
+            name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claim store answers the same send back again, and draft is not resumed a second time and ends short in flume's words naming the origin",
             cites: &["42", "213"],
             run: a_resumed_agent_that_proposes_nothing,
         },
@@ -165,14 +165,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: status_of_a_waiting_round,
         },
         Scenario {
-            name: "proposing stages: The origin kept: a place launched while the fake claims name its origin elaboration:acme/study--cache, which then name another, keeps it: status gives it, and its stage's prompt and each read of its round name it",
+            name: "proposing stages: The origin kept: a place launched while the fake claim store names its origin elaboration:acme/study--cache, then names another, keeps it: status gives it, and its stage's prompt and each read of its round name it",
             cites: &["56"],
             run: the_origin_kept,
         },
     ]
 }
 
-/// The origin the fake claims name for the place `study--cache`.
+/// The origin the fake claim store names for the place `study--cache`.
 pub const ORIGIN: &str = "elaboration:acme/study--cache";
 
 /// The repository's kind `study`, landing nothing: `gather`, delivering
@@ -236,7 +236,7 @@ fn no_claims_profile(_: &()) -> Outcome {
     )?;
     ensure!(
         world.claim_store.log.calls().is_empty(),
-        "the fake claims were asked: {:?}",
+        "the fake claim store was asked: {:?}",
         world.claim_store.log.calls()
     );
     Ok(())
@@ -350,7 +350,7 @@ pub fn paper(lands: bool) -> Kind {
     kind("paper", lands, vec![draft, review])
 }
 
-/// The origin the fake claims name for the paper place `cache`.
+/// The origin the fake claim store names for the paper place `cache`.
 pub const PAPER: &str = "elaboration:acme/paper--cache";
 
 /// draft's start `start` of the paper place `cache`.
@@ -359,7 +359,7 @@ pub fn draft_of(start: u32) -> Identity {
 }
 
 /// The paper place `cache`, of a kind landing where `lands` says, launched
-/// with the repository binding the fake claims and draft begun.
+/// with the repository binding the fake claim store and draft begun.
 pub fn drafting(world: &World, lands: bool) -> Result<PlaceId, String> {
     world.bind_claims();
     declaring(world, vec![paper(lands)]);
@@ -388,7 +388,7 @@ pub fn stage_of(world: &World, id: &PlaceId, stage: &str) -> Result<StageHeld, S
 }
 
 /// The paper place `cache` whose draft committed its deliverable and went
-/// quiet, settled, while the fake claims answer `round` on its origin:
+/// quiet, settled, while the fake claim store answers `round` on its origin:
 /// the time draft began to wait.
 pub fn delivered_draft(world: &World, id: &PlaceId, round: RoundRead) -> Result<Seconds, String> {
     world.claim_store.answer(PAPER, round);
@@ -647,7 +647,7 @@ fn a_read_that_could_not_run(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The fake claims answer the round on `origin` ended accepted by ada,
+/// The fake claim store answers the round on `origin` ended accepted by ada,
 /// now, and the place `id` is settled.
 fn accepted_now(world: &World, id: &PlaceId, origin: &str) {
     world.host.advance(60);
@@ -973,7 +973,7 @@ pub fn over_end(world: &World, id: &PlaceId) -> Result<(String, Option<String>),
     Ok((outcome, words.flatten()))
 }
 
-/// draft waits, and the fake claims answer its round with `round` made
+/// draft waits, and the fake claim store answers its round with `round` made
 /// now: the place's end once settled, and the agents closed meanwhile.
 fn dropped_by(
     world: &World,

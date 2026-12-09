@@ -64,7 +64,7 @@ pub trait ClaimStoreHarness {
     fn kinds(&self) -> Vec<String>;
 }
 
-// ---- the claims seam: a profile unit appends its own scenarios at the list's end ----
+// ---- the claim store: a profile unit appends its own scenarios at the list's end ----
 
 pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
     vec![

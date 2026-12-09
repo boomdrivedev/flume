@@ -55,7 +55,7 @@ pub mod merge_queue {
     pub mod sluice;
 }
 
-// ---- the claims seam's profiles: a profile unit appends its module line below ----
+// ---- the claim store's profiles: a profile unit appends its module line below ----
 pub mod claims {
     pub mod boom;
 }
