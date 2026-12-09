@@ -207,7 +207,17 @@ impl Engine {
         .join(SEPARATOR);
         let name = place.short();
         let kind = format!("{}@{}", place.kind.name, place.kind.version);
-        let mut full = [name.as_str(), kind.as_str(), short.as_str()].join(SEPARATOR);
+        let notes = place.notes_of.as_ref().map(notes_words);
+        let mut full = [
+            Some(name.as_str()),
+            Some(kind.as_str()),
+            notes.as_deref(),
+            Some(short.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(SEPARATOR);
         if identity.is_some_and(|identity| !its_agent(held, identity)) {
             full.push_str(SEPARATOR);
             full.push_str(NOT_ITS_AGENT);
@@ -221,8 +231,20 @@ impl Engine {
             state,
             full,
             short,
+            notes,
         }
     }
+}
+
+/// The words of a place launched for notes: the notes sent in its entry
+/// on what its earlier place proposed, that place by its folder's name
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+pub fn notes_words(of: &NotesOf) -> String {
+    let earlier = of.place.0.rsplit('/').next().unwrap_or(&of.place.0);
+    format!(
+        "launched for the notes sent in entry {} on what {earlier} proposed",
+        of.entry
+    )
 }
 
 /// The stage a live place's line names: the stage it most recently
@@ -371,6 +393,7 @@ mod tests {
         let place = PlaceRecord {
             params: None,
             claims_origin: None,
+            notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
             address: None,

@@ -170,6 +170,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         place: PlaceRecord {
             params: None,
             claims_origin: None,
+            notes_of: None,
             id: id.clone(),
             repository: repository.into(),
             address: None,

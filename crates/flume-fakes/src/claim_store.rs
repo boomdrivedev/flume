@@ -1,6 +1,7 @@
 use crate::{lock, Log};
 use flume_seams::{
-    ClaimStore, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, Seconds, SelectedWords,
+    ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, Seconds,
+    SelectedWords, SendsRead, SentNote,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
@@ -27,9 +28,14 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// with the rounds a test scripts, the last answered again, and an origin
 /// with none scripted as waiting on no version, as a store that holds no
 /// version of it answers; while told it cannot read, each read could not
-/// run, with its words. It keeps the kinds of claims a test gives, else
-/// [`KEPT_KINDS`]. Each call is logged in order: `origin <repository>
-/// <drive> <place>`, `round <origin> <drive>` and `kinds`.
+/// run, with its words. It keeps the sends a test gives for each drive,
+/// with the drive's last entry, and answers a read with each send after
+/// its position, the oldest first, a drive with none given reading no
+/// send and the last entry 0; while told it cannot read a drive's sends,
+/// each read of that drive could not run, with its words. It keeps the
+/// kinds of claims a test gives, else [`KEPT_KINDS`]. Each call is logged
+/// in order: `origin <repository> <drive> <place>`, `round <origin>
+/// <drive>`, `sends <drive> <after>` and `kinds`.
 pub struct FakeClaimStore {
     state: Mutex<ClaimsState>,
     pub log: Log,
@@ -41,6 +47,8 @@ struct ClaimsState {
     refused: Option<String>,
     rounds: BTreeMap<String, VecDeque<RoundRead>>,
     unreadable: Option<String>,
+    sends: BTreeMap<String, (Vec<NotesSent>, u64)>,
+    unsendable: BTreeMap<String, String>,
     kinds: Option<Vec<String>>,
 }
 
@@ -103,6 +111,60 @@ impl FakeClaimStore {
     /// again with `None`; the scripted rounds wait meanwhile.
     pub fn cannot_read(&self, reason: Option<&str>) {
         lock(&self.state).unreadable = reason.map(Into::into);
+    }
+
+    /// The sends of `drive` are `sends` from now, each with its entry,
+    /// and the drive's last entry is `last`.
+    pub fn give_sends(&self, drive: &str, sends: Vec<NotesSent>, last: u64) {
+        lock(&self.state).sends.insert(drive.into(), (sends, last));
+    }
+
+    /// Each read of the sends of `drive` could not run with `reason` until
+    /// a test lets it read again with `None`.
+    pub fn cannot_read_sends(&self, drive: &str, reason: Option<&str>) {
+        let mut state = lock(&self.state);
+        match reason {
+            Some(reason) => state.unsendable.insert(drive.into(), reason.into()),
+            None => state.unsendable.remove(drive),
+        };
+    }
+
+    /// `person`'s send in `entry` at `at` of `notes`.
+    pub fn sent(person: &str, entry: u64, at: Seconds, notes: Vec<SentNote>) -> NotesSent {
+        NotesSent {
+            entry,
+            person: person.into(),
+            at,
+            notes,
+        }
+    }
+
+    /// `person`'s note `name` on paragraph `paragraph` of `claim@version`,
+    /// a version proposed under `origin` where given, with its words and,
+    /// where given, its selected words between the words before and after
+    /// them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sent_note(
+        name: &str,
+        claim: &str,
+        version: &str,
+        paragraph: u64,
+        words: &str,
+        person: &str,
+        selected: Option<(&str, &str, &str)>,
+        origin: Option<&str>,
+    ) -> SentNote {
+        let note = FakeClaimStore::note(name, claim, version, paragraph, words, selected);
+        SentNote {
+            name: note.name,
+            claim: note.claim,
+            version: note.version,
+            paragraph: note.paragraph,
+            words: note.words,
+            person: person.into(),
+            selected: note.selected,
+            origin: origin.map(Into::into),
+        }
     }
 
     /// The fake keeps `kinds` from now.
@@ -255,6 +317,24 @@ impl ClaimStore for FakeClaimStore {
                 .front()
                 .cloned()
                 .unwrap_or(RoundRead::Waiting { versions: vec![] })
+        }
+    }
+
+    fn sends(&self, drive: &str, after: u64) -> SendsRead {
+        self.log.push(format!("sends {drive} {after}"));
+        let state = lock(&self.state);
+        if let Some(reason) = state.unsendable.get(drive) {
+            return SendsRead::CouldNotRead {
+                reason: reason.clone(),
+            };
+        }
+        let (sends, last) = state.sends.get(drive).cloned().unwrap_or_default();
+        SendsRead::Read {
+            last,
+            sends: sends
+                .into_iter()
+                .filter(|sent| sent.entry > after)
+                .collect(),
         }
     }
 

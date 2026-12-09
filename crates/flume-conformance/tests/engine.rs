@@ -24,6 +24,14 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
     );
 }
 
+/// A send of notes on what a place proposed, which launches its kind
+/// again, run alone as a stage that proposes is
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[test]
+fn a_send_of_notes_launches_the_kind_again() {
+    pass_all("sent notes", &engine::sent_notes::scenarios(), || ());
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone, the fake a scenario of one store reads, and its
 /// fake host names no attached drive.

@@ -1,6 +1,8 @@
 //! The claim store seam's scenarios: an origin named or refused, the person's
-//! round on an origin read once with no wait, and the kinds of claims the
-//! store keeps (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+//! round on an origin read once with no wait, the person's sends after a
+//! position, and the kinds of claims the store keeps
+//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! a-reader-keeps-its-own-position).
 //! The statement's clause list holds no clause of this seam's own, so each
 //! cites 105 and 106, a seam bound by its profile and a fake for each seam.
 
@@ -27,6 +29,17 @@ pub struct Made {
     pub origin: String,
     pub drive: String,
     pub round: RoundRead,
+    pub between: (Seconds, Seconds),
+}
+
+/// A send a harness made on a drive after a first send: the first send's
+/// entry, and the second send as the store should give it. A send's time
+/// is its sender's clock, so the harness gives the times it read before
+/// and after the second send, and its `at` is read between them.
+pub struct SendMade {
+    pub drive: String,
+    pub first: u64,
+    pub sent: NotesSent,
     pub between: (Seconds, Seconds),
 }
 
@@ -59,6 +72,15 @@ pub trait ClaimStoreHarness {
 
     /// An origin and a drive whose read cannot run.
     fn unreadable(&self) -> (String, String);
+
+    /// A first send of the person's notes, then ada's send of two notes
+    /// on one version proposed under an origin, the second on its
+    /// paragraph 3 holding the words "say what a drive is" and the
+    /// selected words "a drive".
+    fn sent(&self) -> SendMade;
+
+    /// A drive whose sends cannot be read.
+    fn unsendable(&self) -> String;
 
     /// The kinds of claims the harness's store keeps.
     fn kinds(&self) -> Vec<String>;
@@ -102,6 +124,21 @@ pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
             name: "claims: a read that cannot run",
             cites: &["105", "106"],
             run: a_read_that_cannot_run::<H>,
+        },
+        Scenario {
+            name: "claims: the sends after a position",
+            cites: &["105", "106"],
+            run: the_sends_after_a_position::<H>,
+        },
+        Scenario {
+            name: "claims: no send after the last entry",
+            cites: &["105", "106"],
+            run: no_send_after_the_last_entry::<H>,
+        },
+        Scenario {
+            name: "claims: a read of the sends that cannot run",
+            cites: &["105", "106"],
+            run: a_read_of_the_sends_that_cannot_run::<H>,
         },
         Scenario {
             name: "claims: the kinds of claims",
@@ -249,6 +286,101 @@ fn a_read_that_cannot_run<H: ClaimStoreHarness>(harness: &H) -> Outcome {
             Ok(())
         }
         read => Err(format!("a read that cannot run read {read:?}")),
+    }
+}
+
+/// The send `made` as the harness should have made it: ada's two notes on
+/// one version proposed under an origin, the second on paragraph 3 with
+/// the selected words "a drive".
+fn made_as_asked(made: &SendMade) -> Outcome {
+    let sent = &made.sent;
+    ensure!(
+        sent.entry > made.first && sent.person == "ada" && sent.notes.len() == 2,
+        "the harness made no send by ada of two notes after {}: {sent:?}",
+        made.first
+    );
+    let origin = sent.notes[0].origin.as_ref();
+    ensure!(
+        origin.is_some_and(|origin| !origin.is_empty())
+            && sent
+                .notes
+                .iter()
+                .all(|note| note.origin.as_ref() == origin && note.person == "ada"),
+        "the harness's notes are not ada's on versions of one origin: {sent:?}"
+    );
+    let note = &sent.notes[1];
+    ensure!(
+        note.paragraph == 3
+            && note.words == "say what a drive is"
+            && note
+                .selected
+                .as_ref()
+                .map(|selected| selected.words.as_str())
+                == Some("a drive"),
+        "the harness made no note on paragraph 3 selecting \"a drive\": {note:?}"
+    );
+    Ok(())
+}
+
+fn the_sends_after_a_position<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let made = harness.sent();
+    made_as_asked(&made)?;
+    let read = harness.seam().sends(&made.drive, made.first);
+    let SendsRead::Read { last, sends } = read else {
+        return Err(format!("the sends after {} read {read:?}", made.first));
+    };
+    ensure!(
+        last >= made.sent.entry,
+        "the last entry {last}, before the send's {}",
+        made.sent.entry
+    );
+    ensure_eq!(sends.len(), 1, "the sends after the first");
+    let (from, until) = made.between;
+    ensure!(
+        (from..=until).contains(&sends[0].at),
+        "the send at {}, outside {from}..={until}",
+        sends[0].at
+    );
+    ensure_eq!(
+        NotesSent {
+            at: made.sent.at,
+            ..sends[0].clone()
+        },
+        made.sent,
+        "the send"
+    );
+    Ok(())
+}
+
+fn no_send_after_the_last_entry<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let made = harness.sent();
+    let first = harness.seam().sends(&made.drive, 0);
+    let SendsRead::Read { last, sends } = first else {
+        return Err(format!("the sends after 0 read {first:?}"));
+    };
+    ensure!(!sends.is_empty(), "no send after 0, where two were made");
+    ensure_eq!(
+        harness.seam().sends(&made.drive, last),
+        SendsRead::Read {
+            last,
+            sends: vec![]
+        },
+        "the read after the last entry"
+    );
+    Ok(())
+}
+
+fn a_read_of_the_sends_that_cannot_run<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let drive = harness.unsendable();
+    match harness.seam().sends(&drive, 0) {
+        SendsRead::CouldNotRead { reason } => {
+            ensure!(
+                !reason.trim().is_empty(),
+                "a read of the sends that could not run, with no words"
+            );
+            Ok(())
+        }
+        read => Err(format!("a read of the sends that cannot run read {read:?}")),
     }
 }
 
