@@ -172,11 +172,11 @@ A refused launch is kept with its words in `launches`, and is not launched again
 
 Each is caused by `flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work@c08c36392f8e`, so the person takes them in one batch with `boom accept --cause flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work`.
 
-| Claim | What it is |
-|---|---|
-| `flume-launches-only-when-a-caller-asks-and-only-on-its-own-host` | New version: a watch that launches a place's kind again for the notes the person sent on what the place proposed does not break the rule. The send is the ask, on the host that ran the place. |
-| `each-seam-is-bound-by-naming-one-profile-and-none-is-guessed` | New version of the draft `5c00dee9bd46`: the read of the notes sent on what a stage proposed reaches the claim store too, through the profile that stage's repository bound. |
-| `flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch` | New decision: decisions 3 to 10, the drive's notes, the read at each watch, the owed launches, the new place's name, base, recipients and brief, and a refusal held. |
+| Claim | Version | What it is |
+|---|---|---|
+| `flume-launches-only-when-a-caller-asks-and-only-on-its-own-host` | `ebe21f8c84a1` | New version of `caddd5789743`: a watch that launches a place's kind again for the notes the person sent on what the place proposed does not break the rule. The send is the ask, on the host that ran the place. |
+| `each-seam-is-bound-by-naming-one-profile-and-none-is-guessed` | `8f0310e47e14` | New version of the draft `5c00dee9bd46`, which it replaces in that draft's batch: the read of the notes sent on what a stage proposed reaches the claim store too, through the profile that stage's repository bound. |
+| `flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch` | `776c25abb03f` | New decision: decisions 3 to 10, the drive's notes, the read at each watch, the owed launches, the new place's name, base, recipients and brief, and a refusal held. |
 
 ## Risks / Trade-offs
 
