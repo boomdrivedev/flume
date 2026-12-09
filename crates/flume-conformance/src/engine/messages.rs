@@ -1,6 +1,6 @@
 //! A message to a role's address, a delivery pending at the address
 //! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch):
-//! recorded at once in the host's deliveries under
+//! recorded at once in the store of `local` under
 //! `message/<stream>/<role>/<token>`, its one reader the address, its
 //! words after a first line naming who sent it, expiring after
 //! `[host] ends_expire`; its run woken where its source gives it one and
@@ -15,20 +15,19 @@ use super::role_waking::{
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::deliveries;
 use flume_core::{Answer, Answering, Found};
 use flume_seams::*;
-use weir_delivery::Record;
+use weir_delivery::Event as Record;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "message: the pane ops messaging east/planner, whose source gives it a run and none is live, is answered with a key message/east/planner/<token>, the address and its run woken; the host's deliveries hold one delivery under that key, its one reader the address and its message ops messages east/planner: with the words after it, a role's messages waiting at its address; and one run of the address is launched",
+            name: "message: the pane ops messaging east/planner, whose source gives it a run and none is live, is answered with a key message/east/planner/<token>, the address and its run woken; the store of local holds one delivery under that key, its one reader the address and its message ops messages east/planner: with the words after it, a role's messages waiting at its address; and one run of the address is launched",
             cites: &["53", "132", "193", "43", "214"],
             run: a_message_to_a_role_with_no_run_live,
         },
         Scenario {
-            name: "message: a message to east/nobody, which no source declares, is refused naming that no source declares it, and the host's deliveries are unchanged",
+            name: "message: a message to east/nobody, which no source declares, is refused naming that no source declares it, and the store of local is unchanged",
             cites: &["53", "132"],
             run: a_message_to_an_address_no_source_declares,
         },
@@ -56,16 +55,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "message: a message pending at east/planner with an end of a fix, flume inbox --recipient east/planner gives the end under ends and the message under messages, with its key, its sender ops and its words, each handed to east/planner by the inbox and pending for it; flume confirm takes the message's key as east/planner, and refuses it as ops, which it is not owed to, and a message key no delivery stands under",
             cites: &["43", "53", "132"],
             run: a_message_collected,
-        },
-        Scenario {
-            name: "message: a message at east/planner handed to the address, confirmed by it, and the host settled is let go of with its hand-overs, the address's position and known name kept, and the log names it let go of with east/planner",
-            cites: &["43", "53"],
-            run: confirmed_then_let_go_of,
-        },
-        Scenario {
-            name: "message: a message at east/planner handed to the address and not confirmed, the address then confirming an end recorded after it, is let go of at the next settle, the log naming it with east/planner",
-            cites: &["43"],
-            run: passed_by_a_later_confirm,
         },
         Scenario {
             name: "message: a message at east/planner past its expiry and never confirmed stays pending once the host is settled, owed to east/planner expired, and status gives it expired under east/planner",
@@ -110,12 +99,18 @@ pub(crate) fn from(by: Option<&str>) -> Answering {
     }
 }
 
-/// The host's deliveries' records.
+/// The delivery events of the store of `local`, in its order
+/// (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local).
 pub(crate) fn records(world: &World) -> Result<Vec<Record>, String> {
-    deliveries::read(&*world.store).map(|(_, records)| records)
+    Ok(world
+        .drive
+        .delivery_events(0)?
+        .into_iter()
+        .map(|numbered| numbered.event)
+        .collect())
 }
 
-/// A message's delivery as the host's deliveries record it: its key,
+/// A message's delivery as the store of `local` records it: its key,
 /// readers, message and expiry.
 pub(crate) struct Recorded {
     pub key: String,
@@ -124,7 +119,7 @@ pub(crate) struct Recorded {
     pub expires: String,
 }
 
-/// The deliveries of the host's records keyed as a message's.
+/// The deliveries of the store of `local` keyed as a message's.
 pub(crate) fn messages(world: &World) -> Result<Vec<Recorded>, String> {
     Ok(records(world)?
         .into_iter()
@@ -143,7 +138,7 @@ pub(crate) fn messages(world: &World) -> Result<Vec<Recorded>, String> {
 }
 
 /// Whether `key` is `message/<address>/` and eight hex characters, the
-/// key a message is recorded under in the host's deliveries.
+/// key a message is recorded under in the store of `local`.
 pub(crate) fn keyed_for(key: &str, address: &str) -> bool {
     key.strip_prefix(&format!("message/{address}/"))
         .is_some_and(|token| token.len() == 8 && token.chars().all(|c| c.is_ascii_hexdigit()))
@@ -201,7 +196,7 @@ fn a_message_to_an_address_no_source_declares(_: &()) -> Outcome {
         reason.contains("no source of the host declares east/nobody"),
         "the refusal: {reason}"
     );
-    ensure_eq!(records(&world)?, before, "the host's deliveries");
+    ensure_eq!(records(&world)?, before, "the store of local");
     ensure!(runs(&world).is_empty(), "a run was launched");
     Ok(())
 }
@@ -238,7 +233,7 @@ fn a_bound_with_an_address(_: &()) -> Outcome {
         reason.contains("goes to the place that asked"),
         "the refusal: {reason}"
     );
-    ensure_eq!(records(&world)?, vec![], "the host's deliveries");
+    ensure_eq!(records(&world)?, vec![], "the store of local");
     ensure!(runs(&world).is_empty(), "a run was launched");
     Ok(())
 }
@@ -275,7 +270,7 @@ fn a_message_recorded(_: &()) -> Outcome {
         "its message"
     );
     ensure_eq!(
-        deliveries::seconds(&recorded.expires),
+        flume_core::deliveries::seconds(&recorded.expires),
         Some(at + 48 * 60 * 60),
         "its expiry"
     );
@@ -337,20 +332,12 @@ fn a_message_wakes_the_role(_: &()) -> Outcome {
         "Read what is pending for you.",
         planner_run(None, None),
     );
-    let at = deliveries::time(world.host.now());
-    deliveries::update(&*world.store, |records| {
-        match weir_delivery::record(
-            records,
-            "message/east/planner/0a1b2c3d",
-            "A message to east/planner:\nlook",
-            &[PLANNER],
-            &at,
-            604_800,
-        ) {
-            Ok(weir_delivery::Recorded::Add(added)) => added,
-            _ => vec![],
-        }
-    })?;
+    world.record(
+        LOCAL_DRIVE,
+        "message/east/planner/0a1b2c3d",
+        "A message to east/planner:\nlook",
+        &[PLANNER],
+    )?;
     ensure_eq!(
         runs(&world),
         vec![run.clone()],
@@ -458,93 +445,6 @@ fn planner_stands(world: &World) {
             answerer: false,
         }),
     );
-}
-
-fn confirmed_then_let_go_of(_: &()) -> Outcome {
-    let world = World::new();
-    planner_stands(&world);
-    let (key, ..) = messaged(&world.engine.message_address(
-        PLANNER,
-        "the nightly job failed",
-        None,
-        &from(Some("ops")),
-    ))?;
-    world.engine.inbox(PLANNER, None, true);
-    world.engine.settle(None);
-    ensure!(
-        !world.owing().deliveries.contains_key(&key),
-        "the confirmed message kept"
-    );
-    let records = records(&world)?;
-    ensure_eq!(
-        records.iter().map(Record::format).collect::<Vec<_>>(),
-        vec![weir_delivery::CONFIRMATION, weir_delivery::KNOWN],
-        "the records left, the address's position and its known name"
-    );
-    ensure!(
-        world.host.logged.calls().iter().any(|line| line
-            == &format!(
-                "let go of the delivery {key}, passed by the position of east/planner: its reader's position passed it"
-            )),
-        "the log: {:?}",
-        world.host.logged.calls()
-    );
-    Ok(())
-}
-
-/// A message passed by a later confirm: a message at `east/planner`
-/// handed to the address and not confirmed, and the address confirming an
-/// end recorded after it. The next settle lets go of the message, its log
-/// naming `east/planner`
-/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
-fn passed_by_a_later_confirm(_: &()) -> Outcome {
-    let world = World::new();
-    planner_stands(&world);
-    let (key, ..) = messaged(&world.engine.message_address(
-        PLANNER,
-        "the nightly job failed",
-        None,
-        &from(Some("ops")),
-    ))?;
-    world.engine.inbox(PLANNER, None, false);
-    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
-    let one = fix_for(&world, "one", &[PLANNER])?;
-    deliver_fix(&world, &one);
-    world.settle(&one);
-    let end = world
-        .delivery_key("fix--one", "stage/code/1/delivered")
-        .ok_or("no delivery of the end")?;
-    let owing = world.owing();
-    let number = |key: &str| owing.deliveries.get(key).map(|delivery| delivery.number);
-    ensure!(
-        number(&key) < number(&end),
-        "the end recorded after the message: {:?} and {:?}",
-        number(&key),
-        number(&end)
-    );
-    ensure!(
-        world.owing().deliveries.contains_key(&key),
-        "the message let go of before the confirm"
-    );
-    world
-        .engine
-        .confirm(PLANNER, std::slice::from_ref(&end))
-        .refusal()
-        .map_or(Ok(()), |refusal| Err(format!("{refusal:?}")))?;
-    world.engine.settle(None);
-    ensure!(
-        !world.owing().deliveries.contains_key(&key),
-        "the message passed by the later confirm kept"
-    );
-    ensure!(
-        world.host.logged.calls().iter().any(|line| line
-            == &format!(
-                "let go of the delivery {key}, passed by the position of east/planner: its reader's position passed it"
-            )),
-        "the log: {:?}",
-        world.host.logged.calls()
-    );
-    Ok(())
 }
 
 fn expired_and_kept(_: &()) -> Outcome {

@@ -23,6 +23,10 @@ weir-instance.workspace = true
 # writes from the schema, so the gate needs no `weir` binary and no Node:
 # examples/schema-generated runs it for events:schema-generated.
 weir-schema.workspace = true
+# weir's delivery form, which reads each example of version 4 as the event
+# it names and writes it back, so the schema holds the fields weir-delivery
+# spells and no other (weir-delivery-alone-spells-a-deliverys-records).
+weir-delivery.workspace = true
 
 [lib]
 doctest = false

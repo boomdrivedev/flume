@@ -465,3 +465,12 @@ fn the_fake_drive_store_passes_the_drive_store_scenarios() {
         FakeDriveStoreHarness::default,
     );
 }
+
+#[test]
+fn the_fake_claims_pass_the_claims_scenarios() {
+    pass_all(
+        "claims",
+        &flume_conformance::seams::claims::scenarios(),
+        flume_conformance::fake_harness::FakeClaimsHarness::default,
+    );
+}

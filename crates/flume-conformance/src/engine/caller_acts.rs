@@ -762,7 +762,7 @@ fn identities_never_shared(_: &()) -> Outcome {
 fn a_bare_agent_at_work_in_a_lost_talks_pane(_: &()) -> Outcome {
     let world = World::new();
     let id = talking(&world)?;
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.agent.bring_back_bare(&talk(1));
     world.terminal.set_state(&talk(1), AgentState::Working);

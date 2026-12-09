@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A name a reader has confirmed under, and when it first did.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "reader", "known_at"],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "weir-known/1",
+      "description": "The known name's format and major."
+    },
+    "reader": {
+      "$ref": "shared.schema.json#/$defs/reader"
+    },
+    "known_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When a reader first confirmed under the name."
+    }
+  },
+  "examples": [
+    {
+      "format": "weir-known/1",
+      "reader": "ops",
+      "known_at": "2026-12-08T09:42:00Z"
+    },
+    {
+      "format": "weir-known/1",
+      "reader": "east/planner",
+      "known_at": "2026-12-08T10:30:00Z"
+    }
+  ]
+}

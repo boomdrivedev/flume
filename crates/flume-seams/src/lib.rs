@@ -1,4 +1,5 @@
-//! The nine seams, the drive store among them, one trait each; the types
+//! The nine seams, the drive store among them, one trait each, and the
+//! claims of the hand-overs in flight beside them; the types
 //! they pass; and beside them git's history, the host's facts and the
 //! telemetry that the core hands its signals to. A profile depends on
 //! this crate alone, so it implements its interface and nothing of the
@@ -7,6 +8,7 @@
 
 mod agent;
 mod change;
+mod claims;
 mod drive;
 mod held;
 mod history;
@@ -24,6 +26,7 @@ mod window;
 
 pub use agent::*;
 pub use change::*;
+pub use claims::*;
 pub use drive::*;
 pub use held::*;
 pub use history::*;

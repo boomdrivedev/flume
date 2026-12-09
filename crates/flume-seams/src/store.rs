@@ -107,15 +107,16 @@ pub trait Store: Send + Sync {
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
-/// an intent by its digest, the host's watch, one for the host, or the
-/// host's deliveries, one for the host.
+/// an intent by its digest, or the host's watch, one for the host. The
+/// host keeps no document of deliveries: each is an event of the store of
+/// its drive
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostKey {
     Account { pool: String, account: String },
     Intent { digest: String },
     Watch,
-    Deliveries,
 }
 
 impl std::fmt::Display for HostKey {
@@ -124,7 +125,6 @@ impl std::fmt::Display for HostKey {
             HostKey::Account { pool, account } => write!(f, "account {pool}/{account}"),
             HostKey::Intent { digest } => write!(f, "intent {digest}"),
             HostKey::Watch => write!(f, "the host's watch"),
-            HostKey::Deliveries => write!(f, "the host's deliveries"),
         }
     }
 }
@@ -137,82 +137,13 @@ pub struct HostVersioned {
 }
 
 /// A host's own document: an account's spent time and reading, an
-/// intent's affinity, the host's watch, or the host's deliveries.
+/// intent's affinity, or the host's watch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostDocument {
     Account(AccountDocument),
     Intent(Affinity),
     Watch(Watched),
-    Deliveries(Deliveries),
-}
-
-/// The host's deliveries: every one of weir's delivery records for the
-/// ends of the host's places and the messages to its roles' addresses, in
-/// the order added, and beside them each claim of a delivery being
-/// handed, written whole by compare-and-set
-/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Deliveries {
-    pub records: Vec<DeliveryRecord>,
-    /// Each delivery claimed for a recipient before it is handed, none in
-    /// a document written before. A claim is flume's own, spelled as no
-    /// weir record, and weir's pack passes over it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub claims: Vec<DeliveryClaim>,
-}
-
-/// A delivery claimed for a recipient before it is handed: the
-/// delivery's key, the recipient, when it was claimed, whether its send is
-/// still unanswered, and, where a start of a role's run claimed it for its
-/// prompt, that start's identity. A claim holds its delivery out of every
-/// later batch to its recipient, so two settles hand it once. It goes once
-/// its hand-over is added or its send refused.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeliveryClaim {
-    pub key: String,
-    pub recipient: String,
-    pub at: Seconds,
-    /// True from the claim until the send is answered; a claim a settle
-    /// ended mid-send leaves sending is recorded by no other settle, since
-    /// the terminal may have typed it, and its delivery waits for the
-    /// recipient's inbox, a wait or its session's start.
-    pub sending: bool,
-    /// The start of a role's run whose prompt carries the delivery, read
-    /// received before its hand-over is added.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<String>,
-}
-
-/// One of weir's delivery records, written as the object weir's
-/// `json::write` spells it and read back through weir's `json::read`, a
-/// refusal naming weir's field: flume spells no field of it
-/// (weir-delivery-alone-spells-a-deliverys-records).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeliveryRecord(pub weir_delivery::Record);
-
-impl From<weir_delivery::Record> for DeliveryRecord {
-    fn from(record: weir_delivery::Record) -> Self {
-        DeliveryRecord(record)
-    }
-}
-
-impl Serialize for DeliveryRecord {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let spelled = weir_delivery::json::write(&self.0);
-        let raw =
-            serde_json::value::RawValue::from_string(spelled).map_err(serde::ser::Error::custom)?;
-        raw.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for DeliveryRecord {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let object = serde_json::Value::deserialize(deserializer)?;
-        weir_delivery::json::read(&object.to_string())
-            .map(DeliveryRecord)
-            .map_err(|refused| serde::de::Error::custom(format!("a delivery record {refused}")))
-    }
 }
 
 /// The newest settle a caller asked as its watch: when it began by the

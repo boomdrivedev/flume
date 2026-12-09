@@ -470,7 +470,7 @@ fn s41_brought_back_bare(_: &()) -> Outcome {
     let commit = world.tick("build/one", "one", 2, 5);
     world.terminal.set_state(&code, AgentState::Working);
     world.settle(&id);
-    world.host.restart();
+    world.restart();
     world.terminal.forget_all();
     world.terminal.resume(&code);
     world.terminal.set_state(&code, AgentState::Working);
