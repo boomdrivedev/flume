@@ -3067,4 +3067,107 @@ mod tests {
             "no subscription held after the stop"
         );
     }
+
+    /// The words the world's fake merge queue refuses a claim with.
+    const NO_SLUICE_HOST: &str = "no sluice host answers on its socket";
+
+    /// A `say` that keeps each line it is given, and the lines.
+    fn kept_lines() -> (Say, Arc<Mutex<Vec<String>>>) {
+        let lines = Arc::new(Mutex::new(vec![]));
+        let kept = lines.clone();
+        (
+            Arc::new(move |line: &str| kept.lock().unwrap().push(line.to_string())),
+            lines,
+        )
+    }
+
+    /// flume host's cores over `world`, its stores the world's store of
+    /// `local` in flume host's slots, as flume host builds them.
+    fn hosts_cores(world: &Arc<flume_conformance::engine::world::World>) -> Build {
+        let opened = Arc::new(Opened::default());
+        opened.fill(
+            flume_core::drive::LOCAL_DRIVE,
+            Ok(world.drive.clone() as Arc<dyn DriveStore>),
+        );
+        opened.cores(world_cores(world))
+    }
+
+    /// A fix launched by `cores` while the world's fake merge queue refused
+    /// each claim with `words`, its id.
+    async fn launched_refused(
+        kit: &weir_resident::kit::Kit,
+        world: &Arc<flume_conformance::engine::world::World>,
+        cores: &Build,
+        words: &str,
+    ) -> flume_seams::PlaceId {
+        use flume_conformance::engine::world::{launch, World};
+        world.queue.refuse_worktree_claims(Some(words));
+        let cores = cores.clone();
+        let launched = kit
+            .tasks()
+            .core(move || cores().map(|core| core.launch(&launch("fix", "one", Some("mend it")))))
+            .await
+            .expect("a core");
+        assert!(launched.refusal().is_none(), "{launched:?}");
+        World::id("fix", "one")
+    }
+
+    /// flume host claims each live place's worktree at its start: a fix
+    /// made while sluice host took no claim is claimed once flume host
+    /// starts, and nothing is said of it
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn flume_host_claims_each_live_place_at_its_start() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let id = launched_refused(&kit, &world, &world_cores(&world), NO_SLUICE_HOST).await;
+            world.queue.refuse_worktree_claims(None);
+            let (say, lines) = kept_lines();
+            claim_at_start(hosts_cores(&world), kit.tasks(), say).await;
+            assert_eq!(
+                world.queue.worktree_claims(),
+                BTreeMap::from([(id.0.clone(), "fix/one".to_string())]),
+                "the claims the fake merge queue holds"
+            );
+            assert_eq!(*lines.lock().unwrap(), Vec::<String>::new(), "lines said");
+        });
+    }
+
+    /// place-submitter's "One line for each refusal": flume host's settles
+    /// meet a merge queue that refuses one place's claim with the same
+    /// words three times, then with other words, and flume host says two
+    /// lines, each naming the place and that refusal's words
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_refused_worktree_claim_is_said_once() {
+        use weir_resident::kit::{self, Setup};
+        const CLAIMED: &str = "it is claimed for /tmp/other/host.sock";
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let cores = hosts_cores(&world);
+            let id = launched_refused(&kit, &world, &cores, NO_SLUICE_HOST).await;
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(cores, 60, say, kit.tasks().clone());
+            for _ in 0..3 {
+                watch.settle().await.expect("the watch's settle");
+            }
+            world.queue.refuse_worktree_claims(Some(CLAIMED));
+            watch.settle().await.expect("the watch's settle");
+            let refusals: Vec<String> = lines
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|line| line.contains("refused flume host's claim"))
+                .cloned()
+                .collect();
+            assert_eq!(refusals.len(), 2, "{refusals:?}");
+            for (line, words) in refusals.iter().zip([NO_SLUICE_HOST, CLAIMED]) {
+                assert!(
+                    line.contains(&id.0) && line.contains(words),
+                    "{line} names not {id} and {words}"
+                );
+            }
+        });
+    }
 }
