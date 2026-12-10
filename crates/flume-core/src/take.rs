@@ -43,6 +43,21 @@ enum Claim {
 
 impl Engine {
     /// The base place `place` takes its base in through the merge queue,
+    /// at its caller's ask, by flume host: asked of the engine's submitter
+    /// where it holds one, the place's status then its answer, or its
+    /// refusal in flume host's words; else made here
+    /// (a-worktree-names-its-one-submitter).
+    pub fn take_base(&self, place: &PlaceId) -> Answer {
+        match self.ask_submitter(SubmitterAct::Take {
+            place: place.clone(),
+        }) {
+            Some(Ok(())) => self.acted(Act::Take, place),
+            Some(Err(words)) => Answer::refused(words),
+            None => self.take_here(place),
+        }
+    }
+
+    /// The base place `place` takes its base in through the merge queue,
     /// at its caller's ask: refused, naming why, for a place that is no
     /// base place, one whose work is over, one whose submission is open
     /// and one with a fix live; an ask while a take is open answers that
@@ -51,7 +66,7 @@ impl Engine {
     /// revision read, the seam's take called, and its answer recorded
     /// with the take counted in one write, a refusal held as its verdict.
     /// It starts no agent, and the answer is the place's status.
-    pub fn take_base(&self, place: &PlaceId) -> Answer {
+    pub(crate) fn take_here(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
