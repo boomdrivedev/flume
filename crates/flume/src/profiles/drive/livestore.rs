@@ -277,6 +277,10 @@ impl DriveStore for LiveStoreDrive {
     /// cloud confirmed where the store has a backend, and the whole log
     /// where it has none. Each is read through weir-delivery's JSON. Where
     /// the store is shut, or its log cannot be read, the call gives why.
+    /// The log is read whole past `after`: LiveStore's query left to its
+    /// own batch gives the first 100 events alone, and a reader that reads
+    /// once, as a command's confirm does, would miss every delivery past
+    /// them (a-reader-keeps-its-own-position).
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         let id = self.open.id();
         let leader = self
@@ -302,7 +306,7 @@ impl DriveStore for LiveStoreDrive {
             ),
             client_ids: Some(vec![self.open.client_id().to_string()]),
             session_ids: None,
-            batch_size: None,
+            batch_size: Some(usize::MAX),
             include_client_only: false,
         };
         let events = leader
