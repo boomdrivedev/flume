@@ -853,20 +853,17 @@ fn a_base_places_branch_over_a_scratch_repository() {
         "fix/a",
         "train/a's work on main"
     );
-    // The pinned sluice is handed the work: its version is read first,
-    // then the submit by name
-    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-    let asked = fs::read_to_string(&asked).expect("sluice was asked");
-    let mut commands = asked.lines();
-    assert_eq!(
-        commands.next(),
-        Some("--version"),
-        "the version read before the submit by name: {asked}"
-    );
-    assert_eq!(
-        commands.next(),
-        Some("submit main --head train/a --drive local --no-wait --json"),
-        "the submit by name, naming the place's drive: {asked}"
+    // The pinned sluice is handed the work by sluice host: its release is
+    // read from sluice host's hello and the submit by name asked on its
+    // socket, so the `sluice` program logs no `--version` and no submit
+    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself,
+    // a-worktree-names-its-one-submitter).
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    assert!(
+        !asked
+            .lines()
+            .any(|line| line == "--version" || line.starts_with("submit")),
+        "a sluice command for the submit by name: {asked}"
     );
     assert!(
         !asked.lines().any(|line| line.starts_with("inbox")),
@@ -1202,17 +1199,20 @@ fn a_base_taken_into_a_base_places_branch_over_a_scratch_repository() {
         .is_empty(),
         "train/a lacks main's revision {main}"
     );
-    let asked = fs::read_to_string(&asked).expect("sluice was asked");
-    let mut commands = asked.lines();
-    assert_eq!(
-        commands.next(),
-        Some("--version"),
-        "the version read before the take: {asked}"
+    // The take is sluice host's submit, asked on its socket after its
+    // hello named its release: the `sluice` program logs no `--version`
+    // and no submit for it, and sluice host recorded main taken into
+    // train/a (a-worktree-names-its-one-submitter).
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    assert!(
+        !asked
+            .lines()
+            .any(|line| line == "--version" || line.starts_with("submit")),
+        "a sluice command for the take: {asked}"
     );
-    assert_eq!(
-        commands.next(),
-        Some("submit train/a --head main --drive local --no-wait --json"),
-        "the take, naming the place's drive: {asked}"
+    assert!(
+        harness.take_record("train/a", "main").is_some(),
+        "sluice host recorded no take of main into train/a"
     );
     assert!(
         !asked.lines().any(|line| line.starts_with("inbox")),
@@ -1614,25 +1614,16 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
         matches!(decided.state, SubmissionState::Landed { .. }),
         "the entry came to {decided:?}"
     );
-    // The version is read before the submit, and every command after it is
-    // a read (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-    let asked = fs::read_to_string(&asked).expect("sluice was asked");
-    let mut commands = asked.lines();
-    assert_eq!(
-        commands.next(),
-        Some("--version"),
-        "the version read before the submit: {asked}"
-    );
-    assert!(
-        commands
-            .next()
-            .is_some_and(|line| line.starts_with("submit main ")),
-        "the submit: {asked}"
-    );
-    for line in commands {
+    // The submit is sluice host's, asked on its socket once its hello
+    // named its release, so the `sluice` program ran no `--version` and no
+    // submit, and every command it ran is a read
+    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself,
+    // a-worktree-names-its-one-submitter).
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    for line in asked.lines() {
         assert!(
             matches!(line.split_whitespace().next(), Some("inbox" | "confirm")),
-            "a sluice command after the submit: {line}"
+            "a sluice command other than a read: {line}"
         );
     }
 }
