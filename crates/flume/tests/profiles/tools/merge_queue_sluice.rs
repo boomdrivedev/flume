@@ -2141,11 +2141,18 @@ fn until_the_quiet_settle_submitted(walk: &Walk, place: &str, log: &Path) {
         let status = walk.status(place);
         let submission = &status["submission"];
         if submission["submits"] == 1 && submission["submitting"].is_null() {
+            // flume host asks sluice host on its socket to submit, so the
+            // `sluice` program runs no submit, and sluice holds the entry
+            // (a-worktree-names-its-one-submitter).
             assert!(
-                asked(log)
+                !asked(log)
                     .iter()
-                    .any(|(_, command)| command.starts_with("submit main")),
-                "flume host submitted no main: {status}"
+                    .any(|(_, command)| command.starts_with("submit")),
+                "a sluice command submitted the place: {status}"
+            );
+            assert!(
+                !walk.submissions().is_empty(),
+                "sluice holds no submission of flume host's: {status}"
             );
             return;
         }
@@ -2248,6 +2255,80 @@ fn s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone() {
     );
     assert!(!Path::new(&place).exists(), "the place is left");
     assert!(!walk.has_branch("chore/one"), "the place's branch is left");
+}
+
+/// place-submitter's "A script's submit refused, flume host's taken":
+/// with flume host and the pinned sluice host running, a fix launched in a
+/// scratch repository with its submission held is claimed by flume host at
+/// its launch; a script run in its worktree, whose words no guard reads,
+/// runs `sluice submit main --no-wait`, which sluice refuses, exiting 7
+/// and saying that only flume host's socket submits `fix/one`, and queues
+/// nothing; the fix's retried submission, which flume host makes, is
+/// queued and lands (a-worktree-names-its-one-submitter).
+#[test]
+fn a_place_is_submitted_only_by_flume_host() {
+    let walk = Walk::new("only-flume-host");
+    let place = walk.launch(
+        "fix",
+        "one",
+        &["--brief", "fix the parser", "--hold-submission"],
+    );
+    walk.agent(
+        &place,
+        json!([
+            { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+            { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
+        ]),
+    );
+    walk.until(&place, "its code delivered and its agent ended", |status| {
+        stage(status, "code")["state"] == "delivered" && status["agent"].is_null()
+    });
+    let listed = walk
+        .command("sluice", Path::new(&place))
+        .args(["protect", "--list", "--json"])
+        .output()
+        .expect("sluice runs");
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap_or(Value::Null);
+    assert_eq!(
+        listed["submitter"]["branch"], "fix/one",
+        "the claim flume host took at the launch: {listed}"
+    );
+    let script = walk.repository.scratch.path("submit.sh");
+    fs::write(&script, "sluice submit main --no-wait\n").expect("the script");
+    let ran = walk
+        .command("sh", Path::new(&place))
+        .arg(&script)
+        .output()
+        .expect("the script runs");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(ran.status.code(), Some(7), "the script's exit: {said}");
+    assert!(
+        said.contains("only the submitter") && said.contains("fix/one"),
+        "the script's refusal: {said}"
+    );
+    assert_eq!(
+        walk.submissions(),
+        Vec::<Value>::new(),
+        "queued by the script"
+    );
+    walk.flume(&["retry", &place, "--submission"]);
+    walk.until(&place, "landed and tidied", Value::is_null);
+    let submissions = walk.submissions();
+    assert_eq!(submissions.len(), 1, "{submissions:?}");
+    assert_eq!(submissions[0]["state"], "landed", "{submissions:?}");
+    assert_eq!(
+        submissions[0]["from"]["path"],
+        place.as_str(),
+        "{submissions:?}"
+    );
+    assert_eq!(
+        walk.on_remote("parser.rs").as_deref(),
+        Some("fn parse() {}\n")
+    );
 }
 
 /// The pid of the host process the walk's state folder records, as the
