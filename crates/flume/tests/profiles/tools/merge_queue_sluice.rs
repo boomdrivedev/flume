@@ -1351,13 +1351,32 @@ fn a_close_sluice_refuses_keeps_the_branch_in_its_words() {
     );
 }
 
+/// That the `sluice` program the counting seam runs, logging to `asked`,
+/// ran no command for a submit: the submit is asked of sluice host on its
+/// socket, with no caller's environment
+/// (a-worktree-names-its-one-submitter).
+fn no_sluice_command_for_the_submit(asked: &Path) {
+    let asked = fs::read_to_string(asked).unwrap_or_default();
+    assert!(
+        !asked
+            .lines()
+            .any(|line| line == "--version" || line.starts_with("submit")),
+        "a sluice command ran for the submit: {asked}"
+    );
+}
+
 #[test]
 fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
+    // A submission from a process whose environment carries HERDR_* words,
+    // as a hook's in a herdr pane does, names the place's worktree as its
+    // submitter and no session, and answers before any verdict; the
+    // submit is sluice host's, asked with no caller, so no sluice command
+    // runs for it and no session reaches sluice
+    // (a-worktree-names-its-one-submitter).
     let harness = Harness::new();
     let (place, head) = harness.place();
-    let seam = harness
-        .seam
-        .clone()
+    let (counted, asked) = harness.counting();
+    let seam = counted
         .with_env("HERDR_PANE_ID", Some("w1:p1"))
         .with_env("HERDR_SOCKET_PATH", Some("/nowhere/herdr.sock"))
         .with_env("HERDR_ENV", Some("1"))
@@ -1386,6 +1405,7 @@ fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
         matches!(record["state"].as_str(), Some("queued" | "testing")),
         "the entry before any verdict: {record}"
     );
+    no_sluice_command_for_the_submit(&asked);
 }
 
 #[test]
@@ -1394,12 +1414,13 @@ fn a_submission_from_a_rex_block_names_no_session() {
     // REX_SESSION and REX_BLOCK, as a hook's in a Rex block does, names
     // the place's worktree as its submitter and no session, and answers
     // before any verdict
-    // (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
+    // (the-merge-queue-seam-submits-and-reads-and-holds-no-wait); the
+    // submit is sluice host's, asked with no caller, so no sluice command
+    // runs for it (a-worktree-names-its-one-submitter).
     let harness = Harness::new();
     let (place, head) = harness.place();
-    let seam = harness
-        .seam
-        .clone()
+    let (counted, asked) = harness.counting();
+    let seam = counted
         .with_env("REX_SERVER", Some("unix:///nowhere/rex.sock"))
         .with_env(
             "REX_SESSION",
@@ -1432,6 +1453,7 @@ fn a_submission_from_a_rex_block_names_no_session() {
         matches!(record["state"].as_str(), Some("queued" | "testing")),
         "the entry before any verdict: {record}"
     );
+    no_sluice_command_for_the_submit(&asked);
 }
 
 #[test]
