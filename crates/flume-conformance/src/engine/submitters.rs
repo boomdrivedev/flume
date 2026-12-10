@@ -5,7 +5,8 @@
 //! flume host claims each live place at its start, and a refused claim
 //! again after each settle, never one taken or not offered. A tidy
 //! releases the claim before it removes the place, and a refused release
-//! removes the place all the same.
+//! removes the place all the same. An engine with a submitter, a command's
+//! of flume host, asks it for each act and makes none itself.
 
 use super::base_places::train_on;
 use super::standing_roles::{declares, ops_id, ops_run, OPS};
@@ -55,6 +56,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "submitters: a refused release removes the place all the same",
             cites: &["66", "62"],
             run: a_refused_release_removes_the_place,
+        },
+        Scenario {
+            name: "submitters: an engine with a submitter asks it for each act",
+            cites: &["117", "111", "203"],
+            run: an_engine_with_a_submitter_asks_it,
         },
     ]
 }
@@ -307,5 +313,71 @@ fn a_refused_release_removes_the_place(_: &()) -> Outcome {
         }],
         "the releases refused"
     );
+    Ok(())
+}
+
+/// An engine with a submitter asks it: over a fake submitter, a fix
+/// launched, its held submission retried once it delivered, `main` taken
+/// into a base place's branch, and the fix dropped and tidied, ask the
+/// submitter to claim, to submit with the retry, to take and to release,
+/// each naming its place, and the fake merge queue logs no claim, submit,
+/// take or release. A settle after the retry asks the due submit too,
+/// with no retry, since the fake submitter makes nothing.
+fn an_engine_with_a_submitter_asks_it(_: &()) -> Outcome {
+    let world = World::over_a_submitter();
+    let submitter = world.submitter.clone().ok_or("the world's submitter")?;
+    let mut fix = launch("fix", "one", Some("mend it"));
+    fix.hold_submission = true;
+    launched(&world.engine.launch(&fix))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    world.commit("fix/one", &["fix.rs"]);
+    world.settle(&id);
+    let retried = world
+        .engine
+        .retry(&id, flume_core::Retry::Submission, None, false);
+    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
+    let train = train_on(&world, "a", "main")?;
+    let taken = world.engine().take_base(&train);
+    ensure!(taken.refusal().is_none(), "the take: {taken:?}");
+    match world.engine.drop_place(&id, true) {
+        flume_core::Answer::Acted {
+            tidy: Some(tidy), ..
+        } => ensure_eq!(tidy.removed, vec![id.clone()], "the places removed"),
+        other => return Err(format!("the drop answered {other:?}")),
+    }
+    let acts = submitter.acts();
+    let retry = SubmitterAct::Submit {
+        place: id.clone(),
+        retried: true,
+    };
+    let due = SubmitterAct::Submit {
+        place: id.clone(),
+        retried: false,
+    };
+    let firsts: Vec<SubmitterAct> = acts.iter().filter(|act| **act != due).cloned().collect();
+    ensure_eq!(
+        firsts,
+        vec![
+            SubmitterAct::Claim { place: id.clone() },
+            retry.clone(),
+            SubmitterAct::Take {
+                place: train.clone()
+            },
+            SubmitterAct::Release { place: id.clone() },
+        ],
+        "the acts asked, but the due submits"
+    );
+    ensure!(
+        acts.iter().position(|act| *act == retry) < acts.iter().position(|act| *act == due),
+        "a due submit asked before the retry's: {acts:?}"
+    );
+    for operation in ["claim_worktree", "submit", "take", "release_worktree"] {
+        ensure_eq!(
+            world.queue.log.count(operation),
+            0,
+            format!("the fake merge queue's {operation}")
+        );
+    }
     Ok(())
 }
