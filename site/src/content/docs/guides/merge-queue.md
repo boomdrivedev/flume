@@ -75,10 +75,14 @@ any other tool. What sluice does with the submission, testing it on the
 host or opening a pull request where the base takes them, is sluice's
 policy. flume host releases the claim before it removes the place.
 
-The agents never submit. flume's Claude Code plugin refuses
+A place's agents never submit. flume's Claude Code plugin refuses
 `sluice submit`, `git push`, and worktrunk's `wt submit` and `wt merge`
-in an agent flume started, and tells it to commit and leave the rest to
-flume.
+in a place's own session, and tells the agent to commit and leave the
+rest to flume. It refuses nothing in a standing role's session, whose
+place has no branch, which submits and pushes as its person does. The
+plugin is the early word: sluice refuses a submit from a place's
+worktree that flume host did not send, a script's among them, and
+queues nothing.
 
 `--hold-submission` at the launch, or `flume hold <place> --submission
 "<words>"` before the last stage delivers, holds the submission until
