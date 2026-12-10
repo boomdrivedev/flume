@@ -9,6 +9,6 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 2. The submit
 
-- [ ] 2.1 `submit_here` in `crates/flume-core/src/submit.rs` reads the branch's newest entry on the base before its claim. Where the place's own entry landed on the base, the work is over, landed, and nothing is submitted (design 1). Check: as 1.1.
-- [ ] 2.2 A refusal at submit goes through `refused_at_submit`. It reads the base's records again with the `before` from before the claim, ends the work on a landing in the write that counts the submit, keeps an open entry as the place's submission, and otherwise records the refusal as before (design 2). Check: as 1.1.
-- [ ] 2.3 A request answered for the place's open entry's request keeps that entry as the place's submission (design 3). Check: as 1.1.
+- [x] 2.1 `submit_here` in `crates/flume-core/src/submit.rs` reads the branch's newest entry on the base before its claim. Where the place's own entry landed on the base, the work is over, landed, and nothing is submitted (design 1). Check: as 1.1.
+- [x] 2.2 A refusal at submit goes through `refused_at_submit`. It reads the base's records again with the `before` from before the claim, ends the work on a landing in the write that counts the submit, keeps an open entry as the place's submission, and otherwise records the refusal as before (design 2). Check: as 1.1.
+- [x] 2.3 A request answered for the place's open entry's request keeps that entry as the place's submission (design 3). Check: as 1.1.

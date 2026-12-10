@@ -20,6 +20,13 @@
 //! submission's base is driven one round per command, and the place is
 //! never submitted anew for it
 //! (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+//! Each submit reads the base's records first, as a settle reads them,
+//! so a landing no settle read, as across a restart of flume host, ends
+//! the work and nothing is submitted. A submit refused, as one of a
+//! branch that holds nothing left to merge, is read against them again:
+//! a landing there ends the work, and an open entry of the branch stays
+//! the place's submission. So does an open entry whose request the
+//! submit opened again.
 //! Where the merge queue answers a submit with a request it holds and no
 //! entry, the submission is open and undecided until an intake takes the
 //! request in, its base driven as an open submission's is. The entry
@@ -325,12 +332,59 @@ impl Engine {
     /// counted in the one write that records the merge queue's answer,
     /// its refusal among them, so no reader finds it counted without its
     /// answer.
+    ///
+    /// The base's records are read before any submit, the place's own
+    /// read as a settle reads it: where they hold the branch landed on
+    /// the base, the place's work is over, landed, and nothing is
+    /// submitted. So a host that restarted, or a caller's retry carried
+    /// again, never submits anew a place whose submission landed while no
+    /// settle read it
+    /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    /// Where the merge queue answers the submit with the request that the
+    /// place's open entry was taken in from, that entry stays the place's
+    /// submission; and a refusal is read against the base's records
+    /// again, as [`Engine::refused_at_submit`] reads it.
     pub(crate) fn submit_here(&self, id: &PlaceId, retried: bool) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        if held.phase != Phase::Live || !(retried || held.submission.due) {
+            return false;
+        }
+        let Some(queue) = self
+            .bound(&held.place)
+            .ok()
+            .and_then(|bound| bound.merge_queue)
+        else {
+            return false;
+        };
+        // The branch's newest entry now is never this submission, whose
+        // entry is the one the submit makes, or the one an intake takes
+        // its request in as later.
+        let newest = match on_base(
+            &held.place.base,
+            queue.read_submission(&held.place.repository, &held.place.branch),
+        ) {
+            SubmissionRead::Found { submission } => Some(submission),
+            SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+        };
+        let own = newest
+            .clone()
+            .filter(|newest| held.submission.before.as_ref() != Some(&newest.id));
+        if let Some(commit) = own
+            .as_ref()
+            .and_then(|own| landed_on(own, &held.place.base))
+        {
+            return self.over(id, Over::Landed { commit });
+        }
+        let before = newest.map(|newest| newest.id);
         self.collect_before(id, retried);
         let claimed = self.update(id, |held| {
             if held.phase != Phase::Live || !(retried || held.submission.due) {
                 return Step::Keep(None);
             }
+            let prior = held.submission.clone();
             held.submission.due = false;
             held.submission.submitting = true;
             if let Some(previous) = held.submission.id.take() {
@@ -340,23 +394,10 @@ impl Engine {
             held.submission.verdict = None;
             held.submission.waiting = None;
             held.submission.landing_refused = false;
-            Step::Write(Some(held.place.clone()))
+            Step::Write(Some((held.place.clone(), prior)))
         });
-        let Some(Some(place)) = claimed else {
+        let Some(Some((place, prior))) = claimed else {
             return false;
-        };
-        let Some(queue) = self.bound(&place).ok().and_then(|bound| bound.merge_queue) else {
-            return false;
-        };
-        // The branch's newest entry now is never this submission, whose
-        // entry is the one the submit makes, or the one an intake takes
-        // its request in as later.
-        let before = match on_base(
-            &place.base,
-            queue.read_submission(&place.repository, &place.branch),
-        ) {
-            SubmissionRead::Found { submission } => Some(submission.id),
-            SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
         };
         let head = if base_place(&place.kind) {
             match self.base_place_head(&place, queue.as_ref()) {
@@ -383,8 +424,13 @@ impl Engine {
             Submitted::Submitted { submission } => {
                 self.submitted(id, Some(&submission), None, before, None)
             }
+            // The request the place's open entry was taken in from, opened
+            // again: the entry stands in the queue, and stays the place's.
             Submitted::Requested { request } => {
-                self.submitted(id, None, Some(request), before, None)
+                match own.filter(|own| own.state.open() && own.request.as_ref() == Some(&request)) {
+                    Some(open) => self.stays_open(id, &open, &prior),
+                    None => self.submitted(id, None, Some(request), before, None),
+                }
             }
             Submitted::Decided {
                 submission,
@@ -398,9 +444,72 @@ impl Engine {
                     }
                 });
             }
-            Submitted::Refused { reason } => self.submitted(id, None, None, before, Some(reason)),
+            Submitted::Refused { reason } => {
+                self.refused_at_submit(id, queue.as_ref(), &place, &prior, before, reason)
+            }
         }
         true
+    }
+
+    /// The merge queue's refusal of a submit, read against the base's
+    /// records again first, the place's own read as before the submit's
+    /// claim: a refusal is no outcome where the branch holds nothing left
+    /// to merge because its work stands in the queue or landed. Where the
+    /// records hold the branch landed on the base, the place's work is
+    /// over, landed, in the write that counts the submit; where they hold
+    /// an open entry of it, that entry stays the place's submission, read
+    /// again at each settle; else the refusal is the place's verdict, as
+    /// [`Engine::submitted`] records it
+    /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    fn refused_at_submit(
+        &self,
+        id: &PlaceId,
+        queue: &dyn MergeQueue,
+        place: &PlaceRecord,
+        prior: &SubmissionHeld,
+        before: Option<String>,
+        reason: String,
+    ) {
+        let own = match on_base(
+            &place.base,
+            queue.read_submission(&place.repository, &place.branch),
+        ) {
+            SubmissionRead::Found { submission }
+                if prior.before.as_ref() != Some(&submission.id) =>
+            {
+                Some(submission)
+            }
+            _ => None,
+        };
+        if let Some(commit) = own.as_ref().and_then(|own| landed_on(own, &place.base)) {
+            self.over_when(id, Over::Landed { commit }, None, |held| {
+                held.submission.submitting = false;
+                held.submission.submits += 1;
+                true
+            });
+            return;
+        }
+        match own.filter(|own| own.state.open()) {
+            Some(open) => self.stays_open(id, &open, prior),
+            None => self.submitted(id, None, None, before, Some(reason)),
+        }
+    }
+
+    /// The submit counted, in one write, with the place's submission kept
+    /// as `open`, the entry the base's records hold for its branch, open:
+    /// its id, its request or the place's before the submit, and the
+    /// place's earlier entry it never reads as its own as it stood before
+    /// the submit, so a settle reads `open` again until it is decided.
+    fn stays_open(&self, id: &PlaceId, open: &Submission, prior: &SubmissionHeld) {
+        self.update(id, |held| {
+            let ours = &mut held.submission;
+            ours.submitting = false;
+            ours.submits += 1;
+            ours.id = Some(open.id.clone());
+            ours.request = open.request.clone().or_else(|| prior.request.clone());
+            ours.before = prior.before.clone();
+            Step::Write(())
+        });
     }
 
     /// Collects the place's inbox before flume submits it anew after an
@@ -778,6 +887,15 @@ pub(crate) fn own_read(held: &HeldState, across: ReadAcross) -> SubmissionRead {
             SubmissionRead::None
         }
         read => read,
+    }
+}
+
+/// The commit `submission` landed as, where the merge queue landed it on
+/// `base`.
+fn landed_on(submission: &Submission, base: &str) -> Option<Revision> {
+    match &submission.state {
+        SubmissionState::Landed { commit } if submission.target == base => Some(commit.clone()),
+        _ => None,
     }
 }
 
