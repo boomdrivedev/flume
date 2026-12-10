@@ -1,5 +1,6 @@
 //! The nine seams, the drive store among them, one trait each, the
-//! claims of the hand-overs in flight and the claim store beside them;
+//! claims of the hand-overs in flight and the claim store beside them,
+//! and the submitter that flume host is for each place;
 //! the types they pass; and beside them git's history, the host's facts and the
 //! telemetry that the core hands its signals to. A profile depends on
 //! this crate alone, so it implements its interface and nothing of the
@@ -21,6 +22,7 @@ mod place;
 mod prompt;
 mod resolver;
 mod store;
+mod submitter;
 pub mod telemetry;
 mod terminal;
 mod window;
@@ -40,6 +42,7 @@ pub use place::*;
 pub use prompt::*;
 pub use resolver::*;
 pub use store::*;
+pub use submitter::*;
 pub use telemetry::{
     Attributes, HostReading, PlacesStanding, Sends, Signal, StreamAgents, Telemetry,
 };

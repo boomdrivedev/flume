@@ -6093,6 +6093,42 @@ fn a_worktrees_claim_and_its_release() {
 }
 
 #[test]
+fn a_submitters_act() {
+    let place = || PlaceId::new("/r/places/fix--one");
+    round_trips(SubmitterAct::Claim { place: place() });
+    round_trips(SubmitterAct::Submit {
+        place: place(),
+        retried: true,
+    });
+    round_trips(SubmitterAct::Submit {
+        place: place(),
+        retried: false,
+    });
+    round_trips(SubmitterAct::Take { place: place() });
+    round_trips(SubmitterAct::Release { place: place() });
+    assert_eq!(
+        serde_json::to_value(SubmitterAct::Submit {
+            place: place(),
+            retried: true
+        })
+        .unwrap(),
+        serde_json::json!({"act": "submit", "place": "/r/places/fix--one", "retried": true}),
+        "the act by its word beside its place, as flume host's ask carries it"
+    );
+    assert_eq!(
+        serde_json::from_value::<SubmitterAct>(
+            serde_json::json!({"act": "submit", "place": "/r/places/fix--one"})
+        )
+        .unwrap(),
+        SubmitterAct::Submit {
+            place: place(),
+            retried: false
+        },
+        "a submit that names no retry is none"
+    );
+}
+
+#[test]
 fn a_base_places_branch_opened_and_closed() {
     round_trips(BranchOpened::Made {
         revision: Revision::new("c1"),
