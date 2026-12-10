@@ -118,6 +118,9 @@ struct Requested {
 pub struct FakeMergeQueue {
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
+    /// What runs once just before the next release of a worktree's claim
+    /// is decided, where a test gave it.
+    before_release: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
 }
 
@@ -179,6 +182,7 @@ impl FakeMergeQueue {
         FakeMergeQueue {
             git,
             state: Mutex::default(),
+            before_release: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -262,6 +266,12 @@ impl FakeMergeQueue {
     /// none takes releases again.
     pub fn refuse_worktree_releases(&self, words: Option<&str>) {
         lock(&self.state).releases_refused = words.map(str::to_string);
+    }
+
+    /// `act` runs once, just before the next release of a worktree's
+    /// claim is decided, so a test reads what stands as it is asked.
+    pub fn before_next_worktree_release(&self, act: impl FnOnce() + Send + 'static) {
+        lock(&self.before_release).push(Box::new(act));
     }
 
     /// It offers no claim from now on, as a merge queue that holds none:
@@ -1122,6 +1132,10 @@ impl MergeQueue for FakeMergeQueue {
     fn release_worktree(&self, place: &PlaceRef) -> WorktreeReleased {
         self.log
             .push(format!("release_worktree {}", place.location));
+        let acts: Vec<Box<dyn FnOnce() + Send>> = lock(&self.before_release).drain(..).collect();
+        for act in acts {
+            act();
+        }
         let mut queue = lock(&self.state);
         if queue.no_claims {
             return WorktreeReleased::NotOffered;
