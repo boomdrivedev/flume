@@ -29,7 +29,7 @@ flume today:
 
 ### 1. Only flume host's engine makes a submitter's act, and every other process asks it
 
-The core makes four acts as a place's submitter: claim its worktree, submit, take a base, and release the claim. It makes them only in flume host's engine, or in an engine built with no submitter, as a test's is. An engine of any other process holds the submitter seam's client of flume host's socket, and asks flume host for the act. It makes no call of the merge-queue seam's submit, take, claim or release itself. flume host makes the act in its own engine, with the checks that the core makes for it: `submit(id, retried)`, the take's checks in `take.rs`, and the launch's and the tidy's claim and release.
+The core makes four acts as a place's submitter: claim its worktree, submit, take a base, and release the claim (the proposed `flume-host-makes-each-act-of-a-places-submitter@fc7152237f14`). It makes them only in flume host's engine, or in an engine built with no submitter, as a test's is. An engine of any other process holds the submitter seam's client of flume host's socket, and asks flume host for the act. It makes no call of the merge-queue seam's submit, take, claim or release itself. flume host makes the act in its own engine, with the checks that the core makes for it: `submit(id, retried)`, the take's checks in `take.rs`, and the launch's and the tidy's claim and release.
 
 - The seam: `flume_seams::Submitter`, one method that takes a `SubmitterAct` (`Claim`, `Submit { retried }`, `Take`, `Release`, each with its place's id, which is its location) and answers `Ok(())` once the act is made, or the words why not. `flume_fakes::FakeSubmitter` records each act. `crate::served::SocketSubmitter` is flume host's client.
 - The engine: `Engine::with_submitter(Arc<dyn Submitter>)`, which `profiles.rs` gives every engine, as it gives `SocketClaims`. flume host's `Opened::cores` gives its engines no submitter and its one `WorktreeClaims` instead (decision 3), so they act themselves. An engine built with neither acts itself with a `WorktreeClaims` of its own.
@@ -65,7 +65,7 @@ The profile's claim names the socket that flume host serves: `crate::served::soc
 
 ### 4. A refused claim leaves the launch whole
 
-A refused claim, or one that no sluice host answered, does not refuse the launch. The launch goes on, and the first stage starts. flume host says each refusal in one line on its error stream, naming the place and the merge queue's words. It says a place's words again only when they change. The memory keeps what is still unsaid, and the watch says it after each settle and after each `submitter` ask. The guard still refuses submit words in the place's session until the claim is taken.
+A refused claim, or one that no sluice host answered, does not refuse the launch (the proposed `a-refused-worktree-claim-leaves-the-launch-whole@95cac99774c1`). The launch goes on, and the first stage starts. flume host says each refusal in one line on its error stream, naming the place and the merge queue's words. It says a place's words again only when they change. The memory keeps what is still unsaid, and the watch says it after each settle and after each `submitter` ask. The guard still refuses submit words in the place's session until the claim is taken.
 
 Considered: refuse the launch. Rejected: while sluice host is down or older than 0.121.0, every launch would stop, for a check whose gap the guard narrows and the next settle closes. This is cheap to change.
 
