@@ -1,8 +1,9 @@
 //! The merge queue seam's scenarios: submit, read, step and inbox
 //! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait), where the
 //! base lives (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin),
-//! a base place's branch opened, closed and submitted by name, and its base
-//! taken into it.
+//! a base place's branch opened, closed and submitted by name, its base
+//! taken into it, and a place's worktree claimed for flume host and its
+//! claim released (a-worktree-names-its-one-submitter).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -80,6 +81,14 @@ pub trait MergeQueueHarness {
     /// `branch` is decided, a take held open let go among it; nothing
     /// where it is decided already.
     fn until_taken(&self, repository: &str, branch: &str, base: &str);
+
+    /// The branch of the claim the merge queue holds of the place's
+    /// worktree, as the merge queue itself records it; none where it holds
+    /// none. A claim is taken through the seam from the process the
+    /// harness built the seam to claim for, so the scenario claims,
+    /// releases and submits the place through the seam alone
+    /// (a-worktree-names-its-one-submitter).
+    fn worktree_claim(&self, place: &PlaceRef) -> Option<String>;
 }
 
 fn found(read: impl Into<ReadAcross>) -> Result<Submission, String> {
@@ -879,6 +888,62 @@ fn nothing_taken<H: MergeQueueHarness>(harness: &H) -> Outcome {
             .read,
         SubmissionRead::None,
         "read-taken of a branch nothing was taken into"
+    );
+    Ok(())
+}
+
+/// The scenarios of a place's worktree claimed for flume host as its one
+/// submitter and its claim released (a-worktree-names-its-one-submitter).
+pub fn claim_scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
+    vec![Scenario {
+        name: "merge queue: a claim stands until its release",
+        cites: &["117", "111"],
+        run: a_claim_stands_until_its_release::<H>,
+    }]
+}
+
+/// A place's worktree claimed on its branch, claimed again, then released:
+/// each claim taken and held with the place's branch, the release ending
+/// it, and a submit of the place after the release taken as one from a
+/// worktree no claim names.
+fn a_claim_stands_until_its_release<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    ensure_eq!(
+        harness.seam().claim_worktree(&place),
+        WorktreeClaimed::Taken,
+        "the claim"
+    );
+    ensure_eq!(
+        harness.worktree_claim(&place),
+        Some(place.branch.clone()),
+        "the claim held with the place's branch"
+    );
+    ensure_eq!(
+        harness.seam().claim_worktree(&place),
+        WorktreeClaimed::Taken,
+        "the claim asked again"
+    );
+    ensure_eq!(
+        harness.worktree_claim(&place),
+        Some(place.branch.clone()),
+        "the claim held again"
+    );
+    ensure_eq!(
+        harness.seam().release_worktree(&place),
+        WorktreeReleased::Released,
+        "the release"
+    );
+    ensure_eq!(
+        harness.worktree_claim(&place),
+        None,
+        "a claim held after its release"
+    );
+    harness.will_hold();
+    let submission = submitted(harness, &place, &head)?;
+    ensure_eq!(
+        submission.branch,
+        place.branch,
+        "the branch submitted after the release"
     );
     Ok(())
 }

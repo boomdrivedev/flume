@@ -662,6 +662,13 @@ impl MergeQueueHarness for Harness {
     fn until_taken(&self, _repository: &str, branch: &str, base: &str) {
         self.taken_decided(branch, base);
     }
+
+    /// The branch of the claim sluice records of the place's worktree, as
+    /// `sluice protect --list --json` run in it names its `submitter`.
+    fn worktree_claim(&self, place: &PlaceRef) -> Option<String> {
+        let listed = self.sluice(Path::new(&place.location), &["protect", "--list", "--json"]);
+        listed["submitter"]["branch"].as_str().map(str::to_string)
+    }
 }
 
 #[test]

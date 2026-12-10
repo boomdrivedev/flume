@@ -53,6 +53,11 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
+        merge_queue::claim_scenarios::<FakeMergeQueueHarness>()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
         store::scenarios::<FakeStoreHarness>()
             .iter()
             .map(Scenario::cited),
