@@ -6079,6 +6079,20 @@ fn what_a_submission_sends() {
 }
 
 #[test]
+fn a_worktrees_claim_and_its_release() {
+    round_trips(WorktreeClaimed::Taken);
+    round_trips(WorktreeClaimed::Refused {
+        reason: "no sluice host answers on /run/sluice.sock".into(),
+    });
+    round_trips(WorktreeClaimed::NotOffered);
+    round_trips(WorktreeReleased::Released);
+    round_trips(WorktreeReleased::Refused {
+        reason: "the claim names another socket".into(),
+    });
+    round_trips(WorktreeReleased::NotOffered);
+}
+
+#[test]
 fn a_base_places_branch_opened_and_closed() {
     round_trips(BranchOpened::Made {
         revision: Revision::new("c1"),
