@@ -1300,7 +1300,7 @@ pub async fn serves<Q: Subscribes>(
     }
     {
         // Each live place's worktree claimed for flume host, once its
-        // stores are open and its socket is bound, since sluice host takes
+        // stores are open and its socket is bound, since the merge queue takes
         // a claim only from the process it finds serving that socket
         // (a-worktree-names-its-one-submitter).
         let cores = opened.cores(build.clone());
@@ -3069,7 +3069,7 @@ mod tests {
     }
 
     /// The words the world's fake merge queue refuses a claim with.
-    const NO_SLUICE_HOST: &str = "no sluice host answers on its socket";
+    const NO_QUEUE: &str = "no merge queue answers on its socket";
 
     /// A `say` that keeps each line it is given, and the lines.
     fn kept_lines() -> (Say, Arc<Mutex<Vec<String>>>) {
@@ -3113,7 +3113,7 @@ mod tests {
     }
 
     /// flume host claims each live place's worktree at its start: a fix
-    /// made while sluice host took no claim is claimed once flume host
+    /// made while the merge queue took no claim is claimed once flume host
     /// starts, and nothing is said of it
     /// (a-worktree-names-its-one-submitter).
     #[test]
@@ -3121,7 +3121,7 @@ mod tests {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             let world = Arc::new(flume_conformance::engine::world::World::new());
-            let id = launched_refused(&kit, &world, &world_cores(&world), NO_SLUICE_HOST).await;
+            let id = launched_refused(&kit, &world, &world_cores(&world), NO_QUEUE).await;
             world.queue.refuse_worktree_claims(None);
             let (say, lines) = kept_lines();
             claim_at_start(hosts_cores(&world), kit.tasks(), say).await;
@@ -3146,7 +3146,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let world = Arc::new(flume_conformance::engine::world::World::new());
             let cores = hosts_cores(&world);
-            let id = launched_refused(&kit, &world, &cores, NO_SLUICE_HOST).await;
+            let id = launched_refused(&kit, &world, &cores, NO_QUEUE).await;
             let (say, lines) = kept_lines();
             let watch = Watch::new(cores, 60, say, kit.tasks().clone());
             for _ in 0..3 {
@@ -3162,7 +3162,7 @@ mod tests {
                 .cloned()
                 .collect();
             assert_eq!(refusals.len(), 2, "{refusals:?}");
-            for (line, words) in refusals.iter().zip([NO_SLUICE_HOST, CLAIMED]) {
+            for (line, words) in refusals.iter().zip([NO_QUEUE, CLAIMED]) {
                 assert!(
                     line.contains(&id.0) && line.contains(words),
                     "{line} names not {id} and {words}"

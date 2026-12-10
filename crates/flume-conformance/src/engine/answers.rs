@@ -1111,7 +1111,7 @@ fn tidied() -> Tidied {
         }],
         worktree_claims_kept: vec![WorktreeClaimKept {
             place,
-            words: "sluice host ends no claim of /r/places/fix--one: no process serves /tmp/flume-501/host-0a1b2c3d4e.sock".into(),
+            words: "the merge queue ends no claim of /r/places/fix--one: no process serves /tmp/flume-501/host-0a1b2c3d4e.sock".into(),
         }],
     }
 }

@@ -1150,11 +1150,11 @@ fn the_fake_merge_queue_keeps_each_claim_until_its_release() {
     );
     assert_eq!(queue.release_worktree(&at), WorktreeReleased::Released);
     assert!(queue.worktree_claims().is_empty(), "none after its release");
-    queue.refuse_worktree_claims(Some("sluice host is down"));
+    queue.refuse_worktree_claims(Some("the merge queue is down"));
     assert_eq!(
         queue.claim_worktree(&at),
         WorktreeClaimed::Refused {
-            reason: "sluice host is down".into()
+            reason: "the merge queue is down".into()
         }
     );
     assert!(
