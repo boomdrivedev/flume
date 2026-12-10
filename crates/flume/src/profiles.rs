@@ -712,6 +712,12 @@ fn core_built(
     // holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
     .with_claims(Arc::new(crate::served::SocketClaims::new(
         crate::served::socket_of(state),
+    )))
+    // Every process asks flume host for each claim of a place's worktree,
+    // each submit, each take and each release, and flume host's own cores
+    // make them themselves (a-worktree-names-its-one-submitter).
+    .with_submitter(Arc::new(crate::served::SocketSubmitter::new(
+        crate::served::socket_of(state),
     ))))
 }
 

@@ -3037,4 +3037,52 @@ mod tests {
             assert!(words.contains("merge"), "{unknown}");
         });
     }
+
+    /// place-submitter's "A command's retry goes to flume host" and
+    /// seam-contracts' "Each act through the seam": a command's engine,
+    /// whose submitter is the client of a running flume host's socket and
+    /// whose fake merge queue is its own, retries a delivered place's
+    /// submission; flume host's engine makes the submit, which flume host's
+    /// fake merge queue holds, and the command's logs no submit
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_commands_retry_is_submitted_by_flume_host() {
+        use flume_conformance::engine::world::REPOSITORY;
+        kit::run(Setup::default(), |kit| async move {
+            let (world, id) = a_held_fix();
+            let socket = kit.state().join("host.sock");
+            serving_world(&world, &socket, kit.tasks().scope());
+            let own = Arc::new(flume_fakes::FakeMergeQueue::new(world.git.clone()));
+            let resolver = Arc::new(flume_fakes::FakeResolver::new(world.kinds.clone()));
+            resolver.bind_no_tool_place(world.place.clone());
+            resolver.bind_place("trees", world.place.clone());
+            resolver.bind_change("plans", world.change.clone());
+            resolver.bind_merge_queue("queue", own.clone());
+            resolver.bind_agent("agent", world.agent.clone());
+            resolver.with_terminal("fake", world.terminal.clone());
+            let command = Engine::new(
+                resolver,
+                world.terminal.clone(),
+                world.store.clone(),
+                world.drives.clone(),
+                world.history.clone(),
+                world.host.clone(),
+                world.defaults.clone(),
+            )
+            .with_claims(world.claims.clone())
+            .with_submitter(Arc::new(SocketSubmitter::new(Ok(socket))));
+            let retried = kit
+                .tasks()
+                .core(move || command.retry(&id, flume_core::Retry::Submission, None, false))
+                .await;
+            assert!(retried.refusal().is_none(), "the retry: {retried:?}");
+            assert_eq!(
+                world.queue.submissions(REPOSITORY, "fix/one").len(),
+                1,
+                "the submissions flume host's fake merge queue holds"
+            );
+            assert_eq!(world.queue.log.count("submit"), 1, "flume host's submits");
+            assert_eq!(own.log.count("submit"), 0, "the command's submits");
+        });
+    }
 }
