@@ -1367,7 +1367,8 @@ impl Herdr {
     /// The `--cwd` and `--env` arguments of a pane made for the agent in
     /// `start`, the start's own folder: the place, and the host user's
     /// login environment with the agent's environment over it, `PATH`
-    /// led by `start`'s `bin`, linking the kind to the program, and
+    /// the agent's ([`agents_path`]), led by `start`'s `hold` where the
+    /// start is `held`, linking the kind to the hold's program, and
     /// `SHELL` the start's `shell`, which herdr runs as the pane's shell,
     /// which sets that `PATH` itself, whatever shell herdr runs it under,
     /// and reads no startup file, so nothing reorders it
@@ -1377,18 +1378,15 @@ impl Herdr {
         place: &PlaceRef,
         command: &AgentCommand,
         start: &Path,
+        held: bool,
     ) -> Result<Vec<String>, String> {
         let login = self.login();
-        let path = format!(
-            "{}:{}",
-            start.join("bin").display(),
-            command
-                .env
-                .get("PATH")
-                .cloned()
-                .or_else(|| std::env::var("PATH").ok())
-                .unwrap_or_else(|| "/usr/bin:/bin".into())
-        );
+        let agents = agents_path(start, command);
+        let path = if held {
+            format!("{}:{agents}", start.join(HOLD).display())
+        } else {
+            agents
+        };
         let shell = write_pane_shell(
             start,
             login.get("SHELL").map_or("/bin/sh", String::as_str),
@@ -1924,6 +1922,47 @@ pub fn run_line(command: &AgentCommand) -> String {
 /// shell and flume set.
 const UNSET: [&str; 6] = ["PATH", "SHELL", "PWD", "OLDPWD", "SHLVL", "_"];
 
+/// The folder of a held start's own, beside its `bin`, that links the
+/// kind's name to the hold's program, which the pane's shell runs.
+const HOLD: &str = "hold";
+
+/// The program a held start's hold runs, which sets the agent's `PATH`
+/// and runs the start's own link: the one every host flume runs on keeps
+/// at this path, as Rex's start script runs it.
+const ENV: &str = "/usr/bin/env";
+
+/// The `PATH` an agent started in `start`, the start's own folder, runs
+/// under, held or not: `start`'s `bin`, linking the kind's name to the
+/// program, then the command's `PATH`, else flume's own, else
+/// `/usr/bin:/bin`; so the first of the kind's name on it names the
+/// program, as the SessionStart hook reads it
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+fn agents_path(start: &Path, command: &AgentCommand) -> String {
+    format!(
+        "{}:{}",
+        start.join("bin").display(),
+        command
+            .env
+            .get("PATH")
+            .cloned()
+            .or_else(|| std::env::var("PATH").ok())
+            .unwrap_or_else(|| "/usr/bin:/bin".into())
+    )
+}
+
+/// `link` made a link to `to`, its folder made and any file there before
+/// it removed.
+fn linked(link: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(folder) = link.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    match fs::remove_file(link) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::os::unix::fs::symlink(to, link)
+}
+
 /// The pane's shell for a host user whose login shell is `login`, written
 /// in the start's folder `start` as `shell`, whose path it gives: `PATH`
 /// set to `path`, flume's for the place, before anything starts, since
@@ -2257,26 +2296,41 @@ impl Terminal for Herdr {
                 reason: format!("the program {} is on no folder of PATH", command.program),
             };
         };
-        // Where the command carries its hold's words or flume's launcher,
-        // the kind's name runs the first of them, given the rest, then the
-        // program's absolute path, so each becomes the next in that process
-        // and the program runs in the start's hold
-        // (flume-runs-every-program-its-terminal-can-start-under-a-profile,
-        // every-process-of-a-stages-agent-ends-with-the-agent).
-        let before: Vec<&String> = command.hold.iter().chain(&command.launcher).collect();
-        let (linked_to, before_args) = match before.split_first() {
+        // The start's own folder links the kind's name to the program, or
+        // to flume's launcher where the command carries its words, which is
+        // given the rest of them, then the program's absolute path, and
+        // becomes the program in that process
+        // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+        let (linked_to, launcher_args) = match command.launcher.split_first() {
             None => (program.clone(), &[][..]),
-            Some((first, args)) => match program_path(first, &path) {
-                Some(first) => (first, args),
+            Some((launcher, args)) => match program_path(launcher, &path) {
+                Some(launcher) => (launcher, args),
                 None => {
-                    let whose = if command.hold.is_empty() {
-                        "flume's launcher"
-                    } else {
-                        "the start's hold's program"
-                    };
                     return Opened::Refused {
-                        reason: format!("{whose} {first} is on no folder of PATH"),
-                    };
+                        reason: format!("flume's launcher {launcher} is on no folder of PATH"),
+                    }
+                }
+            },
+        };
+        // Where the command carries its hold's words, a folder of the
+        // start's own links the kind's name to the hold's program and leads
+        // the pane's `PATH`, so the shell runs the hold, given the rest of
+        // them; the hold runs `/usr/bin/env`, which gives the agent the
+        // `PATH` of a start with no hold and runs the start's own link, so
+        // the program runs in its hold and the first of the kind's name on
+        // its `PATH` names it, as the SessionStart hook reads it
+        // (every-process-of-a-stages-agent-ends-with-the-agent,
+        // a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+        let held = match command.hold.split_first() {
+            None => None,
+            Some((hold, args)) => match program_path(hold, &path) {
+                Some(hold) => Some((hold, args)),
+                None => {
+                    return Opened::Refused {
+                        reason: format!(
+                            "the start's hold's program {hold} is on no folder of PATH"
+                        ),
+                    }
                 }
             },
         };
@@ -2287,18 +2341,18 @@ impl Terminal for Herdr {
             .join(digest(&identity.to_string()));
         let bin = start.join("bin");
         let link = bin.join(kind);
-        let linked = fs::create_dir_all(&bin)
-            .and_then(|()| match fs::remove_file(&link) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            })
-            .and_then(|()| std::os::unix::fs::symlink(&linked_to, &link));
-        if let Err(error) = linked {
-            return Opened::Refused {
-                reason: format!("{}: {error}", link.display()),
-            };
+        let links = std::iter::once((link.clone(), linked_to)).chain(
+            held.as_ref()
+                .map(|(hold, _)| (start.join(HOLD).join(kind), hold.clone())),
+        );
+        for (link, linked_to) in links {
+            if let Err(error) = linked(&link, &linked_to) {
+                return Opened::Refused {
+                    reason: format!("{}: {error}", link.display()),
+                };
+            }
         }
-        let made = match self.made(place, command, &start) {
+        let made = match self.made(place, command, &start, held.is_some()) {
             Ok(made) => made,
             Err(reason) => return Opened::Refused { reason },
         };
@@ -2353,6 +2407,18 @@ impl Terminal for Herdr {
         // something as it starts, before its line editor takes the
         // terminal; nothing was typed.
         let program_word = program.to_string_lossy().into_owned();
+        let agents_path = format!("PATH={}", agents_path(&start, command));
+        let link_word = link.to_string_lossy().into_owned();
+        let mut words: Vec<&str> = vec![];
+        if let Some((_, hold_args)) = &held {
+            words.extend(hold_args.iter().map(String::as_str));
+            words.extend([ENV, agents_path.as_str(), link_word.as_str()]);
+        }
+        if !command.launcher.is_empty() {
+            words.extend(launcher_args.iter().map(String::as_str));
+            words.push(&program_word);
+        }
+        words.extend(command.args.iter().map(String::as_str));
         let started = loop {
             let left = deadline
                 .saturating_duration_since(Instant::now())
@@ -2370,11 +2436,7 @@ impl Terminal for Herdr {
                 &timeout,
                 "--",
             ];
-            if !before.is_empty() {
-                args.extend(before_args.iter().map(|word| word.as_str()));
-                args.push(&program_word);
-            }
-            args.extend(command.args.iter().map(String::as_str));
+            args.extend(&words);
             match self.call(&pane.socket, &args, left + PAST_TIMEOUT) {
                 Call::Refused { code, .. }
                     if code == NOT_YET_TAKEN && Instant::now() + TAKEN_BEAT < deadline =>
@@ -2524,7 +2586,7 @@ impl Terminal for Herdr {
                 reason: format!("{}: {error}", bin.display()),
             };
         }
-        let made = match self.made(place, command, &start) {
+        let made = match self.made(place, command, &start, false) {
             Ok(made) => made,
             Err(reason) => return Opened::Refused { reason },
         };

@@ -1176,9 +1176,13 @@ fn herdr_runs_the_launcher_in_the_programs_place() {
 }
 
 /// The terminal-profiles spec's scenario "A program started in its
-/// hold": the kind's name linked to a scratch hold, which is given the
-/// program's absolute path and its arguments and becomes the program in
-/// its own process.
+/// hold": the kind's name the pane's shell runs linked to a scratch hold,
+/// which is given `/usr/bin/env`, the program's `PATH`, the start's own
+/// link and the arguments, and becomes the program in its own process;
+/// the first of the kind's name on the program's `PATH` is the program,
+/// as for a start with no hold, so the SessionStart hook that finds it
+/// there finds the program the start's record names
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 #[test]
 fn herdr_starts_a_program_in_its_hold() {
     let server = TestServer::start("herdr-hold");
@@ -1213,28 +1217,58 @@ fn herdr_starts_a_program_in_its_hold() {
         matches!(opened, Opened::Opened { .. }),
         "open in its hold gave {opened:?}"
     );
-    let link = Path::new(&server.folder())
-        .join("herdr")
-        .join(flume::profiles::terminal::common::digest(&who.to_string()))
-        .join("bin/amp");
+    let amp = server.scratch.path("bin/amp");
+    let pane = profile.pane(&who).expect("the pane recorded");
+    server.within("amp kept no PATH", || {
+        !server.kept(&pane.id, "path").is_empty()
+    });
+    let path = server.kept(&pane.id, "path").join("");
+    let first = path
+        .split(':')
+        .map(|folder| Path::new(folder).join("amp"))
+        .find(|candidate| candidate.is_file())
+        .and_then(|found| found.canonicalize().ok());
     assert_eq!(
-        fs::read_link(&link).expect("the kind's link"),
+        first,
+        amp.canonicalize().ok(),
+        "the first amp on the program's PATH {path}"
+    );
+    let start = Path::new(&server.folder())
+        .join("herdr")
+        .join(flume::profiles::terminal::common::digest(&who.to_string()));
+    assert_eq!(
+        fs::read_link(start.join("hold/amp")).expect("the hold's link"),
         hold,
-        "the kind's link"
+        "the kind's link the pane's shell runs"
+    );
+    assert_eq!(
+        fs::read_link(start.join("bin/amp")).expect("the start's link"),
+        amp,
+        "the kind's link on the program's PATH"
     );
     let argv =
         fs::read_to_string(server.scratch.path("log/hold.argv")).expect("the hold's arguments");
-    let amp = server
-        .scratch
-        .path("bin/amp")
-        .to_string_lossy()
-        .into_owned();
+    let bin = start.join("bin");
+    let agents_path = format!("PATH={}:/usr/bin:/bin", bin.display());
+    let link = bin.join("amp").to_string_lossy().into_owned();
     assert_eq!(
         argv.split('\0')
             .filter(|arg| !arg.is_empty())
             .collect::<Vec<_>>(),
-        vec!["--", amp.as_str(), "x", "y"],
+        vec![
+            "--",
+            "/usr/bin/env",
+            agents_path.as_str(),
+            link.as_str(),
+            "x",
+            "y"
+        ],
         "the hold's arguments"
+    );
+    assert_eq!(
+        path,
+        format!("{}:/usr/bin:/bin", bin.display()),
+        "amp's PATH"
     );
     let held = pid_of(&server, "hold").expect("the hold's process");
     server.within("amp did not run", || pid_of(&server, "amp").is_some());
@@ -1242,6 +1276,11 @@ fn herdr_starts_a_program_in_its_hold() {
         pid_of(&server, "amp"),
         Some(held),
         "amp runs in another process than the hold's"
+    );
+    assert_eq!(
+        server.kept(&pane.id, "argv").join(""),
+        "x\0y\0",
+        "amp's arguments"
     );
     assert_eq!(profile.close(&who), Closed::Closed);
 }
