@@ -4,13 +4,12 @@
 
 Before flume calls the merge queue to submit a place, it SHALL mark the
 place as submitting and SHALL NOT count the submit. One write SHALL
-count the submit, clear the mark and record the merge queue's answer.
-The answer is the entry, the request, or the refusal with its words. A
-refusal that the base's records read again show to be no outcome SHALL
-be recorded as those records give it instead: the place's landing, or
-its open entry. Thus no reader SHALL find a submit counted without its
-answer. Status SHALL give `submitting` while the mark stands (48, 111,
-124, core.14, core.16).
+count the submit, clear the mark and record the merge queue's answer:
+the entry, the request or the refusal with its words, or, for a refusal
+the base's records show is no outcome, the landing or open entry there.
+No reader SHALL find a submit counted without its answer. Status SHALL
+give `submitting` while the mark stands (48, 111, 124, core.14,
+core.16).
 
 #### Scenario: A reader between flume's writes
 
