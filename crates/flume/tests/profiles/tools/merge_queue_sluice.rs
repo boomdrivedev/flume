@@ -90,6 +90,11 @@ struct Harness {
     /// host's service manager runs it: the profile's reads ask its socket
     /// and start none (flume-reads-sluices-records-on-sluice-hosts-socket).
     daemon: RefCell<Option<crate::common::resident::Resident>>,
+    /// The socket the seam claims each worktree for, served by the test's
+    /// own process as flume host serves its own, so sluice host finds the
+    /// process that sends a claim serving it
+    /// (a-worktree-names-its-one-submitter).
+    _submitter: std::os::unix::net::UnixListener,
 }
 
 impl Harness {
@@ -125,10 +130,15 @@ impl Harness {
                 seam = seam.with_env(&name, None);
             }
         }
-        let seam = seam.with_env(
-            USER_SCRATCH,
-            Some(&user_scratch(&repository).to_string_lossy()),
-        );
+        // Beside sluice's own folder of the user's scratch, which sluice
+        // makes itself, where a socket's path has room.
+        let scratch = user_scratch(&repository);
+        let socket = scratch.with_file_name("flume.sock");
+        let submitter = std::os::unix::net::UnixListener::bind(&socket)
+            .unwrap_or_else(|error| panic!("no room for {}: {error}", socket.display()));
+        let seam = seam
+            .with_env(USER_SCRATCH, Some(&scratch.to_string_lossy()))
+            .with_submitter_socket(&socket);
         let place = Harness::worktree(&repository, "fix/one", "fix--one", "work.rs");
         let harness = Harness {
             repository,
@@ -137,6 +147,7 @@ impl Harness {
             place,
             locked: RefCell::new(vec![]),
             daemon: RefCell::new(None),
+            _submitter: submitter,
         };
         harness.daemon();
         harness
@@ -674,6 +685,20 @@ impl MergeQueueHarness for Harness {
 #[test]
 fn the_sluice_profile_passes_the_merge_queue_scenarios() {
     pass_all("merge queue", &merge_queue::scenarios(), Harness::new);
+}
+
+/// The seam's claim scenarios over the pinned sluice: the harness serves
+/// the socket it builds the profile with from the test's own process, as
+/// flume host serves its own, so sluice host takes the claim, its release
+/// and the submit after it from the process that serves it
+/// (a-worktree-names-its-one-submitter).
+#[test]
+fn the_sluice_profile_passes_the_claim_scenarios() {
+    pass_all(
+        "merge queue's claims",
+        &merge_queue::claim_scenarios(),
+        Harness::new,
+    );
 }
 
 #[test]
