@@ -2502,6 +2502,12 @@ fn tidy_lines(tidy: &Tidied) -> Vec<String> {
             ),
         });
     }
+    for kept in &tidy.worktree_claims_kept {
+        lines.push(format!(
+            "removed {} with its worktree's claim not released: {}",
+            kept.place, kept.words
+        ));
+    }
     for place in &tidy.not_over {
         lines.push(format!("{place}'s work is not over"));
     }
@@ -5923,6 +5929,10 @@ mod tests {
             ],
             not_over: vec![],
             terminal: vec![],
+            worktree_claims_kept: vec![flume_core::WorktreeClaimKept {
+                place: PlaceId::new("/d/places/1/fix--two"),
+                words: "no process serves /tmp/flume.sock".into(),
+            }],
         };
         assert_eq!(
             tidy_lines(&tidy),
@@ -5930,6 +5940,7 @@ mod tests {
                 "removed /d/places/1/train--spring",
                 "kept the branch train/spring of /d/places/1/train--spring, the merge queue keeping it: work main lacks",
                 "kept the branch fix/one of /d/places/1/fix--one, 1 commits not landed",
+                "removed /d/places/1/fix--two with its worktree's claim not released: no process serves /tmp/flume.sock",
             ]
         );
     }
@@ -5961,6 +5972,7 @@ mod tests {
             branches_kept: vec![],
             not_over: vec![],
             terminal: vec![],
+            worktree_claims_kept: vec![],
         };
         assert_eq!(
             tidy_lines(&tidy),

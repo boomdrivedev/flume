@@ -159,8 +159,11 @@ $ flume status fix--the-parser-reads-tabs
 host: 0 agents running, no bound
 ```
 
-flume ran `sluice submit main --no-wait --json` in the place and waits
-on nothing. sluice tests `main` with the fix merged:
+flume host asked sluice host, on sluice host's socket, to submit the
+place, as `sluice submit main --drive local --no-wait --json` in the
+place would ask it, and waits on nothing. flume host claimed the place's
+worktree when it was launched, so sluice takes a submission from it only
+from flume host. sluice tests `main` with the fix merged:
 
 ```console
 $ sluice status main

@@ -234,9 +234,15 @@ impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
         let build = self.build.clone();
         let bound = self.bound;
+        let say = self.say.clone();
         let (answer, followed) = core(&self.tasks, move || {
             let core = build()?;
             let answer = core.settle_every(bound);
+            // A worktree's claim the merge queue refused is asked again
+            // after each settle, and each refusal said once
+            // (a-worktree-names-its-one-submitter).
+            core.claim_refused_worktrees();
+            say_refusals(&core, &say);
             Ok::<_, String>((answer, core.followed()))
         })
         .await??;
@@ -249,6 +255,38 @@ impl Settles for Watch {
             other => (self.say)(&format!("the watch's settle answered {}", other.to_json())),
         }
         Ok(followed)
+    }
+}
+
+/// Says each refusal of a worktree's claim that `core`'s memory holds not
+/// yet said, one line each, naming the place and the merge queue's words
+/// (a-worktree-names-its-one-submitter).
+pub fn say_refusals(core: &flume_core::Engine, say: &Say) {
+    for (place, words) in core.unsaid_worktree_refusals() {
+        say(&format!(
+            "the merge queue refused flume host's claim of the worktree of {place}: {words}"
+        ));
+    }
+}
+
+/// Claims the worktree of each live place with one, as flume host does
+/// once its stores are open and its socket is bound, so a place made
+/// before flume host started is claimed; then says each refusal. A claim
+/// the merge queue refuses is asked again after each settle
+/// (a-worktree-names-its-one-submitter).
+pub async fn claim_at_start(build: Build, tasks: &Tasks, say: Say) {
+    let said = say.clone();
+    let claimed = core(tasks, move || {
+        let core = build()?;
+        core.claim_live_worktrees();
+        say_refusals(&core, &say);
+        Ok::<_, String>(())
+    })
+    .await;
+    if let Err(words) | Ok(Err(words)) = claimed {
+        said(&format!(
+            "the worktrees' claims at its start were not asked: {words}"
+        ));
     }
 }
 
@@ -431,6 +469,10 @@ pub struct Opened {
     slots: std::sync::Mutex<Slots>,
     changed: watch::Sender<u64>,
     claims: Arc<flume_seams::HeldClaims>,
+    /// Each place's worktree claim as flume host remembers it, which every
+    /// core it builds shares, since a core lives one settle
+    /// (a-worktree-names-its-one-submitter).
+    worktree_claims: Arc<flume_core::WorktreeClaims>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -460,6 +502,7 @@ impl Opened {
             }),
             changed,
             claims: Arc::default(),
+            worktree_claims: Arc::default(),
         }
     }
 
@@ -541,13 +584,18 @@ impl Opened {
     }
 
     /// The cores of `build`. Each core takes the stores of the slots as
-    /// they stand when it reads them, and flume host's claims.
+    /// they stand when it reads them, flume host's claims, and flume host's
+    /// memory of each worktree's claim. Each makes every claim, submit,
+    /// take and release itself, with no submitter to ask, since flume host
+    /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
         Arc::new(move || {
             build().map(|core| {
                 core.with_drives(opened.clone() as Arc<dyn DriveStores>)
                     .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
+                    .with_worktree_claims(opened.worktree_claims.clone())
+                    .without_submitter()
             })
         })
     }
@@ -1240,13 +1288,25 @@ pub async fn serves<Q: Subscribes>(
                 store_asks,
                 opened.clone(),
             )
-            .stamping(state),
+            .stamping(state)
+            .saying(say.clone()),
         );
         let served = tasks.clone();
         let say = say.clone();
         let given = repositories.clone();
         tasks.spawn(move |_| async move {
             crate::served::serve(listener, reads, given, following, &served, say).await;
+        });
+    }
+    {
+        // Each live place's worktree claimed for flume host, once its
+        // stores are open and its socket is bound, since sluice host takes
+        // a claim only from the process it finds serving that socket
+        // (a-worktree-names-its-one-submitter).
+        let cores = opened.cores(build.clone());
+        let (claiming, say) = (tasks.clone(), say.clone());
+        tasks.spawn(move |_| async move {
+            claim_at_start(cores, &claiming, say).await;
         });
     }
     {
@@ -3006,5 +3066,108 @@ mod tests {
             1,
             "no subscription held after the stop"
         );
+    }
+
+    /// The words the world's fake merge queue refuses a claim with.
+    const NO_SLUICE_HOST: &str = "no sluice host answers on its socket";
+
+    /// A `say` that keeps each line it is given, and the lines.
+    fn kept_lines() -> (Say, Arc<Mutex<Vec<String>>>) {
+        let lines = Arc::new(Mutex::new(vec![]));
+        let kept = lines.clone();
+        (
+            Arc::new(move |line: &str| kept.lock().unwrap().push(line.to_string())),
+            lines,
+        )
+    }
+
+    /// flume host's cores over `world`, its stores the world's store of
+    /// `local` in flume host's slots, as flume host builds them.
+    fn hosts_cores(world: &Arc<flume_conformance::engine::world::World>) -> Build {
+        let opened = Arc::new(Opened::default());
+        opened.fill(
+            flume_core::drive::LOCAL_DRIVE,
+            Ok(world.drive.clone() as Arc<dyn DriveStore>),
+        );
+        opened.cores(world_cores(world))
+    }
+
+    /// A fix launched by `cores` while the world's fake merge queue refused
+    /// each claim with `words`, its id.
+    async fn launched_refused(
+        kit: &weir_resident::kit::Kit,
+        world: &Arc<flume_conformance::engine::world::World>,
+        cores: &Build,
+        words: &str,
+    ) -> flume_seams::PlaceId {
+        use flume_conformance::engine::world::{launch, World};
+        world.queue.refuse_worktree_claims(Some(words));
+        let cores = cores.clone();
+        let launched = kit
+            .tasks()
+            .core(move || cores().map(|core| core.launch(&launch("fix", "one", Some("mend it")))))
+            .await
+            .expect("a core");
+        assert!(launched.refusal().is_none(), "{launched:?}");
+        World::id("fix", "one")
+    }
+
+    /// flume host claims each live place's worktree at its start: a fix
+    /// made while sluice host took no claim is claimed once flume host
+    /// starts, and nothing is said of it
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn flume_host_claims_each_live_place_at_its_start() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let id = launched_refused(&kit, &world, &world_cores(&world), NO_SLUICE_HOST).await;
+            world.queue.refuse_worktree_claims(None);
+            let (say, lines) = kept_lines();
+            claim_at_start(hosts_cores(&world), kit.tasks(), say).await;
+            assert_eq!(
+                world.queue.worktree_claims(),
+                BTreeMap::from([(id.0.clone(), "fix/one".to_string())]),
+                "the claims the fake merge queue holds"
+            );
+            assert_eq!(*lines.lock().unwrap(), Vec::<String>::new(), "lines said");
+        });
+    }
+
+    /// place-submitter's "One line for each refusal": flume host's settles
+    /// meet a merge queue that refuses one place's claim with the same
+    /// words three times, then with other words, and flume host says two
+    /// lines, each naming the place and that refusal's words
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_refused_worktree_claim_is_said_once() {
+        use weir_resident::kit::{self, Setup};
+        const CLAIMED: &str = "it is claimed for /tmp/other/host.sock";
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let cores = hosts_cores(&world);
+            let id = launched_refused(&kit, &world, &cores, NO_SLUICE_HOST).await;
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(cores, 60, say, kit.tasks().clone());
+            for _ in 0..3 {
+                watch.settle().await.expect("the watch's settle");
+            }
+            world.queue.refuse_worktree_claims(Some(CLAIMED));
+            watch.settle().await.expect("the watch's settle");
+            let refusals: Vec<String> = lines
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|line| line.contains("refused flume host's claim"))
+                .cloned()
+                .collect();
+            assert_eq!(refusals.len(), 2, "{refusals:?}");
+            for (line, words) in refusals.iter().zip([NO_SLUICE_HOST, CLAIMED]) {
+                assert!(
+                    line.contains(&id.0) && line.contains(words),
+                    "{line} names not {id} and {words}"
+                );
+            }
+        });
     }
 }

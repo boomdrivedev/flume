@@ -2103,6 +2103,11 @@ pub struct Tidied {
     /// removed, by the terminal.
     #[serde(default)]
     pub terminal: Vec<TerminalTidied>,
+    /// Each place removed whose worktree's claim the merge queue would not
+    /// release, with its words: the place is removed all the same
+    /// (a-worktree-names-its-one-submitter).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worktree_claims_kept: Vec<WorktreeClaimKept>,
 }
 
 impl Tidied {
@@ -2112,7 +2117,16 @@ impl Tidied {
         self.branches_kept.extend(other.branches_kept);
         self.not_over.extend(other.not_over);
         self.terminal.extend(other.terminal);
+        self.worktree_claims_kept.extend(other.worktree_claims_kept);
     }
+}
+
+/// A place removed whose worktree's claim the merge queue would not
+/// release, with its words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeClaimKept {
+    pub place: PlaceId,
+    pub words: String,
 }
 
 /// What a terminal closed of what it made for a place removed, and what

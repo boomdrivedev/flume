@@ -251,7 +251,22 @@ impl Resolver for BuiltIn {
 
     fn merge_queue(&self, profile: &str) -> Option<Arc<dyn MergeQueue>> {
         match profile {
-            merge_queue::sluice::NAME => Some(Arc::new(merge_queue::sluice::Sluice::new())),
+            // The profile claims each place's worktree for the socket that
+            // flume host serves under the core's state directory, its one
+            // submitter (a-worktree-names-its-one-submitter); built before
+            // the core, it claims for none.
+            merge_queue::sluice::NAME => {
+                let sluice = merge_queue::sluice::Sluice::new();
+                let socket = self
+                    .terminals
+                    .state
+                    .get()
+                    .and_then(|state| crate::served::socket_of(state).ok());
+                Some(Arc::new(match socket {
+                    Some(socket) => sluice.with_submitter_socket(&socket),
+                    None => sluice,
+                }))
+            }
             _ => None,
         }
     }
@@ -696,6 +711,12 @@ fn core_built(
     // flume host's socket, and flume host gives its own cores the claims it
     // holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
     .with_claims(Arc::new(crate::served::SocketClaims::new(
+        crate::served::socket_of(state),
+    )))
+    // Every process asks flume host for each claim of a place's worktree,
+    // each submit, each take and each release, and flume host's own cores
+    // make them themselves (a-worktree-names-its-one-submitter).
+    .with_submitter(Arc::new(crate::served::SocketSubmitter::new(
         crate::served::socket_of(state),
     ))))
 }

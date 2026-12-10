@@ -6,6 +6,11 @@
 //! behind variables and behind any command that runs another with its own
 //! arguments, and never in a word that only mentions them. `git merge` is
 //! never refused: a conflict's fix merges the base into the place's branch.
+//! The guard acts only in a place's own session, whose start names the
+//! place's branch, and never in a standing role's, whose place has none.
+//! It is the early word: the merge queue refuses whatever passes it, a
+//! submit from a place's worktree that flume host did not send, by a
+//! script among them (a-worktree-names-its-one-submitter).
 
 /// The commands `line` runs, each as its words, quotes removed.
 pub fn commands(line: &str) -> Vec<Vec<String>> {

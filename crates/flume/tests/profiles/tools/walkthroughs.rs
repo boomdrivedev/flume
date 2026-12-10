@@ -1376,6 +1376,20 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         &["--brief", "fix the parser", "--hold-submission"],
     );
     agree(&walk, "after the launch");
+    // flume host claimed the fix's worktree at its launch, so the pinned
+    // sluice names it the submitter of `fix/one`; flume host submits the
+    // place at the retry below, and releases the claim at its tidy
+    // (a-worktree-names-its-one-submitter).
+    let listed = walk
+        .command("sluice", Path::new(&place))
+        .args(["protect", "--list", "--json"])
+        .output()
+        .expect("sluice runs");
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap_or(Value::Null);
+    assert_eq!(
+        listed["submitter"]["branch"], "fix/one",
+        "the claim flume host took at the launch: {listed}"
+    );
     let id = walk.status(&place)["store_id"]
         .as_str()
         .expect("status gives the place's store_id")

@@ -1,10 +1,17 @@
-//! The reads the sluice profile asks of sluice host on its socket
+//! What the sluice profile asks of sluice host on its socket
 //! (flume-reads-sluices-records-on-sluice-hosts-socket;
 //! residents-ask-each-other-by-socket): one connection for each ask, never
 //! a sluice command. flume says `{"hello":"flume/<version>"}`, reads
-//! sluice host's answer, asks one read, `overview`, `status` or `inbox`,
-//! naming the folder the profile's commands run in, and reads its `output`, whose
-//! `stdout` is what the command prints. An `error` line, no answer within
+//! sluice host's answer, whose `version` names its release, and asks one
+//! thing. A read, `overview`, `status` or `inbox`, names the folder the
+//! profile's commands run in, and its `output`'s `stdout` is what the
+//! command prints. A `submit`, a place's from its worktree, a base place's
+//! by name or a take, names its folder, its branch, its head where it has
+//! one, its drive, `no_wait` and `json`, and no `caller`; sluice host
+//! answers `stdout` and `stderr` lines while it runs, then `submitted`,
+//! whose `output` is read as a command's. A `claim` of a place's worktree
+//! for flume host's socket, and its `release-claim`, are answered `ok`
+//! (a-worktree-names-its-one-submitter). An `error` line, no answer within
 //! [`WITHIN`] or no socket gives its words; flume starts no sluice host,
 //! which is the host's service manager's to start
 //! (the-service-manager-starts-each-resident).
@@ -34,54 +41,136 @@ pub struct Output {
     pub stderr: String,
 }
 
-/// One read asked of the sluice host answering on `socket`, `ask` its
-/// request after the hello; the words saying why it gave no output.
-pub fn ask(socket: &Path, ask: &Value) -> Result<Output, String> {
-    let stream = UnixStream::connect(socket).map_err(|error| {
-        format!(
-            "sluice host answers on no socket at {} ({error})",
-            socket.display()
-        )
-    })?;
-    stream
-        .set_read_timeout(Some(WITHIN))
-        .and_then(|()| stream.set_write_timeout(Some(WITHIN)))
-        .map_err(|error| format!("bounding the ask of sluice host: {error}"))?;
-    let mut writer = stream
-        .try_clone()
-        .map_err(|error| format!("asking sluice host: {error}"))?;
-    let mut lines = BufReader::new(stream).lines();
-    let mut next = |what: &str| -> Result<Value, String> {
-        let line = lines
+/// A connection to the sluice host answering on a socket, once flume's
+/// hello is answered: the `version` its hello named, none where it named
+/// none, and the lines it answers after.
+pub struct Host {
+    lines: std::io::Lines<BufReader<UnixStream>>,
+    writer: UnixStream,
+    version: Option<String>,
+}
+
+impl Host {
+    /// A connection to the sluice host answering on `socket`, flume's
+    /// hello said and its answer read; the words saying why there is none.
+    pub fn hello(socket: &Path) -> Result<Host, String> {
+        let stream = UnixStream::connect(socket).map_err(|error| {
+            format!(
+                "sluice host answers on no socket at {} ({error})",
+                socket.display()
+            )
+        })?;
+        stream
+            .set_read_timeout(Some(WITHIN))
+            .and_then(|()| stream.set_write_timeout(Some(WITHIN)))
+            .map_err(|error| format!("bounding the ask of sluice host: {error}"))?;
+        let writer = stream
+            .try_clone()
+            .map_err(|error| format!("asking sluice host: {error}"))?;
+        let mut host = Host {
+            lines: BufReader::new(stream).lines(),
+            writer,
+            version: None,
+        };
+        host.send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
+        let named = host.next("its hello")?;
+        host.version = named
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        Ok(host)
+    }
+
+    /// The version sluice host's hello named, none where it named none.
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+
+    fn send(&mut self, line: &Value) -> Result<(), String> {
+        let mut bytes = line.to_string().into_bytes();
+        bytes.push(b'\n');
+        self.writer
+            .write_all(&bytes)
+            .map_err(|error| format!("writing to sluice host: {error}"))
+    }
+
+    fn next(&mut self, what: &str) -> Result<Value, String> {
+        let line = self
+            .lines
             .next()
             .ok_or_else(|| format!("sluice host closed the connection before {what}"))?
             .map_err(|error| format!("reading {what} from sluice host: {error}"))?;
         serde_json::from_str(&line)
             .map_err(|error| format!("sluice host's {what}, {line}, is not JSON: {error}"))
-    };
-    let mut send = |line: &Value| -> Result<(), String> {
-        let mut bytes = line.to_string().into_bytes();
-        bytes.push(b'\n');
-        writer
-            .write_all(&bytes)
-            .map_err(|error| format!("writing to sluice host: {error}"))
-    };
-    send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
-    let named = next("its hello")?;
-    if named.get("version").and_then(Value::as_str).is_none() {
-        return Err(format!("sluice host's hello names no version: {named}"));
     }
-    send(ask)?;
-    let answer = next("its answer")?;
-    if let Some(words) = answer.get("error") {
-        let words = words
-            .as_str()
-            .map_or_else(|| words.to_string(), str::to_string);
-        return Err(format!("sluice host refused the ask: {words}"));
+
+    /// `ask`, a read, asked on the connection: its `output`.
+    pub fn read(mut self, ask: &Value) -> Result<Output, String> {
+        self.send(ask)?;
+        let answer = self.next("its answer")?;
+        refused(&answer)?;
+        output_of(
+            answer
+                .get("output")
+                .ok_or_else(|| format!("sluice host gave no output: {answer}"))?,
+        )
     }
-    let output = answer
-        .get("output")
-        .ok_or_else(|| format!("sluice host gave no output: {answer}"))?;
+
+    /// `ask`, a `submit`, asked on the connection: each line read until
+    /// `submitted` or `error`, the `stdout` and `stderr` lines sluice host
+    /// sends while a command runs passed over, and `submitted.output`
+    /// given as a command's output was given.
+    pub fn submitted(mut self, ask: &Value) -> Result<Output, String> {
+        self.send(ask)?;
+        loop {
+            let answer = self.next("its answer")?;
+            refused(&answer)?;
+            if answer.get("stdout").is_some() || answer.get("stderr").is_some() {
+                continue;
+            }
+            let submitted = answer
+                .get("submitted")
+                .and_then(|submitted| submitted.get("output"))
+                .ok_or_else(|| format!("sluice host gave no submitted output: {answer}"))?;
+            return output_of(submitted);
+        }
+    }
+
+    /// `ask`, a `claim` or a `release-claim`, asked on the connection:
+    /// taken on sluice host's `ok`, and its words on an `error`.
+    pub fn answered(mut self, ask: &Value) -> Result<(), String> {
+        self.send(ask)?;
+        let answer = self.next("its answer")?;
+        if let Some(words) = answer.get("error") {
+            return Err(words
+                .as_str()
+                .map_or_else(|| words.to_string(), str::to_string));
+        }
+        match answer.as_str() {
+            Some("ok") => Ok(()),
+            _ => Err(format!(
+                "sluice host answered neither ok nor an error: {answer}"
+            )),
+        }
+    }
+}
+
+/// The words of an `error` line, sluice host's refusal of the ask.
+fn refused(answer: &Value) -> Result<(), String> {
+    match answer.get("error") {
+        Some(words) => Err(format!(
+            "sluice host refused the ask: {}",
+            words
+                .as_str()
+                .map_or_else(|| words.to_string(), str::to_string)
+        )),
+        None => Ok(()),
+    }
+}
+
+/// sluice host's `output`: the command's code, what it printed and what
+/// it said on its errors.
+fn output_of(output: &Value) -> Result<Output, String> {
     Ok(Output {
         code: output
             .get("code")
@@ -102,6 +191,46 @@ pub fn ask(socket: &Path, ask: &Value) -> Result<Output, String> {
             .collect::<Vec<_>>()
             .join("\n"),
     })
+}
+
+/// One read asked of the sluice host answering on `socket`, `ask` its
+/// request after the hello; the words saying why it gave no output.
+pub fn ask(socket: &Path, ask: &Value) -> Result<Output, String> {
+    let host = Host::hello(socket)?;
+    if host.version().is_none() {
+        return Err("sluice host's hello names no version".into());
+    }
+    host.read(ask)
+}
+
+/// The `submit` ask of `branch` from `folder`, as `sluice submit <branch>
+/// [--head <head>] --drive <drive> --no-wait --json` run there asks it,
+/// with no `caller`, so sluice names the worktree as the submitter and no
+/// session.
+pub fn submit(folder: &str, branch: &str, head: Option<&str>, drive: &str) -> Value {
+    let mut ask = json!({
+        "ask": "submit",
+        "folder": folder,
+        "branch": branch,
+        "drive": drive,
+        "no_wait": true,
+        "json": true,
+    });
+    if let Some(head) = head {
+        ask["head"] = json!(head);
+    }
+    ask
+}
+
+/// The claim of the worktree at `worktree`, on `branch`, for the
+/// submitter serving `socket` (a-worktree-names-its-one-submitter).
+pub fn claim(worktree: &str, branch: &str, socket: &Path) -> Value {
+    json!({ "ask": "claim", "worktree": worktree, "branch": branch, "socket": socket })
+}
+
+/// The end of the claim of the worktree at `worktree` for `socket`.
+pub fn release_claim(worktree: &str, socket: &Path) -> Value {
+    json!({ "ask": "release-claim", "worktree": worktree, "socket": socket })
 }
 
 /// The ask of the inbox of the place at `folder`, as `sluice inbox

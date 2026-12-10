@@ -300,6 +300,20 @@ impl Engine {
         false
     }
 
+    /// Submits the place's branch at its head to its base, by flume host:
+    /// asked of the engine's submitter where it holds one, a retry's with
+    /// `retried`, else made here; true when it changed something
+    /// (a-worktree-names-its-one-submitter).
+    pub(crate) fn submit(&self, id: &PlaceId, retried: bool) -> bool {
+        match self.ask_submitter(SubmitterAct::Submit {
+            place: id.clone(),
+            retried,
+        }) {
+            Some(answer) => answer.is_ok(),
+            None => self.submit_here(id, retried),
+        }
+    }
+
     /// Submits the place's branch at its head to its base, holding no
     /// wait on the verdict
     /// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict):
@@ -311,7 +325,7 @@ impl Engine {
     /// counted in the one write that records the merge queue's answer,
     /// its refusal among them, so no reader finds it counted without its
     /// answer.
-    pub(crate) fn submit(&self, id: &PlaceId, retried: bool) -> bool {
+    pub(crate) fn submit_here(&self, id: &PlaceId, retried: bool) -> bool {
         self.collect_before(id, retried);
         let claimed = self.update(id, |held| {
             if held.phase != Phase::Live || !(retried || held.submission.due) {

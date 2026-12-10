@@ -128,6 +128,12 @@ pub const SECRET: &str = "FLUME_SECRET";
 pub const PLACE: &str = "FLUME_PLACE";
 pub const STAGE: &str = "FLUME_STAGE";
 
+/// The variable naming the place's branch, set only where the place has
+/// one: the PreToolUse guard acts only in a session whose start names it,
+/// a place's own, and never in a standing role's, whose place has no
+/// branch (a-worktree-names-its-one-submitter).
+pub const BRANCH: &str = "FLUME_BRANCH";
+
 /// The variable that gates the deliver part of the plugin's hooks module,
 /// set in the agent's environment only where the profile offers deliver.
 pub const DELIVER_VARIABLE: &str = "FLUME_DELIVER";
@@ -451,6 +457,11 @@ impl Agent for Claude {
         env.insert(SECRET.into(), secret.0.clone());
         env.insert(PLACE.into(), place.location.clone());
         env.insert(STAGE.into(), identity.stage.clone());
+        // The guard acts only where the place has a branch of its own; a
+        // standing role's place has none (a-worktree-names-its-one-submitter).
+        if !place.branch.is_empty() {
+            env.insert(BRANCH.into(), place.branch.clone());
+        }
         // The deliver part runs only where the profile offers deliver.
         if self.deliver == Offered::Offered {
             env.insert(DELIVER_VARIABLE.into(), "1".into());
@@ -833,6 +844,22 @@ mod tests {
     /// A command built for a start of the profile `claude`, under a data
     /// directory of the test's own.
     fn command_of(claude: &Claude, folder: &Path) -> AgentCommand {
+        command_in(
+            claude,
+            folder,
+            &PlaceRef {
+                repository: "/r".into(),
+                location: "/r/places/fix--one".into(),
+                branch: "fix/one".into(),
+                base: "main".into(),
+                drive: "local".into(),
+            },
+        )
+    }
+
+    /// A command built for a start of the profile `claude` in `place`,
+    /// under a data directory of the test's own.
+    fn command_in(claude: &Claude, folder: &Path, place: &PlaceRef) -> AgentCommand {
         let identity = Identity {
             repository: "0123456789ab".into(),
             place: "fix--one".into(),
@@ -847,17 +874,44 @@ mod tests {
             &BTreeMap::new(),
             None,
             &BTreeMap::new(),
-            &PlaceRef {
-                repository: "/r".into(),
-                location: "/r/places/fix--one".into(),
-                branch: "fix/one".into(),
-                base: "main".into(),
-                drive: "local".into(),
-            },
+            place,
             &identity,
             &Secret("s3cret".into()),
             "do the work",
         )
+    }
+
+    /// agent-profile's "The command names the branch only where the place
+    /// has one": a fix's command names `FLUME_BRANCH` as `fix/one`, and a
+    /// standing role's, whose place has no branch, names none
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn the_command_names_the_places_branch_only_where_it_has_one() {
+        let dir = scratch("branch");
+        let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume"));
+        let fix = command_of(&claude, &dir);
+        assert_eq!(
+            fix.env.get(BRANCH).map(String::as_str),
+            Some("fix/one"),
+            "the fix's branch"
+        );
+        let standing = command_in(
+            &claude,
+            &dir,
+            &PlaceRef {
+                repository: "/r".into(),
+                location: "/r/places/desk--east-ops".into(),
+                branch: String::new(),
+                base: "main".into(),
+                drive: "local".into(),
+            },
+        );
+        assert!(
+            !standing.env.contains_key(BRANCH),
+            "a standing role's command names a branch: {:?}",
+            standing.env
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A scratch directory of the test's own, named `name`.

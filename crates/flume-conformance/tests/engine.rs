@@ -13,6 +13,13 @@ fn the_drive_store_agrees_with_status() {
     pass_all("drive store", &engine::drive_store::scenarios(), || ());
 }
 
+/// flume host as each place's one submitter, run alone as the drive
+/// store's scenarios are (a-worktree-names-its-one-submitter).
+#[test]
+fn each_place_names_flume_host_its_submitter() {
+    pass_all("submitters", &engine::submitters::scenarios(), || ());
+}
+
 /// A stage that proposes, run alone as the drive store's scenarios are
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[test]

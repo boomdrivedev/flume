@@ -68,6 +68,7 @@ mod uncarried;
 mod unsettled;
 mod wait;
 mod wake;
+mod worktree_claims;
 
 pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, THRESHOLD};
 pub use acts::{Answering, Retry};
@@ -89,10 +90,12 @@ pub use start_record::{
     variable_digest, AGENT_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use wait::{session_words, WaitFor, WAIT_POLL};
+pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{
     Agent, Binding, Change, ClaimStore, Claims, DriveStore, DriveStores, HeldClaims, History, Host,
-    MergeQueue, Place, PlaceRecord, Resolver, Seconds, Settings, Store, Telemetry, Terminal,
+    MergeQueue, Place, PlaceRecord, Resolver, Seconds, Settings, Store, Submitter, Telemetry,
+    Terminal,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -183,6 +186,15 @@ pub struct Engine {
     /// with none holds its own in its memory
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
     claims: Arc<dyn Claims>,
+    /// flume host, which makes each claim of a place's worktree, each
+    /// submit, each take and each release for every other process; none
+    /// in flume host's own engine, and in one a test builds, which make
+    /// each act themselves (a-worktree-names-its-one-submitter).
+    submitter: Option<Arc<dyn Submitter>>,
+    /// Each place's worktree claim as the engine that makes the acts
+    /// remembers it: flume host's one memory, which it gives every engine
+    /// it builds, or the engine's own.
+    worktree_claims: Arc<WorktreeClaims>,
 }
 
 /// A repository's id from its common git directory's path: the first
@@ -286,6 +298,38 @@ impl Engine {
             stepped: Mutex::default(),
             reading: Mutex::default(),
             claims: Arc::new(HeldClaims::default()),
+            submitter: None,
+            worktree_claims: Arc::default(),
+        }
+    }
+
+    /// The engine asking `submitter`, flume host's socket's client, for
+    /// each claim of a place's worktree, each submit, each take and each
+    /// release, making none of them itself
+    /// (a-worktree-names-its-one-submitter).
+    pub fn with_submitter(self, submitter: Arc<dyn Submitter>) -> Engine {
+        Engine {
+            submitter: Some(submitter),
+            ..self
+        }
+    }
+
+    /// The engine as flume host's own, making each claim, submit, take and
+    /// release itself, whatever submitter it was built with
+    /// (a-worktree-names-its-one-submitter).
+    pub fn without_submitter(self) -> Engine {
+        Engine {
+            submitter: None,
+            ..self
+        }
+    }
+
+    /// The engine keeping each place's worktree claim in `worktree_claims`,
+    /// flume host's one memory, shared by every engine it builds.
+    pub fn with_worktree_claims(self, worktree_claims: Arc<WorktreeClaims>) -> Engine {
+        Engine {
+            worktree_claims,
+            ..self
         }
     }
 

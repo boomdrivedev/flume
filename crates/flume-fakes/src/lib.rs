@@ -1,5 +1,6 @@
 //! One scriptable fake for each of flume's nine seams, and for the claim
-//! store, the claims of the hand-overs in flight, git's history, the host and the telemetry
+//! store, the claims of the hand-overs in flight, the submitter flume host
+//! is for each place, git's history, the host and the telemetry
 //! the core hands its signals to: a test sets what
 //! each answers, its refusals and unknowns among them, and reads back every
 //! call made of it, in order. The fake clock moves only when a test advances
@@ -20,6 +21,7 @@ mod merge_queue;
 mod place;
 mod resolver;
 mod store;
+mod submitter;
 mod telemetry;
 mod terminal;
 mod window;
@@ -37,6 +39,7 @@ pub use merge_queue::{FakeMergeQueue, Plan, HELD_WITHOUT_WORDS};
 pub use place::{place_location, FakePlace};
 pub use resolver::FakeResolver;
 pub use store::FakeStore;
+pub use submitter::FakeSubmitter;
 pub use telemetry::FakeTelemetry;
 pub use terminal::FakeTerminal;
 pub use window::FakeWindow;

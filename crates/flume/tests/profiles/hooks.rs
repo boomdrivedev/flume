@@ -41,6 +41,10 @@ pub struct Agent {
     pub identity: String,
     pub secret: String,
     pub stage: String,
+    /// The place's branch, which the command names only where the place has
+    /// one, and the guard acts only where it is named
+    /// (a-worktree-names-its-one-submitter).
+    pub branch: Option<String>,
     pub plugin: PathBuf,
     pub transcript: PathBuf,
     /// The prompt the command carries, its last word.
@@ -185,11 +189,16 @@ impl Host {
         let transcript = self.path(&format!("sessions/{stage}.jsonl"));
         std::fs::create_dir_all(transcript.parent().expect("a folder")).expect("sessions");
         std::fs::write(&transcript, fixture("session.jsonl")).expect("the transcript");
+        let branch = env
+            .lines()
+            .find_map(|line| line.strip_prefix("FLUME_BRANCH="))
+            .map(|value| value.trim_matches('\'').to_string());
         Agent {
             place: word("FLUME_PLACE"),
             identity: word("FLUME_AGENT"),
             secret: word("FLUME_SECRET"),
             stage,
+            branch,
             plugin: PathBuf::from(plugin),
             transcript,
             prompt,
@@ -277,10 +286,11 @@ impl Host {
 }
 
 impl Agent {
-    /// The environment Claude Code gives the agent's hooks: the four
-    /// FLUME_* words, the plugin's root and its `PATH`.
+    /// The environment Claude Code gives the agent's hooks, as the agent's
+    /// command gives it: the four FLUME_* words, `FLUME_BRANCH` where the
+    /// command names the place's branch, the plugin's root and its `PATH`.
     pub fn env(&self) -> Vec<(String, String)> {
-        vec![
+        let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
             ("FLUME_SECRET".into(), self.secret.clone()),
             ("FLUME_PLACE".into(), self.place.clone()),
@@ -290,7 +300,11 @@ impl Agent {
                 self.plugin.to_string_lossy().into_owned(),
             ),
             ("PATH".into(), self.path.clone()),
-        ]
+        ];
+        if let Some(branch) = &self.branch {
+            env.push(("FLUME_BRANCH".into(), branch.clone()));
+        }
+        env
     }
 }
 

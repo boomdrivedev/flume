@@ -1,10 +1,14 @@
 //! The merge-queue profile over sluice reading the documents sluice
 //! `44e33d4` prints, which the pinned 0.93.2 never prints since it holds
 //! no landing: a stand-in `sluice` under each test's scratch folder, and a
-//! stand-in sluice host on a socket of the test's own for the reads, log
-//! each command and ask, a line each, and answer from the fixtures under
+//! stand-in sluice host on a socket of the test's own, log each command
+//! and ask, a line each, and answer from the fixtures under
 //! `fixtures/sluice/`, whose `README.md` names the code each follows
-//! (flume-reads-sluices-records-on-sluice-hosts-socket).
+//! (flume-reads-sluices-records-on-sluice-hosts-socket). The stand-in host
+//! says hello as 0.122.0 and answers the reads `overview`, `status` and
+//! `inbox` with their fixture as `output`, and the `submit` ask, which it
+//! logs as the line it was asked, with `submit.json` as
+//! `submitted.output` (a-worktree-names-its-one-submitter).
 
 use crate::common::*;
 use flume::profiles::merge_queue::sluice::{Sluice, HELD_UNSAID};
@@ -59,7 +63,7 @@ impl StandIn {
 printf '%s\n' "$*" >>'{log}'
 answers='{answers}'
 case "$*" in
-  "--version") echo "sluice 0.115.1"; exit 0 ;;
+  "--version") echo "sluice 0.122.0"; exit 0 ;;
   "submit "*" --no-wait --json") file=submit.json ;;
   "overview --json") file=overview.json ;;
   "status "*" --all --json") file="status-$(printf '%s' "$2" | tr / -).json" ;;
@@ -166,11 +170,24 @@ fn host_of(folder: &std::path::Path, answers: &std::path::Path, log: &std::path:
             let mut writer = stream.try_clone().expect("the connection");
             let mut lines = BufReader::new(stream).lines();
             let _hello = lines.next();
-            writeln!(writer, r#"{{"version":"0.110.0","pid":1,"since":"now"}}"#).ok();
+            writeln!(writer, r#"{{"version":"0.122.0","pid":1,"since":"now"}}"#).ok();
             let Some(Ok(line)) = lines.next() else {
                 continue;
             };
             let ask: serde_json::Value = serde_json::from_str(&line).expect("an ask");
+            let mut logged = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log)
+                .expect("the log");
+            if ask["ask"] == "submit" {
+                writeln!(logged, "{line}").ok();
+                let stdout = fs::read_to_string(answers.join("submit.json")).unwrap_or_default();
+                let submitted =
+                    serde_json::json!({"submitted": {"output": {"stdout": stdout, "code": 0}}});
+                writeln!(writer, "{submitted}").ok();
+                continue;
+            }
             let (said, file) = match ask["ask"].as_str() {
                 Some("overview") => ("overview --json".to_string(), "overview.json".to_string()),
                 Some("inbox") => ("inbox --json".to_string(), "inbox.json".to_string()),
@@ -186,11 +203,6 @@ fn host_of(folder: &std::path::Path, answers: &std::path::Path, log: &std::path:
                     continue;
                 }
             };
-            let mut logged = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&log)
-                .expect("the log");
             writeln!(logged, "{said}").ok();
             let output = match fs::read_to_string(answers.join(&file)) {
                 Ok(stdout) => serde_json::json!({"output": {"stdout": stdout, "code": 0}}),
@@ -416,13 +428,17 @@ fn a_bases_records_are_asked_again_only_once_their_version_moved() {
 
 #[test]
 fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
-    // sluice takes a base into a base place's branch by name: take runs
-    // `sluice submit train/x --head main --drive local --no-wait --json` in
-    // the repository, answered as any submit, main its branch and train/x
-    // its target; read-taken reads train/x's records alone, the newest
-    // entry whose `from.head` is main, a change's landing on train/x newer
-    // than an earlier take passed over; no inbox runs for it, and
-    // read-submission of train/x gives none of the take
+    // sluice takes a base into a base place's branch by name: take asks
+    // sluice host one `submit` naming the repository as its folder,
+    // train/x, main as its head, local, no_wait and json, as the command
+    // `submit train/x --head main --drive local --no-wait --json` in the
+    // repository would, and runs no sluice command for it, so the process
+    // that asks is flume host's (a-worktree-names-its-one-submitter); it is
+    // answered as any submit, main its branch and train/x its target;
+    // read-taken reads train/x's records alone, the newest entry whose
+    // `from.head` is main, a change's landing on train/x newer than an
+    // earlier take passed over; no inbox runs for it, and read-submission
+    // of train/x gives none of the take
     // (a-submission-by-name-is-the-branchs-own-work).
     let stand_in = StandIn::new(&[
         ("submit.json", "submit-take.json"),
@@ -473,15 +489,26 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
             }
         }
     );
+    let asked = stand_in.asked();
+    let submit: serde_json::Value =
+        serde_json::from_str(asked.first().map_or("", String::as_str)).expect("the submit asked");
     assert_eq!(
-        stand_in.asked(),
-        vec![
-            "--version",
-            "submit train/x --head main --drive local --no-wait --json",
-            "overview --json",
-            "status train/x --all --json",
-        ],
-        "one read of train/x's records, and no inbox"
+        submit,
+        serde_json::json!({
+            "ask": "submit",
+            "folder": repository,
+            "branch": "train/x",
+            "head": "main",
+            "drive": "local",
+            "no_wait": true,
+            "json": true,
+        }),
+        "the submit asked of sluice host"
+    );
+    assert_eq!(
+        asked[1..],
+        ["overview --json", "status train/x --all --json"],
+        "one read of train/x's records, no sluice command, and no inbox"
     );
     match &stand_in.read(&["train/x"])[0].read {
         SubmissionRead::Found { submission } => assert!(
