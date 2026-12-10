@@ -121,10 +121,19 @@ envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | h
 word() {
   sed -n "s/^$1=//p" "$envfile" | tr -d "'"
 }
+# The words the agent's command gives its environment ($given): the four
+# FLUME_* words, and FLUME_BRANCH only where the command names the place's
+# branch, which the guard reads (a-worktree-names-its-one-submitter).
+given() {
+  given=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
+  FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)")
+  if grep -q '^FLUME_BRANCH=' "$envfile"; then
+    given+=(FLUME_BRANCH="$(word FLUME_BRANCH)")
+  fi
+}
 plugin=$(printf '%s\n' "$printed" | tr ' ' '\n' | sed -n '/^--plugin-dir$/{n;p;}')
-agent=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)"
-CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath")
+given
+agent=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath")
 [ -n "$(word FLUME_SECRET)" ] || fail "the printed command's environment holds no secret"
 case $printed in *"$(word FLUME_SECRET)"*) fail "the printed command holds its secret" ;; esac
 [ -f "$plugin/hooks/hooks.json" ] || fail "no plugin at $plugin"
@@ -183,7 +192,10 @@ hook permission-request permission-request.json "${agent[@]}" >/dev/null
 hook user-prompt-submit user-prompt-submit.json "${agent[@]}" >/dev/null
 [ "$(status | jq -r .agent.asking)" = no ] || fail "the next prompt left the mark"
 
-# The guard: a push refused and reported; a merge of the base allowed.
+# The guard, in a place's own session, whose command names the place's
+# branch: a push refused and reported; a merge of the base allowed.
+[ "$(word FLUME_BRANCH)" = "$(git -C "$place" branch --show-current)" ] ||
+  fail "the command does not name the place's branch: '$(word FLUME_BRANCH)'"
 out=$(hook pre-tool-use pre-tool-use-push.json "${agent[@]}")
 [ "$(printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecision)" = deny ] ||
   fail "a push was not refused: $out"
@@ -191,6 +203,16 @@ status | jq -e '.refused_acts | map(select(contains("git push"))) | length == 1'
   fail "status does not report the refused push"
 out=$(hook pre-tool-use pre-tool-use-merge.json "${agent[@]}")
 [ -z "$out" ] || fail "a merge of the base was refused: $out"
+# A start whose environment names no branch, as a standing role's does:
+# the same push allowed and nothing more recorded.
+unbranched=()
+for name in "${agent[@]}"; do
+  case $name in FLUME_BRANCH=*) ;; *) unbranched+=("$name") ;; esac
+done
+out=$(hook pre-tool-use pre-tool-use-push.json "${unbranched[@]}")
+[ -z "$out" ] || fail "a push in a start with no branch was refused: $out"
+status | jq -e '.refused_acts | length == 1' >/dev/null ||
+  fail "a push in a start with no branch was recorded: $(status | jq -c .refused_acts)"
 
 # The stop check: nothing made, so the stop is sent back.
 out=$(hook stop stop.json "${agent[@]}")
@@ -248,9 +270,8 @@ TOML
 place=$(located fix--two)
 printed=$(status | jq -r '.agent.printed')
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
-two=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)"
-CLAUDE_PLUGIN_ROOT="$plugin")
+given
+two=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin")
 unsettled() {
   find "$XDG_STATE_HOME" -path "*fix--two*" -name unsettled.json | head -n 1
 }
@@ -296,9 +317,8 @@ place=$(located fix--three)
   fail "the start does not record bypassPermissions: $(status | jq -c .agent.mode)"
 printed=$(status | jq -r '.agent.printed')
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
-three=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)"
-CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/account-1")
+given
+three=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/account-1")
 hook session-start session-start.json "${three[@]}" >/dev/null || fail "session-start exited non-zero"
 [ "$(status | jq -r .agent.started)" = yes ] || fail "the started ack was not taken on the program and the variables"
 blocked=$(hook user-prompt-submit user-prompt-submit-default.json "${three[@]}") || fail "user-prompt-submit exited non-zero"
@@ -337,9 +357,8 @@ TOML
 place=$(located fix--four)
 printed=$(status | jq -r '.agent.printed')
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
-four=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)"
-CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/home-1")
+given
+four=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/home-1")
 resumed=$scratch/home-1/projects/place/4e3c05c8-51c4-4449-8577-4f7038e394bf.jsonl
 cp "$fixtures/transcript.jsonl" "$resumed"
 transcript=$resumed hook session-start session-start.json "${four[@]}" >/dev/null
@@ -359,9 +378,8 @@ case $printed in
 *) fail "the carried start's command resumes no session: $printed" ;;
 esac
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
-carried=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)"
-CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/home-2")
+given
+carried=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/home-2")
 other=$scratch/home-2/projects/place/9b1f6a2e-0c4d-4e8f-a1b2-c3d4e5f60718.jsonl
 cp "$fixtures/transcript.jsonl" "$other"
 transcript=$other hook session-start session-start-another-session.json "${carried[@]}" >/dev/null ||
@@ -394,9 +412,8 @@ place=$(located fix--five)
 printed=$(status | jq -r '.agent.printed')
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
 plugin=$(printf '%s\n' "$printed" | tr ' ' '\n' | sed -n '/^--plugin-dir$/{n;p;}')
-five=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)"
-CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath")
+given
+five=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath")
 hook session-start session-start.json "${five[@]}" >/dev/null || fail "session-start exited non-zero"
 prompt=$(cd "$repo" && "$flume" prompt "$place" code --json | jq -r .prompt.text)
 jq -c --arg prompt "$prompt" --arg transcript "$scratch/transcript.jsonl" --arg cwd "$place" \
