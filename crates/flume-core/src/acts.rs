@@ -1734,6 +1734,11 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
             .into_iter()
             .filter(|tidied| &tidied.place == place)
             .collect(),
+        worktree_claims_kept: tidy
+            .worktree_claims_kept
+            .into_iter()
+            .filter(|kept| &kept.place == place)
+            .collect(),
     }
 }
 

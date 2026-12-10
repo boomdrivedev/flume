@@ -53,6 +53,11 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
+        merge_queue::claim_scenarios::<FakeMergeQueueHarness>()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
         store::scenarios::<FakeStoreHarness>()
             .iter()
             .map(Scenario::cited),
@@ -75,6 +80,11 @@ pub fn every() -> Vec<Cited> {
     every.extend(crate::engine::scenarios().iter().map(Scenario::cited));
     every.extend(
         crate::engine::drive_store::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::submitters::scenarios()
             .iter()
             .map(Scenario::cited),
     );

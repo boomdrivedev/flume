@@ -398,7 +398,13 @@ let
   # as flume asks them (from 0.104.1), and whose submit takes the
   # submission's drive, `--drive` (from 0.114.0), which flume names with
   # each submission; an older release refuses a key it does not know, and
-  # no place's checks run.
+  # no place's checks run. flume host claims each place's worktree for its
+  # own socket and submits over sluice host's socket, with no `sluice`
+  # command, which sluice host takes and checks from 0.121.0: it takes a
+  # claim only from the process serving the socket it names, and refuses a
+  # submit from a claimed worktree that process did not send; 0.122.0
+  # records each claim in its store on every host
+  # (a-worktree-names-its-one-submitter).
   # sluice publishes no x86_64-darwin build. Its builds are Nix's: on
   # Linux the loader and libgcc_s, on macOS libiconv, are store paths of the
   # machine that built them, set here to this tree's. Bump the version and
@@ -409,11 +415,11 @@ let
   # sandbox refuses: the walk's login shell puts first a sluice of its own
   # that gives those steps the walk's state folder and the test's scratch
   # (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
-  sluiceVersion = "0.115.1";
+  sluiceVersion = "0.122.0";
   sluiceHashes = {
-    aarch64-darwin = "73da2ff033f46ead05dc1aac1efbe56703e14e3776d6435d440125a37231d02c";
-    aarch64-linux = "f79dfc83201978da5d54bf819061a338e3bfb1c326a5b926ec96b51ff47e5bfc";
-    x86_64-linux = "ee1276afb6780b0b08f8efad2dc1e5773dbde6c2dd175f56b3395369c57140d4";
+    aarch64-darwin = "28c82ea9cb10646435819c3c4c22023b4b5274a765f02a947da1f26ff1658a14";
+    aarch64-linux = "492b90f5d9a037d09a5b30ad2148bd899cf80fc51454da4bfd40310d83b229ae";
+    x86_64-linux = "0239a91a96fcd309fd62d7c01bb68a417984e73b6a3ee3546499ddad49546d6f";
   };
   sluiceSystem = pkgs.stdenv.hostPlatform.system;
   sluice = pkgs.stdenv.mkDerivation {

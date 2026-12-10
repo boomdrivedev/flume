@@ -90,6 +90,20 @@
 //!   "at"}, ...]` and answer `{"taken": true}`
 //!   (flume-host-holds-the-claims-of-hand-overs-in-flight).
 //!
+//! `{"ask":"submitter","act":"claim"|"submit"|"take"|"release","place":<location>,"retried":<bool>}`
+//! asks flume host for one act of a place's submitter: the claim of the
+//! place's worktree in the merge queue for flume host's socket, its
+//! submission, a caller's retry with `"retried":true`, the take of a base
+//! place's base, or the release of the claim. flume host makes the act in
+//! its own engine, on the bounded blocking pool, with the checks that the
+//! core makes for it. Then it answers one `{"taken":true}` line, or one
+//! `{"error": <words>}` line where it could not make it, and closes the
+//! connection. So the merge queue takes a place's work only from flume
+//! host, whatever process asks for it
+//! (a-worktree-names-its-one-submitter). A connection that closes before
+//! its hello, as the merge queue's check of which process serves the
+//! socket does, asked nothing, and flume host says nothing of it.
+//!
 //! flume host reads `place` and `places` from the open store, with no run of
 //! the lead. The lead is the task that brings flume's stores into line. A
 //! `place`, `places` or `commit` ask must name its drive, and flume host
@@ -145,8 +159,9 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// Each open store's `sync` in the document of a `read` came after it too.
 /// The document only gains that field, so the protocol stays at 4
 /// (flume-store-gives-each-open-stores-sync-read-at-the-ask). The
-/// `deliveries` and `claims` asks came after it too: an older client asks
-/// neither and reads no answer that changed, so the protocol stays at 4
+/// `deliveries`, `claims` and `submitter` asks came after it too: an older
+/// client asks none of them and reads no answer that changed, so the
+/// protocol stays at 4
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub const PROTOCOL: u32 = 4;
 
@@ -192,6 +207,11 @@ pub enum Ask {
     Repositories {
         drives: BTreeMap<String, Vec<String>>,
     },
+    /// One act of a place's submitter, which flume host makes in its own
+    /// engine and answers once it is made, one `taken` line or one `error`
+    /// line. Then the connection closes
+    /// (a-worktree-names-its-one-submitter).
+    Submitter(flume_seams::SubmitterAct),
 }
 
 /// A call of the claims seam that a client asks flume host for, by its
@@ -554,6 +574,40 @@ impl flume_seams::Claims for SocketClaims {
     }
 }
 
+/// The submitter seam over flume host's socket: each act asks flume host,
+/// which makes it in its own engine with the core's checks, and the client
+/// waits for its answer as a client of flume host waits
+/// (a-worktree-names-its-one-submitter, each-command-of-flume-asks-flume-host).
+pub struct SocketSubmitter {
+    socket: Result<PathBuf, String>,
+}
+
+impl SocketSubmitter {
+    /// The submitter that is the flume host on `socket`. Where there is no
+    /// socket, `socket` holds the words that say why, and each act answers
+    /// with those words.
+    pub fn new(socket: Result<PathBuf, String>) -> SocketSubmitter {
+        SocketSubmitter { socket }
+    }
+}
+
+impl flume_seams::Submitter for SocketSubmitter {
+    fn act(&self, act: &flume_seams::SubmitterAct) -> Result<(), String> {
+        let answer = ask_at(
+            self.socket.as_ref().map_err(Clone::clone)?,
+            Some(&Ask::Submitter(act.clone())),
+        )?;
+        match answer.get("taken") {
+            Some(Value::Bool(true)) => Ok(()),
+            _ => Err(format!(
+                "flume host did not take the {} of {}: {answer}",
+                act.word(),
+                act.place()
+            )),
+        }
+    }
+}
+
 /// Asks the flume host on `socket` to settle the place that `settling`
 /// names. Where flume host does not take the ask, it gives the words that
 /// say why. It waits for no settle, builds no core and starts no process
@@ -792,6 +846,21 @@ pub trait Settles: Send + Sync + 'static {
     /// agent's own quiet starts a settle
     /// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
     fn settle(&self, place: &str, on_quiet: bool) -> impl Future<Output = ()> + Send;
+    /// Makes `act` of a place's submitter in flume host's own engine, with
+    /// the checks the core makes for it, and answers once it is made, or
+    /// the words why not (a-worktree-names-its-one-submitter). One that
+    /// makes no such act refuses each, naming it.
+    fn submitter(
+        &self,
+        act: flume_seams::SubmitterAct,
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        async move {
+            Err(format!(
+                "this flume host makes no {} of a place's submitter",
+                act.word()
+            ))
+        }
+    }
 }
 
 /// How flume host answers the asks of its stores: `read`, `place`, `places`,
@@ -871,6 +940,9 @@ pub struct CoreReads {
     store: tokio::sync::mpsc::UnboundedSender<LeadAsk>,
     opened: Arc<crate::resident::Opened>,
     state: Option<PathBuf>,
+    /// Where flume host says each refusal of a worktree's claim that a
+    /// `submitter` ask left unsaid.
+    say: Say,
 }
 
 impl CoreReads {
@@ -889,7 +961,15 @@ impl CoreReads {
             store,
             opened,
             state: None,
+            say: Arc::new(|_| {}),
         }
+    }
+
+    /// The reads, saying each refusal of a worktree's claim that a
+    /// `submitter` ask leaves unsaid by `say`
+    /// (a-worktree-names-its-one-submitter).
+    pub fn saying(self, say: Say) -> CoreReads {
+        CoreReads { say, ..self }
     }
 
     /// The reads, with each status stamped with the held state in flume's state
@@ -1010,6 +1090,17 @@ impl Settles for CoreReads {
             }
         })
         .await;
+    }
+
+    async fn submitter(&self, act: flume_seams::SubmitterAct) -> Result<(), String> {
+        let (build, say) = (self.build.clone(), self.say.clone());
+        crate::resident::core(&self.tasks, move || {
+            let core = build()?;
+            let made = core.act_as_submitter(&act);
+            crate::resident::say_refusals(&core, &say);
+            made
+        })
+        .await?
     }
 }
 
@@ -1269,7 +1360,12 @@ async fn connection<R: Reads + Settles + Drives>(
             .map_err(|_| format!("no line within {} seconds", WITHIN.as_secs()))?
             .map_err(|error| format!("reading a client: {error}"))
     };
-    let hello = next().await?.ok_or("the client closed before its hello")?;
+    // A connection closed before any hello is the merge queue's check of
+    // which process serves flume host's socket, which writes nothing
+    // (a-worktree-names-its-one-submitter). flume host says nothing of it.
+    let Some(hello) = next().await? else {
+        return Ok(());
+    };
     if serde_json::from_str::<Value>(&hello)
         .ok()
         .and_then(|hello| hello.get("hello").cloned())
@@ -1342,6 +1438,10 @@ async fn connection<R: Reads + Settles + Drives>(
         },
         Ask::Claims(ask) => match claims_answer(&*reads.claims(), ask) {
             Ok(answer) => send(&mut writer, &answer).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Submitter(act) => match reads.submitter(act).await {
+            Ok(()) => send(&mut writer, &json!({ "taken": true })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
         Ask::Repositories { drives } => {
@@ -2828,6 +2928,161 @@ mod tests {
                 .unwrap_err();
             assert!(words.contains(&socket.display().to_string()), "{words}");
             assert!(words.contains("service manager runs flume host"), "{words}");
+        });
+    }
+
+    /// A world whose fix `fix/one` delivered its code with its submission
+    /// held, and the fix's id.
+    fn a_held_fix() -> (
+        Arc<flume_conformance::engine::world::World>,
+        flume_seams::PlaceId,
+    ) {
+        use flume_conformance::engine::world::{launch, World};
+        let world = Arc::new(World::new());
+        let mut fix = launch("fix", "one", Some("mend it"));
+        fix.hold_submission = true;
+        let launched = world.engine.launch(&fix);
+        assert!(launched.refusal().is_none(), "{launched:?}");
+        let id = World::id("fix", "one");
+        world.settle(&id);
+        world.commit("fix/one", &["fix.rs"]);
+        world.settle(&id);
+        assert_eq!(world.queue.log.count("submit"), 0, "a held submission made");
+        (world, id)
+    }
+
+    /// flume host serving the cores of `world` on `socket`, on `tasks`, each
+    /// making the acts of a submitter itself, as flume host's own do.
+    fn serving_world(
+        world: &Arc<flume_conformance::engine::world::World>,
+        socket: &Path,
+        tasks: Tasks,
+    ) {
+        let listener = bind(socket).expect("the socket");
+        let (_, following) = watch::channel(0);
+        let (holder, _) = Repositories::over(socket.parent().expect("the socket's folder"));
+        let world = world.clone();
+        let build: crate::commands::Build = Arc::new(move || Ok(world.engine()));
+        let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();
+        let reads = Arc::new(CoreReads::with_store(
+            build,
+            tasks.clone(),
+            store_asks,
+            Arc::new(crate::resident::Opened::default()),
+        ));
+        let serving = tasks.clone();
+        tasks.spawn(move |_| async move {
+            serve(
+                listener,
+                reads,
+                Arc::new(holder),
+                following,
+                &serving,
+                quiet(),
+            )
+            .await;
+        });
+    }
+
+    /// The answer the flume host on `socket` gives `ask`, past its hello.
+    async fn asked(socket: &Path, ask: &Value) -> Option<Value> {
+        let mut lines = client(socket, &ask.to_string()).await;
+        line(&mut lines).await.expect("its hello");
+        let answer = line(&mut lines).await;
+        assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        answer
+    }
+
+    /// place-submitter's "A submit made by flume host": the `submitter` ask
+    /// of a delivered place's retried submit is made in flume host's engine,
+    /// which the fake merge queue holds; one of a place flume host holds
+    /// none of names the place, and an act it does not know names the act
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_submitter_ask_is_made_in_flume_hosts_engine() {
+        kit::run(Setup::default(), |kit| async move {
+            let (world, id) = a_held_fix();
+            let socket = kit.state().join("host.sock");
+            serving_world(&world, &socket, kit.tasks().scope());
+            let submit =
+                json!({"ask": "submitter", "act": "submit", "place": id.0, "retried": true});
+            assert_eq!(
+                asked(&socket, &submit).await,
+                Some(json!({ "taken": true }))
+            );
+            assert_eq!(
+                world
+                    .queue
+                    .submissions(flume_conformance::engine::world::REPOSITORY, "fix/one")
+                    .len(),
+                1,
+                "the fix's submissions the fake merge queue holds"
+            );
+            let nowhere = "/nowhere/places/fix--two";
+            let none = asked(
+                &socket,
+                &json!({"ask": "submitter", "act": "submit", "place": nowhere, "retried": true}),
+            )
+            .await
+            .expect("an answer");
+            let words = none["error"].as_str().expect("an error line");
+            assert!(words.contains(nowhere), "{none}");
+            let unknown = asked(
+                &socket,
+                &json!({"ask": "submitter", "act": "merge", "place": id.0}),
+            )
+            .await
+            .expect("an answer");
+            let words = unknown["error"].as_str().expect("an error line");
+            assert!(words.contains("merge"), "{unknown}");
+        });
+    }
+
+    /// place-submitter's "A command's retry goes to flume host" and
+    /// seam-contracts' "Each act through the seam": a command's engine,
+    /// whose submitter is the client of a running flume host's socket and
+    /// whose fake merge queue is its own, retries a delivered place's
+    /// submission; flume host's engine makes the submit, which flume host's
+    /// fake merge queue holds, and the command's logs no submit
+    /// (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_commands_retry_is_submitted_by_flume_host() {
+        use flume_conformance::engine::world::REPOSITORY;
+        kit::run(Setup::default(), |kit| async move {
+            let (world, id) = a_held_fix();
+            let socket = kit.state().join("host.sock");
+            serving_world(&world, &socket, kit.tasks().scope());
+            let own = Arc::new(flume_fakes::FakeMergeQueue::new(world.git.clone()));
+            let resolver = Arc::new(flume_fakes::FakeResolver::new(world.kinds.clone()));
+            resolver.bind_no_tool_place(world.place.clone());
+            resolver.bind_place("trees", world.place.clone());
+            resolver.bind_change("plans", world.change.clone());
+            resolver.bind_merge_queue("queue", own.clone());
+            resolver.bind_agent("agent", world.agent.clone());
+            resolver.with_terminal("fake", world.terminal.clone());
+            let command = Engine::new(
+                resolver,
+                world.terminal.clone(),
+                world.store.clone(),
+                world.drives.clone(),
+                world.history.clone(),
+                world.host.clone(),
+                world.defaults.clone(),
+            )
+            .with_claims(world.claims.clone())
+            .with_submitter(Arc::new(SocketSubmitter::new(Ok(socket))));
+            let retried = kit
+                .tasks()
+                .core(move || command.retry(&id, flume_core::Retry::Submission, None, false))
+                .await;
+            assert!(retried.refusal().is_none(), "the retry: {retried:?}");
+            assert_eq!(
+                world.queue.submissions(REPOSITORY, "fix/one").len(),
+                1,
+                "the submissions flume host's fake merge queue holds"
+            );
+            assert_eq!(world.queue.log.count("submit"), 1, "flume host's submits");
+            assert_eq!(own.log.count("submit"), 0, "the command's submits");
         });
     }
 }

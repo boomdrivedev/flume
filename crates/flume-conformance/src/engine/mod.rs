@@ -53,6 +53,7 @@ pub mod starts;
 pub mod statecharts;
 pub mod stream_terminals;
 pub mod streams;
+pub mod submitters;
 pub mod telemetry;
 pub mod terminal_readings;
 pub mod tidying;

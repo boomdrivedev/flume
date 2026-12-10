@@ -172,6 +172,15 @@ fn the_fake_merge_queue_passes_the_base_place_scenarios() {
 }
 
 #[test]
+fn the_fake_merge_queue_passes_the_claim_scenarios() {
+    pass_all(
+        "merge queue",
+        &merge_queue::claim_scenarios(),
+        FakeMergeQueueHarness::default,
+    );
+}
+
+#[test]
 fn the_fake_merge_queue_holds_a_landing_the_forge_refused() {
     // A held landing stays held through a round, lands pushed again,
     // waits once dropped, and is withdrawn by a later submit of its branch

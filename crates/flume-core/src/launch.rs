@@ -1113,6 +1113,11 @@ impl Engine {
         if let Some(reason) = refused {
             return Err(self.refuse_launch(&id, reason));
         }
+        // flume host claims the worktree as the place's one submitter
+        // before readiness and before any stage starts; a refused claim
+        // refuses nothing of the launch
+        // (a-worktree-names-its-one-submitter).
+        self.claim_worktree(&id);
         let place_ref = held.place.place_ref();
         let readiness = place_seam.ready(&place_ref, &base_revision);
         let failed = readiness.failed().is_some();

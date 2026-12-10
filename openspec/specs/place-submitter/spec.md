@@ -1,0 +1,94 @@
+# place-submitter Specification
+
+## Purpose
+`flume host` as each place's one submitter: it claims each place's worktree in the merge queue for its own socket, makes every submission and take of a place, and releases the claim before the place is removed, so the merge queue takes a place's work only from flume host (`a-worktree-names-its-one-submitter`).
+
+## Requirements
+
+### Requirement: A launch has flume host claim the place's worktree before its first stage starts
+
+A launch that makes a place with a worktree SHALL have flume host claim that worktree, with its branch, for flume host's own socket, through the merge-queue seam, once the worktree is made and before the place's first stage starts. A base place and a standing role's place have no worktree of their own, and SHALL be claimed nowhere (`a-worktree-names-its-one-submitter`).
+
+#### Scenario: A fix's worktree claimed before its first start
+
+- **WHEN** the engine scenario `submitters: a launch claims its worktree before its first start` launches a fix on `fix/one` over the fakes
+- **THEN** the fake merge queue holds one claim of the fix's worktree on `fix/one`, and its log shows the claim before the fake agent's first start
+
+#### Scenario: A base place and a standing role claim nothing
+
+- **WHEN** the engine scenario `submitters: a base place and a standing role claim no worktree` launches a base place `train/a` and wakes a standing role over the fakes
+- **THEN** the fake merge queue holds no claim and logged no claim
+
+### Requirement: A refused claim leaves the launch whole
+
+Where the merge queue refuses a place's claim, or cannot be reached, the launch SHALL go on and start the place's first stage. flume host SHALL say each refusal in one line on its error stream, naming the place and the merge queue's words, and SHALL not say the same words again for that place until they change.
+
+#### Scenario: The launch goes on
+
+- **WHEN** the engine scenario `submitters: a refused claim leaves the launch whole` scripts the fake merge queue to refuse each claim and launches a fix
+- **THEN** the launch answers the place launched, its first stage starts, and the fake merge queue holds no claim
+
+#### Scenario: One line for each refusal
+
+- **WHEN** the resident's test `a_refused_worktree_claim_is_said_once` has flume host's settles meet a merge queue that refuses one place's claim with the same words three times, then with other words
+- **THEN** flume host's error stream holds two lines, each naming the place and that refusal's words
+
+### Requirement: flume host claims each live place at its start, and a refused claim again at each settle
+
+When flume host starts, it SHALL claim the worktree of each live place with a worktree, so a place made before this release is claimed. After each settle it runs, it SHALL claim again each place whose claim was refused since it started. A claim taken, or not offered, SHALL not be asked again while flume host runs.
+
+#### Scenario: Each live place claimed at flume host's start
+
+- **WHEN** the engine scenario `submitters: each live place is claimed at flume host's start` holds a live fix, a fix whose work is over and a base place, and has the engine claim every live place's worktree as flume host does at its start
+- **THEN** the fake merge queue holds the live fix's claim alone
+
+#### Scenario: Claimed again at the next settle, once
+
+- **WHEN** the engine scenario `submitters: a refused claim is claimed again at the next settle` scripts the fake merge queue to refuse a fix's claim at its launch and take it after, and settles the fix twice
+- **THEN** the first settle's claim is taken, the fake merge queue holds the fix's claim, and the second settle logged no claim
+
+### Requirement: The claim is released before its place is removed
+
+Before flume removes a place with a worktree, flume host SHALL release the place's claim through the merge-queue seam (`flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it`). A release that the merge queue refuses SHALL keep no place: the tidy SHALL give the refusal's words and remove the place, since the merge queue drops the claim of a worktree that is gone.
+
+#### Scenario: Released, then removed
+
+- **WHEN** the engine scenario `submitters: a tidy releases the claim before it removes the place` drops a fix and tidies it
+- **THEN** the fake merge queue holds no claim of the fix's worktree, and the fakes' log shows the release before the place seam's remove
+
+#### Scenario: A refused release removes the place all the same
+
+- **WHEN** the engine scenario `submitters: a refused release removes the place all the same` scripts the fake merge queue to refuse each release, then drops a fix and tidies it
+- **THEN** the place is removed, and the tidy's answer gives the merge queue's words for the refused release
+
+### Requirement: Only flume host's engine claims, submits, takes or releases
+
+The core SHALL make a worktree's claim, a submit, a take and a claim's release only in flume host's engine, or in an engine built with no submitter, as a test's is. The core in every other process SHALL ask flume host for that act, and SHALL make no call of the merge-queue seam's submit, take, claim or release itself. flume host SHALL make the act with the checks that the core makes for it.
+
+#### Scenario: An engine with a submitter asks it
+
+- **WHEN** the engine scenario `submitters: an engine with a submitter asks it for each act` builds the engine over a fake submitter, launches a fix, retries its submission once it delivered, takes `main` into a base place's branch, and tidies the fix once it is dropped
+- **THEN** the fake submitter was asked `claim`, `submit` with the retry, `take` and `release`, each naming its place, and the fake merge queue logged no claim, submit, take or release
+
+### Requirement: flume host's submitter ask
+
+flume host's socket SHALL take `{"ask":"submitter","act":<act>,"place":<location>}`, `act` one of `claim`, `submit`, `take` and `release`, with `"retried":true` for a caller's retry of a submission. flume host SHALL make the act in its own engine, answer one `{"taken":true}` line once it is made, or one `{"error":<words>}` line where it could not make it, and close the connection.
+
+#### Scenario: A submit made by flume host
+
+- **WHEN** the unit test `a_submitter_ask_is_made_in_flume_hosts_engine` asks flume host's socket to submit a delivered place with `"retried":true`, then asks it to submit a place that it holds no place for, then asks an act it does not know
+- **THEN** the first answer is `{"taken":true}` and the fake merge queue holds the place's submission, the second is an `error` naming the place, and the third is an `error` naming the act
+
+#### Scenario: A command's retry goes to flume host
+
+- **WHEN** the unit test `a_commands_retry_is_submitted_by_flume_host` builds a command's engine whose submitter is the client of a running flume host's socket, over a fake merge queue of its own, and retries a delivered place's submission through it
+- **THEN** flume host's engine made the submit, which flume host's fake merge queue holds, and the command's fake merge queue logged no submit
+
+### Requirement: Only flume host submits a place through the pinned sluice
+
+Through the pinned sluice, a place's worktree SHALL be submitted only by flume host. A `sluice submit` that runs in the place's worktree, by its words or by a script, SHALL be refused by sluice and SHALL queue nothing. flume host's submission of the place SHALL be queued.
+
+#### Scenario: A script's submit refused, flume host's taken
+
+- **WHEN** the tools test `a_place_is_submitted_only_by_flume_host` launches a fix in a scratch repository with flume host and the pinned sluice host running, runs a script in the fix's worktree that runs `sluice submit main --no-wait`, and then retries the fix's submission
+- **THEN** the script exits 7, saying that only flume host's socket submits `fix/one`, and queues nothing, and the retry's submission is queued and lands

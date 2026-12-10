@@ -90,6 +90,11 @@ struct Harness {
     /// host's service manager runs it: the profile's reads ask its socket
     /// and start none (flume-reads-sluices-records-on-sluice-hosts-socket).
     daemon: RefCell<Option<crate::common::resident::Resident>>,
+    /// The socket the seam claims each worktree for, served by the test's
+    /// own process as flume host serves its own, so sluice host finds the
+    /// process that sends a claim serving it
+    /// (a-worktree-names-its-one-submitter).
+    _submitter: std::os::unix::net::UnixListener,
 }
 
 impl Harness {
@@ -125,10 +130,15 @@ impl Harness {
                 seam = seam.with_env(&name, None);
             }
         }
-        let seam = seam.with_env(
-            USER_SCRATCH,
-            Some(&user_scratch(&repository).to_string_lossy()),
-        );
+        // Beside sluice's own folder of the user's scratch, which sluice
+        // makes itself, where a socket's path has room.
+        let scratch = user_scratch(&repository);
+        let socket = scratch.with_file_name("flume.sock");
+        let submitter = std::os::unix::net::UnixListener::bind(&socket)
+            .unwrap_or_else(|error| panic!("no room for {}: {error}", socket.display()));
+        let seam = seam
+            .with_env(USER_SCRATCH, Some(&scratch.to_string_lossy()))
+            .with_submitter_socket(&socket);
         let place = Harness::worktree(&repository, "fix/one", "fix--one", "work.rs");
         let harness = Harness {
             repository,
@@ -137,6 +147,7 @@ impl Harness {
             place,
             locked: RefCell::new(vec![]),
             daemon: RefCell::new(None),
+            _submitter: submitter,
         };
         harness.daemon();
         harness
@@ -662,11 +673,32 @@ impl MergeQueueHarness for Harness {
     fn until_taken(&self, _repository: &str, branch: &str, base: &str) {
         self.taken_decided(branch, base);
     }
+
+    /// The branch of the claim sluice records of the place's worktree, as
+    /// `sluice protect --list --json` run in it names its `submitter`.
+    fn worktree_claim(&self, place: &PlaceRef) -> Option<String> {
+        let listed = self.sluice(Path::new(&place.location), &["protect", "--list", "--json"]);
+        listed["submitter"]["branch"].as_str().map(str::to_string)
+    }
 }
 
 #[test]
 fn the_sluice_profile_passes_the_merge_queue_scenarios() {
     pass_all("merge queue", &merge_queue::scenarios(), Harness::new);
+}
+
+/// The seam's claim scenarios over the pinned sluice: the harness serves
+/// the socket it builds the profile with from the test's own process, as
+/// flume host serves its own, so sluice host takes the claim, its release
+/// and the submit after it from the process that serves it
+/// (a-worktree-names-its-one-submitter).
+#[test]
+fn the_sluice_profile_passes_the_claim_scenarios() {
+    pass_all(
+        "merge queue's claims",
+        &merge_queue::claim_scenarios(),
+        Harness::new,
+    );
 }
 
 #[test]
@@ -821,20 +853,17 @@ fn a_base_places_branch_over_a_scratch_repository() {
         "fix/a",
         "train/a's work on main"
     );
-    // The pinned sluice is handed the work: its version is read first,
-    // then the submit by name
-    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-    let asked = fs::read_to_string(&asked).expect("sluice was asked");
-    let mut commands = asked.lines();
-    assert_eq!(
-        commands.next(),
-        Some("--version"),
-        "the version read before the submit by name: {asked}"
-    );
-    assert_eq!(
-        commands.next(),
-        Some("submit main --head train/a --drive local --no-wait --json"),
-        "the submit by name, naming the place's drive: {asked}"
+    // The pinned sluice is handed the work by sluice host: its release is
+    // read from sluice host's hello and the submit by name asked on its
+    // socket, so the `sluice` program logs no `--version` and no submit
+    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself,
+    // a-worktree-names-its-one-submitter).
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    assert!(
+        !asked
+            .lines()
+            .any(|line| line == "--version" || line.starts_with("submit")),
+        "a sluice command for the submit by name: {asked}"
     );
     assert!(
         !asked.lines().any(|line| line.starts_with("inbox")),
@@ -1170,17 +1199,20 @@ fn a_base_taken_into_a_base_places_branch_over_a_scratch_repository() {
         .is_empty(),
         "train/a lacks main's revision {main}"
     );
-    let asked = fs::read_to_string(&asked).expect("sluice was asked");
-    let mut commands = asked.lines();
-    assert_eq!(
-        commands.next(),
-        Some("--version"),
-        "the version read before the take: {asked}"
+    // The take is sluice host's submit, asked on its socket after its
+    // hello named its release: the `sluice` program logs no `--version`
+    // and no submit for it, and sluice host recorded main taken into
+    // train/a (a-worktree-names-its-one-submitter).
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    assert!(
+        !asked
+            .lines()
+            .any(|line| line == "--version" || line.starts_with("submit")),
+        "a sluice command for the take: {asked}"
     );
-    assert_eq!(
-        commands.next(),
-        Some("submit train/a --head main --drive local --no-wait --json"),
-        "the take, naming the place's drive: {asked}"
+    assert!(
+        harness.take_record("train/a", "main").is_some(),
+        "sluice host recorded no take of main into train/a"
     );
     assert!(
         !asked.lines().any(|line| line.starts_with("inbox")),
@@ -1319,13 +1351,32 @@ fn a_close_sluice_refuses_keeps_the_branch_in_its_words() {
     );
 }
 
+/// That the `sluice` program the counting seam runs, logging to `asked`,
+/// ran no command for a submit: the submit is asked of sluice host on its
+/// socket, with no caller's environment
+/// (a-worktree-names-its-one-submitter).
+fn no_sluice_command_for_the_submit(asked: &Path) {
+    let asked = fs::read_to_string(asked).unwrap_or_default();
+    assert!(
+        !asked
+            .lines()
+            .any(|line| line == "--version" || line.starts_with("submit")),
+        "a sluice command ran for the submit: {asked}"
+    );
+}
+
 #[test]
 fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
+    // A submission from a process whose environment carries HERDR_* words,
+    // as a hook's in a herdr pane does, names the place's worktree as its
+    // submitter and no session, and answers before any verdict; the
+    // submit is sluice host's, asked with no caller, so no sluice command
+    // runs for it and no session reaches sluice
+    // (a-worktree-names-its-one-submitter).
     let harness = Harness::new();
     let (place, head) = harness.place();
-    let seam = harness
-        .seam
-        .clone()
+    let (counted, asked) = harness.counting();
+    let seam = counted
         .with_env("HERDR_PANE_ID", Some("w1:p1"))
         .with_env("HERDR_SOCKET_PATH", Some("/nowhere/herdr.sock"))
         .with_env("HERDR_ENV", Some("1"))
@@ -1354,6 +1405,7 @@ fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
         matches!(record["state"].as_str(), Some("queued" | "testing")),
         "the entry before any verdict: {record}"
     );
+    no_sluice_command_for_the_submit(&asked);
 }
 
 #[test]
@@ -1362,12 +1414,13 @@ fn a_submission_from_a_rex_block_names_no_session() {
     // REX_SESSION and REX_BLOCK, as a hook's in a Rex block does, names
     // the place's worktree as its submitter and no session, and answers
     // before any verdict
-    // (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
+    // (the-merge-queue-seam-submits-and-reads-and-holds-no-wait); the
+    // submit is sluice host's, asked with no caller, so no sluice command
+    // runs for it (a-worktree-names-its-one-submitter).
     let harness = Harness::new();
     let (place, head) = harness.place();
-    let seam = harness
-        .seam
-        .clone()
+    let (counted, asked) = harness.counting();
+    let seam = counted
         .with_env("REX_SERVER", Some("unix:///nowhere/rex.sock"))
         .with_env(
             "REX_SESSION",
@@ -1400,6 +1453,7 @@ fn a_submission_from_a_rex_block_names_no_session() {
         matches!(record["state"].as_str(), Some("queued" | "testing")),
         "the entry before any verdict: {record}"
     );
+    no_sluice_command_for_the_submit(&asked);
 }
 
 #[test]
@@ -1582,25 +1636,16 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
         matches!(decided.state, SubmissionState::Landed { .. }),
         "the entry came to {decided:?}"
     );
-    // The version is read before the submit, and every command after it is
-    // a read (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-    let asked = fs::read_to_string(&asked).expect("sluice was asked");
-    let mut commands = asked.lines();
-    assert_eq!(
-        commands.next(),
-        Some("--version"),
-        "the version read before the submit: {asked}"
-    );
-    assert!(
-        commands
-            .next()
-            .is_some_and(|line| line.starts_with("submit main ")),
-        "the submit: {asked}"
-    );
-    for line in commands {
+    // The submit is sluice host's, asked on its socket once its hello
+    // named its release, so the `sluice` program ran no `--version` and no
+    // submit, and every command it ran is a read
+    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself,
+    // a-worktree-names-its-one-submitter).
+    let asked = fs::read_to_string(&asked).unwrap_or_default();
+    for line in asked.lines() {
         assert!(
             matches!(line.split_whitespace().next(), Some("inbox" | "confirm")),
-            "a sluice command after the submit: {line}"
+            "a sluice command other than a read: {line}"
         );
     }
 }
@@ -2096,11 +2141,18 @@ fn until_the_quiet_settle_submitted(walk: &Walk, place: &str, log: &Path) {
         let status = walk.status(place);
         let submission = &status["submission"];
         if submission["submits"] == 1 && submission["submitting"].is_null() {
+            // flume host asks sluice host on its socket to submit, so the
+            // `sluice` program runs no submit, and sluice holds the entry
+            // (a-worktree-names-its-one-submitter).
             assert!(
-                asked(log)
+                !asked(log)
                     .iter()
-                    .any(|(_, command)| command.starts_with("submit main")),
-                "flume host submitted no main: {status}"
+                    .any(|(_, command)| command.starts_with("submit")),
+                "a sluice command submitted the place: {status}"
+            );
+            assert!(
+                !walk.submissions().is_empty(),
+                "sluice holds no submission of flume host's: {status}"
             );
             return;
         }
@@ -2203,6 +2255,80 @@ fn s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone() {
     );
     assert!(!Path::new(&place).exists(), "the place is left");
     assert!(!walk.has_branch("chore/one"), "the place's branch is left");
+}
+
+/// place-submitter's "A script's submit refused, flume host's taken":
+/// with flume host and the pinned sluice host running, a fix launched in a
+/// scratch repository with its submission held is claimed by flume host at
+/// its launch; a script run in its worktree, whose words no guard reads,
+/// runs `sluice submit main --no-wait`, which sluice refuses, exiting 7
+/// and saying that only flume host's socket submits `fix/one`, and queues
+/// nothing; the fix's retried submission, which flume host makes, is
+/// queued and lands (a-worktree-names-its-one-submitter).
+#[test]
+fn a_place_is_submitted_only_by_flume_host() {
+    let walk = Walk::new("only-flume-host");
+    let place = walk.launch(
+        "fix",
+        "one",
+        &["--brief", "fix the parser", "--hold-submission"],
+    );
+    walk.agent(
+        &place,
+        json!([
+            { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+            { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
+        ]),
+    );
+    walk.until(&place, "its code delivered and its agent ended", |status| {
+        stage(status, "code")["state"] == "delivered" && status["agent"].is_null()
+    });
+    let listed = walk
+        .command("sluice", Path::new(&place))
+        .args(["protect", "--list", "--json"])
+        .output()
+        .expect("sluice runs");
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap_or(Value::Null);
+    assert_eq!(
+        listed["submitter"]["branch"], "fix/one",
+        "the claim flume host took at the launch: {listed}"
+    );
+    let script = walk.repository.scratch.path("submit.sh");
+    fs::write(&script, "sluice submit main --no-wait\n").expect("the script");
+    let ran = walk
+        .command("sh", Path::new(&place))
+        .arg(&script)
+        .output()
+        .expect("the script runs");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(ran.status.code(), Some(7), "the script's exit: {said}");
+    assert!(
+        said.contains("only the submitter") && said.contains("fix/one"),
+        "the script's refusal: {said}"
+    );
+    assert_eq!(
+        walk.submissions(),
+        Vec::<Value>::new(),
+        "queued by the script"
+    );
+    walk.flume(&["retry", &place, "--submission"]);
+    walk.until(&place, "landed and tidied", Value::is_null);
+    let submissions = walk.submissions();
+    assert_eq!(submissions.len(), 1, "{submissions:?}");
+    assert_eq!(submissions[0]["state"], "landed", "{submissions:?}");
+    assert_eq!(
+        submissions[0]["from"]["path"],
+        place.as_str(),
+        "{submissions:?}"
+    );
+    assert_eq!(
+        walk.on_remote("parser.rs").as_deref(),
+        Some("fn parse() {}\n")
+    );
 }
 
 /// The pid of the host process the walk's state folder records, as the

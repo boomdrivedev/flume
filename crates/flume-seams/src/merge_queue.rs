@@ -333,6 +333,32 @@ impl Forecast {
     }
 }
 
+/// claim-worktree: a place's worktree, with its branch, claimed for
+/// flume host as its one submitter, so the merge queue takes a
+/// submission from that worktree only from flume host; or refused in
+/// the merge queue's words, nothing claimed; or that the profile offers
+/// no claim (a-worktree-names-its-one-submitter). Its names say
+/// `worktree` to keep it apart from the claims of the hand-overs in
+/// flight.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeClaimed {
+    Taken,
+    Refused { reason: String },
+    NotOffered,
+}
+
+/// release-worktree: a place's worktree claim ended; or refused in the
+/// merge queue's words; or that the profile offers no claim to release
+/// (a-worktree-names-its-one-submitter).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeReleased {
+    Released,
+    Refused { reason: String },
+    NotOffered,
+}
+
 /// The merge queue seam, bound once for each repository. Landed is said
 /// only of a submission of that branch that the merge queue itself
 /// landed, never inferred from what the base holds. The merge queue
@@ -432,5 +458,22 @@ pub trait MergeQueue: Send + Sync {
             ),
         }
         .into()
+    }
+
+    /// The place's worktree, its location, claimed with its branch for
+    /// flume host as its one submitter, so the merge queue takes a
+    /// submission from it only from flume host
+    /// (a-worktree-names-its-one-submitter). It is a worktree's claim,
+    /// never a claim of a hand-over in flight. A profile that offers no
+    /// claim answers not offered.
+    fn claim_worktree(&self, _place: &crate::PlaceRef) -> WorktreeClaimed {
+        WorktreeClaimed::NotOffered
+    }
+
+    /// The claim of the place's worktree released, before flume removes
+    /// the place (a-worktree-names-its-one-submitter). A profile that
+    /// offers no claim answers not offered.
+    fn release_worktree(&self, _place: &crate::PlaceRef) -> WorktreeReleased {
+        WorktreeReleased::NotOffered
     }
 }

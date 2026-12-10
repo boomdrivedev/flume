@@ -16,6 +16,11 @@
 //! runs `flume inbox` as the session the terminal names and gives the
 //! agent what waits on it
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+//! PreToolUse's guard acts only in a place's own session, whose start
+//! names the place's branch (`FLUME_BRANCH`), never in a standing role's,
+//! whose place has none; it is the early word, and sluice refuses whatever
+//! passes it, a submit from a place's worktree that flume host did not
+//! send (a-worktree-names-its-one-submitter).
 //! A hook never fails and never holds up a start or a turn: what
 //! it cannot do it leaves undone, and it always exits 0; it answers only
 //! through the JSON Claude Code reads, a refused command's reason, a
@@ -24,7 +29,7 @@
 use super::record::{self, Asking, Failure, Record, Started};
 use super::{
     as_received, collapsed, digest, guard, mode, status_line, transcript, windows, wrapper, AGENT,
-    PLACE, SECRET, STAGE,
+    BRANCH, PLACE, SECRET, STAGE,
 };
 use crate::host::process::{parent_executable, program_path};
 use flume_core::{variable_digest, Answer, Engine};
@@ -124,6 +129,10 @@ pub struct Start {
     pub secret: Option<String>,
     pub place: Option<String>,
     pub stage: Option<String>,
+    /// The place's branch, which the agent's command names only where the
+    /// place has one: none in a standing role's session, which the guard
+    /// leaves alone (a-worktree-names-its-one-submitter).
+    pub branch: Option<String>,
     /// The plugin's own directory, whose manifest names its version.
     pub plugin_root: Option<PathBuf>,
     /// Every variable of the hook's environment.
@@ -145,6 +154,7 @@ impl Start {
             secret: variable(SECRET),
             place: variable(PLACE),
             stage: variable(STAGE),
+            branch: variable(BRANCH),
             plugin_root: variable(PLUGIN_ROOT).map(PathBuf::from),
             host: crate::served::socket_from(|name| env.get(name).map(std::ffi::OsString::from))
                 .ok(),
@@ -500,8 +510,13 @@ pub fn hook(
         }
         "pre-tool-use" => match input["tool_name"].as_str() {
             Some("Bash") => {
+                // The guard acts only in a place's own session, whose start
+                // names its branch; a standing role's session, whose place
+                // has none, submits and pushes as its person does, and the
+                // merge queue refuses whatever passes the guard from a
+                // place's worktree (a-worktree-names-its-one-submitter).
                 let line = input["tool_input"]["command"].as_str().unwrap_or_default();
-                let Some(act) = guard::refused(line) else {
+                let Some(act) = start.branch.as_ref().and(guard::refused(line)) else {
                     return String::new();
                 };
                 if let Ok(record) = start.record(build) {
@@ -676,6 +691,62 @@ mod tests {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
+
+    /// agent-profile's "A standing role's push and submit": a start of
+    /// flume's whose environment names no branch, a standing role's, is
+    /// let push and submit, and no refusal is recorded, since no core is
+    /// built for it; the same start naming a branch, a place's own, is
+    /// refused each (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_start_with_no_branch_is_not_guarded() {
+        let env = |branch: Option<&str>| {
+            let mut env: BTreeMap<String, String> = [
+                (AGENT, "0123456789ab/desk--east-ops/talk/1"),
+                (SECRET, "s3cret"),
+                (PLACE, "/r/places/desk--east-ops"),
+                (STAGE, "talk"),
+            ]
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+            if let Some(branch) = branch {
+                env.insert(BRANCH.into(), branch.into());
+            }
+            env
+        };
+        let built = std::sync::atomic::AtomicUsize::new(0);
+        let build = || -> Result<Engine, String> {
+            built.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err("no core in this test".into())
+        };
+        let lines = ["git push origin HEAD", "sluice submit main --no-wait"];
+        let standing = Start::of(env(None), None);
+        assert_eq!(standing.branch, None);
+        for line in lines {
+            let input = json!({"tool_name": "Bash", "tool_input": {"command": line}});
+            assert_eq!(
+                hook("pre-tool-use", &input.to_string(), &standing, &build),
+                "",
+                "{line} refused in a standing role's session"
+            );
+        }
+        assert_eq!(
+            built.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "a refusal was recorded"
+        );
+        let place = Start::of(env(Some("fix/one")), None);
+        for line in lines {
+            let input = json!({"tool_name": "Bash", "tool_input": {"command": line}});
+            let answer: Value =
+                serde_json::from_str(&hook("pre-tool-use", &input.to_string(), &place, &build))
+                    .expect("a refusal");
+            assert_eq!(
+                answer["hookSpecificOutput"]["permissionDecision"], "deny",
+                "{line} let through in a place's own session"
+            );
+        }
+    }
 
     #[test]
     fn the_program_a_wrapper_runs_in_its_place_is_the_hooks_parents_on_linux() {

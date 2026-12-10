@@ -618,10 +618,19 @@ impl Engine {
         }
         let at = place.place_ref();
         if let PlaceRead::Live { .. } = bound.place.read(&at) {
+            // The claim flume host may have taken of the worktree is
+            // released before it is removed (a-worktree-names-its-one-submitter).
+            if let Some(words) = self.release_worktree(&place.id) {
+                self.log(&format!(
+                    "the claim of {}, whose launch died, was not released: {words}",
+                    place.id
+                ));
+            }
             if let Removed::Refused { .. } = bound.place.remove(&at) {
                 return false;
             }
         }
+        self.forget_worktree(&place.id);
         bound
             .place
             .remove_branch(&place.repository, &place.branch, &place.base);

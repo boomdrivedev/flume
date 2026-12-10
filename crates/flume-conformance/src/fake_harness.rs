@@ -1414,6 +1414,10 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
     fn until_taken(&self, repository: &str, branch: &str, _base: &str) {
         self.queue.decide_take(repository, branch, Plan::Land);
     }
+
+    fn worktree_claim(&self, place: &PlaceRef) -> Option<String> {
+        self.queue.worktree_claims().remove(&place.location)
+    }
 }
 
 #[derive(Default)]

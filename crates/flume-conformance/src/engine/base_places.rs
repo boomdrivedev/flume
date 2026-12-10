@@ -333,7 +333,7 @@ fn train() -> Kind {
 
 /// The base place `train--<name>` launched on `base` for the recipient
 /// `ops`.
-fn train_on(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
+pub(crate) fn train_on(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
     world.kinds.set_kinds(REPOSITORY, vec![train()]);
     let mut launch = Launch {
         base: base.into(),

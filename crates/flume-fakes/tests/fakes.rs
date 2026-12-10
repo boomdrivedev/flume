@@ -1138,6 +1138,93 @@ fn submit_holds_no_wait_and_a_step_decides() {
     );
 }
 
+#[test]
+fn the_fake_merge_queue_keeps_each_claim_until_its_release() {
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let at = place_ref();
+    assert_eq!(queue.claim_worktree(&at), WorktreeClaimed::Taken);
+    assert_eq!(
+        queue.worktree_claims(),
+        BTreeMap::from([("/r/places/fix--one".to_string(), "fix/one".to_string())]),
+        "held with its branch"
+    );
+    assert_eq!(queue.release_worktree(&at), WorktreeReleased::Released);
+    assert!(queue.worktree_claims().is_empty(), "none after its release");
+    queue.refuse_worktree_claims(Some("sluice host is down"));
+    assert_eq!(
+        queue.claim_worktree(&at),
+        WorktreeClaimed::Refused {
+            reason: "sluice host is down".into()
+        }
+    );
+    assert!(
+        queue.worktree_claims().is_empty(),
+        "a refused claim is held nowhere"
+    );
+    queue.offer_no_worktree_claim();
+    assert_eq!(queue.claim_worktree(&at), WorktreeClaimed::NotOffered);
+    assert!(queue.worktree_claims().is_empty());
+    assert_eq!(
+        queue.log.calls(),
+        vec![
+            "claim_worktree /r/places/fix--one on fix/one",
+            "release_worktree /r/places/fix--one",
+            "claim_worktree /r/places/fix--one on fix/one",
+            "claim_worktree /r/places/fix--one on fix/one",
+        ]
+    );
+}
+
+#[test]
+fn the_fake_submitter_records_each_act() {
+    let submitter = FakeSubmitter::default();
+    let place = || PlaceId::new("/r/places/fix--one");
+    assert_eq!(
+        submitter.act(&SubmitterAct::Claim { place: place() }),
+        Ok(())
+    );
+    assert_eq!(
+        submitter.act(&SubmitterAct::Submit {
+            place: place(),
+            retried: true
+        }),
+        Ok(())
+    );
+    assert_eq!(
+        submitter.act(&SubmitterAct::Release { place: place() }),
+        Ok(())
+    );
+    submitter.refuse(Some("flume host is not running"));
+    let train = PlaceId::new("/r/places/train--a");
+    assert_eq!(
+        submitter.act(&SubmitterAct::Take {
+            place: train.clone()
+        }),
+        Err("flume host is not running".into())
+    );
+    assert_eq!(
+        submitter.acts(),
+        vec![
+            SubmitterAct::Claim { place: place() },
+            SubmitterAct::Submit {
+                place: place(),
+                retried: true
+            },
+            SubmitterAct::Release { place: place() },
+            SubmitterAct::Take { place: train },
+        ]
+    );
+    assert_eq!(
+        submitter.log.calls(),
+        vec![
+            "claim /r/places/fix--one",
+            "submit /r/places/fix--one retried",
+            "release /r/places/fix--one",
+            "take /r/places/train--a",
+        ]
+    );
+}
+
 /// The id of the one submission of `fix/one` the queue holds.
 fn landed_id(queue: &FakeMergeQueue) -> String {
     queue.submissions("/r", "fix/one")[0].id.clone()

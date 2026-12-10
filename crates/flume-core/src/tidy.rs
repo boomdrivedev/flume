@@ -14,8 +14,11 @@
 //! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
 //! A place whose kind holds a conversation is kept while a process runs
 //! its last conversation start's session. A place read gone is removed
-//! all the same, so its location holds nothing of it. Its held state and
-//! folder go last. Its document alone is kept apart from a live place's
+//! all the same, so its location holds nothing of it. flume host's claim
+//! of a place's worktree is released before the place is removed, and a
+//! refused release keeps no place, its words given
+//! (a-worktree-names-its-one-submitter). Its held state and folder go
+//! last. Its document alone is kept apart from a live place's
 //! while an end of it stands pending, or while it records a member's
 //! move whose answer flume's store does not yet hold
 //! (flume-keeps-only-the-live-state-of-its-places). A base place has no
@@ -31,7 +34,9 @@
 
 use crate::base::base_place;
 use crate::start::Starts;
-use crate::{Answer, BranchKept, Engine, KeptPlace, Step, TerminalTidied, Tidied};
+use crate::{
+    Answer, BranchKept, Engine, KeptPlace, Step, TerminalTidied, Tidied, WorktreeClaimKept,
+};
 use flume_seams::*;
 
 impl Engine {
@@ -74,6 +79,7 @@ impl Engine {
             tidy.removed.retain(|removed| removed == id);
             tidy.kept.retain(|kept| &kept.place == id);
             tidy.branches_kept.retain(|kept| &kept.place == id);
+            tidy.worktree_claims_kept.retain(|kept| &kept.place == id);
         }
         Answer::Tidied { tidy }
     }
@@ -194,8 +200,19 @@ impl Engine {
                     return self.keep(id, Kept::Holds { holds }, tidied)
                 }
                 Some(PlaceRead::Live { .. } | PlaceRead::Gone) => {
+                    // flume host releases its claim of the worktree before
+                    // the place is removed; a refused release keeps no
+                    // place, and the answer gives its words
+                    // (a-worktree-names-its-one-submitter).
+                    let release = self.release_worktree(id);
                     if let Removed::Refused { step, words } = bound.place.remove(&at) {
                         return self.keep(id, Kept::Teardown { step, words }, tidied);
+                    }
+                    if let Some(words) = release {
+                        tidied.worktree_claims_kept.push(WorktreeClaimKept {
+                            place: id.clone(),
+                            words,
+                        });
                     }
                 }
             }
@@ -271,6 +288,7 @@ impl Engine {
             return false;
         }
         if self.remove_held(id) {
+            self.forget_worktree(id);
             tidied.removed.push(id.clone());
             for (profile, terminal) in answers {
                 if !terminal.closed.is_empty() || !terminal.kept.is_empty() {

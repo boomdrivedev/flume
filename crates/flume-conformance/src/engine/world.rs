@@ -2,7 +2,7 @@
 //! the engine built over them.
 
 use crate::fake_harness::flumes_own;
-use flume_core::{Defaults, Engine};
+use flume_core::{Defaults, Engine, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -49,6 +49,16 @@ pub struct World {
     /// the world shares, as flume host holds them for every process
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
     pub claims: Arc<FakeClaims>,
+    /// Each place's worktree claim as flume host remembers it, one memory
+    /// every engine of the world shares, as flume host gives the engines
+    /// it builds (a-worktree-names-its-one-submitter).
+    pub worktree_claims: Arc<WorktreeClaims>,
+    /// The submitter every engine of the world asks for each claim,
+    /// submit, take and release, as a command's engine asks flume host,
+    /// where a scenario builds the world over one
+    /// ([`World::over_a_submitter`]); none where each engine makes each
+    /// act itself, as flume host's does.
+    pub submitter: Option<Arc<FakeSubmitter>>,
     pub resolver: Arc<FakeResolver>,
     pub defaults: Defaults,
     /// The telemetry every engine of the world hands its signals to,
@@ -132,6 +142,7 @@ impl World {
             send_backs: 2,
         };
         let telemetry = Arc::new(FakeTelemetry::default());
+        let worktree_claims = Arc::new(WorktreeClaims::default());
         let engine = Engine::new(
             resolver.clone(),
             terminal.clone(),
@@ -142,7 +153,8 @@ impl World {
             defaults.clone(),
         )
         .with_telemetry(telemetry.clone())
-        .with_claims(claims.clone());
+        .with_claims(claims.clone())
+        .with_worktree_claims(worktree_claims.clone());
         World {
             git,
             host,
@@ -159,11 +171,24 @@ impl World {
             drives,
             history,
             claims,
+            worktree_claims,
+            submitter: None,
             resolver,
             defaults,
             telemetry,
             engine,
         }
+    }
+
+    /// A world as `new` makes it whose every engine asks a fake submitter
+    /// for each claim, submit, take and release, as a command's engine
+    /// asks flume host, and makes none of them itself
+    /// (a-worktree-names-its-one-submitter).
+    pub fn over_a_submitter() -> World {
+        let mut world = World::new();
+        world.submitter = Some(Arc::new(FakeSubmitter::default()));
+        world.engine = world.engine();
+        world
     }
 
     /// A world as `new` makes it holding every version of flume's own
@@ -193,7 +218,7 @@ impl World {
 
     /// A new engine over the same fakes, as the next command builds one.
     pub fn engine(&self) -> Engine {
-        Engine::new(
+        let engine = Engine::new(
             self.resolver.clone(),
             self.terminal.clone(),
             self.store.clone(),
@@ -204,6 +229,11 @@ impl World {
         )
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
+        .with_worktree_claims(self.worktree_claims.clone());
+        match &self.submitter {
+            Some(submitter) => engine.with_submitter(submitter.clone()),
+            None => engine,
+        }
     }
 
     /// flume host restarts: every command of flume's that ran is gone, and
