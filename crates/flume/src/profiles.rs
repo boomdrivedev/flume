@@ -251,7 +251,22 @@ impl Resolver for BuiltIn {
 
     fn merge_queue(&self, profile: &str) -> Option<Arc<dyn MergeQueue>> {
         match profile {
-            merge_queue::sluice::NAME => Some(Arc::new(merge_queue::sluice::Sluice::new())),
+            // The profile claims each place's worktree for the socket that
+            // flume host serves under the core's state directory, its one
+            // submitter (a-worktree-names-its-one-submitter); built before
+            // the core, it claims for none.
+            merge_queue::sluice::NAME => {
+                let sluice = merge_queue::sluice::Sluice::new();
+                let socket = self
+                    .terminals
+                    .state
+                    .get()
+                    .and_then(|state| crate::served::socket_of(state).ok());
+                Some(Arc::new(match socket {
+                    Some(socket) => sluice.with_submitter_socket(&socket),
+                    None => sluice,
+                }))
+            }
             _ => None,
         }
     }
