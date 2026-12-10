@@ -1,0 +1,8 @@
+# Tasks
+
+Each task names the narrowest check that shows it done, run as written; `<base>` is the branch the place running it was cut from and lands on. The verify stage runs the repository's whole checks once.
+
+## 1. herdr
+
+- [ ] 1.1 The tools test `herdr_starts_a_program_in_its_hold` in `crates/flume/tests/profiles/tools/terminal_herdr.rs` holds the `terminal-profiles` scenario "A program started in its hold": the hold's folder's link leads to the scratch hold, the start's folder's link to the program, the hold is given `/usr/bin/env`, the program's `PATH`, the start's link and the arguments, the program runs in the hold's process, and the first `amp` on the `PATH` the stand-in kept is the program. It fails before 1.2. Check: `sluice exec <base> -- devenv shell -- cargo test -p flume --features tools --test tools terminal_herdr::herdr_starts_a_program_in_its_hold`.
+- [ ] 1.2 herdr's open in `crates/flume/src/profiles/terminal/herdr/mod.rs` links the kind's name in `bin` to the program, or to the launcher's program, whether or not the start is held. Where the command carries hold words, it links the kind's name in `hold` to the hold's program, `made` leads the pane's `PATH` with `hold`, and the agent start passes the hold's other words, `/usr/bin/env`, `PATH=<bin>:<the command's PATH>`, the link in `bin`, then the words of a start with no hold (design 1). A failed open removes both folders, as it removes `bin`. Check: as 1.1, and `sluice exec <base> -- devenv shell -- cargo test -p flume --features tools --test tools terminal_herdr::herdr_runs_the_launcher_in_the_programs_place`.
