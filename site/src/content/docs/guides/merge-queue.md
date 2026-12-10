@@ -42,22 +42,38 @@ the place. The sluice that runs them is the one the host user's login
 
 ## The submission
 
-Once the last stage has delivered and its agent has ended, a settle
-runs, in the place:
+flume host is each place's one submitter. Once a place's worktree is
+made, before its first stage starts, flume host asks sluice host, on
+sluice host's socket, to claim that worktree and its branch for flume
+host's own socket. sluice takes the claim only from the process that
+serves that socket. A claim sluice host refuses, or one no sluice host
+answers, leaves the launch whole: the first stage starts, flume host
+says the refusal in one line on its error stream, and asks again after
+each settle. flume host also claims each live place when it starts.
+
+Once the last stage has delivered and its agent has ended, a settle has
+flume host submit the place. flume host sends sluice host one `submit`
+ask on sluice host's socket, as this command in the place would ask it:
 
 ```sh
 sluice submit <base> --drive <drive> --no-wait --json
 ```
 
-`<drive>` is the place's drive, the one status gives it, `local` among
-them, so sluice keeps the submission in its store of that drive. flume
-strips every terminal multiplexer's session from that command's
-environment: herdr's `HERDR_*`, tmux's and zellij's. So sluice records
-the place's worktree as the submitter and pushes no outcome into a
-pane. flume never passes `--check`, never waits on the verdict, and
-never submits through any other tool. What sluice does with the
-submission, testing it on the host or opening a pull request where the
-base takes them, is sluice's policy.
+flume runs no `sluice` command to submit. `<drive>` is the place's
+drive, the one status gives it, `local` among them, so sluice keeps the
+submission in its store of that drive. The ask carries no caller's
+environment, no herdr, tmux or zellij session among it, so sluice
+records the place's worktree as the submitter and pushes no outcome into
+a pane. A `flume retry` or a settle in any other process asks flume host
+to make the submission, and flume host makes it.
+
+sluice refuses a submit from a claimed worktree that flume host did not
+send, whatever runs it, a script among them: it submits nothing and
+names the worktree, its branch and flume host's socket. flume never
+passes `--check`, never waits on the verdict, and never submits through
+any other tool. What sluice does with the submission, testing it on the
+host or opening a pull request where the base takes them, is sluice's
+policy. flume host releases the claim before it removes the place.
 
 The agents never submit. flume's Claude Code plugin refuses
 `sluice submit`, `git push`, and worktrunk's `wt submit` and `wt merge`
@@ -89,11 +105,13 @@ settle only reads the outcome, and that read starts sluice's host
 process again where work waits and none runs. So flume needs sluice
 0.114.0 or later, the first release that takes a submission's drive,
 whose own process moves its queues as every release from 0.97.0 does.
-flume reads sluice's version, `sluice --version`, before each submit.
-From an older sluice, or one whose version names no release, as a build
-of sluice's main does, it submits nothing: the place waits for you, with
-words naming what sluice said and the release flume needs. Once sluice
-is updated, `flume retry <place> --submission` submits it.
+flume reads sluice's release from sluice host's answer to its hello, on
+the connection it submits on. From an older sluice, or one whose version
+names no release, as a build of sluice's main does, it submits nothing:
+the place waits for you, with words naming what sluice host said and the
+release flume needs. Once sluice is updated, `flume retry <place>
+--submission` submits it. A sluice host before 0.121.0 takes no claim,
+which flume host says, and takes the submission all the same.
 
 sluice can decide a submission as it takes it in, as it can on a base
 that takes pull requests when the work conflicts with the base. Its
@@ -264,7 +282,8 @@ flume retry train--spring --submission
 ```
 
 The retry is refused, naming them, while a place on its branch is live.
-Otherwise flume runs, in the repository,
+Otherwise flume host asks sluice host to submit the branch by name from
+the repository, as this command there would ask it,
 
 ```sh
 sluice submit main --head train/spring --drive local --no-wait --json
@@ -355,8 +374,9 @@ work onto its branch through sluice, with no agent:
 flume take train--spring
 ```
 
-flume submits `main`, by name at the revision where sluice says it
-lives, to `train/spring`, running in the repository
+flume host submits `main`, by name at the revision where sluice says it
+lives, to `train/spring`: it asks sluice host, on its socket, as this
+command in the repository would ask it,
 
 ```sh
 sluice submit train/spring --head main --drive local --no-wait --json
