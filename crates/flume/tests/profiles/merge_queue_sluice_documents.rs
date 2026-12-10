@@ -63,7 +63,7 @@ impl StandIn {
 printf '%s\n' "$*" >>'{log}'
 answers='{answers}'
 case "$*" in
-  "--version") echo "sluice 0.115.1"; exit 0 ;;
+  "--version") echo "sluice 0.122.0"; exit 0 ;;
   "submit "*" --no-wait --json") file=submit.json ;;
   "overview --json") file=overview.json ;;
   "status "*" --all --json") file="status-$(printf '%s' "$2" | tr / -).json" ;;
