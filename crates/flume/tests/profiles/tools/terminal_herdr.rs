@@ -1175,13 +1175,14 @@ fn herdr_runs_the_launcher_in_the_programs_place() {
     assert_eq!(profile.close(&who), Closed::Closed);
 }
 
-/// The terminal-profiles spec's scenario "A program started in its
-/// hold": the kind's name the pane's shell runs linked to a scratch hold,
-/// which is given `/usr/bin/env`, the program's `PATH`, the start's own
-/// link and the arguments, and becomes the program in its own process;
-/// the first of the kind's name on the program's `PATH` is the program,
-/// as for a start with no hold, so the SessionStart hook that finds it
-/// there finds the program the start's record names
+/// The terminal-profiles spec's scenarios "A program started in its
+/// hold" and "A held program's PATH": the kind's name the pane's shell
+/// runs linked to a scratch hold, which is given `/usr/bin/env`, the
+/// program's `PATH`, the start's own link and the arguments, and becomes
+/// the program in its own process; the first of the kind's name on the
+/// program's `PATH` is the program, as for a start with no hold, so the
+/// SessionStart hook that finds it there finds the program the start's
+/// record names
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 #[test]
 fn herdr_starts_a_program_in_its_hold() {

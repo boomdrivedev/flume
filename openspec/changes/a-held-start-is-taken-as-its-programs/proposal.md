@@ -18,7 +18,7 @@ The start's program was not the fleet's `claude` shim. The box's accounts lead `
 
 ### Modified Capabilities
 
-- `terminal-profiles`: herdr starts a program in its hold under the `PATH` that a start with no hold gives it, whose folder links the kind's name to the program.
+- `terminal-profiles`: herdr starts a program in its hold through a folder of the hold's own, and runs it under the `PATH` of a start with no hold, whose folder links the kind's name to the program.
 
 ## Impact
 
