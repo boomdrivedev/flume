@@ -2,7 +2,7 @@ use crate::{lock, FakeGit, Log};
 use flume_seams::{
     BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
     Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission, SubmissionOutcome,
-    SubmissionRead, SubmissionState, SubmitHead, Submitted,
+    SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -106,6 +106,15 @@ struct Requested {
 /// and never as a submission of the branch itself; its outcome goes to no
 /// inbox, and a close keeps a branch with a take open on it
 /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+///
+/// It keeps each worktree's claim, by the place's location, with its
+/// branch, until its release, logged as `claim_worktree <location> on
+/// <branch>` and `release_worktree <location>`; a claim of a worktree it
+/// holds is taken again. A test scripts each claim or each release
+/// refused with words, nothing claimed or released then, or no claim
+/// offered, as a merge queue that holds none, each claim and release then
+/// answered not offered (a-worktree-names-its-one-submitter). A merge
+/// queue it cannot read refuses no claim: only the script refuses one.
 pub struct FakeMergeQueue {
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
@@ -151,6 +160,16 @@ struct QueueState {
     takes: VecDeque<Plan>,
     /// The base's revision each take took, by the take's id.
     taken: BTreeMap<String, Revision>,
+    /// Each worktree's claim, by its place's location, with its branch.
+    worktree_claims: BTreeMap<String, String>,
+    /// The words every claim is refused with, none while claims are
+    /// taken.
+    claims_refused: Option<String>,
+    /// The words every release is refused with, none while releases are
+    /// taken.
+    releases_refused: Option<String>,
+    /// It offers no claim, as a merge queue that holds none.
+    no_claims: bool,
     next: u64,
     next_request: u64,
 }
@@ -225,6 +244,30 @@ impl FakeMergeQueue {
                 .0 = plan;
             self.settle(repository, &take);
         }
+    }
+
+    /// Each worktree's claim it holds, by its place's location, with its
+    /// branch (a-worktree-names-its-one-submitter).
+    pub fn worktree_claims(&self) -> BTreeMap<String, String> {
+        lock(&self.state).worktree_claims.clone()
+    }
+
+    /// Every claim refused with `words` from now on, nothing claimed; none
+    /// takes claims again.
+    pub fn refuse_worktree_claims(&self, words: Option<&str>) {
+        lock(&self.state).claims_refused = words.map(str::to_string);
+    }
+
+    /// Every release refused with `words` from now on, the claim kept;
+    /// none takes releases again.
+    pub fn refuse_worktree_releases(&self, words: Option<&str>) {
+        lock(&self.state).releases_refused = words.map(str::to_string);
+    }
+
+    /// It offers no claim from now on, as a merge queue that holds none:
+    /// each claim and each release answered not offered.
+    pub fn offer_no_worktree_claim(&self) {
+        lock(&self.state).no_claims = true;
     }
 
     /// Submit, inbox, step and read-submission each answer that the merge
@@ -1054,6 +1097,42 @@ impl MergeQueue for FakeMergeQueue {
                 submission: submission.clone(),
             })
             .into()
+    }
+
+    fn claim_worktree(&self, place: &PlaceRef) -> WorktreeClaimed {
+        self.log.push(format!(
+            "claim_worktree {} on {}",
+            place.location, place.branch
+        ));
+        let mut queue = lock(&self.state);
+        if queue.no_claims {
+            return WorktreeClaimed::NotOffered;
+        }
+        if let Some(reason) = &queue.claims_refused {
+            return WorktreeClaimed::Refused {
+                reason: reason.clone(),
+            };
+        }
+        queue
+            .worktree_claims
+            .insert(place.location.clone(), place.branch.clone());
+        WorktreeClaimed::Taken
+    }
+
+    fn release_worktree(&self, place: &PlaceRef) -> WorktreeReleased {
+        self.log
+            .push(format!("release_worktree {}", place.location));
+        let mut queue = lock(&self.state);
+        if queue.no_claims {
+            return WorktreeReleased::NotOffered;
+        }
+        if let Some(reason) = &queue.releases_refused {
+            return WorktreeReleased::Refused {
+                reason: reason.clone(),
+            };
+        }
+        queue.worktree_claims.remove(&place.location);
+        WorktreeReleased::Released
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
