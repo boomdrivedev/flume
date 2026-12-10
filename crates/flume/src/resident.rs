@@ -234,9 +234,15 @@ impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
         let build = self.build.clone();
         let bound = self.bound;
+        let say = self.say.clone();
         let (answer, followed) = core(&self.tasks, move || {
             let core = build()?;
             let answer = core.settle_every(bound);
+            // A worktree's claim the merge queue refused is asked again
+            // after each settle, and each refusal said once
+            // (a-worktree-names-its-one-submitter).
+            core.claim_refused_worktrees();
+            say_refusals(&core, &say);
             Ok::<_, String>((answer, core.followed()))
         })
         .await??;
@@ -249,6 +255,38 @@ impl Settles for Watch {
             other => (self.say)(&format!("the watch's settle answered {}", other.to_json())),
         }
         Ok(followed)
+    }
+}
+
+/// Says each refusal of a worktree's claim that `core`'s memory holds not
+/// yet said, one line each, naming the place and the merge queue's words
+/// (a-worktree-names-its-one-submitter).
+pub fn say_refusals(core: &flume_core::Engine, say: &Say) {
+    for (place, words) in core.unsaid_worktree_refusals() {
+        say(&format!(
+            "the merge queue refused flume host's claim of the worktree of {place}: {words}"
+        ));
+    }
+}
+
+/// Claims the worktree of each live place with one, as flume host does
+/// once its stores are open and its socket is bound, so a place made
+/// before flume host started is claimed; then says each refusal. A claim
+/// the merge queue refuses is asked again after each settle
+/// (a-worktree-names-its-one-submitter).
+pub async fn claim_at_start(build: Build, tasks: &Tasks, say: Say) {
+    let said = say.clone();
+    let claimed = core(tasks, move || {
+        let core = build()?;
+        core.claim_live_worktrees();
+        say_refusals(&core, &say);
+        Ok::<_, String>(())
+    })
+    .await;
+    if let Err(words) | Ok(Err(words)) = claimed {
+        said(&format!(
+            "the worktrees' claims at its start were not asked: {words}"
+        ));
     }
 }
 
@@ -431,6 +469,10 @@ pub struct Opened {
     slots: std::sync::Mutex<Slots>,
     changed: watch::Sender<u64>,
     claims: Arc<flume_seams::HeldClaims>,
+    /// Each place's worktree claim as flume host remembers it, which every
+    /// core it builds shares, since a core lives one settle
+    /// (a-worktree-names-its-one-submitter).
+    worktree_claims: Arc<flume_core::WorktreeClaims>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -460,6 +502,7 @@ impl Opened {
             }),
             changed,
             claims: Arc::default(),
+            worktree_claims: Arc::default(),
         }
     }
 
@@ -541,13 +584,18 @@ impl Opened {
     }
 
     /// The cores of `build`. Each core takes the stores of the slots as
-    /// they stand when it reads them, and flume host's claims.
+    /// they stand when it reads them, flume host's claims, and flume host's
+    /// memory of each worktree's claim. Each makes every claim, submit,
+    /// take and release itself, with no submitter to ask, since flume host
+    /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
         Arc::new(move || {
             build().map(|core| {
                 core.with_drives(opened.clone() as Arc<dyn DriveStores>)
                     .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
+                    .with_worktree_claims(opened.worktree_claims.clone())
+                    .without_submitter()
             })
         })
     }
@@ -1240,13 +1288,25 @@ pub async fn serves<Q: Subscribes>(
                 store_asks,
                 opened.clone(),
             )
-            .stamping(state),
+            .stamping(state)
+            .saying(say.clone()),
         );
         let served = tasks.clone();
         let say = say.clone();
         let given = repositories.clone();
         tasks.spawn(move |_| async move {
             crate::served::serve(listener, reads, given, following, &served, say).await;
+        });
+    }
+    {
+        // Each live place's worktree claimed for flume host, once its
+        // stores are open and its socket is bound, since sluice host takes
+        // a claim only from the process it finds serving that socket
+        // (a-worktree-names-its-one-submitter).
+        let cores = opened.cores(build.clone());
+        let (claiming, say) = (tasks.clone(), say.clone());
+        tasks.spawn(move |_| async move {
+            claim_at_start(cores, &claiming, say).await;
         });
     }
     {

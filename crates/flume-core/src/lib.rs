@@ -314,6 +314,16 @@ impl Engine {
         }
     }
 
+    /// The engine as flume host's own, making each claim, submit, take and
+    /// release itself, whatever submitter it was built with
+    /// (a-worktree-names-its-one-submitter).
+    pub fn without_submitter(self) -> Engine {
+        Engine {
+            submitter: None,
+            ..self
+        }
+    }
+
     /// The engine keeping each place's worktree claim in `worktree_claims`,
     /// flume host's one memory, shared by every engine it builds.
     pub fn with_worktree_claims(self, worktree_claims: Arc<WorktreeClaims>) -> Engine {
