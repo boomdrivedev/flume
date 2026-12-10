@@ -1,23 +1,35 @@
-//! The merge-queue profile over sluice, every command and field it reads
-//! checked against the sluice the tree pins, 0.115.1.
+//! The merge-queue profile over sluice, every command, ask and field it
+//! reads checked against the sluice the tree pins, 0.122.0.
 //!
-//! submit is `sluice submit <base> --drive <drive> --no-wait --json` in the
-//! place, `<drive>` the place's drive, `local` among them, so sluice keeps
-//! the submission in its store of that drive
-//! (a-submissions-drive-is-the-one-its-caller-names), with every
-//! multiplexer's session stripped from its environment, so sluice records
-//! the place's worktree as the submitter, pushes into no pane and answers
-//! at once; never `--check` to a submit, never `wt submit`
+//! submit is one `submit` ask on sluice host's socket, as `sluice submit
+//! <base> --drive <drive> --no-wait --json` in the place asks it: the
+//! place's worktree its folder, the base its branch, `<drive>` the place's
+//! drive, `local` among them, so sluice keeps the submission in its store
+//! of that drive (a-submissions-drive-is-the-one-its-caller-names), and no
+//! `caller`, so sluice records the place's worktree as the submitter,
+//! pushes into no pane and answers at once; never `--check` to a submit,
+//! never `wt submit`
 //! (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
+//! The profile starts no sluice command to submit, so the process that
+//! asks is flume host's, which sluice takes a claimed worktree's
+//! submission from alone; sluice's `claimed` refusal of any other, exit 7,
+//! is a refusal in sluice's words (a-worktree-names-its-one-submitter).
 //! Before each submit, a place's from its worktree and a base place's by
-//! name, the profile reads the sluice it runs by `sluice --version`, in the
-//! directory the submit runs in. When that names a release before
-//! [`LEAST_RELEASE`], the first that takes a submission's drive, whose own
-//! host process moves its queues as every release from 0.97.0 does, or
-//! names no release, as a build of sluice's main says 0.0.0, it runs no
-//! `sluice submit` and answers the submit refused, its words naming what
-//! sluice said and the release flume needs
-//! (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+//! name, the profile reads sluice's release from the `version` of sluice
+//! host's hello, on the connection the submit is asked on. When that names
+//! a release before [`LEAST_RELEASE`], the first that takes a submission's
+//! drive, whose own host process moves its queues as every release from
+//! 0.97.0 does, or names no release, as a build of sluice's main says
+//! 0.0.0, or no version, it asks no `submit` and answers the submit
+//! refused, its words naming what sluice host named and the release flume
+//! needs (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+//! claim-worktree is one `claim` ask on sluice host's socket naming the
+//! place's location as its worktree, its branch and the socket flume host
+//! serves, which the profile is built with, and release-worktree one
+//! `release-claim` ask naming the worktree and that socket: each taken on
+//! sluice host's `ok`, and refused in its words on an `error`, or naming
+//! the socket where no sluice host answers
+//! (a-worktree-names-its-one-submitter).
 //! When sluice finds the submission decided as it takes it in, as on a base
 //! that takes pull requests, it answers with the entry's record, exiting as
 //! the outcome does, so the outcome is read from that answer as the inbox
@@ -115,19 +127,23 @@
 //! the branch itself, and kept in sluice's words otherwise, an `into`
 //! sluice cannot find among it, since the branch stands then
 //! (a-base-places-branch-is-the-merge-queues-to-make-and-close). A base
-//! place's branch is submitted by name, `sluice submit <base> --head
-//! <branch> --drive <drive> --no-wait --json` run in the repository,
-//! answered as any submit; sluice records the branch as the entry's
-//! `from.head`, so read-submission reads its outcome, and no inbox runs for
-//! it (a-submission-by-name-is-the-branchs-own-work). A base place's branch
-//! is forecast by the same command with `--check` in place of `--no-wait`
+//! place's branch is submitted by name, one `submit` ask on sluice host's
+//! socket as `sluice submit <base> --head <branch> --drive <drive>
+//! --no-wait --json` in the repository asks it, the repository its folder
+//! and the branch its head, answered as any submit; sluice records the
+//! branch as the entry's `from.head`, so read-submission reads its
+//! outcome, and no inbox runs for it
+//! (a-submission-by-name-is-the-branchs-own-work). A base place's branch
+//! is forecast by that command with `--check` in place of `--no-wait`
 //! and with no drive, run in the repository, which forms the candidate
 //! sluice forms for a head not yet submitted, behind every entry already
 //! submitted, and submits nothing; [`forecast_of`] reads its answer
 //! (a-forecast-forms-what-a-submit-would-and-changes-nothing). A base place
-//! takes its base in by `sluice submit <branch> --head <base> --drive
-//! <drive> --no-wait --json` run in the repository, its version read first
-//! as every submit reads it, answered as any submit, the base its
+//! takes its base in by one `submit` ask on sluice host's socket as
+//! `sluice submit <branch> --head <base> --drive <drive> --no-wait --json`
+//! in the repository asks it, the repository its folder and the base its
+//! head, its release read first from sluice host's hello as every submit
+//! reads it, answered as any submit, the base its
 //! submission's branch and the base place's branch its target: sluice forms
 //! the candidate of the base on the branch, runs the branch's checks and
 //! lands it or says why not, by its host process. read-taken reads sluice's
@@ -146,7 +162,8 @@ use crate::shell;
 use flume_seams::{
     BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
     Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, Revision, Stepped, Submission,
-    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted,
+    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
+    WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -170,19 +187,32 @@ pub const HELD_UNSAID: &str =
 /// earlier one, so this one least release stands for both
 /// (a-submissions-drive-is-the-one-its-caller-names;
 /// flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+/// It is compared with the `version` of sluice host's hello, read on the
+/// connection each submit is asked on. A sluice host before 0.121.0 takes
+/// no claim of a worktree, which flume host says it was refused, and is
+/// handed work all the same.
 pub const LEAST_RELEASE: (u64, u64, u64) = (0, 114, 0);
 
-/// The release a `sluice --version` that exited 0 names on `line`, its
-/// first line, as sluice wrote it: the line, trimmed, is exactly `sluice`
-/// and a version, which names its release as flume reads every release,
-/// [`crate::release::of`]; anything else, and 0.0.0, which a build of
-/// sluice's main says, names none.
-fn release(line: &str) -> Option<(&str, (u64, u64, u64))> {
-    let mut words = line.split_whitespace();
-    let (Some("sluice"), Some(version), None) = (words.next(), words.next(), words.next()) else {
-        return None;
+/// Whether the sluice host whose hello named `version` takes a
+/// submission's drive and merges work by itself: where it names a release
+/// from [`LEAST_RELEASE`] on, read as flume reads every release,
+/// [`crate::release::of`], and otherwise the words a submit is refused
+/// with, what sluice host named, or that it named no version, and the
+/// release flume needs. 0.0.0, which a build of sluice's main says, names
+/// none (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+fn merges_by_itself(version: Option<&str>) -> Result<(), String> {
+    let said = match version.map(str::trim).filter(|version| !version.is_empty()) {
+        Some(version) => match crate::release::of(version) {
+            Some(release) if release >= LEAST_RELEASE => return Ok(()),
+            Some(_) => format!("sluice {version} is too old to be handed this work"),
+            None => format!("sluice host's hello named {version}, which names no release"),
+        },
+        None => "sluice host's hello named no version".to_string(),
     };
-    crate::release::of(version).map(|release| (version, release))
+    let (major, minor, patch) = LEAST_RELEASE;
+    Err(format!(
+        "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first release that takes a submission's drive"
+    ))
 }
 
 /// The variables a multiplexer's session is named by: a submission made
@@ -262,6 +292,11 @@ pub struct Sluice {
     program: PathBuf,
     env: Vec<(String, Option<String>)>,
     runs: std::sync::Arc<dyn SluiceRuns>,
+    /// The socket flume host serves, which each claim of a place's
+    /// worktree names as its submitter's
+    /// (a-worktree-names-its-one-submitter); none where the profile was
+    /// built with none, and claims nothing.
+    submitter: Option<PathBuf>,
 }
 
 impl Default for Sluice {
@@ -277,7 +312,16 @@ impl Sluice {
             program: "sluice".into(),
             env: vec![],
             runs: std::sync::Arc::new(Process),
+            submitter: None,
         }
+    }
+
+    /// The profile claiming each place's worktree for the submitter that
+    /// serves `socket`, flume host's own
+    /// (a-worktree-names-its-one-submitter).
+    pub fn with_submitter_socket(mut self, socket: &Path) -> Sluice {
+        self.submitter = Some(socket.to_path_buf());
+        self
     }
 
     /// Its calls of sluice run by `runs`, in place of a process of its
@@ -311,39 +355,6 @@ impl Sluice {
             args,
             env: &self.env,
         })
-    }
-
-    /// Whether the sluice run in `dir` takes a submission's drive and
-    /// merges work by itself: where `sluice --version` names a release
-    /// from [`LEAST_RELEASE`] on, and otherwise the words a submit is
-    /// refused with, what sluice said and the release flume needs
-    /// (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-    fn merges_by_itself(&self, dir: &Path) -> Result<(), String> {
-        let said = match self.exited(dir, &["--version"]) {
-            Ok((Some(0), stdout, _)) => {
-                let line = stdout.lines().next().unwrap_or_default();
-                match release(line) {
-                    Some((_, release)) if release >= LEAST_RELEASE => return Ok(()),
-                    Some((version, _)) => {
-                        format!("sluice {version} is too old to be handed this work")
-                    }
-                    None => format!("sluice --version said \"{line}\", which names no release"),
-                }
-            }
-            Ok((_, stdout, stderr)) => {
-                let said = refusal(&stdout, &stderr);
-                let said = match said.is_empty() {
-                    true => "it said nothing",
-                    false => said.as_str(),
-                };
-                format!("sluice --version gave no release: {said}")
-            }
-            Err(reason) => format!("sluice --version gave no release: {reason}"),
-        };
-        let (major, minor, patch) = LEAST_RELEASE;
-        Err(format!(
-            "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first release that takes a submission's drive"
-        ))
     }
 
     /// A decided record's outcome: landed with its commit, failed with
@@ -410,6 +421,20 @@ impl Sluice {
         let socket = subscription::socket_from(|name| self.var(name))
             .map_err(|reason| format!("sluice {read}: {reason}"))?;
         ask::ask(&socket, ask).map_err(|reason| format!("sluice {read}: {reason}"))
+    }
+
+    /// The claim or its release that `ask` makes for flume host's socket,
+    /// asked of sluice host on its own: taken on its `ok`, and refused in
+    /// its words on an `error`, or naming the socket where no sluice host
+    /// answers (a-worktree-names-its-one-submitter).
+    fn to_submitter(&self, ask: impl FnOnce(&Path) -> Value) -> Result<(), String> {
+        let submitter = self.submitter.as_deref().ok_or(
+            "the sluice profile was built with no socket of flume host's to claim a worktree for",
+        )?;
+        let ask = ask(submitter);
+        subscription::socket_from(|name| self.var(name))
+            .and_then(|socket| ask::Host::hello(&socket))
+            .and_then(|host| host.answered(&ask))
     }
 
     /// Each branch sluice keeps a queue for in the repository, with the
@@ -909,29 +934,46 @@ fn base_at(repository: &str, base: &str) -> Option<Revision> {
 }
 
 impl Sluice {
-    /// A submit of `branch` to `target`, `args` run in `dir`, answered:
-    /// refused where the sluice there is too old to merge it by itself or
-    /// refuses it, a request held, the entry it took in, or the entry with
-    /// the outcome sluice decided as it took it in; a take's entry read as
-    /// [`as_taken`] reads it.
+    /// A submit of `branch` to `target`, `ask` asked of sluice host on its
+    /// socket, answered: refused where the sluice host there is too old to
+    /// merge it by itself, as its hello names it, or refuses it, its
+    /// `claimed` refusal among them, in sluice's words; a request held, the
+    /// entry it took in, or the entry with the outcome sluice decided as it
+    /// took it in; a take's entry read as [`as_taken`] reads it. It starts
+    /// no sluice command (a-worktree-names-its-one-submitter).
     fn submitted(
         &self,
         place: &PlaceRef,
-        dir: &Path,
-        args: &[&str],
+        ask: &Value,
         branch: &str,
         target: &str,
         taken: bool,
     ) -> Submitted {
+        let args = ["submit"];
+        let host = match subscription::socket_from(|name| self.var(name))
+            .and_then(|socket| ask::Host::hello(&socket))
+        {
+            Ok(host) => host,
+            Err(reason) => {
+                return Submitted::Refused {
+                    reason: format!("sluice submit: {reason}"),
+                }
+            }
+        };
         // No work is handed to a sluice too old to merge it by itself, its
-        // version read where the submit would run
+        // release read from sluice host's hello on the connection the
+        // submit is asked on
         // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-        if let Err(reason) = self.merges_by_itself(dir) {
+        if let Err(reason) = merges_by_itself(host.version()) {
             return Submitted::Refused { reason };
         }
-        let (success, stdout, stderr) = match self.run(dir, args) {
-            Ok(output) => output,
-            Err(reason) => return Submitted::Refused { reason },
+        let (success, stdout, stderr) = match host.submitted(ask) {
+            Ok(output) => (output.code == 0, output.stdout, output.stderr),
+            Err(reason) => {
+                return Submitted::Refused {
+                    reason: format!("sluice submit: {reason}"),
+                }
+            }
         };
         // A submission sluice found decided as it took it in is answered
         // with its record, exiting as the outcome does, and confirmed for
@@ -942,7 +984,7 @@ impl Sluice {
             .filter(|entry| success || entry.get("state").is_some());
         let Some(entry) = entry else {
             return Submitted::Refused {
-                reason: words(args, &stdout, &stderr),
+                reason: words(&args, &stdout, &stderr),
             };
         };
         let entry = match taken {
@@ -1011,53 +1053,50 @@ impl MergeQueue for Sluice {
         // worktree (a-submission-by-name-is-the-branchs-own-work).
         // Each submission names the place's drive, `local` among them, so
         // sluice keeps it in its store of that drive
-        // (a-submissions-drive-is-the-one-its-caller-names).
-        let git = Git::at(&place.repository);
-        let (dir, args) = match head {
-            SubmitHead::Branch { branch, .. } => (
-                git.path(),
-                vec![
-                    "submit",
-                    place.base.as_str(),
-                    "--head",
-                    branch.as_str(),
-                    "--drive",
-                    place.drive.as_str(),
-                    "--no-wait",
-                    "--json",
-                ],
+        // (a-submissions-drive-is-the-one-its-caller-names), and no caller,
+        // so sluice names the worktree as its submitter and no session.
+        let ask = match head {
+            SubmitHead::Branch { branch, .. } => ask::submit(
+                &Git::at(&place.repository).path().to_string_lossy(),
+                &place.base,
+                Some(branch),
+                &place.drive,
             ),
-            SubmitHead::Worktree { .. } => (
-                Path::new(&place.location),
-                vec![
-                    "submit",
-                    place.base.as_str(),
-                    "--drive",
-                    place.drive.as_str(),
-                    "--no-wait",
-                    "--json",
-                ],
-            ),
+            SubmitHead::Worktree { .. } => {
+                ask::submit(&place.location, &place.base, None, &place.drive)
+            }
         };
-        self.submitted(place, dir, &args, &place.branch, &place.base, false)
+        self.submitted(place, &ask, &place.branch, &place.base, false)
     }
 
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
         // The base by name into the base place's branch, from the
         // repository, which holds no worktree of either; sluice takes the
         // base's head as it stands, which flume read as the revision.
-        let git = Git::at(&place.repository);
-        let args = [
-            "submit",
-            place.branch.as_str(),
-            "--head",
-            place.base.as_str(),
-            "--drive",
-            place.drive.as_str(),
-            "--no-wait",
-            "--json",
-        ];
-        self.submitted(place, git.path(), &args, &place.base, &place.branch, true)
+        let ask = ask::submit(
+            &Git::at(&place.repository).path().to_string_lossy(),
+            &place.branch,
+            Some(&place.base),
+            &place.drive,
+        );
+        self.submitted(place, &ask, &place.base, &place.branch, true)
+    }
+
+    fn claim_worktree(&self, place: &PlaceRef) -> WorktreeClaimed {
+        // flume host's own socket names the submitter, so sluice takes the
+        // claim only from the process serving it, flume host
+        // (a-worktree-names-its-one-submitter).
+        match self.to_submitter(|socket| ask::claim(&place.location, &place.branch, socket)) {
+            Ok(()) => WorktreeClaimed::Taken,
+            Err(reason) => WorktreeClaimed::Refused { reason },
+        }
+    }
+
+    fn release_worktree(&self, place: &PlaceRef) -> WorktreeReleased {
+        match self.to_submitter(|socket| ask::release_claim(&place.location, socket)) {
+            Ok(()) => WorktreeReleased::Released,
+            Err(reason) => WorktreeReleased::Refused { reason },
+        }
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
@@ -1395,8 +1434,7 @@ mod tests {
 
     /// sluice's recorded answers: `--version` with the line `says`,
     /// nothing where it is empty, exiting `code`; a submit with the entry
-    /// 7; anything else refused, exiting 1; each call but `--version`
-    /// logged as its words.
+    /// 7; anything else refused, exiting 1; each call logged as its words.
     #[derive(Debug, Default)]
     struct Answers {
         says: String,
@@ -1406,6 +1444,7 @@ mod tests {
 
     impl SluiceRuns for Answers {
         fn run(&self, call: &SluiceCall<'_>) -> Result<(Option<i32>, String, String), String> {
+            self.ran.lock().expect("the log").push(call.args.join(" "));
             if call.args.first() == Some(&"--version") {
                 let line = match self.says.is_empty() {
                     true => String::new(),
@@ -1413,7 +1452,6 @@ mod tests {
                 };
                 return Ok((Some(self.code), line, String::new()));
             }
-            self.ran.lock().expect("the log").push(call.args.join(" "));
             if call.args.first() == Some(&"submit") {
                 return Ok((
                     Some(0),
@@ -1431,11 +1469,6 @@ mod tests {
         let (seam, ran) = stand_in("sluice 0.115.1", 0);
         assert_eq!(seam.step("/r", "main"), Stepped::MovesOnItsOwn);
         assert!(ran_lines(&ran).is_empty(), "a sluice command was run");
-    }
-
-    /// A scratch folder of the test's own, named for it and the process.
-    fn scratch(test: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("fsl-{test}-{}", std::process::id()))
     }
 
     /// The seam over sluice's recorded answers, answering `--version`
@@ -1463,7 +1496,7 @@ mod tests {
         }
     }
 
-    /// The commands sluice was asked but `--version`, in order.
+    /// The commands sluice was asked, in order.
     fn ran_lines(ran: &Answers) -> Vec<String> {
         ran.ran.lock().expect("the log").clone()
     }
@@ -1475,15 +1508,143 @@ mod tests {
         }
     }
 
+    /// A stand-in sluice host on a socket of the test's own, under a
+    /// scratch folder: its hello names `version`, or no version where
+    /// none, and it logs each ask after the hello and answers it with the
+    /// lines `answer` gives, in order, closing the connection after. The
+    /// seam over it reads sluice host's socket from the scratch folder,
+    /// claims for [`FLUME_HOST`], and runs each sluice command by
+    /// [`Answers`], which logs it, its program none at all.
+    struct StandInHost {
+        dir: PathBuf,
+        asks: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+    }
+
+    /// The socket the stand-in's seam claims each worktree for.
+    const FLUME_HOST: &str = "/tmp/flume-test/host-0a1b2c3d4e.sock";
+
+    /// The entry a stand-in answers a submit with, as sluice prints it.
+    const ENTRY: &str = "{\"id\":7,\"branch\":\"main\",\"ahead\":[]}\n";
+
+    /// A submit answered with `stdout` exiting `code`, after a line on
+    /// each of sluice host's streams, which the profile passes over.
+    fn submitted_lines(stdout: &str, code: i32) -> Vec<Value> {
+        vec![
+            serde_json::json!({ "stdout": "queued\n" }),
+            serde_json::json!({ "stderr": "taking it in" }),
+            serde_json::json!({ "submitted": { "output": { "stdout": stdout, "code": code } } }),
+        ]
+    }
+
+    /// Each submit answered with [`ENTRY`], each claim and release `ok`.
+    fn answers_each(ask: &Value) -> Vec<Value> {
+        match ask["ask"].as_str() {
+            Some("submit") => submitted_lines(ENTRY, 0),
+            _ => vec![serde_json::json!("ok")],
+        }
+    }
+
+    impl StandInHost {
+        fn new(
+            version: Option<&str>,
+            answer: fn(&Value) -> Vec<Value>,
+        ) -> (Sluice, StandInHost, std::sync::Arc<Answers>) {
+            use std::io::{BufRead, BufReader, Write};
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "fsl-h{}-{}",
+                NEXT.fetch_add(1, Ordering::Relaxed),
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            let state = dir.join("state");
+            std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
+            let socket = subscription::socket_from(|name| match name {
+                "XDG_STATE_HOME" => Some(state.clone().into()),
+                subscription::USER_SCRATCH => Some(dir.clone().into()),
+                _ => None,
+            })
+            .expect("the stand-in's socket");
+            let listener = std::os::unix::net::UnixListener::bind(&socket)
+                .unwrap_or_else(|error| panic!("no room for {}: {error}", socket.display()));
+            let hello = match version {
+                Some(version) => {
+                    serde_json::json!({ "version": version, "pid": 1, "since": "now" })
+                }
+                None => serde_json::json!({ "pid": 1, "since": "now" }),
+            };
+            let asks = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+            let logged = asks.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(stream) = stream else { return };
+                    let mut writer = stream.try_clone().expect("the connection");
+                    let mut lines = BufReader::new(stream).lines();
+                    let _hello = lines.next();
+                    let _ = writeln!(writer, "{hello}");
+                    let Some(Ok(line)) = lines.next() else {
+                        continue;
+                    };
+                    let ask: Value = serde_json::from_str(&line).expect("an ask");
+                    logged.lock().expect("the asks").push(ask.clone());
+                    for line in answer(&ask) {
+                        let _ = writeln!(writer, "{line}");
+                    }
+                }
+            });
+            let ran = std::sync::Arc::new(Answers::default());
+            let seam = Sluice {
+                program: dir.join("no-sluice"),
+                ..Sluice::new()
+            }
+            .with_runs(ran.clone())
+            .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
+            .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()))
+            .with_submitter_socket(Path::new(FLUME_HOST));
+            (seam, StandInHost { dir, asks }, ran)
+        }
+
+        /// Each ask logged after a hello, in order.
+        fn asks(&self) -> Vec<Value> {
+            self.asks.lock().expect("the asks").clone()
+        }
+
+        /// The place `fix/one` onto main, its worktree under the scratch
+        /// folder.
+        fn place(&self) -> PlaceRef {
+            a_place(&self.dir.join("places/fix--one"))
+        }
+    }
+
+    impl Drop for StandInHost {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// The `submit` ask a place of `drive` makes from its worktree at
+    /// `location`, as sluice host is asked it.
+    fn submit_ask(location: &str, drive: &str) -> Value {
+        serde_json::json!({
+            "ask": "submit",
+            "folder": location,
+            "branch": "main",
+            "drive": drive,
+            "no_wait": true,
+            "json": true,
+        })
+    }
+
     #[test]
     fn a_sluice_before_its_host_process_is_handed_no_work() {
         // A sluice before 0.97.0 has no host process to move its queues,
         // and takes no drive, so neither a place's submit nor a base
-        // place's by name is handed to it
+        // place's by name is handed to it, its release read from sluice
+        // host's hello
         // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
-        let scratch = scratch("too-old");
-        let (seam, ran) = stand_in("sluice 0.95.1", 0);
-        let place = a_place(&scratch);
+        let (seam, host, ran) = StandInHost::new(Some("0.95.1"), answers_each);
+        let place = host.place();
         let by_name = SubmitHead::Branch {
             branch: "train/a".into(),
             revision: Revision::new("aaa111"),
@@ -1497,43 +1658,33 @@ mod tests {
                 "{head:?}"
             );
         }
-        let ran_lines = ran_lines(&ran);
-        assert!(
-            !ran_lines.iter().any(|line| line.starts_with("submit")),
-            "sluice 0.95.1 was handed the work: {ran_lines:?}"
-        );
-        let _ = std::fs::remove_dir_all(scratch);
+        assert_eq!(host.asks(), Vec::<Value>::new(), "the asks after the hello");
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
     }
 
     #[test]
     fn a_sluice_that_names_no_release_is_handed_no_work() {
-        // A build of sluice's main says 0.0.0, and a pre-release, a
-        // version alone or nothing names no release.
-        let scratch = scratch("no-release");
-        let says = [
-            ("sluice 0.0.0", 0, "sluice 0.0.0"),
-            ("sluice 0.114.0-rc.1", 0, "sluice 0.114.0-rc.1"),
-            ("sluice", 0, "said \"sluice\""),
-            ("", 64, "it said nothing"),
+        // A build of sluice's main says 0.0.0, and a pre-release, an empty
+        // version or none names no release.
+        let named = [
+            (Some("0.0.0"), "0.0.0"),
+            (Some("0.114.0-rc.1"), "0.114.0-rc.1"),
+            (Some(""), "no version"),
+            (None, "no version"),
         ];
-        for (n, (line, code, named)) in says.into_iter().enumerate() {
-            let at = scratch.join(n.to_string());
-            let (seam, ran) = stand_in(line, code);
-            let Submitted::Refused { reason } = seam.submit(&a_place(&at), &from_its_worktree())
+        for (version, said) in named {
+            let (seam, host, ran) = StandInHost::new(version, answers_each);
+            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree())
             else {
-                panic!("{line:?} exiting {code} was handed the work");
+                panic!("{version:?} was handed the work");
             };
             assert!(
-                reason.contains(named) && reason.contains("0.114.0"),
-                "{line:?}: {reason}"
+                reason.contains(said) && reason.contains("0.114.0"),
+                "{version:?}: {reason}"
             );
-            let ran_lines = ran_lines(&ran);
-            assert!(
-                !ran_lines.iter().any(|line| line.starts_with("submit")),
-                "{line:?} was handed the work: {ran_lines:?}"
-            );
+            assert_eq!(host.asks(), Vec::<Value>::new(), "{version:?}'s asks");
+            assert_eq!(ran_lines(&ran), Vec::<String>::new(), "{version:?}");
         }
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     /// merge-queue-profile's "A sluice that takes no drive": a sluice that
@@ -1541,64 +1692,55 @@ mod tests {
     /// is handed no work.
     #[test]
     fn a_sluice_that_takes_no_drive_is_handed_no_work() {
-        let scratch = scratch("no-drive");
-        for (n, line) in ["sluice 0.97.0", "sluice 0.113.0"].into_iter().enumerate() {
-            let at = scratch.join(n.to_string());
-            let (seam, ran) = stand_in(line, 0);
-            let Submitted::Refused { reason } = seam.submit(&a_place(&at), &from_its_worktree())
+        for version in ["0.97.0", "0.113.0"] {
+            let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
+            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree())
             else {
-                panic!("{line:?} was handed the work");
+                panic!("{version} was handed the work");
             };
             assert!(
-                reason.contains(line) && reason.contains("0.114.0"),
-                "{line:?}: {reason}"
+                reason.contains(&format!("sluice {version}")) && reason.contains("0.114.0"),
+                "{version}: {reason}"
             );
-            let ran_lines = ran_lines(&ran);
-            assert!(
-                !ran_lines.iter().any(|line| line.starts_with("submit")),
-                "{line:?} was handed the work: {ran_lines:?}"
-            );
+            assert_eq!(host.asks(), Vec::<Value>::new(), "{version}'s asks");
+            assert_eq!(ran_lines(&ran), Vec::<String>::new(), "{version}");
         }
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     #[test]
     fn a_sluice_with_its_host_process_is_handed_the_work() {
-        // A release is compared part by part as numbers, so 0.115.1 and
-        // 1.0.0 are each later than 0.114.0.
-        let scratch = scratch("handed");
-        for (n, line) in ["sluice 0.114.0", "sluice 0.115.1", "sluice 1.0.0"]
-            .into_iter()
-            .enumerate()
-        {
-            let at = scratch.join(n.to_string());
-            let (seam, ran) = stand_in(line, 0);
-            let Submitted::Submitted { submission } =
-                seam.submit(&a_place(&at), &from_its_worktree())
+        // A release is compared part by part as numbers, so 0.122.0 and
+        // 1.0.0 are each later than 0.114.0; the submit is asked of sluice
+        // host on the connection whose hello named its release, and no
+        // sluice command runs (a-worktree-names-its-one-submitter).
+        for version in ["0.114.0", "0.122.0", "1.0.0"] {
+            let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
+            let place = host.place();
+            let Submitted::Submitted { submission } = seam.submit(&place, &from_its_worktree())
             else {
-                panic!("{line:?} was handed no work");
+                panic!("{version} was handed no work");
             };
-            assert_eq!(submission.id, "7", "{line:?}");
+            assert_eq!(submission.id, "7", "{version}");
             assert_eq!(
-                ran_lines(&ran),
-                vec!["submit main --drive local --no-wait --json"],
-                "{line:?}"
+                host.asks(),
+                vec![submit_ask(&place.location, "local")],
+                "{version}"
             );
+            assert_eq!(ran_lines(&ran), Vec::<String>::new(), "{version}");
         }
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     /// merge-queue-profile's "A submission names its place's drive": a
-    /// place of `drv-a`, then one of `local`, each submit naming its drive.
+    /// place of `drv-a`, then one of `local`, each submit asking sluice
+    /// host with its drive and no caller.
     #[test]
     fn a_submission_names_its_places_drive() {
-        let scratch = scratch("drive");
-        let (seam, ran) = stand_in("sluice 0.115.1", 0);
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), answers_each);
         let attached = PlaceRef {
             drive: "drv-a".into(),
-            ..a_place(&scratch.join("a"))
+            ..host.place()
         };
-        for place in [attached, a_place(&scratch.join("b"))] {
+        for place in [attached, host.place()] {
             assert!(
                 matches!(
                     seam.submit(&place, &from_its_worktree()),
@@ -1607,14 +1749,116 @@ mod tests {
                 "{place:?}"
             );
         }
+        let location = host.place().location;
         assert_eq!(
-            ran_lines(&ran),
+            host.asks(),
             vec![
-                "submit main --drive drv-a --no-wait --json",
-                "submit main --drive local --no-wait --json",
+                submit_ask(&location, "drv-a"),
+                submit_ask(&location, "local"),
             ]
         );
-        let _ = std::fs::remove_dir_all(scratch);
+        assert!(
+            host.asks().iter().all(|ask| ask.get("caller").is_none()),
+            "a caller named"
+        );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    /// merge-queue-profile's "A claimed refusal": sluice refuses a submit
+    /// from a worktree flume host claimed that flume host did not send,
+    /// with code 7 and its `claimed` document, and the submit is refused
+    /// in sluice's message (a-worktree-names-its-one-submitter).
+    #[test]
+    fn a_submit_sluice_refuses_as_claimed_is_refused_in_its_words() {
+        fn claimed(_: &Value) -> Vec<Value> {
+            let message = "only the submitter at /tmp/flume-501/host-0a1b2c3d4e.sock submits fix/one, from /w/places/fix--one; nothing was submitted";
+            let document = serde_json::json!({
+                "error": {
+                    "kind": "claimed",
+                    "message": message,
+                    "next": [],
+                    "submitter": {
+                        "socket": "/tmp/flume-501/host-0a1b2c3d4e.sock",
+                        "worktree": "/w/places/fix--one",
+                        "branch": "fix/one",
+                    },
+                },
+            });
+            submitted_lines(&format!("{document}\n"), 7)
+        }
+        let (seam, host, _) = StandInHost::new(Some("0.122.0"), claimed);
+        let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree()) else {
+            panic!("a claimed submit was taken");
+        };
+        assert!(
+            reason.ends_with("only the submitter at /tmp/flume-501/host-0a1b2c3d4e.sock submits fix/one, from /w/places/fix--one; nothing was submitted"),
+            "the words: {reason}"
+        );
+    }
+
+    /// merge-queue-profile's "A claim and its release name flume host's
+    /// socket": the claim of a place's worktree on `fix/one`, then its
+    /// release, each asked of sluice host naming the socket the profile
+    /// was built with, and each answered `ok`.
+    #[test]
+    fn a_claim_and_its_release_name_flume_hosts_socket() {
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = host.place();
+        assert_eq!(seam.claim_worktree(&place), WorktreeClaimed::Taken);
+        assert_eq!(seam.release_worktree(&place), WorktreeReleased::Released);
+        assert_eq!(
+            host.asks(),
+            vec![
+                serde_json::json!({
+                    "ask": "claim",
+                    "worktree": place.location,
+                    "branch": "fix/one",
+                    "socket": FLUME_HOST,
+                }),
+                serde_json::json!({
+                    "ask": "release-claim",
+                    "worktree": place.location,
+                    "socket": FLUME_HOST,
+                }),
+            ]
+        );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    /// merge-queue-profile's "A claim refused in sluice host's words": a
+    /// stand-in that answers each ask with an `error`, then a socket no
+    /// sluice host serves.
+    #[test]
+    fn a_claim_sluice_host_refuses_is_refused_in_its_words() {
+        const WORDS: &str =
+            "sluice host takes no claim of /w/places/fix--one: it is claimed for /tmp/other.sock";
+        fn refuses(_: &Value) -> Vec<Value> {
+            vec![serde_json::json!({ "error": WORDS })]
+        }
+        let (seam, host, _) = StandInHost::new(Some("0.122.0"), refuses);
+        assert_eq!(
+            seam.claim_worktree(&host.place()),
+            WorktreeClaimed::Refused {
+                reason: WORDS.into()
+            }
+        );
+        let (state, none) = (host.dir.join("state"), host.dir.join("none"));
+        let socket = subscription::socket_from(|name| match name {
+            "XDG_STATE_HOME" => Some(state.clone().into()),
+            subscription::USER_SCRATCH => Some(none.clone().into()),
+            _ => None,
+        })
+        .expect("the socket no sluice host serves");
+        let unserved = seam
+            .clone()
+            .with_env(subscription::USER_SCRATCH, Some(&none.to_string_lossy()));
+        let WorktreeClaimed::Refused { reason } = unserved.claim_worktree(&host.place()) else {
+            panic!("a claim taken with no sluice host");
+        };
+        assert!(
+            reason.contains(&*socket.to_string_lossy()),
+            "the words name no socket: {reason}"
+        );
     }
 
     /// The steps a reading gave, each with whether it passed.
