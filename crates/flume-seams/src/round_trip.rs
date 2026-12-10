@@ -6082,7 +6082,7 @@ fn what_a_submission_sends() {
 fn a_worktrees_claim_and_its_release() {
     round_trips(WorktreeClaimed::Taken);
     round_trips(WorktreeClaimed::Refused {
-        reason: "no sluice host answers on /run/sluice.sock".into(),
+        reason: "no merge queue answers on /run/queue.sock".into(),
     });
     round_trips(WorktreeClaimed::NotOffered);
     round_trips(WorktreeReleased::Released);

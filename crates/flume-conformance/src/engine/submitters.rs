@@ -66,7 +66,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 }
 
 /// The words the fake merge queue refuses a claim with.
-const DOWN: &str = "no sluice host answers on its socket";
+const DOWN: &str = "no merge queue answers on its socket";
 
 /// The claims the fake merge queue logged.
 fn claims_logged(world: &World) -> usize {
@@ -160,7 +160,7 @@ fn settled(world: &World, place: &PlaceId) {
 
 /// Each live place claimed at flume host's start: a live fix, a fix whose
 /// work is over, kept for a file it holds, and a base place, each made
-/// while sluice host took no claim; flume host started anew, its memory
+/// while the merge queue took no claim; flume host started anew, its memory
 /// empty, claims every live place's worktree, and the fake merge queue
 /// holds the live fix's claim alone.
 fn each_live_place_claimed_at_the_start(_: &()) -> Outcome {
@@ -298,7 +298,7 @@ fn released_then_removed(_: &()) -> Outcome {
 /// refuses each release, and the fix dropped and tidied is removed, the
 /// tidy's answer giving the merge queue's words.
 fn a_refused_release_removes_the_place(_: &()) -> Outcome {
-    const KEPT: &str = "sluice host ends no claim of it: no process serves the socket";
+    const KEPT: &str = "the merge queue ends no claim of it: no process serves the socket";
     let world = World::new();
     world.queue.refuse_worktree_releases(Some(KEPT));
     let (id, tidy) = dropped(&world, "one")?;

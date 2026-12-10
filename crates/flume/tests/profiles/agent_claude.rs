@@ -774,6 +774,7 @@ fn the_command_for_a_code_stage() {
             ("FLUME_PLACE".into(), harness.place().location),
             ("FLUME_STAGE".into(), "code".into()),
             ("FLUME_DELIVER".into(), "1".into()),
+            ("FLUME_BRANCH".into(), "fix/one".into()),
         ]),
         "the environment holds the account's and flume's words alone"
     );

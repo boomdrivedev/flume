@@ -8,7 +8,7 @@
 //! merge queue gives. Only flume host's engine, or an engine built with
 //! no submitter, makes a claim, a submit, a take or a release; an engine
 //! with a submitter asks it for each act and makes no call of the merge
-//! queue seam's for it. sluice keeps each claim in its own store, so flume
+//! queue seam's for it. The merge queue keeps each claim in its own store, so flume
 //! keeps no copy in its store.
 
 use crate::base::base_place;
@@ -307,16 +307,16 @@ mod tests {
         assert!(!memory.wants(&two), "nor one not offered");
         assert!(memory.unsaid().is_empty(), "nothing refused");
 
-        memory.record(&three, &refused("sluice host is down"));
+        memory.record(&three, &refused("the merge queue is down"));
         assert!(memory.wants(&three), "a refused claim is asked again");
         assert_eq!(memory.refused_places(), vec![three.clone()]);
         assert_eq!(
             memory.unsaid(),
-            vec![(three.clone(), "sluice host is down".to_string())]
+            vec![(three.clone(), "the merge queue is down".to_string())]
         );
         assert!(memory.unsaid().is_empty(), "said once");
-        memory.record(&three, &refused("sluice host is down"));
-        memory.record(&three, &refused("sluice host is down"));
+        memory.record(&three, &refused("the merge queue is down"));
+        memory.record(&three, &refused("the merge queue is down"));
         assert!(
             memory.unsaid().is_empty(),
             "the same words are not said again"
