@@ -183,6 +183,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: delivery_events_after_a_number::<H>,
         },
         Scenario {
+            name: "drive store: a place's launch and 250 v4.Delivery events committed, the delivery events read after 0 are all 250 in order, and read after the 120th's number the 130 after it, so one read gives every delivery event past a number, however many",
+            cites: &["43", "102", "103"],
+            run: every_delivery_event_after_a_number::<H>,
+        },
+        Scenario {
             name: "drive store: flume's store of deliveries over the drive store passes every delivery case of weir's pack, over a fresh store per case (weir 87, 112, 113)",
             cites: &["43", "102", "103"],
             run: the_pack_over_the_drive_store::<H>,
@@ -1033,6 +1038,59 @@ fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome 
         }
         other => return Err(format!("the second event read: {other:?}")),
     }
+    Ok(())
+}
+
+/// seam-contracts' "The drive store gives its host's delivery events after
+/// a number": one read gives every delivery event past the number, however
+/// many the store holds, never a first page of them, so a reader that reads
+/// once, as a command's confirm does, finds a delivery recorded after many
+/// others (a-reader-keeps-its-own-position).
+fn every_delivery_event_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    const COUNT: usize = 250;
+    const AFTER: usize = 120;
+    harness.speak_every_version();
+    let store = harness.seam();
+    store.commit(&[place(PLACE, "fix/store-drives").launched_event()])?;
+    let keys: Vec<String> = (1..=COUNT)
+        .map(|at| format!("fix--store-drives/0a1b2c3d/stage/code/{at}/delivered"))
+        .collect();
+    let deliveries = keys
+        .iter()
+        .map(|key| a_delivery(key, "2026-11-30T09:40:00Z"))
+        .collect::<Result<Vec<_>, _>>()?;
+    store.commit(&deliveries)?;
+    let read = store.deliveries(0)?;
+    let read_keys: Vec<&str> = read
+        .iter()
+        .filter_map(|numbered| match &numbered.event {
+            weir_delivery::Event::Delivery(delivery) => Some(delivery.key().as_str()),
+            _ => None,
+        })
+        .collect();
+    ensure_eq!(
+        read_keys.len(),
+        COUNT,
+        "how many delivery events one read after 0 gives"
+    );
+    ensure!(
+        read_keys.iter().zip(&keys).all(|(read, key)| read == key),
+        "the delivery events read after 0 are not those committed, in order"
+    );
+    let numbers: Vec<u64> = read.iter().map(|numbered| numbered.number.get()).collect();
+    ensure!(
+        numbers.windows(2).all(|pair| pair[0] < pair[1]),
+        "the numbers do not rise: {numbers:?}"
+    );
+    let after = store.deliveries(numbers[AFTER - 1])?;
+    ensure_eq!(
+        after
+            .iter()
+            .map(|numbered| numbered.number.get())
+            .collect::<Vec<_>>(),
+        numbers[AFTER..].to_vec(),
+        "the delivery events read after the 120th's number"
+    );
     Ok(())
 }
 
