@@ -6,10 +6,13 @@
 //! SIGTERM to its group as a service manager stops it. The kit runs on a
 //! thread of its own, so the test's own calls never run on the kit's
 //! runtime, and ends at the helper's drop, ending all that it started
-//! (a-leaked-child-fails-its-test).
+//! (a-leaked-child-fails-its-test). A guard beside the kit ends flume
+//! host where the test's process ends with no drop run, as a merge
+//! queue's limit or a hand kills it (nothing-detached).
 
 use std::collections::HashMap;
 use std::io::Write as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -26,11 +29,79 @@ pub const EVERY: &str = "1h";
 /// What flume host says on its error stream once it serves on its socket.
 const SERVES: &str = "serves status on";
 
-/// flume host, served through a kit of its own until its drop.
+/// What the guard of a test's flume host runs, under `sh`. It reads the
+/// folder of the kit's records, the first line the test's process writes
+/// it, then reads on until its input ends, which comes once that process
+/// lets the input go or ends, however it ends. Then it kills, with no
+/// grace, each group that a record in the folder still names, as the kit
+/// kills its children's groups where its test panics. At the helper's
+/// drop the kit has ended its children and taken the folder away, so the
+/// guard kills nothing. Where the test's process was killed and ran no
+/// drop, the folder's record names flume host's group, and the guard
+/// ends it.
+const GUARDS: &str = r#"trap '' HUP INT TERM
+IFS= read -r records || exit 0
+read -r _
+[ -d "$records" ] || exit 0
+for record in "$records"/*; do
+  group=${record##*/}
+  case $group in ''|*[!0-9]*) continue ;; esac
+  kill -s KILL -- "-$group" 2>/dev/null
+done
+exit 0
+"#;
+
+/// The guard of one flume host: a `sh` running [`GUARDS`], and the end of
+/// its input that the test's process alone holds. The pipe's ends are
+/// closed on exec, so no other child holds that end. The guard leads a
+/// group of its own and ignores a hang-up, an interrupt and a terminate,
+/// so a signal to the test's group, or the test's terminal's, never ends
+/// it before the test's process ends; its output is the test's.
+struct Guard {
+    input: Option<std::io::PipeWriter>,
+    child: std::process::Child,
+}
+
+impl Guard {
+    /// Starts a guard, which waits for the folder of the kit's records.
+    fn start() -> Guard {
+        let (output, input) = std::io::pipe().expect("the guard's pipe");
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", GUARDS]).stdin(output);
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let child = command.spawn().expect("the guard starts");
+        Guard {
+            input: Some(input),
+            child,
+        }
+    }
+
+    /// Another handle on the guard's input, for the kit's thread to name
+    /// the folder of the kit's records on.
+    fn input(&self) -> std::io::PipeWriter {
+        self.input
+            .as_ref()
+            .expect("the guard's input")
+            .try_clone()
+            .expect("the guard's input")
+    }
+}
+
+impl Drop for Guard {
+    /// Lets the guard's input go, and waits for the guard's end.
+    fn drop(&mut self) {
+        drop(self.input.take());
+        let _ = self.child.wait();
+    }
+}
+
+/// flume host, served through a kit of its own until its drop, and its
+/// guard.
 pub struct FlumeHost {
     end: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
     folder: PathBuf,
+    guard: Option<Guard>,
 }
 
 impl FlumeHost {
@@ -38,9 +109,11 @@ impl FlumeHost {
     /// test's environment, whose `FLUME_USER_SCRATCH` is `folder`, through
     /// a kit run on a thread of its own with the limit `limit`: its error
     /// stream read until it says it serves on its socket, the rest copied
-    /// to `host.log` in `folder` by a task of the kit. Panics with what
-    /// flume host said where it ended before it served, and, at the
-    /// helper's drop, where its stop did not end it clean.
+    /// to `host.log` in `folder` by a task of the kit. Its guard is told
+    /// the folder of the kit's records before flume host starts, so flume
+    /// host's group ends with the test's process from its start. Panics
+    /// with what flume host said where it ended before it served, and, at
+    /// the helper's drop, where its stop did not end it clean.
     pub fn serve(mut command: Command, folder: PathBuf, limit: Duration) -> FlumeHost {
         command
             .stdin(Stdio::null())
@@ -50,6 +123,8 @@ impl FlumeHost {
         let (ready, readied) = std::sync::mpsc::channel::<Result<(), String>>();
         let (end, ended) = tokio::sync::oneshot::channel::<()>();
         let log = folder.join("host.log");
+        let guard = Guard::start();
+        let mut guarded = guard.input();
         let thread = std::thread::Builder::new()
             .name("flume host's kit".into())
             .spawn(move || {
@@ -58,7 +133,17 @@ impl FlumeHost {
                     ..Setup::default()
                 };
                 kit::run(setup, |kit| async move {
-                    let mut child = match kit.children().await.start(start).await {
+                    let children = kit.children().await;
+                    let mut records = children.folder().as_os_str().as_bytes().to_vec();
+                    records.push(b'\n');
+                    if let Err(error) = guarded.write_all(&records) {
+                        let _ = ready.send(Err(format!(
+                            "flume host's guard was not told the kit's records: {error}"
+                        )));
+                        return;
+                    }
+                    drop(guarded);
+                    let mut child = match children.start(start).await {
                         Ok(child) => child,
                         Err(error) => {
                             let _ = ready.send(Err(format!("flume host did not start: {error}")));
@@ -107,6 +192,7 @@ impl FlumeHost {
             end: Some(end),
             thread: Some(thread),
             folder,
+            guard: Some(guard),
         };
         match readied.recv() {
             Ok(Ok(())) => host,
@@ -117,18 +203,19 @@ impl FlumeHost {
 }
 
 impl Drop for FlumeHost {
-    /// Ends the kit, which ends flume host and then what it started, and
-    /// takes the folder of its socket away.
+    /// Ends the kit, which ends flume host and then what it started, takes
+    /// the folder of its socket away, and then ends the guard, which finds
+    /// no record left.
     fn drop(&mut self) {
         drop(self.end.take());
-        if let Some(thread) = self.thread.take() {
-            if let Err(panic) = thread.join() {
-                if !std::thread::panicking() {
-                    std::panic::resume_unwind(panic);
-                }
+        let ended = self.thread.take().map(std::thread::JoinHandle::join);
+        let _ = std::fs::remove_dir_all(&self.folder);
+        drop(self.guard.take());
+        if let Some(Err(panic)) = ended {
+            if !std::thread::panicking() {
+                std::panic::resume_unwind(panic);
             }
         }
-        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 
