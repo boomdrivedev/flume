@@ -135,6 +135,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_requests_failure_acted_on_once,
         },
         Scenario {
+            name: "run through: once flume host restarted between a fix's submit and its outcome, the caller's retry naming the submission reads the landing of the entry an intake took its request in as from the base's records, submits nothing anew, and the place's work is over, landed",
+            cites: &["124", "99", "113", "111"],
+            run: a_landing_read_before_a_submit_anew,
+        },
+        Scenario {
+            name: "run through: a submit anew while the entry an intake took a fix's request in as is under test, refused as the branch holds nothing left to merge or answered with that request again, leaves that entry the place's open submission, and the settle after it reads its landing",
+            cites: &["124", "99", "113", "111"],
+            run: an_open_entry_stays_the_submission_through_a_submit_anew,
+        },
+        Scenario {
             name: "fix round: a finding then a failure past the kind's bound sends nothing more back, and status gives the move and the words",
             cites: &["112", "131", "23", "130", "56"],
             run: a_finding_then_a_failure_past_the_bound,
@@ -1246,6 +1256,129 @@ fn a_requests_failure_acted_on_once(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(world.queue.log.count("submit"), 3, "submissions");
+    Ok(())
+}
+
+/// The forge's words that the merge queue gave on deneb, 2026-12-10, for
+/// a submit of a branch whose work had landed: it refused to open a pull
+/// request that holds nothing left to merge.
+const NOTHING_LEFT: &str = "POST /repos/boomdrivedev/boomdrive-cloud/pulls: 422 Validation Failed";
+
+/// flume host restarts while a fix's submission is in flight, a request
+/// the merge queue holds. An intake takes it in, and its entry lands,
+/// delivered to the request and not the place's inbox. Then the caller's
+/// retry naming the submission reaches the host again, as deneb's runner
+/// carried crew's land once more after flume 0.51.1 restarted the host on
+/// 2026-12-10. The host keeps watch, so the retry settles nothing first.
+/// The retry reads the landing from the base's records and submits
+/// nothing anew
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn a_landing_read_before_a_submit_anew(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let id = fix_begun(&world, "one")?;
+    world.queue.plan_submits(vec![
+        request(Plan::Land, false),
+        Plan::Refuse(NOTHING_LEFT.into()),
+    ]);
+    world.queue.moves_on_its_own();
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.submission.request.as_deref(), Some("1"), "the request");
+
+    world.restart();
+    world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    world.queue.run_round(REPOSITORY, "main");
+    ensure!(
+        world.queue.pending(&held.place.location).is_empty(),
+        "an outcome left for the place's inbox"
+    );
+    let answer = world.engine().retry(&id, Retry::Submission, None, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "submissions once the retry ran"
+    );
+    let state = world.held(&id).map(|held| (held.phase, held.submission));
+    let ended = world.ended(&held);
+    ensure_eq!(
+        ended.as_deref(),
+        Some("landed"),
+        format!("the place's end, its state left {state:?}")
+    );
+    Ok(())
+}
+
+/// flume host restarts while a fix's submission is in flight, a request
+/// the merge queue holds, and an intake takes it in. While its entry is
+/// under test, the caller's retry naming the submission submits the place
+/// anew, and the merge queue refuses it, the branch holding nothing left
+/// to merge, or answers it with the same request. The entry stays the
+/// place's open submission, its outcome undecided, and the settle after
+/// its landing reads it, the place's work over
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn an_open_entry_stays_the_submission_through_a_submit_anew(_: &()) -> Outcome {
+    for (second, answer) in [
+        (Plan::Refuse(NOTHING_LEFT.into()), "a refusal"),
+        (request(Plan::Land, false), "the same request"),
+    ] {
+        let world = World::new();
+        world.keep_watch();
+        let id = fix_begun(&world, "one")?;
+        world
+            .queue
+            .plan_submits(vec![request(Plan::Land, false), second]);
+        world.queue.moves_on_its_own();
+        deliver_fix(&world, &id);
+        world.settle(&id);
+        let held = world.held(&id).ok_or("the place is gone")?;
+
+        world.restart();
+        let entry = world
+            .queue
+            .take_in(REPOSITORY, "fix/one")
+            .ok_or("no request to take in")?;
+        let retried = world.engine().retry(&id, Retry::Submission, None, false);
+        ensure!(
+            retried.refusal().is_none(),
+            "{answer}: the retry was refused: {retried:?}"
+        );
+        ensure_eq!(
+            world.queue.log.count("submit"),
+            2,
+            format!("{answer}: submissions")
+        );
+        let ours = world.held(&id).ok_or("the place is gone")?.submission;
+        ensure_eq!(
+            (ours.id.as_deref(), &ours.verdict, &ours.waiting),
+            (Some(entry.id.as_str()), &None, &None),
+            format!("{answer}: the place's submission, its verdict and its wait")
+        );
+
+        world.queue.run_round(REPOSITORY, "main");
+        world.settle(&id);
+        let state = world.held(&id).map(|held| (held.phase, held.submission));
+        let ended = world.ended(&held);
+        ensure_eq!(
+            ended.as_deref(),
+            Some("landed"),
+            format!("{answer}: the place's end, its state left {state:?}")
+        );
+        ensure_eq!(
+            world.queue.log.count("submit"),
+            2,
+            format!("{answer}: submissions once it landed")
+        );
+    }
     Ok(())
 }
 
