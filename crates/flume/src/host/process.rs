@@ -401,18 +401,80 @@ pub fn environment(pid: u32) -> Option<Vec<String>> {
     macos::environment(libc::pid_t::try_from(pid).ok()?)
 }
 
+/// How long a read of a process's environment waits on an exec the
+/// process is caught in. An exec lays out the environment within
+/// milliseconds, even with every core of the host busy; one that takes
+/// longer is held on its program's file, and the read answers none for
+/// it, as for a process it may not read, so a listing of the host's
+/// processes never waits on it for long.
+#[cfg(target_os = "linux")]
+const EXEC_BOUND: Duration = Duration::from_secs(1);
+
+/// How long between two reads of a process caught in its exec.
+#[cfg(target_os = "linux")]
+const EXEC_PAUSE: Duration = Duration::from_millis(1);
+
 /// The environment the process `pid` started with, from its `environ`,
-/// each `NAME=value`; none for a process of another user's, or one that
-/// ended, whose `environ` holds nothing.
+/// each `NAME=value`; none for a process of another user's, one that
+/// ended, or one whose environment is empty. A process caught in its exec,
+/// as a child is just after its start returns on a loaded host, is read
+/// once the exec has laid out its environment, within `EXEC_BOUND`.
 #[cfg(target_os = "linux")]
 pub fn environment(pid: u32) -> Option<Vec<String>> {
-    let bytes = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    let environment: Vec<String> = bytes
-        .split(|byte| *byte == 0)
-        .filter(|word| !word.is_empty())
-        .map(|word| String::from_utf8_lossy(word).into_owned())
-        .collect();
-    (!environment.is_empty()).then_some(environment)
+    let deadline = Instant::now() + EXEC_BOUND;
+    environment_in(Path::new("/proc"), pid, || {
+        std::thread::sleep(EXEC_PAUSE);
+        Instant::now() < deadline
+    })
+}
+
+/// The environment of the process `pid` in the process table at `table`,
+/// laid out as `/proc`, from its `environ`. An exec gives the process its
+/// new memory before it lays out the environment there, and `environ`
+/// reads empty in between. So while the process's `stat` shows it caught
+/// there, `pause` is called and both are read again, until `pause`
+/// answers false. The `stat` is read first: the exec sets the process's
+/// code only after the environment, so an `environ` read after a `stat`
+/// that shows the exec through holds the environment.
+#[cfg(any(target_os = "linux", test))]
+fn environment_in(table: &Path, pid: u32, mut pause: impl FnMut() -> bool) -> Option<Vec<String>> {
+    let folder = table.join(pid.to_string());
+    loop {
+        let stat = std::fs::read_to_string(folder.join("stat")).ok()?;
+        let bytes = std::fs::read(folder.join("environ")).ok()?;
+        let environment: Vec<String> = bytes
+            .split(|byte| *byte == 0)
+            .filter(|word| !word.is_empty())
+            .map(|word| String::from_utf8_lossy(word).into_owned())
+            .collect();
+        if !environment.is_empty() {
+            return Some(environment);
+        }
+        if !caught_in_exec(&stat) || !pause() {
+            return None;
+        }
+    }
+}
+
+/// Whether a process's `stat` shows it caught in its exec: memory, its
+/// `vsize` above 0, and no code yet, its `startcode` 0. A process with no
+/// memory, a kernel's own or one that ended, gives 0 for both, and one
+/// this process may not read gives 1 for its code.
+#[cfg(any(target_os = "linux", test))]
+fn caught_in_exec(stat: &str) -> bool {
+    let Some(name_end) = stat.rfind(')') else {
+        return false;
+    };
+    // The fields after the program's name, which may hold any character,
+    // start at the third, the state: `vsize` is the twenty-third field,
+    // and `startcode` the twenty-sixth.
+    let fields: Vec<&str> = stat[name_end + 1..].split_whitespace().collect();
+    let field = |n: usize| {
+        fields
+            .get(n - 3)
+            .and_then(|field| field.parse::<u64>().ok())
+    };
+    matches!((field(23), field(26)), (Some(vsize), Some(0)) if vsize > 0)
 }
 
 /// A process's environment, on a system whose process table flume does
@@ -677,6 +739,66 @@ mod tests {
             mine.iter().any(|process| process.pid == child.id()),
             "the child among this process's children: {mine:?}"
         );
+    }
+
+    #[test]
+    fn a_process_caught_in_its_exec_is_read_once_its_exec_lays_out_its_environment() {
+        // The forced order: the read comes after the exec of process 41
+        // gave it its new memory and before it laid out the environment
+        // there, as a loaded host's child is read just after its start
+        // returns. Its table shows it so until the read's first pause, and
+        // the exec through after it.
+        let table = std::env::temp_dir().join(format!("flume-process-exec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&table);
+        let write = |pid: u32, vsize: u64, code: u64, environ: &str| {
+            let folder = table.join(pid.to_string());
+            std::fs::create_dir_all(&folder).expect("the process's folder");
+            // Its fields from the third, the state, to the fifty-second.
+            let (vsize, code) = (vsize.to_string(), code.to_string());
+            let mut fields = vec!["0"; 50];
+            fields[0] = "R";
+            fields[23 - 3] = vsize.as_str();
+            fields[26 - 3] = code.as_str();
+            let stat = format!("{pid} (a) b) {}\n", fields.join(" "));
+            std::fs::write(folder.join("stat"), stat).expect("its stat");
+            std::fs::write(folder.join("environ"), environ).expect("its environ");
+        };
+        let caught = (4_096, 0, "");
+        let through = (
+            385_024,
+            187_650_136_539_136,
+            "FLUME_TEST_MARK=here\0HOME=/h\0",
+        );
+        write(41, caught.0, caught.1, caught.2);
+        let mut pauses = 0;
+        let read = environment_in(&table, 41, || {
+            pauses += 1;
+            write(41, through.0, through.1, through.2);
+            true
+        });
+        let read = read.expect("the child's environment");
+        assert_eq!(read, ["FLUME_TEST_MARK=here", "HOME=/h"]);
+        assert_eq!(pauses, 1);
+        // Read as none, and with no pause: an empty environment the exec
+        // laid out, a process with no memory, and one not in the table.
+        write(42, through.0, through.1, "");
+        write(43, 0, 0, "");
+        for pid in [42, 43, 44] {
+            assert_eq!(
+                environment_in(&table, pid, || panic!("a pause for {pid}")),
+                None,
+                "{pid}"
+            );
+        }
+        // Read as none once the pause answers that the bound has passed.
+        write(45, caught.0, caught.1, caught.2);
+        let mut pauses = 0;
+        let read = environment_in(&table, 45, || {
+            pauses += 1;
+            false
+        });
+        assert_eq!((read, pauses), (None, 1));
+        let _ = std::fs::remove_dir_all(&table);
     }
 
     #[test]

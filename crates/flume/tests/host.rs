@@ -268,12 +268,20 @@ fn a_command_lives_while_its_process_does() {
 /// The agent-processes spec's scenario "A child's environment read".
 #[test]
 fn a_processs_environment_is_read() {
-    use flume::host::process::environment;
+    use flume::host::process::{environment, executable};
     let mut child = Command::new("sleep")
         .arg("30")
         .env("FLUME_TEST_MARK", "here")
         .spawn()
         .expect("a child");
+    // On Linux the start returns once the child's exec is sure to go on,
+    // and on a loaded host the child may still run in this test's memory,
+    // whose environment its table gives, until the exec gives it its own.
+    // The read itself waits out the rest of the exec.
+    let own = executable(std::process::id());
+    while executable(child.id()) == own {
+        std::thread::yield_now();
+    }
     let read = environment(child.id());
     child.kill().expect("the child ended");
     child.wait().expect("the child reaped");
