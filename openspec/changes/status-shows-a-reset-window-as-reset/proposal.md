@@ -16,7 +16,7 @@ On chuck-herdr-alpha, flume 0.51.1, at 1797026507, `flume status` gave the pool 
 
 ### Modified Capabilities
 
-- `account-pools`: status gives a window past its reset as reset at that time with no reading since, `used` 0 and `reset` true in the JSON form.
+- `account-pools`: a requirement that status gives a window past its reset as reset at that time with no reading since, `used` 0 and `reset` true in the JSON form.
 
 ## Impact
 
