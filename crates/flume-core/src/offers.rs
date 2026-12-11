@@ -10,7 +10,10 @@
 //! `v1.LeaseTaken` under a new place's id and the host's id, and declines
 //! one it cannot take by `v5.LaunchDeclined`, naming the first thing it
 //! lacks, once for each lack
-//! (a-host-declines-an-offer-once-for-each-lack-it-names).
+//! (a-host-declines-an-offer-once-for-each-lack-it-names). It launches a
+//! place only from its take that is settled and the first of its lease in
+//! the store's settled order, while the lease is live by its clock
+//! (flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
 
 use crate::launch::{Lack, Lacking};
 use crate::{Engine, RoomWanted};
@@ -19,12 +22,16 @@ use flume_seams::*;
 /// What flume host made of one drive's offers at one decision: each take
 /// it committed, by its launch, its lease's number and its place's id;
 /// each decline it committed, by its launch, its lease's number and its
-/// lack; and what it says in its log of each offer it left, by its launch
-/// and its lease's number, with why.
+/// lack; each place it launched from a take, by its id in the store; each
+/// launch from a take that flume refused, with its words; and what it says
+/// in its log of each offer it left, by its launch and its lease's number,
+/// with why.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OffersDecided {
     pub taken: Vec<(String, i64, String)>,
     pub declined: Vec<(String, i64, Lack)>,
+    pub launched: Vec<String>,
+    pub refused: Vec<(String, String)>,
     pub left: Vec<(String, i64, String)>,
 }
 
@@ -51,8 +58,13 @@ impl Engine {
     /// names another lack or there is none; a store that does not speak
     /// version 5 is given no decline
     /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-    /// It answers what it took, declined and left, or why the store's
-    /// offers cannot be read.
+    /// It launches a place from each settled take of the host's that is
+    /// the first of its launch's newest lease, while the lease is live and
+    /// the store launches no place for it; each decision reads the store
+    /// again, so a take launches once across a restart
+    /// (every-act-of-flume-is-safe-to-repeat). It answers what it took,
+    /// declined, launched and left, or why the store's offers cannot be
+    /// read.
     pub fn decide_offers(&self, of: &str, host: &str) -> Result<OffersDecided, String> {
         let drive = self.drives.store(of);
         let offers = drive
@@ -63,10 +75,14 @@ impl Engine {
         for offer in &offers {
             let number = offer.lease;
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
-            let held = offer
-                .newest()
-                .is_some_and(|newest| !newest.takes.is_empty());
-            if !live || held {
+            let first = offer.newest().and_then(NumberFacts::first_take);
+            if let Some(take) = first {
+                if live && take.host.as_deref() == Some(host) {
+                    self.launch_taken(of, offer, &take.place, &mut decided)?;
+                }
+                continue;
+            }
+            if !live {
                 continue;
             }
             match self.offer_resolves(of, offer) {
@@ -137,6 +153,70 @@ impl Engine {
             }
         }
         Ok(decided)
+    }
+
+    /// Launches the place `place` of the host's first settled take of
+    /// `offer`'s newest lease in the drive `of`, where the store launches
+    /// no place for it: the offer's launch, its place under the take's id,
+    /// its `PlaceLaunched` naming the lease, and no recipient
+    /// (a-place-launched-from-an-offer-names-no-recipient). A launch flume
+    /// refuses is answered with its words. It is why where the store
+    /// cannot be read for the place.
+    fn launch_taken(
+        &self,
+        of: &str,
+        offer: &OfferFacts,
+        place: &str,
+        decided: &mut OffersDecided,
+    ) -> Result<(), String> {
+        let drive = self.drives.store(of);
+        let stands = drive.place(place).map_err(|why| {
+            format!(
+                "flume's store {} cannot be read for the place {place}: {why}",
+                drive.id()
+            )
+        })?;
+        if stands.is_some() {
+            return Ok(());
+        }
+        let lease = LeaseFacts {
+            launch: offer.launch.clone(),
+            number: offer.lease,
+        };
+        let made = self
+            .offered_launch(of, offer)
+            .and_then(|launch| {
+                let resolution = self.resolve_launch(&launch, None, None, None, None, true)?;
+                Ok((launch, resolution))
+            })
+            .map_err(|lacking| lacking.words)
+            .and_then(|(launch, mut resolution)| {
+                resolution.held.trace = Some(TraceHeld {
+                    trace: place.to_string(),
+                    span: self.new_id(16),
+                    from: self.host.now(),
+                    ended: None,
+                });
+                self.make_resolved(&launch, resolution, Some(&lease))
+            });
+        match made {
+            Ok(held) => {
+                self.keep_origin(&held);
+                self.log(&format!(
+                    "launched the place {} from lease {} of the launch {}",
+                    held.place.id, lease.number, lease.launch
+                ));
+                decided.launched.push(place.to_string());
+            }
+            Err(words) => {
+                self.log(&format!(
+                    "flume refused the launch of lease {} of the launch {}: {words}",
+                    lease.number, lease.launch
+                ));
+                decided.refused.push((place.to_string(), words));
+            }
+        }
+        Ok(())
     }
 
     /// The launch that `offer` gives in the drive `of`: in the host's one
