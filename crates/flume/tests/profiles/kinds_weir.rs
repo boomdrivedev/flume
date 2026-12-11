@@ -1255,8 +1255,8 @@ fn each_versions_prompts_are_its_own() {
     // read from disk; change@1's and change@2's prompts are as before,
     // change@3's three are none of theirs, each of change@4's is change@3's
     // with the one way to ask after the line holding its way to stop short,
-    // change@5's three and change@6's three are none of an earlier
-    // version's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot
+    // change@5's three, change@6's three and change@7's three are none of an
+    // earlier version's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot
     // deliver past, " taken out of its last line and the one way to ask
     // after it (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
@@ -1274,8 +1274,8 @@ fn each_versions_prompts_are_its_own() {
     assert_eq!(
         versions,
         [
-            "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "chore@1",
-            "chore@2", "fix@1", "fix@2"
+            "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "change@7",
+            "chore@1", "chore@2", "fix@1", "fix@2"
         ]
     );
     let mut read = vec![];
@@ -1359,6 +1359,37 @@ fn each_versions_prompts_are_its_own() {
                 prompt, earlier.prompt,
                 "change@6's {path} is an earlier version's {}",
                 earlier.name
+            );
+        }
+    }
+    let seven = own("change", 7);
+    let seven = seven.statechart.expect("change@7's statechart");
+    assert_eq!(
+        seven.stages.keys().collect::<Vec<_>>(),
+        six.stages.keys().collect::<Vec<_>>(),
+        "change@7's stages"
+    );
+    for (path, stage) in &seven.stages {
+        let prompt = stage.prompt.as_deref().expect("a prompt");
+        for earlier in one
+            .stages
+            .iter()
+            .chain(&two.stages)
+            .chain(&three.stages)
+            .chain(&four.stages)
+            .chain(&five.stages)
+        {
+            assert_ne!(
+                prompt, earlier.prompt,
+                "change@7's {path} is an earlier version's {}",
+                earlier.name
+            );
+        }
+        for (earlier, at) in &six.stages {
+            assert_ne!(
+                Some(prompt),
+                at.prompt.as_deref(),
+                "change@7's {path} is change@6's {earlier}"
             );
         }
     }
