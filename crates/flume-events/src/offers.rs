@@ -190,6 +190,53 @@ impl Offers {
         }
     }
 
+    /// The guard against a repeated take or decline, over the offers that
+    /// the store's copy holds, its own unsettled events among them: `events`
+    /// but each `v1.LeaseTaken` of a lease that the copy, or the batch
+    /// before it, holds a take of by the same host, and each
+    /// `v5.LaunchDeclined` of a lease that the copy holds a take of by the
+    /// same host, or whose newest decline by that host names the same lack
+    /// (every-act-of-flume-is-safe-to-repeat,
+    /// a-host-declines-an-offer-once-for-each-lack-it-names). Every other
+    /// event passes.
+    pub fn admit(&self, events: &[Event]) -> Vec<Event> {
+        let mut working = self.clone();
+        let mut taken = vec![];
+        for event in events {
+            let again = match event {
+                Event::LeaseTaken(take) => working
+                    .held(&take.launch, take.lease)
+                    .is_some_and(|held| held.takes.iter().any(|by| by.host == take.host)),
+                Event::LaunchDeclined(decline) => working
+                    .held(&decline.launch, decline.lease)
+                    .is_some_and(|held| {
+                        held.takes
+                            .iter()
+                            .any(|by| by.host.as_deref() == Some(decline.host.as_str()))
+                            || held
+                                .newest_decline_by(&decline.host)
+                                .is_some_and(|newest| newest.lack == word(&decline.lack))
+                    }),
+                _ => false,
+            };
+            if again {
+                continue;
+            }
+            working.apply(event);
+            taken.push(event.clone());
+        }
+        taken
+    }
+
+    /// The lease `number` of `launch`, where an event names it.
+    fn held(&self, launch: &str, number: i64) -> Option<&NumberFacts> {
+        self.offered
+            .get(launch)?
+            .leases
+            .iter()
+            .find(|held| held.number == number)
+    }
+
     fn launch_mut(&mut self, launch: &str) -> &mut Unoffered {
         if !self.offered.contains_key(launch) {
             self.launches.push(launch.to_string());
@@ -407,5 +454,36 @@ mod tests {
         assert_eq!(offers[0].lease, 2);
         assert_eq!(offers[0].offer.name, "second");
         assert_eq!(offers[0].expires_at(1), Some("2026-12-11T10:45:00Z"));
+    }
+
+    /// The guard against a repeated take or decline: a host's second take
+    /// of a lease is not taken, nor a decline naming the lack its newest
+    /// decline names, nor a decline of a lease it took; another lack,
+    /// another host's take and another lease pass
+    /// (every-act-of-flume-is-safe-to-repeat).
+    #[test]
+    fn a_repeated_take_or_decline_is_not_taken() {
+        let place = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let other = "00f067aa0ba902b7a3ce929d0e0e4736";
+        let at = "2026-12-11T09:30:00Z";
+        let copy = Offers::of(&[
+            offered("one", 1, "2026-12-11T10:00:00Z", "first"),
+            lease_taken_event("one", 1, place, Some("a"), at),
+            launch_declined_event("one", 2, "b", "room", "no room", at),
+        ]);
+        let batch = [
+            lease_taken_event("one", 1, other, Some("a"), at),
+            lease_taken_event("one", 1, other, Some("b"), at),
+            lease_taken_event("one", 2, other, Some("c"), at),
+            lease_taken_event("one", 2, place, Some("c"), at),
+            launch_declined_event("one", 2, "b", "room", "still no room", at),
+            launch_declined_event("one", 2, "b", "stream", "no stream", at),
+            launch_declined_event("one", 1, "a", "room", "no room", at),
+        ];
+        let taken = copy.admit(&batch);
+        assert_eq!(
+            taken,
+            [batch[1].clone(), batch[2].clone(), batch[5].clone()]
+        );
     }
 }
