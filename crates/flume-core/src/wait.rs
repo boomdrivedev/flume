@@ -725,3 +725,50 @@ fn what(of: &WaitFor) -> String {
         WaitFor::Submission => "its submission".into(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sessions_words_hand_found_work_to_its_role() {
+        // A place that waits on a stop-short that found work gives the role
+        // it named as handed the words, not asked.
+        let answer = Answer::Inbox {
+            recipient: "east/ops".into(),
+            ends: vec![],
+            waiting: vec![WaitingPlace {
+                place: PlaceId::new("/d/places/1/change--plan"),
+                kind: "change".into(),
+                name: "plan".into(),
+                stream: "east".into(),
+                brief: None,
+                waiting_on: WaitingOn {
+                    act: Act::Retry,
+                    stage: Some("construct".into()),
+                    why: Waits::Answer,
+                    since: Some(100),
+                    words: Some("The plan misreads the queue.".into()),
+                    open_until: None,
+                    closed: None,
+                },
+                stop_short: Some(StopShortWaited {
+                    words: Some("The plan misreads the queue.".into()),
+                    needs: Some(StopKind::FoundWork),
+                    key: "stage/construct/1/ended-short".parse().unwrap(),
+                    addressee: Some("east/ops".into()),
+                }),
+                hold: None,
+            }],
+            messages: vec![],
+            left_owed: vec![],
+        };
+        let words = session_words(&answer).expect("the session's words");
+        assert!(
+            words.lines().any(|line| line
+                == "Its stop-short stage/construct/1/ended-short found work, handed to east/ops:"),
+            "{words}"
+        );
+        assert!(!words.contains("asking"), "{words}");
+    }
+}

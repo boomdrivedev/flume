@@ -2745,6 +2745,51 @@ fn change_6s_verify_prompt_archives_or_stops_short() {
     );
 }
 
+/// That `prompt`, the prompt of change@6's `stage`, says after its way to
+/// stop short that a question only its caller can settle is a stop that
+/// needs an answer, and keeps found work for what `before`, the stage its
+/// found work goes back to, settles itself
+/// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
+/// an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+fn asks_its_caller_by_a_stop_that_needs_an_answer(stage: &str, prompt: &str, before: &str) {
+    let found =
+        format!("stop short having found work only for what the {before} stage settles itself");
+    let said = [
+        "A question only your caller can settle, a design choice, a ruling or a fact outside \
+         the repository, needs an answer",
+        "stop short with it as needing an answer, never as found work",
+        "The place then waits on its answer, with you kept open for it",
+        &format!("Found work goes back to the {before} stage with no answer"),
+        &found,
+    ];
+    names_each(&format!("change@6's {stage}"), prompt, &said);
+    let way = prompt.find("flume needs").expect("the way to stop short");
+    let question = prompt.find(said[0]).expect("the question");
+    assert!(
+        way < question,
+        "change@6's {stage} says which stop asks before its way to stop short: {prompt}"
+    );
+}
+
+#[test]
+fn change_6s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
+    // change@6's apply prompt gives a question only its caller can settle
+    // as a stop that needs an answer, the place waiting with its agent kept
+    // open, and keeps found work, which goes back to propose with no
+    // answer, for what propose settles itself.
+    let (_, _, [_, apply, _]) = change_6_rendered();
+    asks_its_caller_by_a_stop_that_needs_an_answer("apply", &apply, "propose");
+}
+
+#[test]
+fn change_6s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
+    // change@6's verify prompt gives a question only its caller can settle
+    // as a stop that needs an answer, and keeps found work, which goes back
+    // to apply with no answer, for what apply settles itself.
+    let (_, _, [_, _, verify]) = change_6_rendered();
+    asks_its_caller_by_a_stop_that_needs_an_answer("verify", &verify, "apply");
+}
+
 /// The change place `name` launched at the change flume holds, written as
 /// `GROUPS` none ticked, and code's first start begun.
 fn change_code_begun(world: &World, name: &str) -> PlaceId {

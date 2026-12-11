@@ -5726,6 +5726,48 @@ mod tests {
     }
 
     #[test]
+    fn a_place_waiting_on_found_work_in_the_inbox() {
+        // A place that waits on a stop-short that found work gives the
+        // role it named as handed the words, not asked.
+        let inbox = Answer::Inbox {
+            recipient: "east/ops".into(),
+            ends: vec![],
+            waiting: vec![WaitingPlace {
+                place: PlaceId::new("/d/places/1/change--plan"),
+                kind: "change".into(),
+                name: "plan".into(),
+                stream: "east".into(),
+                brief: None,
+                waiting_on: WaitingOn {
+                    act: Act::Retry,
+                    stage: Some("construct".into()),
+                    why: Waits::Answer,
+                    since: Some(100),
+                    words: Some("The plan misreads the queue.".into()),
+                    open_until: None,
+                    closed: None,
+                },
+                stop_short: Some(StopShortWaited {
+                    words: Some("The plan misreads the queue.".into()),
+                    needs: Some(StopKind::FoundWork),
+                    key: "stage/construct/1/ended-short".parse().unwrap(),
+                    addressee: Some("east/ops".into()),
+                }),
+                hold: None,
+            }],
+            messages: vec![],
+            left_owed: vec![],
+        };
+        let words = person(&inbox);
+        assert!(
+            words.lines().any(|line| line
+                == "  its stop-short stage/construct/1/ended-short found work, handed to east/ops"),
+            "{words}"
+        );
+        assert!(!words.contains("asking"), "{words}");
+    }
+
+    #[test]
     fn a_base_place_says_it_has_no_worktree_and_what_is_on_its_branch() {
         // A base place's status in the person's form; any other place's
         // says nothing of a worktree.
@@ -6403,6 +6445,87 @@ mod tests {
                     .to_string()
             ]
         );
+    }
+
+    #[test]
+    fn a_stop_short_that_found_work_for_a_role() {
+        // A stop-short that found work goes back to the stage its kind
+        // names, with no answer, so the role it named is handed the words
+        // and asked nothing.
+        let stage = StageStatus {
+            name: "construct".into(),
+            state: flume_seams::StageState::EndedShort,
+            starts: 1,
+            end: Some(StageEnd {
+                words: Some("The plan misreads the queue.".into()),
+                needs: Some(flume_seams::StopKind::FoundWork),
+                addressee: Some("west/ops".into()),
+                ..StageEnd::default()
+            }),
+            refused_part: None,
+            refused_setting: None,
+            conversation: false,
+            group: None,
+            answers: vec![],
+            hibernates: false,
+            hibernate_after: None,
+            hibernated: None,
+            resumes: vec![],
+            round: None,
+        };
+        assert_eq!(
+            stage_lines(&stage),
+            vec![
+                "  stage construct: ended_short, started 1 times, handed to west/ops, saying: The plan misreads the queue."
+                    .to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stall_of_found_work_for_a_role() {
+        // A stall of a place waiting on a stop-short that found work gives
+        // the role it named as handed the words, not asked.
+        let stall = EndStatus {
+            end: EndHeld {
+                of: EndOf::Stall {
+                    since: 3700,
+                    waiting: "a retry of construct".into(),
+                    answerer: Some("east/operator".into()),
+                    stop_short: Some(Box::new(flume_seams::StopShortWaited {
+                        words: Some("The plan misreads the queue.".into()),
+                        needs: Some(StopKind::FoundWork),
+                        key: "stage/construct/1/ended-short".parse().unwrap(),
+                        addressee: Some("east/ops".into()),
+                    })),
+                    answerer_read: true,
+                    lapsed: None,
+                },
+                read_at: 3700,
+                delivery_recorded: false,
+                answer: None,
+                claim: None,
+            },
+            key: "stall/3700".parse().unwrap(),
+            pending_for: vec!["east/planner".into()],
+            open_until: None,
+            confirmed: vec![],
+            drive: None,
+            deliveries: vec![],
+            delivery: None,
+            expires_at: None,
+            owed: vec![],
+            own: vec![],
+            number: None,
+        };
+        let place = PlaceStatus {
+            ends: vec![stall],
+            ..a_place()
+        };
+        assert!(place_lines(&place).contains(
+            &"  ended stall/3700: stalled: a retry of construct; its stop-short found work, handed to east/ops, saying: The plan misreads the queue.; pending for east/planner"
+                .to_string()
+        ), "{:?}", place_lines(&place));
     }
 
     #[test]
