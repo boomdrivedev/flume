@@ -80,6 +80,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_6s_failed_submission_past_the_bound_waits,
         },
         Scenario {
+            name: "fix round: change@6's conflicting submission enters apply again with the merge queue's words, the files contested and the base's revision, its sent-back count rising at each going-back, and its fourth conflict leaves the region main at the decision waiting, sent back three times, and the caller's retry naming main enters apply again",
+            cites: &["112", "131", "176"],
+            run: change_6s_conflicting_submission_goes_back_to_apply,
+        },
+        Scenario {
+            name: "fix round: change@6's run over again after a conflict, its submission on hold, waits on no word of the earlier conflict, and the caller's retry naming the submission submits it again",
+            cites: &["112", "130", "176"],
+            run: change_6s_run_over_again_holds_no_earlier_conflict,
+        },
+        Scenario {
             name: "fix round: change@6's propose stopped leaves the region main at the decision waiting-to-propose, and the caller's retry naming main enters propose again",
             cites: &["22", "131"],
             run: change_6s_propose_stopped_waits_to_propose,
@@ -570,6 +580,120 @@ fn change_6s_failed_submission_past_the_bound_waits(_: &()) -> Outcome {
         "apply was entered past the bound"
     );
     waits_and_retries(&world, &id, "waiting", "main.apply#5/1")
+}
+
+/// The file each conflict of the change place `plan` contests.
+const CONTESTED: &str = "specs/setup.md";
+
+/// The submission of the change place `plan` as status gives it: its
+/// submits and its goings-back.
+fn submission_counts(world: &World, id: &PlaceId) -> Result<(u32, u32), String> {
+    let submission = world
+        .status(id)?
+        .submission
+        .ok_or("status gives no submission")?;
+    Ok((submission.submits, submission.send_backs))
+}
+
+fn change_6s_conflicting_submission_goes_back_to_apply(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    world.queue.plan_submits(
+        (1..=4)
+            .map(|n| Plan::Conflict(vec![CONTESTED.into()], format!("#{n} conflicts on main")))
+            .chain([Plan::Hold])
+            .collect(),
+    );
+    let id = change_6_at_apply(&world)?;
+    for entry in 1..=3 {
+        change_6_to_verify(&world, &id, entry)?;
+        archive(&world, "plan");
+        let base = world.git.branch_head(REPOSITORY, "main").ok_or("no base")?;
+        let session = format!("main.apply#{}/1", entry + 1);
+        settled_to(&world, &id, &session)?;
+        let prompt = chart_prompt(&world, &id, &session)?;
+        for said in [
+            format!("#{entry} conflicts on main"),
+            format!("The files contested: {CONTESTED}."),
+            format!("The base's revision the merge queue tested against: {base}."),
+        ] {
+            ensure!(
+                prompt.contains(&said),
+                "{session}'s prompt holds not \"{said}\": {prompt}"
+            );
+        }
+        ensure_eq!(
+            submission_counts(&world, &id)?,
+            (entry, entry),
+            format!("the submits and the goings-back once {session} began")
+        );
+        ensure!(
+            world.status(&id)?.waiting_on.is_none(),
+            "the place waits on its caller once {session} began"
+        );
+    }
+    change_6_to_verify(&world, &id, 4)?;
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 4);
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.apply#5/1".to_string()),
+        "apply was entered past the bound"
+    );
+    ensure_eq!(
+        submission_counts(&world, &id)?,
+        (4, 3),
+        "the submits and the goings-back past the bound"
+    );
+    waits_and_retries(&world, &id, "waiting", "main.apply#5/1")
+}
+
+fn change_6s_run_over_again_holds_no_earlier_conflict(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let words = "#1 conflicts on main";
+    world.queue.plan_submits(vec![
+        Plan::Conflict(vec![CONTESTED.into()], words.into()),
+        Plan::Hold,
+    ]);
+    let id = change_6_at_apply(&world)?;
+    change_6_to_verify(&world, &id, 1)?;
+    archive(&world, "plan");
+    settled_to(&world, &id, "main.apply#2/1")?;
+    let held = world
+        .engine
+        .hold(&id, HoldOn::Submission, "until the review", None, None);
+    ensure!(held.refusal().is_none(), "the hold was refused: {held:?}");
+    change_6_to_verify(&world, &id, 2)?;
+    archive(&world, "plan");
+    super::statecharts::settles(&world, &id, 3);
+    ensure_eq!(
+        super::statecharts::at(&world, &id, "main"),
+        Some("landing".to_string()),
+        "the region main"
+    );
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "submissions while the submission is on hold"
+    );
+    let status = world.status(&id)?;
+    let waiting = status.submission.and_then(|submission| submission.waiting);
+    ensure!(
+        waiting.is_none(),
+        "the place's submission waits on the earlier conflict: {waiting:?}"
+    );
+    ensure!(
+        status
+            .waiting_on
+            .and_then(|waiting| waiting.words)
+            .is_none_or(|said| !said.contains(words)),
+        "the place waits on its caller with the earlier conflict's words"
+    );
+    let answer = world.engine.retry(&id, Retry::Submission, None, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    Ok(())
 }
 
 fn change_6s_propose_stopped_waits_to_propose(_: &()) -> Outcome {

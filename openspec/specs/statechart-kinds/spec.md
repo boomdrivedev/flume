@@ -226,13 +226,16 @@ land SHALL wait on its caller, or end done for a role's run (111, 114,
 
 `place.submission` SHALL read the outcome of the place's newest
 submission as flume confirmed it, and `place.submissions` how many times
-flume submitted it; a failure no transition takes SHALL leave the place
-waiting on its caller, whose retry submits again (112, 130, 133, 176).
+flume submitted it. A tick that takes the run from a final state into a
+stage on a failure SHALL count one going-back of the submission. A
+failure no transition takes SHALL leave the place waiting on its caller,
+whose retry submits again; a run over again SHALL wait on no earlier
+failure (112, 130, 133, 176).
 
 #### Scenario: A failure taken back to a stage
 
 - **WHEN** a kind's final state `passed` has `{ when = { ev = "place.submission", is = "failed" }, to = "build" }` and the merge queue fails the submission
-- **THEN** the next settle moves the region to `build`, and the stage's sessions are prompted with the merge queue's words (112, 176)
+- **THEN** the next settle moves the region to `build`, the stage's sessions are prompted with the merge queue's words, and status gives the submission sent back once (112, 176)
 
 #### Scenario: A failure nothing takes
 
