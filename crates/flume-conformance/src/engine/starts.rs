@@ -47,6 +47,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s45_never_came_up,
         },
         Scenario {
+            name: "start: a start the terminal refuses is never begun at once, its end the terminal's words, no prompt sent",
+            cites: &["35", "94"],
+            run: refused_at_open,
+        },
+        Scenario {
             name: "clues: the pane's title follows the stage's state at each settle that changes it, a failed clue logged, nothing read back",
             cites: &["S49", "139", "46", "56"],
             run: s49_clues_follow_the_stage,
@@ -717,6 +722,32 @@ fn s45_never_came_up(_: &()) -> Outcome {
     let screen = "zsh: command not found: agent";
     world.terminal.opens_never_come_up(screen);
     never_begun_at_open(&world, screen)
+}
+
+/// A start whose open the terminal refuses: never begun at once, its end
+/// the terminal's words as status gives it, and no prompt sent.
+fn refused_at_open(_: &()) -> Outcome {
+    let world = World::new();
+    let words = "the terminal ran a shell of its own in the pane, so flume typed nothing";
+    world.terminal.refuse_opens(words);
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "the code stage once the terminal refused it"
+    );
+    ensure_eq!(world.terminal.log.count("send"), 0, "prompts sent");
+    let status = world.status(&id)?;
+    let end = status.stages[0].end.clone().ok_or("no end in status")?;
+    ensure!(
+        end.words
+            .as_deref()
+            .is_some_and(|said| said.contains(words)),
+        "the end's words: {:?}",
+        end.words
+    );
+    Ok(())
 }
 
 fn s49_clues_follow_the_stage(_: &()) -> Outcome {
