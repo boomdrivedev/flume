@@ -26,8 +26,9 @@
 //! it runs anything: herdr runs it only in its login mode, and otherwise
 //! a shell of its own choosing, which may ask a question of its own as it
 //! starts. A pane that shows its first output with no mark is closed and
-//! the start refused, nothing typed, naming what herdr shows running and
-//! herdr's `[terminal] shell_mode = "login"`
+//! the start refused, nothing typed, naming what herdr shows running,
+//! herdr's `[terminal] shell_mode = "login"` and `herdr server
+//! reload-config`
 //! (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path,
 //! flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 //! Until the shell's line editor takes the pane's
@@ -1721,8 +1722,8 @@ impl Herdr {
     /// read once the pane shows its first output: that shell marks its
     /// start before it runs anything. Otherwise herdr ran a shell of its
     /// own choosing, which may ask a question of its own as it starts:
-    /// why nothing is typed there, naming what herdr shows running and
-    /// its login mode
+    /// why nothing is typed there, naming what herdr shows running, its
+    /// login mode and the reload that a running server takes it by
     /// (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path,
     /// flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     fn pane_shell_ran(&self, pane: &Pane, start: &Path) -> Result<(), String> {
@@ -1739,15 +1740,14 @@ impl Herdr {
             Call::Refused { .. } | Call::Unanswered(_) => String::new(),
         };
         let ran = if shown.is_empty() {
-            "a shell of its own".to_string()
+            String::new()
         } else {
-            shown
+            format!(", {shown},")
         };
         Err(format!(
-            "herdr ran {ran} in the pane {}, not flume's pane shell, so nothing was typed there: \
-             a shell herdr chooses may ask a question of its own as it starts. herdr runs flume's \
-             pane shell only in its login mode, which [terminal] shell_mode = \"login\" sets in \
-             herdr's configuration \
+            "herdr ran its own shell{ran} in the pane {}, not flume's pane shell, so flume typed \
+             nothing: set [terminal] shell_mode = \"login\" in herdr's configuration and run \
+             herdr server reload-config \
              (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path)",
             pane.id
         ))

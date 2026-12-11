@@ -2,7 +2,7 @@
 
 ### Requirement: A start the terminal refuses ends with the refusal
 
-The core SHALL read a start never begun at once when the terminal refuses its open, and SHALL send it no prompt. In the same write, it SHALL write the terminal's words, as the place's failures give them, as the stage's end. Status SHALL give them as the stage's end, and the never-begun end delivered to the place's recipients SHALL carry them (`herdr-types-only-into-flumes-pane-shell`).
+The core SHALL read a start never begun at once when the terminal refuses its open, and SHALL send it no prompt. In the same write, it SHALL write the terminal's words, as the place's failures give them, as the stage's end. Status SHALL give them as the stage's end, and the never-begun end delivered to the place's recipients SHALL carry them.
 
 #### Scenario: A start the terminal refuses
 

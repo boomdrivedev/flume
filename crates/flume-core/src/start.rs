@@ -1662,7 +1662,8 @@ impl Engine {
     }
 
     /// The start under `identity` ended never begun, its room freed, and
-    /// `failure` kept with the place.
+    /// `failure` kept with the place and written as the stage's end, so
+    /// status and the end delivered give why it never opened.
     fn not_opened(&self, id: &PlaceId, identity: &Identity, failure: String) {
         self.update(id, |held| {
             if let Some(index) = held.index_of(identity) {
@@ -1671,6 +1672,10 @@ impl Engine {
                 if let Some(start) = stage.start.as_mut() {
                     start.live = false;
                 }
+                stage.end = Some(StageEnd {
+                    words: Some(failure.clone()),
+                    ..StageEnd::default()
+                });
                 held.failures.push(failure.clone());
             }
             Step::Write(())

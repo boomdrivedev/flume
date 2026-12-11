@@ -728,7 +728,7 @@ fn s45_never_came_up(_: &()) -> Outcome {
 /// the terminal's words as status gives it, and no prompt sent.
 fn refused_at_open(_: &()) -> Outcome {
     let world = World::new();
-    let words = "herdr ran its own shell in the pane, not flume's pane shell";
+    let words = "the terminal ran a shell of its own in the pane, so flume typed nothing";
     world.terminal.refuse_opens(words);
     let id = World::id("fix", "one");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
