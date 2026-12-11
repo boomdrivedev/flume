@@ -20,6 +20,23 @@ portable-pty reads `SHELL` from the command's environment. The pane's
 `--env` is applied after herdr's own `SHELL`, so the pane's value wins.
 In non-login mode, herdr runs the shell it chose directly.
 
+## Where herdr reads `shell_mode`
+
+herdr 0.9.5 reads one configuration file and nothing else
+(`src/config/io.rs`, `config_path` and `config_dir`; the configuration
+page of herdr's docs, "Set how Herdr starts newly created interactive
+pane shells"):
+
+- the file `HERDR_CONFIG_PATH` names, else
+- `$XDG_CONFIG_HOME/herdr/config.toml`, else
+- `~/.config/herdr/config.toml`.
+
+It has no system-wide file, no include, and no variable for
+`shell_mode`. A server reads the file when it starts and again on
+`herdr server reload-config`. A file it cannot read or parse gives
+herdr's defaults, `"auto"` among them. So a host that writes no file of
+its own gets login mode only from a file at one of those paths.
+
 ## What herdr types
 
 - `agent start` checks only that the pane's foreground is a bare shell.
