@@ -1648,6 +1648,22 @@ mod tests {
     }
 
     #[test]
+    fn a_places_checks_are_sluice_exec_its_base() {
+        // The checks are formed as text, the place's base their one
+        // argument, with no `--worktree` and nothing after it, asking
+        // nothing of sluice host and running no sluice command
+        // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = PlaceRef {
+            base: "bolt/a-piece".into(),
+            ..host.place()
+        };
+        assert_eq!(seam.checks(&place), "sluice exec bolt/a-piece");
+        assert_eq!(host.asks(), Vec::<Value>::new(), "the asks");
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    #[test]
     fn a_sluice_before_its_host_process_is_handed_no_work() {
         // A sluice before 0.97.0 has no host process to move its queues,
         // and takes no drive, so neither a place's submit nor a base
