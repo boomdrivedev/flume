@@ -80,3 +80,18 @@ its own gets login mode only from a file at one of those paths.
 - Through herdr's `pane` and `agent` commands alone, flume cannot tell
   when a shell of the host's reads a command line. It also cannot start
   an agent there without typing into that shell.
+
+## The other terminals
+
+Read in flume's tree at the same day's main.
+
+- **Rex** (`crates/flume/src/profiles/terminal/rex/mod.rs`): a block
+  runs a script of the start's own, with no shell and not as a login. The
+  script execs the program under `/usr/bin/env -i`. No shell of the
+  host's runs, and nothing is typed to start the program, so a
+  first-start prompt cannot take a key.
+- **The printed command** (`crates/flume/src/profiles/terminal/printed/mod.rs`):
+  it prints the line for a person to run, and types nothing.
+
+So only the herdr profile types a start into a shell, and only it has
+this fault.
