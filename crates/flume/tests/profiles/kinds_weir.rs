@@ -2526,6 +2526,124 @@ fn change_6_is_read_as_a_statechart_kind() {
     }
 }
 
+#[test]
+fn change_7_is_read_as_a_statechart_kind() {
+    // change@7 is change@6's statechart at version 7: on `change/`, landing
+    // and naming no landing fix, its region `main` starting at propose with
+    // change@6's states and transitions, its stages propose, apply and
+    // verify each one agent in `full` delivering what change@6's deliver,
+    // each sent back at most three times; each of its three prompts as
+    // written asks for `{{checks}}` and names no merge queue
+    // (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+    // a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
+    // code-outside-a-profile-names-no-tool).
+    let seven = own("change", 7);
+    let six = own("change", 6);
+    assert!(seven.is_statechart(), "change@7 is no statechart kind");
+    assert_eq!(
+        (
+            seven.branch_prefix.as_str(),
+            seven.lands,
+            seven.fix.as_deref(),
+            seven.stages.len()
+        ),
+        ("change", true, None, 0),
+        "change@7's branch, landing, landing fix and simple stages"
+    );
+    let chart = seven.statechart.clone().expect("change@7's statechart");
+    let sixs = six.statechart.clone().expect("change@6's statechart");
+    assert_eq!(chart.title, "Change");
+    let read = Weir
+        .read_statechart(&chart, flume_core::atoms::TEMPLATES)
+        .expect("change@7's statechart reads back");
+    let read_six = Weir
+        .read_statechart(&sixs, flume_core::atoms::TEMPLATES)
+        .expect("change@6's statechart reads back");
+    assert_eq!(
+        read.chart.regions.keys().collect::<Vec<_>>(),
+        vec!["main"],
+        "change@7's regions"
+    );
+    let (main, main_six) = (&read.chart.regions["main"], &read_six.chart.regions["main"]);
+    assert_eq!(main.initial, "propose");
+    assert_eq!(
+        main.states.keys().collect::<Vec<_>>(),
+        main_six.states.keys().collect::<Vec<_>>(),
+        "the states of change@7's region main"
+    );
+    for (name, state) in &main.states {
+        assert_eq!(
+            (&state.transitions, &state.decision, state.is_final),
+            (
+                &main_six.states[name].transitions,
+                &main_six.states[name].decision,
+                main_six.states[name].is_final
+            ),
+            "change@7's {name} as change@6's"
+        );
+    }
+    let full = ChartAgents::Entries(vec![Settings {
+        mode: Some(ModeSetting::Flume(Mode::Full)),
+        ..Settings::default()
+    }]);
+    type Staged = (String, ChartAgents, Vec<Deliverable>, Option<u32>);
+    let stages = |chart: &KindStatechart| -> Vec<Staged> {
+        chart
+            .stages
+            .iter()
+            .map(|(path, stage)| {
+                (
+                    path.clone(),
+                    stage.agents.clone(),
+                    stage.deliverables.clone(),
+                    stage.send_back_limit,
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        stages(&chart),
+        vec![
+            (
+                "main.apply".to_string(),
+                full.clone(),
+                vec![Deliverable::TasksTicked],
+                Some(3)
+            ),
+            (
+                "main.propose".to_string(),
+                full.clone(),
+                vec![Deliverable::ChangeWritten],
+                Some(3)
+            ),
+            (
+                "main.verify".to_string(),
+                full,
+                vec![Deliverable::ChangeArchived],
+                Some(3)
+            ),
+        ],
+        "change@7's stages"
+    );
+    assert_eq!(
+        stages(&chart),
+        stages(&sixs),
+        "change@7's stages as change@6's"
+    );
+    for (path, stage) in &chart.stages {
+        let prompt = stage.prompt.as_deref().unwrap_or_default();
+        assert!(
+            prompt.contains("{{checks}}"),
+            "change@7's {path} asks not for the checks: {prompt}"
+        );
+        assert!(
+            !prompt.to_lowercase().contains("sluice"),
+            "change@7's {path} names sluice: {prompt}"
+        );
+        assert!(prompt.contains("{{needs}}"), "{path}'s prompt: {prompt}");
+    }
+}
+
 /// The prompt the session `session` of the change place `name`, a
 /// statechart place's `<path>#<entry>/<n>`, was opened with.
 fn chart_opened(world: &World, name: &str, session: &str) -> String {
@@ -2803,6 +2921,240 @@ fn change_6s_verify_prompt_archives_or_stops_short() {
         checks < report && report < archive,
         "the whole checks, the report and the archive, in that order: {verify}"
     );
+}
+
+/// A change place launched by its bare name, run at change@7, and carried
+/// to its verify by a flume holding every version of flume's own, its
+/// repository binding the fake merge queue, and the prompts its propose,
+/// apply and verify were opened with, each part filled.
+fn change_7_rendered() -> (World, PlaceId, [String; 3]) {
+    let world = world_with_every_own_version();
+    let id = chart_change_at_verify(&world, "plan", "change", 7);
+    let prompts = ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"]
+        .map(|session| chart_opened(&world, "plan", session));
+    for prompt in &prompts {
+        assert!(!prompt.contains("{{"), "a part left unfilled: {prompt}");
+        assert!(
+            !prompt.to_lowercase().contains("sluice"),
+            "a prompt names sluice: {prompt}"
+        );
+    }
+    (world, id, prompts)
+}
+
+/// The fake merge queue's checks for a place on `main`.
+const QUEUE_CHECKS: &str = "queue-checks main";
+
+#[test]
+fn change_7s_verify_prompt_runs_the_merge_queues_checks_once() {
+    // change@7's verify prompt rendered for a place named `plan` on `main`
+    // whose repository binds the fake merge queue runs the merge queue's
+    // checks, `queue-checks main`, once, with no command after it, and no
+    // wider suite or layer of its own choosing; it fixes nothing and runs
+    // them no second time, and never asks for the repository's whole
+    // checks (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once).
+    let (world, _, [_, _, verify]) = change_7_rendered();
+    names_each(
+        "change@7's verify",
+        &verify,
+        &[
+            "First run `queue-checks main` once in this place, on change/plan as it stands, \
+             with no command after it",
+            "the checks the repository names for what the head of change/plan touched against \
+             main",
+            "Run no wider suite or layer of your own choosing",
+            "Fix nothing yourself and run it no second time",
+            "what fails is the apply stage's to fix",
+        ],
+    );
+    assert_eq!(
+        verify.matches(QUEUE_CHECKS).count(),
+        1,
+        "the checks named once: {verify}"
+    );
+    assert!(
+        !verify.contains("whole checks"),
+        "change@7's verify asks for the whole checks: {verify}"
+    );
+    assert!(
+        world
+            .queue
+            .log
+            .calls()
+            .iter()
+            .all(|call| !call.contains("checks")),
+        "the merge queue was asked for its checks: {:?}",
+        world.queue.log.calls()
+    );
+}
+
+#[test]
+fn change_7s_verify_prompt_archives_or_stops_short() {
+    // change@7's verify prompt rendered for a place named `plan` commits
+    // `verify.md` in the change's directory with the checks' outcome, and
+    // archives the change by OpenSpec's own archive where the checks pass
+    // and the work holds; otherwise it archives nothing and stops short
+    // having found work, so the change goes back to apply, as change@6's
+    // verify does (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify).
+    let (_, _, [_, _, verify]) = change_7_rendered();
+    names_each(
+        "change@7's verify",
+        &verify,
+        &[
+            "You are the verify stage",
+            "/verify.md",
+            "the checks' outcome and OpenSpec's among it",
+            "Where the checks pass and the work holds, archive the change",
+            "`openspec archive plan --yes`",
+            "never by moving the change or writing its specs yourself",
+            "Where the checks fail, the work falls short or the archive refuses, archive nothing",
+            "stop short having found work, naming what fails",
+            "so the change goes back to its apply stage with your words",
+        ],
+    );
+    let checks = verify.find(QUEUE_CHECKS).expect("the checks");
+    let report = verify.find("verify.md").expect("the report");
+    let archive = verify
+        .find("openspec archive plan --yes")
+        .expect("the archive");
+    assert!(
+        checks < report && report < archive,
+        "the checks, the report and the archive, in that order: {verify}"
+    );
+}
+
+#[test]
+fn change_7s_propose_prompt_gives_no_task_the_checks() {
+    // change@7's propose prompt rendered for a place named `plan` on `main`
+    // whose repository binds the fake merge queue gives each task the
+    // narrowest check, one test by name, one package's tests or a lint, no
+    // task the merge queue's checks, a suite or a layer, and says verify
+    // runs the checks once after every task is done; it keeps change@6's
+    // archive check in a scratch copy of the specs
+    // (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
+    // a-change-place-checks-its-specs-as-they-would-archive-before-it-commits-them).
+    let (_, _, [propose, _, _]) = change_7_rendered();
+    names_each(
+        "change@7's propose",
+        &propose,
+        &[
+            "Give each task the narrowest check that shows that task done",
+            "one test by name, one package's tests, or a lint of the files the task touches",
+            "No task runs `queue-checks main`, a suite or a layer of the repository's checks",
+            "the verify stage runs `queue-checks main` once, after every task is done",
+            "Copy the place's `openspec` folder whole into a new scratch folder outside the place",
+            "`openspec archive plan --yes`",
+            "check again in a fresh copy",
+            "Commit the change on change/plan only once the strict check and the archive check \
+             both pass",
+        ],
+    );
+    assert!(
+        !propose.contains("whole checks"),
+        "change@7's propose names the whole checks: {propose}"
+    );
+}
+
+#[test]
+fn change_7s_apply_prompt_runs_only_its_tasks_checks() {
+    // change@7's apply prompt rendered for a place named `plan` on `main`
+    // whose repository binds the fake merge queue runs each task's own
+    // check as the task names it, allows one test by name while its agent
+    // codes, runs neither the merge queue's checks nor a suite or layer of
+    // its own choosing, and says verify runs the checks once after it
+    // (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once).
+    let (_, _, [_, apply, _]) = change_7_rendered();
+    names_each(
+        "change@7's apply",
+        &apply,
+        &[
+            "run the check it names as it names it",
+            "Run no check but a task's own, and while you code one test by name",
+            "never `queue-checks main`, a suite or a layer of your own choosing",
+            "The verify stage runs `queue-checks main` once, after you",
+            "Where what you wrote touches the change's specs",
+            "tasks ticked",
+        ],
+    );
+    assert!(
+        !apply.contains("whole checks"),
+        "change@7's apply names the whole checks: {apply}"
+    );
+}
+
+#[test]
+fn change_7s_apply_prompt_sent_back_merges_and_undoes_an_archive() {
+    // change@7's apply prompt rendered for a place named `plan` with a
+    // conflict's words merges the base's revision they name first and never
+    // rebases, and with a verify's words undoes the change's archive in one
+    // commit before the fix, as change@6's apply does.
+    let (world, id, [_, first, _]) = change_7_rendered();
+    archive(&world, "plan");
+    world.commit("main", &["src/lib.rs"]);
+    let base = world.git.branch_head(REPOSITORY, "main").expect("the base");
+    world.queue.plan_submits(vec![Plan::Conflict(
+        vec!["src/lib.rs".into(), "Cargo.lock".into()],
+        "src/lib.rs conflicts with main".into(),
+    )]);
+    settled_to(&world, &id, "main.apply#2/1");
+    let conflict = chart_opened(&world, "plan", "main.apply#2/1");
+    asks_nothing_it_may_not(&conflict);
+    names_each(
+        "change@7's apply",
+        &conflict,
+        &[
+            "git merge",
+            "src/lib.rs, Cargo.lock",
+            &base.to_string(),
+            "resolve",
+            "commit the merge",
+            "before anything else",
+            "Never rebase",
+            "Where the change has been archived on change/plan, undo its archive first, in one \
+             commit",
+        ],
+    );
+    let merge = conflict.find("git merge").expect("the merge");
+    let undo = conflict.find("undo its archive first").expect("the undo");
+    let fix = conflict.find("Then fix").expect("the fix");
+    assert!(
+        merge < undo && undo < fix,
+        "the merge, the archive undone and the fix, in that order: {conflict}"
+    );
+
+    let findings = "The archive refused spec flume.";
+    let (world, id, _) = change_7_rendered();
+    statecharts::stops_short(
+        &world,
+        ("change", "plan"),
+        "main.verify#1/1",
+        findings,
+        StopKind::FoundWork,
+    )
+    .expect("verify stops short");
+    settled_to(&world, &id, "main.apply#2/1");
+    let second = chart_opened(&world, "plan", "main.apply#2/1");
+    let words = second
+        .find("This stage was started again with these words:")
+        .expect("the words' section");
+    assert_eq!(first, &second[..words], "the prompts up to the words");
+    let words = &second[words..];
+    names_each(
+        "change@7's apply",
+        words,
+        &[
+            findings,
+            "Where the change has been archived on change/plan, undo its archive first, in one \
+             commit",
+            "move the change back out of the archive to ",
+            "return every spec the archive wrote to what it held before the archive",
+            "record the fix as a task of the change naming its own check, ticked once that \
+             check passes",
+        ],
+    );
+    let undo = words.find("undo its archive first").expect("the undo");
+    let fix = words.find("Then fix").expect("the fix");
+    assert!(undo < fix, "the fix before the archive's undoing: {words}");
 }
 
 /// The change place `name` launched at the change flume holds, written as
