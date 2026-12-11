@@ -1813,8 +1813,9 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
 }
 
 /// An account's reading as a person reads it: each window's use and
-/// reset, then when flume took it and from which agent, stale where it is
-/// not fresh; or why there is none
+/// reset, or, where its reset has passed, when it reset and that no
+/// reading has come since, then when flume took it and from which agent,
+/// stale where it is not fresh; or why there is none
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn reading_line(reading: &ReadingStatus) -> String {
     match reading {
@@ -1827,12 +1828,16 @@ fn reading_line(reading: &ReadingStatus) -> String {
         } => {
             let mut parts: Vec<String> = windows
                 .iter()
-                .map(|window| {
-                    let used = format!("{} {}%", window.name, percentage(window.used));
-                    match window.resets_at {
-                        Some(resets_at) => format!("{used} (resets {resets_at})"),
-                        None => used,
+                .map(|window| match window.resets_at {
+                    Some(resets_at) if window.reset => {
+                        format!("{} reset at {resets_at}, no reading since", window.name)
                     }
+                    Some(resets_at) => format!(
+                        "{} {}% (resets {resets_at})",
+                        window.name,
+                        percentage(window.used)
+                    ),
+                    None => format!("{} {}%", window.name, percentage(window.used)),
                 })
                 .collect();
             parts.push(if *fresh {
@@ -4564,6 +4569,7 @@ mod tests {
             name: name.into(),
             used,
             resets_at,
+            reset: false,
             past,
         };
         let code = "flume:r:fix--one:code:1";
@@ -4636,6 +4642,39 @@ mod tests {
                 "      past its threshold in seven_day until 313200",
                 "    work-5 (agent): 0 agents running, no bound of its own",
             ]
+        );
+    }
+
+    #[test]
+    fn a_window_past_its_reset_in_the_persons_form() {
+        // The conformance suite's work-1, its seven_day window read 91%
+        // and reset an hour ago, in the person's form: reset at its time
+        // with no reading since, not its old use, beside its five_hour
+        // window as the reading gives it.
+        use flume_conformance::engine::account_pools::{a_window_reset_since_its_reading, READER};
+        let (world, _, now) = a_window_reset_since_its_reading().unwrap();
+        let host = match world.engine().status(None) {
+            Answer::Status { host, .. } => host,
+            other => panic!("status answered {other:?}"),
+        };
+        let pool = host.pools.iter().find(|pool| pool.name == "work").unwrap();
+        let lines = pool_lines(pool);
+        let at = lines
+            .iter()
+            .position(|line| line.starts_with("    work-1 "))
+            .unwrap();
+        assert_eq!(
+            lines[at + 1],
+            format!(
+                "      five_hour 42% (resets {}) · seven_day reset at {}, no reading since · stale, taken at {} from {READER}",
+                now + 3600,
+                now - 3600,
+                now - 3 * 3600
+            )
+        );
+        assert!(
+            !lines.iter().any(|line| line.contains("past its threshold")),
+            "{lines:#?}"
         );
     }
 

@@ -1845,10 +1845,12 @@ reads the account's `env`; an account whose `env` gives none shows
 none, and one whose value names a variable your login environment
 lacks says `no configuration home:` and why. A reading gives each
 window's use and reset, then when flume took it and from which agent,
-`stale` where it is no longer fresh. An account with no reading says
-`no reading:` and why. An account past its threshold says which window
-holds it and until when. Status gives no path but each account's
-configuration home.
+`stale` where it is no longer fresh. A window whose reset has passed
+reads as nothing used, as a start reads it, so status gives it as
+`reset at` that time, `no reading since`, and not its old use. An
+account with no reading says `no reading:` and why. An account past its
+threshold says which window holds it and until when. Status gives no
+path but each account's configuration home.
 
 ```text
   pool work, most-left, threshold 90%:
@@ -1860,6 +1862,8 @@ configuration home.
       configuration home /home/op/.claude-work-2
       five_hour 40% (resets 1793304000) · seven_day 35% (resets 1793520000) · stale, taken at 1793290280 from flume:b3e4c15d5ebe:fix--lexer:code:1
     work-3 (claude): 0 agents running, no bound of its own
+      five_hour reset at 1793286000, no reading since · seven_day reset at 1793289600, no reading since · stale, taken at 1793280000 from flume:b3e4c15d5ebe:fix--docs:code:1
+    work-4 (claude): 0 agents running, no bound of its own
       no reading: no session flume started has reported its windows
 ```
 
