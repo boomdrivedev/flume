@@ -51,6 +51,15 @@ fn a_send_of_notes_launches_the_kind_again() {
     pass_all("sent notes", &engine::sent_notes::scenarios(), || ());
 }
 
+/// What flume host does with each launch that planning offers in a
+/// drive's store, run alone as the drive store's scenarios are
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it,
+/// one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn flume_host_takes_the_launches_the_cloud_offers() {
+    pass_all("launch offers", &engine::launch_offers::scenarios(), || ());
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone, the fake a scenario of one store reads, and its
 /// fake host names no attached drive.

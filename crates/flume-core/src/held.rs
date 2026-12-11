@@ -44,11 +44,26 @@ impl Engine {
     /// and answers that the place exists
     /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub fn create(&self, state: &HeldState) -> Result<u64, String> {
+        self.create_under(state, None)
+    }
+
+    /// Writes a new place's first held state, as [`Engine::create`] does,
+    /// its `PlaceLaunched` naming `lease` where it is given: the lease of
+    /// the take that a place from an offer runs under
+    /// (each-leased-event-names-its-lease-and-each-act-runs-once).
+    pub(crate) fn create_under(
+        &self,
+        state: &HeldState,
+        lease: Option<&flume_seams::LeaseFacts>,
+    ) -> Result<u64, String> {
         let mut first = state.clone();
         let signals = self.trace(None, &mut first);
         let speaks = self.drive_of(&first.place).speaks(crate::drive::WAITS);
         let launched = crate::drive::launched_of(&first, speaks)
             .ok_or_else(|| format!("the launch of {} named no trace", state.place.id))?;
+        let launched = crate::drive::under_lease(vec![launched], lease)
+            .pop()
+            .expect("one launch");
         self.commit(&first, launched)?;
         match self.store.write(&state.place.id, None, Some(&first)) {
             Written::Written { version } => {
@@ -399,7 +414,7 @@ impl Engine {
 
     /// A new id of `digits` hex digits, made from a secret of the host. So
     /// the fakes give fixed ids.
-    fn new_id(&self, digits: usize) -> String {
+    pub(crate) fn new_id(&self, digits: usize) -> String {
         use sha2::{Digest, Sha256};
         let digest = Sha256::digest(self.host.secret().0.as_bytes());
         let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
