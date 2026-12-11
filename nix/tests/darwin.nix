@@ -57,6 +57,22 @@ let
   ours = evaluated: builtins.filter (lib.hasInfix "flume") (jobs evaluated);
   # flume's resident's agent, as launchd is given it.
   agent = base.config.launchd.user.agents.flume-host.serviceConfig;
+  # alice's profiles, then the operating system's folders, then her
+  # ~/.local/bin, where Claude Code's own installer puts `claude`
+  # (flume-hosts-service-path-ends-with-the-users-local-bin).
+  path = lib.concatStringsSep ":" [
+    "/etc/profiles/per-user/alice/bin"
+    "/Users/alice/.nix-profile/bin"
+    "/Users/alice/.local/state/nix/profile/bin"
+    "/run/current-system/sw/bin"
+    "/nix/var/nix/profiles/default/bin"
+    "/usr/local/bin"
+    "/usr/bin"
+    "/bin"
+    "/usr/sbin"
+    "/sbin"
+    "/Users/alice/.local/bin"
+  ];
 in
 {
   "Enabled on nix-darwin" =
@@ -74,7 +90,9 @@ in
     ++ t.expect (
       agent.EnvironmentVariables.HOME == "/Users/alice"
     ) "flume-host runs under no home of alice's: ${builtins.toJSON agent.EnvironmentVariables}"
-    ++ t.expect (lib.hasPrefix "/etc/profiles/per-user/alice/bin:" agent.EnvironmentVariables.PATH) "flume-host's PATH holds not alice's profile first: ${agent.EnvironmentVariables.PATH}"
+    ++
+      t.expect (agent.EnvironmentVariables.PATH == path)
+        "flume-host's PATH is not alice's profiles, the system's folders, then her ~/.local/bin: ${agent.EnvironmentVariables.PATH}"
     ++ t.expect agent.AbandonProcessGroup "flume-host's end ends its process group";
 
   "Sources on nix-darwin" =

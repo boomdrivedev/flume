@@ -4,8 +4,8 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 1. The reproduction
 
-- [ ] 1.1 The case "Enabled on nix-darwin" in `nix/tests/darwin.nix` reads `flume-host`'s whole `PATH`, the list of design 1, `/Users/alice/.local/bin` last. Before 2.1 it fails, naming the `PATH` with no `/Users/alice/.local/bin`. Check: `sluice exec <base> -- moon run nix:test`.
-- [ ] 1.2 The case "Enabled on NixOS" in `nix/tests/nixos.nix` reads the unit's whole `PATH`, the list of design 1, `%h/.local/bin` last. Before 2.2 it fails the same way. Check: as 1.1.
+- [x] 1.1 The case "Enabled on nix-darwin" in `nix/tests/darwin.nix` reads `flume-host`'s whole `PATH`, the list of design 1, `/Users/alice/.local/bin` last. Before 2.1 it fails, naming the `PATH` with no `/Users/alice/.local/bin`. Check: `sluice exec <base> -- moon run nix:test`.
+- [x] 1.2 The case "Enabled on NixOS" in `nix/tests/nixos.nix` reads the unit's whole `PATH`, the list of design 1, `%h/.local/bin` last. Before 2.2 it fails the same way. Check: as 1.1.
 
 ## 2. The service's PATH
 
