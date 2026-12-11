@@ -35,10 +35,14 @@ const REPOSITORY: &str = "/repository";
 /// with the statechart of [`CHANGE_6`], its stages propose, apply and
 /// verify each one agent in `full` sent back at most three times, propose
 /// committing the change only once it archives cleanly into a scratch copy
-/// of the specs
+/// of the specs; then change@7, change@6's statechart text at version 7,
+/// whose prompts ask for the place's checks, `{{checks}}`, verify's to run
+/// them once and propose's and apply's to give no task them, naming no
+/// tool
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
-/// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+/// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
+/// a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -208,6 +212,36 @@ pub fn flumes_own() -> Vec<Kind> {
             ]),
         }),
     });
+    let mut checking = own.last().cloned().expect("the fake's change@6");
+    checking.version = 7;
+    checking.statechart = Some(KindStatechart {
+        title: "Change".into(),
+        text: CHANGE_6.replacen("version = 6", "version = 7", 1),
+        stages: BTreeMap::from([
+            (
+                "main.propose".to_string(),
+                chart_stage(
+                    Deliverable::ChangeWritten,
+                    "Write the change {{change}} through its change tool's own commands, giving each task its own narrowest check and no task {{checks}}, committing it once its strict check passes and it archives cleanly into a scratch copy of the specs.\n\n{{brief}}\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+                ),
+            ),
+            (
+                "main.apply".to_string(),
+                chart_stage(
+                    Deliverable::TasksTicked,
+                    "Build {{change}} as its change tool's apply instructions give it, every task of it, running each task's own check and never {{checks}}, ticking each task once its check passes, and checking the archive again wherever it writes the change's specs.\n\n{{needs}}{{#words}}\n\n{{words}}{{/words}}",
+                ),
+            ),
+            (
+                "main.verify".to_string(),
+                chart_stage(
+                    Deliverable::ChangeArchived,
+                    "Run {{checks}} once, then verify {{change}} against the work, commit the report with the checks' outcome, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+                ),
+            ),
+        ]),
+    });
+    own.push(checking);
     own
 }
 
