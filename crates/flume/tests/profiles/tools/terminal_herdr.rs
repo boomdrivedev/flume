@@ -2212,7 +2212,9 @@ fn a_shell_herdr_chose_is_refused_with_nothing_typed() {
     let ran = profile.run(&place, &server.folder(), &run, &run_by, &OpenIn::Own, None);
     for (what, answer) in [("open", open), ("run", ran)] {
         assert!(
-            matches!(&answer, Opened::Refused { reason } if reason.contains("shell_mode = \"login\"")),
+            matches!(&answer, Opened::Refused { reason }
+                if reason.contains("shell_mode = \"login\"")
+                    && reason.contains("herdr server reload-config")),
             "the {what} in a shell herdr chose gave {answer:?}"
         );
     }

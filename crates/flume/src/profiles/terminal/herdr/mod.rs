@@ -4322,8 +4322,10 @@ mod tests {
                 panic!("a pane herdr ran its own shell in gave {answer:?}");
             };
             assert!(
-                reason.contains("/bin/zsh") && reason.contains("shell_mode = \"login\""),
-                "the refusal names neither what ran nor herdr's login mode: {reason}"
+                reason.contains("/bin/zsh")
+                    && reason.contains("shell_mode = \"login\"")
+                    && reason.contains("herdr server reload-config"),
+                "the refusal names not what ran, herdr's login mode and its reload: {reason}"
             );
         }
         let log = answers.log.lock().expect("the log").clone();
