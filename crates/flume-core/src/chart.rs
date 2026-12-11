@@ -160,8 +160,10 @@ impl Engine {
     /// anything fired, the next state written by compare-and-set with
     /// `start_sessions` performed for each stage it was planned at, then
     /// each session it recorded started; whether the run is over held, a
-    /// run turned over submitted or ended, and a failure no transition
-    /// takes left waiting on the caller. True when it wrote anything.
+    /// run turned over submitted or ended, a run over taken back into a
+    /// stage on its submission's failure counted one going-back of the
+    /// submission, and a failure no transition takes left waiting on the
+    /// caller. True when it wrote anything.
     fn tick_chart(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -235,10 +237,25 @@ impl Engine {
         });
         // A submission failed or conflicting that the tick takes nowhere
         // leaves the run over and the place waiting on its caller with the
-        // merge queue's words.
-        let untaken = (over && held.submission.waiting.is_none() && !held.submission.due)
-            .then(|| failure_words(&held.submission))
-            .flatten();
+        // merge queue's words. The tick that turns the run over holds the
+        // outcome of the submission before it went back, which no
+        // transition could take: that run is submitted again.
+        let untaken =
+            (over && chart.over && held.submission.waiting.is_none() && !held.submission.due)
+                .then(|| failure_words(&held.submission))
+                .flatten();
+        // A run over that the tick takes back into a stage, on its
+        // submission's failure or conflict, is one going-back of the
+        // submission, as the engine decided it
+        // (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+        let sent_back_by_submission = chart.over
+            && failure_words(&held.submission).is_some()
+            && tick.fired.iter().any(|fired| {
+                !fired.region.contains('.')
+                    && statechart
+                        .stages
+                        .contains_key(&format!("{}.{}", fired.region, fired.to))
+            });
         if tick.fired.is_empty() && over == chart.over && untaken.is_none() {
             return false;
         }
@@ -325,6 +342,9 @@ impl Engine {
             if let Some(words) = &untaken {
                 held.submission.waiting = Some(words.clone());
                 held.submission.waiting_since = Some(now);
+            }
+            if sent_back_by_submission {
+                held.submission.send_backs += 1;
             }
             for (path, words) in &sent_back {
                 chart.stages.entry(path.clone()).or_default().send_backs += 1;

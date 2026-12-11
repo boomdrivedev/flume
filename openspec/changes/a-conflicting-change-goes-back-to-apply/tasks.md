@@ -10,5 +10,5 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 2. The tick
 
-- [ ] 2.1 `tick_chart` in `crates/flume-core/src/chart.rs` counts one going-back of the submission, in the write of the tick, where the run was over, the held verdict is a failure or a conflict, and a fired transition moves a top region into a stage of the kind (design 1). Check: as 1.1.
-- [ ] 2.2 `tick_chart` reads a failure as untaken only where the run was over before the tick (design 2). Check: as 1.1.
+- [x] 2.1 `tick_chart` in `crates/flume-core/src/chart.rs` counts one going-back of the submission, in the write of the tick, where the run was over, the held verdict is a failure or a conflict, and a fired transition moves a top region into a stage of the kind (design 1). Check: as 1.1.
+- [x] 2.2 `tick_chart` reads a failure as untaken only where the run was over before the tick (design 2). Check: as 1.1.
