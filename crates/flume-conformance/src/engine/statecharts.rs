@@ -109,7 +109,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_run_that_does_not_land,
         },
         Scenario {
-            name: "statechart: a failed submission a final state's transition takes moves the run back to build at the next settle, build's sessions prompted with the merge queue's words",
+            name: "statechart: a failed submission a final state's transition takes moves the run back to build at the next settle, build's sessions prompted with the merge queue's words, and status gives the submission sent back once",
             cites: &["112", "176"],
             run: a_failure_taken_back_to_a_stage,
         },
@@ -1485,10 +1485,13 @@ fn a_failure_taken_back_to_a_stage(_: &()) -> Outcome {
         prompt.contains(words),
         "build's second entry's prompt holds not the merge queue's words: {prompt}"
     );
-    ensure!(
-        world.status(&id)?.waiting_on.is_none(),
-        "the place waits on its caller"
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.submission.map(|submission| submission.send_backs),
+        Some(1),
+        "the submission's goings-back"
     );
+    ensure!(status.waiting_on.is_none(), "the place waits on its caller");
     Ok(())
 }
 
