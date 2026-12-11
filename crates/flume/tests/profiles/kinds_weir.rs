@@ -1094,17 +1094,17 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@6, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@7, chore@1 and chore@2, and fix@1 and fix@2, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 the statechart kind of propose, apply and verify,
-    // with no simple stage
+    // `code`; change@6 and change@7 the statechart kinds of propose, apply
+    // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4, change@5, change@6, chore@2 and fix@2 gives one
-    // agent `full` and nothing else, and every earlier version's one agent
-    // no setting
+    // stage of change@4 to change@7, chore@2 and fix@2 gives one agent
+    // `full` and nothing else, and every earlier version's one agent no
+    // setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let own = own_kinds();
     let summary: Vec<Summary> = own
@@ -1162,6 +1162,7 @@ fn flumes_own_kinds_are_built_in() {
             change(4, false),
             change(5, false),
             ("change".into(), 6, "change".into(), false, true, vec![]),
+            ("change".into(), 7, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
             one_stage("fix", 1),
@@ -1172,9 +1173,18 @@ fn flumes_own_kinds_are_built_in() {
         mode: Some(ModeSetting::Flume(Mode::Full)),
         ..Settings::default()
     };
+    let charts: Vec<String> = own
+        .iter()
+        .filter(|kind| kind.is_statechart())
+        .map(|kind| format!("{}@{}", kind.name, kind.version))
+        .collect();
+    assert_eq!(
+        charts,
+        ["change@6", "change@7"],
+        "the statechart kinds of flume's own"
+    );
     for kind in own.iter().filter(|kind| kind.is_statechart()) {
         let at = format!("{}@{}", kind.name, kind.version);
-        assert_eq!(at, "change@6", "the one statechart kind of flume's own");
         let chart = kind.statechart.as_ref().expect("its statechart");
         assert_eq!(
             chart.stages.keys().collect::<Vec<_>>(),
