@@ -5,12 +5,14 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@6, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 a statechart kind, what their prompts ask,
-//! the newest's one way to ask and the mode they give
+//! version with change@1 to change@7, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, change@6 and change@7 statechart kinds, what their
+//! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
-//! OpenSpec commands, and change@6's archive check in a scratch copy of the
-//! specs (open-changes-archive-cleanly); a host's source's listing, its packages
+//! OpenSpec commands, change@6's archive check in a scratch copy of the
+//! specs (open-changes-archive-cleanly), and change@7's run of the merge
+//! queue's checks once, at verify
+//! (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once); a host's source's listing, its packages
 //! and their hashes wherever they lie, the repository's lock at a
 //! revision, a lock written and read back, and the packages refused at
 //! another identity, naming a part outside them, an environment or a
@@ -1486,7 +1488,7 @@ fn rendered_own(world: &World) -> Vec<(String, String)> {
     world.settle(&World::id("chore", "two"));
     let mut prompts = vec![];
     if own_change_is_a_statechart(world) {
-        change_6_at_verify(world, "plan");
+        chart_change_at_verify(world, "plan", "change", newest_own_change(world));
     } else {
         change_at_verify(world, "plan").expect("a change at verify");
     }
@@ -1525,6 +1527,19 @@ fn rendered_own(world: &World) -> Vec<(String, String)> {
         }
     }
     prompts
+}
+
+/// The version of the newest `change` of flume's own that `world` holds,
+/// which a bare change runs.
+fn newest_own_change(world: &World) -> u32 {
+    world
+        .kinds
+        .flumes_own()
+        .into_iter()
+        .filter(|own| own.kind.name == "change")
+        .map(|own| own.kind.version)
+        .max()
+        .expect("a change of flume's own")
 }
 
 /// Whether the newest `change` of flume's own that `world` holds is a
@@ -1584,10 +1599,10 @@ fn asks_nothing_it_may_not(prompt: &str) {
 
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
-    // Every prompt of fix@1, chore@1, change@1 to change@5, change@6's
-    // propose, apply and verify among them, rendered for a place.
+    // Every prompt of fix@1, chore@1, change@1 to change@5, change@6's and
+    // change@7's propose, apply and verify among them, rendered for a place.
     let mut prompts = vec![];
-    for version in [1, 2, 3, 4, 5, 6] {
+    for version in [1, 2, 3, 4, 5, 6, 7] {
         let world = world_with_own_kinds(version);
         fix_begun(&world, "one").expect("a fix begun");
         prompts.push(opened(&world, "fix", "one", "code", 1));
@@ -1599,8 +1614,8 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
         .expect("a chore launched");
         world.settle(&World::id("chore", "two"));
         prompts.push(opened(&world, "chore", "two", "code", 1));
-        let change: Vec<String> = if version == 6 {
-            change_6_at_verify(&world, "plan");
+        let change: Vec<String> = if version >= 6 {
+            chart_change_at_verify(&world, "plan", &format!("change@{version}"), version);
             ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"]
                 .iter()
                 .map(|session| chart_opened(&world, "plan", session))
@@ -1632,7 +1647,7 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@6's propose, apply and
+    // The newest versions a bare name runs, change@7's propose, apply and
     // verify and fix@2's and chore@2's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
@@ -1646,9 +1661,9 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         [
             "fix@2's code",
             "chore@2's code",
-            "change@6's propose",
-            "change@6's apply",
-            "change@6's verify"
+            "change@7's propose",
+            "change@7's apply",
+            "change@7's verify"
         ],
         "the versions a bare name runs"
     );
@@ -1716,17 +1731,17 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
     // bare fix runs flume/fix@2, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@6, each
+    // status `full` from `kind`; a bare change runs flume/change@7, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = change_6_at_verify(&world, "plan");
+    let id = chart_change_at_verify(&world, "plan", "change", 7);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@6"),
+        Some("flume/change@7"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
@@ -2535,20 +2550,24 @@ fn settled_to(world: &World, id: &PlaceId, session: &str) {
     );
 }
 
-/// The change place `name` launched by its bare name in `world`, run at
-/// change@6, carried to its verify's first session begun: propose writes
-/// the change and apply ticks its one task.
+/// The change place `name` launched at `change@6` in `world`, carried to
+/// its verify's first session begun: propose writes the change and apply
+/// ticks its one task.
 fn change_6_at_verify(world: &World, name: &str) -> PlaceId {
-    launched(
-        &world
-            .engine
-            .launch(&launch("change", name, Some("plan it"))),
-    )
-    .expect("a change launched");
+    chart_change_at_verify(world, name, "change@6", 6)
+}
+
+/// The change place `name` launched as `kind`, `change` or a version of
+/// it, and run at `version`, a statechart version, carried to its verify's
+/// first session begun: propose writes the change and apply ticks its one
+/// task.
+fn chart_change_at_verify(world: &World, name: &str, kind: &str, version: u32) -> PlaceId {
+    launched(&world.engine.launch(&launch(kind, name, Some("plan it"))))
+        .expect("a change launched");
     let id = World::id("change", name);
     assert_eq!(
         world.held(&id).expect("the place").place.kind.version,
-        6,
+        version,
         "the place's kind"
     );
     settled_to(world, &id, "main.propose#1/1");
@@ -2559,8 +2578,8 @@ fn change_6_at_verify(world: &World, name: &str) -> PlaceId {
     id
 }
 
-/// A change place carried to its verify by a flume holding every version
-/// of flume's own, a bare change running change@6, and the prompts its
+/// A change place launched at `change@6` and carried to its verify by a
+/// flume holding every version of flume's own, and the prompts its
 /// propose, apply and verify were opened with, each part filled.
 fn change_6_rendered() -> (World, PlaceId, [String; 3]) {
     let world = world_with_every_own_version();
@@ -3360,6 +3379,7 @@ fn flumes_own_as_packages() {
             ("flume/change@4".to_string(), length),
             ("flume/change@5".to_string(), length),
             ("flume/change@6".to_string(), length),
+            ("flume/change@7".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
             ("flume/fix@1".to_string(), length),
