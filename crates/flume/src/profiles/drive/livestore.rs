@@ -72,6 +72,11 @@ pub struct LiveStoreDrive {
     runtime: Handle,
     committing: Mutex<()>,
     spoken: &'static [u32],
+    /// Whether a test brought events into the store as its sync would,
+    /// standing in for the cloud: the store's offers then read its whole
+    /// log as confirmed ([`LiveStoreDrive::brought`]).
+    #[cfg(test)]
+    brought: std::sync::atomic::AtomicBool,
 }
 
 impl LiveStoreDrive {
@@ -84,7 +89,69 @@ impl LiveStoreDrive {
             runtime,
             committing: Mutex::new(()),
             spoken,
+            #[cfg(test)]
+            brought: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// A wait on the store's offers, takes and declines. It wakes where a
+    /// commit changes the offers or the takes that the store's tables
+    /// hold, whether flume made the commit or the store's sync brought it;
+    /// where the cloud confirms an offer, a take or a decline, so a take
+    /// that settles wakes it; and at the minute where nothing does. Where
+    /// the store is shut, the call gives words that say so
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute,
+    /// flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
+    pub fn follow_offers(&self) -> Result<OffersWait, String> {
+        let decode: Decoder<Vec<String>> = Arc::new(|rows| {
+            Ok(rows
+                .iter()
+                .filter_map(|row| row.get("row").and_then(Value::as_str).map(str::to_string))
+                .collect())
+        });
+        let rows = query_db(QueryInput::new(OFFERS_AND_TAKES, vec![], decode));
+        let watch = self
+            .open
+            .watch(rows)
+            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))?;
+        let confirmed = match (self.open.backend(), self.open.leader()) {
+            (weir_resident::sync::Backend::Cloud { .. }, Some(leader)) => {
+                let heads = leader.sync_state();
+                let seen = heads.borrow().upstream_head;
+                let offered = move |since: livestore_core::SeqNum,
+                                    until: livestore_core::SeqNum| {
+                    let query = livestore_sqlite::EventQuery {
+                        since: Some(since),
+                        until: Some(until),
+                        filter: Some(
+                            OFFER_EVENTS
+                                .iter()
+                                .map(|name| (*name).to_string())
+                                .collect(),
+                        ),
+                        client_ids: None,
+                        session_ids: None,
+                        batch_size: Some(1),
+                        include_client_only: false,
+                    };
+                    // A log that cannot be read wakes the lead, whose run
+                    // reads it again and says why.
+                    leader
+                        .db()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .query_events(&query)
+                        .map_or(true, |events| !events.is_empty())
+                };
+                Some(Confirmed {
+                    heads,
+                    seen,
+                    offered: Box::new(offered),
+                })
+            }
+            _ => None,
+        };
+        Ok(OffersWait { watch, confirmed })
     }
 
     /// A wait on the moves with no answer. A commit that changes those moves
@@ -129,8 +196,13 @@ impl LiveStoreDrive {
     /// already (an-event-that-names-its-maker-is-pushed-by-its-maker). A
     /// test stands in by it for the store's object, so a member's move
     /// reaches the host's store as it does from the page.
+    ///
+    /// The test stands in for the cloud too: the store's offers read its
+    /// whole log from then, as the cloud confirmed what it holds.
     #[cfg(test)]
     pub(crate) fn brought(&self, events: &[Event]) -> Result<(), String> {
+        self.brought
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let inputs = events
             .iter()
             .map(|event| {
@@ -151,6 +223,8 @@ impl LiveStoreDrive {
     /// Where the store is shut, or its log cannot be read, the call gives
     /// why.
     fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
+        #[cfg(test)]
+        let settled = settled && !self.brought.load(std::sync::atomic::Ordering::SeqCst);
         let id = self.open.id();
         let leader = self
             .open
@@ -191,6 +265,86 @@ impl LiveStoreDrive {
         self.open
             .store()
             .ok_or_else(|| format!("flume's store {} is shut", self.open.id()))
+    }
+}
+
+/// weir-resident's wait on the offers and the takes that flume's store's
+/// tables hold, with what the cloud confirms of the store's offers, takes
+/// and declines where the store has a backend
+/// ([`LiveStoreDrive::follow_offers`]).
+pub struct OffersWait {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+    confirmed: Option<Confirmed>,
+}
+
+/// The upstream head of a store with a backend, as the wait last saw it,
+/// and whether the cloud confirmed an offer, a take or a decline after one
+/// head up to another.
+struct Confirmed {
+    heads: tokio::sync::watch::Receiver<livestore_core::SyncState>,
+    seen: livestore_core::SeqNum,
+    offered: Box<dyn Fn(livestore_core::SeqNum, livestore_core::SeqNum) -> bool + Send + Sync>,
+}
+
+impl OffersWait {
+    /// Marks the offers and takes as they stand now, and what the cloud
+    /// confirmed so far, as seen, and gives the rows of the offers and
+    /// takes. So a commit or a confirmation during the read that follows
+    /// still wakes the next [`OffersWait::changed`].
+    pub fn seen(&mut self) -> Vec<String> {
+        if let Some(confirmed) = &mut self.confirmed {
+            confirmed.seen = confirmed.heads.borrow_and_update().upstream_head;
+        }
+        self.watch.seen()
+    }
+
+    /// Returns at the first commit that changed the offers or the takes
+    /// since they were last seen, at the first confirmation of an offer, a
+    /// take or a decline since then, or at the minute. At `stop`, or where
+    /// the store shut, the call gives words that say why the wait ended.
+    pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        loop {
+            let Some(confirmed) = &mut self.confirmed else {
+                return self
+                    .watch
+                    .changed(stop)
+                    .await
+                    .map_err(|ended| ended.to_string());
+            };
+            tokio::select! {
+                woke = self.watch.changed(stop) => {
+                    return woke.map_err(|ended| ended.to_string());
+                }
+                moved = confirmed.heads.changed() => {
+                    if moved.is_err() {
+                        // The store's leader ended: the watch alone says
+                        // why at its next wake.
+                        self.confirmed = None;
+                        continue;
+                    }
+                    let head = confirmed.heads.borrow_and_update().upstream_head;
+                    let since = std::mem::replace(&mut confirmed.seen, head);
+                    if head.is_greater_than(&since) && (confirmed.offered)(since, head) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs `fact` on the rows of the offers and takes, at the start and
+    /// at each wake. Returns the first answer that `fact` gives. At `stop`,
+    /// or where the store shut, the call gives words that say why the
+    /// wait ended.
+    pub async fn until<A>(
+        &mut self,
+        stop: &CancellationToken,
+        fact: impl FnMut(&Vec<String>) -> Option<A>,
+    ) -> Result<A, String> {
+        self.watch
+            .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
     }
 }
 
@@ -683,6 +837,15 @@ pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Sp
 /// The names of a delivery's four events, version 4's, which the profile
 /// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 const DELIVERY_EVENTS: [&str; 4] = ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"];
+
+/// The rows of each launch's offer, its lease and expiry, and of each take,
+/// its lease, place and host, that a wait on a store's offers follows.
+pub const OFFERS_AND_TAKES: &str = r#"select "launch" || ' ' || "lease" || ' ' || "expires_at" as "row"
+       from "offers"
+     union all
+     select "launch" || ' ' || "lease" || ' ' || "place" || ' ' || coalesce("host", '') as "row"
+       from "leases"
+     order by "row""#;
 
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
