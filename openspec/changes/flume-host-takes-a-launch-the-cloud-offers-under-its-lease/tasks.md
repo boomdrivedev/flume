@@ -11,7 +11,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 2. The seams
 
-- [ ] 2.1 Add `DriveStore::offers()` to `crates/flume-seams/src/drive.rs`, giving each launch's `OfferFacts` from the store's settled events of every writer, whose default refuses naming the store and that flume host alone reads them, and `Host::clone_of(repository)`, whose default gives none, each documented with the claims it rests on (design decisions 1 and 4). Check: `devenv shell -- cargo test -p flume-seams`.
+- [x] 2.1 Add `DriveStore::offers()` to `crates/flume-seams/src/drive.rs`, giving each launch's `OfferFacts` from the store's settled events of every writer, whose default refuses naming the store and that flume host alone reads them, and `Host::clone_of(repository)`, whose default gives none, each documented with the claims it rests on (design decisions 1 and 4). Check: `devenv shell -- cargo test -p flume-seams`.
 
 ## 3. The fakes and the seam's scenarios
 
