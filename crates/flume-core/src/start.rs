@@ -116,6 +116,11 @@ pub(crate) enum Start {
     /// the next settle, its words kept
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
+    /// The place's lease is past its expiry by the host's clock, with the
+    /// words that say so: nothing is written and nothing opened, and the
+    /// stage starts at a settle once a renewal moves the expiry
+    /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+    Lapsed(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks.
     Unresolved(String),
@@ -534,6 +539,9 @@ impl Engine {
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace);
         };
+        if let Some(words) = self.lease_lapsed(&read.state) {
+            return Err(Start::Lapsed(words));
+        }
         // A command stage's session is no agent's: its run takes a path of
         // its own.
         if read.state.stages[index]

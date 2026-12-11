@@ -4,13 +4,17 @@
 //! one-host-at-a-time-holds-a-launchs-numbered-lease): which offers are
 //! open, the take of an offer the host can run, the decline of one it
 //! cannot, naming the first thing it lacks, the place launched from the
-//! first settled take of a lease, and a launch from a won take refused.
+//! first settled take of a lease, a launch from a won take refused, and a
+//! place past its lease's expiry, which starts and submits nothing until
+//! a renewal moves it.
 
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
+use super::settling::deliver_fix;
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_fakes::Plan;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -94,6 +98,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: a_launch_refused_after_its_take_ends_refused: a take of an offer whose kind's source is gone before the take settles commits its place launched and ended refused under the lease, and no place stands on the host",
             cites: &["2", "4", "102"],
             run: a_launch_refused_after_its_take_ends_refused,
+        },
+        Scenario {
+            name: "launch offers: a_renewal_moves_the_leases_expiry: an offer at the place's lease's number with a later expiry lets its next stage start once the first expiry is past, and the host commits no renewal of its own",
+            cites: &["102"],
+            run: a_renewal_moves_the_leases_expiry,
+        },
+        Scenario {
+            name: "launch offers: a_place_past_its_leases_expiry_starts_nothing: a place past its lease's expiry starts no next stage, and starts it once a renewal reaches the store, never ended",
+            cites: &["102"],
+            run: a_place_past_its_leases_expiry_starts_nothing,
+        },
+        Scenario {
+            name: "launch offers: a_place_past_its_leases_expiry_submits_nothing: a place past its lease's expiry whose last stage delivered submits nothing, and submits once a renewal reaches the store",
+            cites: &["102"],
+            run: a_place_past_its_leases_expiry_submits_nothing,
         },
     ]
 }
@@ -677,5 +696,146 @@ fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
     );
     let again = world.decide_offers()?;
     ensure!(again.refused.is_empty(), "refused again: {again:?}");
+    Ok(())
+}
+
+/// The repository's kind `pair`, two stages, `first` then `second`, each
+/// delivering commits, landing nothing.
+fn pairs(world: &World) {
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "pair",
+            false,
+            vec![
+                stage("first", Some(Deliverable::Commits), "{{brief}}"),
+                stage("second", Some(Deliverable::Commits), "go on"),
+            ],
+        )],
+    );
+}
+
+/// The place launched from the host's settled take of `offer`, its first
+/// stage begun.
+fn launched_from(world: &World, offer: &Offer) -> Result<PlaceId, String> {
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(offer);
+    world.decide_offers()?;
+    store.settle();
+    let decided = world.decide_offers()?;
+    ensure_eq!(
+        decided.launched.len(),
+        1,
+        format!("the decision: {decided:?}")
+    );
+    let id = World::id(&offer.kind, &offer.name);
+    world.settle(&id);
+    Ok(id)
+}
+
+/// Whether the stage `stage` of the place has started.
+fn started(world: &World, id: &PlaceId, stage: &str) -> bool {
+    world
+        .stage_state(id, stage)
+        .is_some_and(|state| state != StageState::NotReached)
+}
+
+/// launch-offers' "A renewal".
+fn a_renewal_moves_the_leases_expiry(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    pairs(&world);
+    let first = half_an_hour(&world);
+    let offer = Offer {
+        kind: "pair".into(),
+        ..Offer::new("launch-a", 1, first)
+    };
+    let id = launched_from(&world, &offer)?;
+    world.commit("pair/store-drives", &["first.rs"]);
+    world.bring_offer(&Offer {
+        expires_at: first + 30 * 60,
+        ..offer.clone()
+    });
+    world.host.advance(31 * 60);
+    world.settle(&id);
+    ensure!(
+        started(&world, &id, "second"),
+        "the next stage did not start under the renewed lease: {:?}",
+        world.stage_state(&id, "second")
+    );
+    let renewals = world
+        .offers_drive()
+        .taken()
+        .into_iter()
+        .flatten()
+        .filter(|event| event.name() == "v1.LaunchOffered")
+        .count();
+    ensure_eq!(renewals, 0, "the host's own offers");
+    Ok(())
+}
+
+/// launch-offers' "A stage waiting past the expiry".
+fn a_place_past_its_leases_expiry_starts_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    pairs(&world);
+    let offer = Offer {
+        kind: "pair".into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    };
+    let id = launched_from(&world, &offer)?;
+    world.commit("pair/store-drives", &["first.rs"]);
+    world.host.advance(31 * 60);
+    world.settle(&id);
+    ensure!(
+        !started(&world, &id, "second"),
+        "the next stage started past the lease's expiry: {:?}",
+        world.stage_state(&id, "second")
+    );
+    world.bring_offer(&Offer {
+        expires_at: world.host.now() + 30 * 60,
+        ..offer
+    });
+    world.settle(&id);
+    ensure!(
+        started(&world, &id, "second"),
+        "the next stage did not start once the lease was renewed: {:?}",
+        world.stage_state(&id, "second")
+    );
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the place's phase"
+    );
+    Ok(())
+}
+
+/// launch-offers' "A submission past the expiry".
+fn a_place_past_its_leases_expiry_submits_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+    let id = launched_from(&world, &offer)?;
+    deliver_fix(&world, &id);
+    world.host.advance(31 * 60);
+    world.queue.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        0,
+        "the submissions past the expiry"
+    );
+    world.bring_offer(&Offer {
+        expires_at: world.host.now() + 30 * 60,
+        ..offer
+    });
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "the submissions once renewed"
+    );
     Ok(())
 }

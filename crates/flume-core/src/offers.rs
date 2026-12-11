@@ -16,8 +16,26 @@
 //! (flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
 
 use crate::launch::{Lack, Lacking};
-use crate::{Engine, RoomWanted};
+use crate::{lock, Engine, RoomWanted};
 use flume_seams::*;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+/// Each lease's expiry that flume host said a place waits on, by the
+/// place's id in the store and the expiry: flume host's one memory, which
+/// it gives every engine it builds, since an engine lives one settle, so
+/// it says once, for each expiry, that a place waits on its lease
+/// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+#[derive(Debug, Default)]
+pub struct LeaseLapses(Mutex<BTreeSet<(String, String)>>);
+
+impl LeaseLapses {
+    /// Whether the lapse of `place`'s lease at `expiry` is new to the
+    /// memory, which keeps it from now.
+    fn first(&self, place: &str, expiry: &str) -> bool {
+        lock(&self.0).insert((place.to_string(), expiry.to_string()))
+    }
+}
 
 /// What flume host made of one drive's offers at one decision: each take
 /// it committed, by its launch, its lease's number and its place's id;
@@ -276,6 +294,44 @@ impl Engine {
         let mut events = vec![facts.launched_event()];
         events.extend(facts.ended_event());
         events
+    }
+
+    /// Why the place `held` starts no stage run and submits nothing now:
+    /// the store's `PlaceLaunched` of it names a lease, and the newest
+    /// expiry that the store's offers give at the lease's number is at or
+    /// before the host's clock. None where it names none, where its lease
+    /// is live, and where the store's offers cannot be read, as a
+    /// command's engine's cannot, flume host alone reading them; a
+    /// renewal at its number lets it go on. Its running agent goes on.
+    /// flume host says once, for each expiry, that the place waits on its
+    /// lease
+    /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing,
+    /// planning-renews-a-taken-lease-while-its-host-is-alive,
+    /// the-drive-gives-its-leases-a-grace-after-an-outage).
+    pub(crate) fn lease_lapsed(&self, held: &HeldState) -> Option<String> {
+        if crate::drive::drive_of(&held.place) == LOCAL_DRIVE {
+            return None;
+        }
+        let id = crate::drive::store_id(held.trace.as_ref())?;
+        let drive = self.drive_of(&held.place);
+        let lease = drive.place(&id).ok().flatten()?.lease?;
+        let offers = drive.offers().ok()?;
+        let expiry = offers
+            .iter()
+            .find(|offer| offer.launch == lease.launch)?
+            .expires_at(lease.number)?
+            .to_string();
+        if after(&expiry, self.host.now()) {
+            return None;
+        }
+        let words = format!(
+            "the place {} waits on its lease {} of the launch {}, which expired at {expiry} by this host's clock: it starts and submits nothing until planning renews it",
+            held.place.id, lease.number, lease.launch
+        );
+        if self.lapses.first(&id, &expiry) {
+            self.log(&words);
+        }
+        Some(words)
     }
 
     /// The launch that `offer` gives in the drive `of`: in the host's one

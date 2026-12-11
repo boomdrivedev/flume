@@ -473,6 +473,10 @@ pub struct Opened {
     /// core it builds shares, since a core lives one settle
     /// (a-worktree-names-its-one-submitter).
     worktree_claims: Arc<flume_core::WorktreeClaims>,
+    /// Each lease's expiry flume host said a place waits on, which every
+    /// core it builds shares, so it says it once for each expiry
+    /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+    lease_lapses: Arc<flume_core::LeaseLapses>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -503,6 +507,7 @@ impl Opened {
             changed,
             claims: Arc::default(),
             worktree_claims: Arc::default(),
+            lease_lapses: Arc::default(),
         }
     }
 
@@ -584,8 +589,9 @@ impl Opened {
     }
 
     /// The cores of `build`. Each core takes the stores of the slots as
-    /// they stand when it reads them, flume host's claims, and flume host's
-    /// memory of each worktree's claim. Each makes every claim, submit,
+    /// they stand when it reads them, flume host's claims, flume host's
+    /// memory of each worktree's claim, and its memory of each lease's
+    /// expiry it said a place waits on. Each makes every claim, submit,
     /// take and release itself, with no submitter to ask, since flume host
     /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
@@ -595,6 +601,7 @@ impl Opened {
                 core.with_drives(opened.clone() as Arc<dyn DriveStores>)
                     .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
                     .with_worktree_claims(opened.worktree_claims.clone())
+                    .with_lease_lapses(opened.lease_lapses.clone())
                     .without_submitter()
             })
         })
