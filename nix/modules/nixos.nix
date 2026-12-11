@@ -63,7 +63,13 @@ in
       description = "flume's resident, which keeps watch over the host";
       wantedBy = [ "default.target" ];
       unitConfig.ConditionUser = user;
-      # In place of the unit's PATH of its own, made from `path`.
+      # In place of the unit's PATH of its own, made from `path`: the
+      # user's own profiles, then the system's, then the user's
+      # ~/.local/bin, last, where Claude Code's own installer puts
+      # `claude`, so a tool a profile installs comes before anything
+      # there. flume's modules own this list, and crew and Boomdrive cite
+      # it where they run `claude`
+      # (flume-hosts-service-path-ends-with-the-users-local-bin).
       environment.PATH = lib.mkForce (
         lib.concatStringsSep ":" [
           "/etc/profiles/per-user/${user}/bin"
@@ -71,6 +77,8 @@ in
           "%h/.local/state/nix/profile/bin"
           "/run/wrappers/bin"
           "/run/current-system/sw/bin"
+          "/nix/var/nix/profiles/default/bin"
+          "%h/.local/bin"
         ]
       );
       serviceConfig = {
