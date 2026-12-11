@@ -27,7 +27,9 @@
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use crate::held::stop_short_waited;
-use crate::{end_words, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace};
+use crate::{
+    end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace,
+};
 use flume_seams::*;
 
 /// How often a wait reads the host's state again.
@@ -560,15 +562,12 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
                 Some(StopKind::FoundWork) => "found work",
                 _ => "needs an answer",
             };
-            let asking = stop_short
+            let role = stop_short
                 .addressee
                 .as_ref()
-                .map(|addressee| format!(", asking {addressee}"))
+                .map(|addressee| format!(", {}", to_role(stop_short.needs, addressee)))
                 .unwrap_or_default();
-            lines.push(format!(
-                "Its stop-short {} {needs}{asking}:",
-                stop_short.key
-            ));
+            lines.push(format!("Its stop-short {} {needs}{role}:", stop_short.key));
             let words = stop_short.words.as_deref().unwrap_or("(no words)");
             lines.extend(words.lines().map(|line| format!("  {line}")));
         }

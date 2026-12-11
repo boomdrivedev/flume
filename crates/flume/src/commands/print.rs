@@ -5,10 +5,11 @@
 //! spells it.
 
 use flume_core::{
-    group_name, percentage, AgentStatus, Answer, ChartStatus, DriveNotesStatus, Found, HostStatus,
-    OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
-    Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, DriveNotesStatus, Found,
+    HostStatus, OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded,
+    RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
+    StandingFound, StandingStatus, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom,
+    WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
@@ -1069,7 +1070,7 @@ fn waiting_place_lines(recipient: &str, place: &WaitingPlace) -> Vec<String> {
         };
         let mut line = format!("  its stop-short {} {needs}", stop_short.key);
         if let Some(addressee) = &stop_short.addressee {
-            line.push_str(&format!(", asking {addressee}"));
+            line.push_str(&format!(", {}", to_role(stop_short.needs, addressee)));
         }
         match &stop_short.words {
             Some(words) if place.waiting_on.words.as_ref() != Some(words) => {
@@ -1128,7 +1129,7 @@ fn stall_words(of: &EndOf) -> String {
         };
         words.push_str(&format!("; its stop-short {needs}"));
         if let Some(addressee) = &stop_short.addressee {
-            words.push_str(&format!(", asking {addressee}"));
+            words.push_str(&format!(", {}", to_role(stop_short.needs, addressee)));
         }
         if let Some(said) = &stop_short.words {
             words.push_str(&format!(", saying: {said}"));
@@ -1873,7 +1874,7 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
             line.push_str(&format!(", ended at {head}"));
         }
         if let Some(addressee) = &end.addressee {
-            line.push_str(&format!(", asking {addressee}"));
+            line.push_str(&format!(", {}", to_role(end.needs, addressee)));
         }
         if let Some(words) = &end.words {
             line.push_str(&format!(", saying: {words}"));
