@@ -2170,7 +2170,7 @@ fn back_in_the_queue(_: &()) -> Outcome {
 fn a_retry_past_a_held_landing(_: &()) -> Outcome {
     let world = World::with_every_own_version();
     // A bare change runs change@5 here, the newest simple version, whose
-    // code a send-back reaches: change@6 is left out.
+    // code a send-back reaches: change@6 and change@7 are left out.
     let mut own: Vec<Kind> = crate::fake_harness::flumes_own()
         .into_iter()
         .filter(|kind| !kind.is_statechart())
