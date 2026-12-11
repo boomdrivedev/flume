@@ -6,7 +6,9 @@
 //! stages (flumes-store-records-each-wait-for-room-and-each-priority); and
 //! version 4, a delivery's four events as weir-delivery spells them
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
-//! weir-delivery-alone-spells-a-deliverys-records).
+//! weir-delivery-alone-spells-a-deliverys-records); and version 5, a host's
+//! decline of a launch's offer
+//! (a-launch-is-offered-only-to-hosts-that-can-take-it).
 //! weir's generator writes Rust from it
 //! (each-stores-events-have-one-schema-and-one-generator). This crate also
 //! says what the events mean.
@@ -18,7 +20,7 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, v3, v4, Event, NAMES, VERSIONS};
+pub use generated::{check, v1, v2, v3, v4, v5, Event, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};
 
 /// The versions of flume's store that the cloud speaks, as the cloud's pin
@@ -40,6 +42,14 @@ pub const SPOKEN: &[u32] = &[1, 2, 4];
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 pub const DELIVERIES: u32 = 4;
+
+/// The version of flume's store that holds a host's decline of a launch's
+/// offer, `LaunchDeclined`. The cloud's pin does not mark it yet, so it is
+/// not among [`SPOKEN`]: flume host commits a decline only to a store that
+/// speaks it, and takes and launches the offers of a store that does not
+/// all the same (a-launch-is-offered-only-to-hosts-that-can-take-it,
+/// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+pub const DECLINES: u32 = 5;
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it, as the cloud names them for flume's store
