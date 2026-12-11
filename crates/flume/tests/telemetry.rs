@@ -16,7 +16,7 @@ use flume_seams::{PlaceId, Store};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -697,4 +697,113 @@ fn status_and_the_list_send_nothing() {
     assert!(collector.requests().is_empty(), "{:?}", collector.paths());
     host.retry(&place, &[]);
     assert!(collector.paths().contains(&"/v1/traces".to_string()));
+}
+
+/// The variable that makes this test binary, run again by
+/// `a_killed_test_leaves_no_flume_host`, the telemetry case it kills.
+const KILLED: &str = "FLUME_TEST_KILLED_CASE";
+
+/// The case `a_killed_test_leaves_no_flume_host` runs in a process of its
+/// own and kills: a launch sent to a collector that never answers, as the
+/// tests whose hosts outlived them ran. Once the launch answers, its flume
+/// host serves, and the case prints the host's home and waits to be
+/// killed. Run with the others, it does nothing.
+#[test]
+fn a_case_its_test_kills() {
+    if std::env::var_os(KILLED).is_none() {
+        return;
+    }
+    let host = Host::new("telemetry-never");
+    let collector = Collector::new(Answers::Never);
+    host.sending_to(&collector, "");
+    host.launch(&[]);
+    // Past libtest's capture of the test's output, on a line of its own
+    // after libtest's name of the test.
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "\n{}", host.scratch.path("home").display()).expect("the home written");
+    out.flush().expect("the home written");
+    loop {
+        std::thread::park();
+    }
+}
+
+/// Each flume host whose `HOME` is `home`, by its pid.
+fn hosts_of(home: &str) -> Vec<u32> {
+    let home = format!("HOME={home}");
+    flume::host::process::listed()
+        .expect("the host's processes")
+        .into_iter()
+        .filter(|process| process.args.iter().any(|arg| arg == "host"))
+        .filter(|process| {
+            flume::host::process::environment(process.pid)
+                .is_some_and(|environment| environment.contains(&home))
+        })
+        .map(|process| process.pid)
+        .collect()
+}
+
+#[test]
+fn a_killed_test_leaves_no_flume_host() {
+    // A test whose process is killed, as a merge queue's limit or a hand
+    // ends it, runs no drop, and its flume host still ends with it
+    // (nothing-detached, a-leaked-child-fails-its-test). The case runs in
+    // a process of its own, under a temporary folder of this test's that
+    // holds all it makes, and is killed once its flume host serves. No
+    // flume host whose HOME is the case's is left by the bound; one that
+    // is left is ended here, so this test leaves nothing either. The
+    // folder is short, as the socket of the case's flume host is under it.
+    let temp = Scratch {
+        root: std::env::temp_dir().join(format!("fk-{}", std::process::id())),
+    };
+    std::fs::create_dir_all(&temp.root).expect("the case's temporary folder");
+    let errors = temp.root.join("errors");
+    let mut case = Command::new(std::env::current_exe().expect("this test's binary"))
+        .args([
+            "--exact",
+            "a_case_its_test_kills",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(KILLED, "1")
+        .env("TMPDIR", &temp.root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(std::fs::File::create(&errors).expect("the case's errors"))
+        .spawn()
+        .expect("the case runs");
+    let output = case.stdout.take().expect("the case's output");
+    let (found, home) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let home = BufReader::new(output)
+            .lines()
+            .map_while(Result::ok)
+            .find(|line| line.starts_with('/'));
+        let _ = found.send(home);
+    });
+    let home = home.recv_timeout(WITHIN).ok().flatten();
+    let _ = case.kill();
+    case.wait().expect("the case's end");
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "the case's flume host did not serve within {WITHIN:?}: {}",
+            std::fs::read_to_string(&errors).unwrap_or_default()
+        )
+    });
+    let until = Instant::now() + WITHIN;
+    let mut left = hosts_of(&home);
+    while !left.is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+        left = hosts_of(&home);
+    }
+    for pid in &left {
+        // SAFETY: a signal to the group of a flume host the case started,
+        // which leads its group, still running past the case.
+        unsafe {
+            libc::kill(-(*pid as libc::pid_t), libc::SIGKILL);
+        }
+    }
+    assert!(
+        left.is_empty(),
+        "flume host {left:?}, whose HOME is {home}, ran on {WITHIN:?} past its killed test"
+    );
 }
