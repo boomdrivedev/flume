@@ -715,3 +715,15 @@ The fakes SHALL give a submitter that records each act it is asked, the act, the
 
 - **WHEN** the test `the_fake_submitter_records_each_act` asks a fake submitter to claim a place's worktree, to submit it as a retry and to release it, then scripts its words and asks it to take a base
 - **THEN** the first three are answered made, the take is answered with the scripted words, and the fake gives the four acts in order with their places and the retry
+
+### Requirement: The fake merge queue gives its checks
+
+The fake merge queue SHALL give a place's checks as `queue-checks
+<base>`, the place's base after it, naming no tool, and SHALL log no
+call for them, since forming a command is no act of the merge queue
+(`code-outside-a-profile-names-no-tool`).
+
+#### Scenario: The fake's checks asked
+
+- **WHEN** a test asks the fake merge queue for the checks of a place on `main`
+- **THEN** the answer is `queue-checks main`, the fake's log holds no call, and its record holds no submission
