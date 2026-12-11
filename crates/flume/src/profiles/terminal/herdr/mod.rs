@@ -21,7 +21,16 @@
 //! start types the kind's name into the pane's shell; once the pane's
 //! screen shows the shell's first output, its prompt, agent start runs it
 //! with the command's arguments whole, under the agent's herdr name, and
-//! nothing is typed. Until the shell's line editor takes the pane's
+//! nothing is typed. That output is a prompt only where the pane runs
+//! flume's pane shell, which marks its start in the start's folder before
+//! it runs anything: herdr runs it only in its login mode, and otherwise
+//! a shell of its own choosing, which may ask a question of its own as it
+//! starts. A pane that shows its first output with no mark is closed and
+//! the start refused, nothing typed, naming what herdr shows running and
+//! herdr's `[terminal] shell_mode = "login"`
+//! (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path,
+//! flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+//! Until the shell's line editor takes the pane's
 //! terminal, herdr refuses a line past the terminal's canonical limit,
 //! `agent_start_input_failed`: that is the shell not yet at its prompt, and
 //! agent start is asked again within the start's bound, a start still so
@@ -43,8 +52,9 @@
 //!
 //! run makes a command stage's run's pane as open makes an agent's, in the
 //! place, with the run's environment and the pane shell that sets flume's
-//! `PATH`, and once the pane's screen shows the shell's prompt runs the
-//! run's line there by `herdr pane run`, its program and its script each
+//! `PATH`. It refuses a pane with no mark of that shell as open does, and
+//! once the pane's screen shows the shell's prompt it runs the run's line
+//! there by `herdr pane run`, its program and its script each
 //! single-quoted whole, so the shell reads none of a word. It never calls
 //! `agent start` and checks no kind; the pane is recorded under the run's
 //! identity as an agent's is, so state, screen, close and tidy reach it
@@ -235,6 +245,12 @@ const SHORTEST_START: Duration = Duration::from_millis(3001);
 /// canonical, as it is until the shell's line editor takes it at its
 /// prompt; nothing is typed (herdr 0.9.5's `validate_pty_submission`).
 const NOT_YET_TAKEN: &str = "agent_start_input_failed";
+
+/// The file flume's pane shell makes in its start's folder before it
+/// runs anything, so a pane that shows its first output with none runs a
+/// shell herdr chose
+/// (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path).
+const PANE_SHELL_RAN: &str = "shell.ran";
 
 /// How long apart agent start is asked again while herdr answers that
 /// the pane's terminal cannot yet take its line, and the pane's
@@ -1701,6 +1717,42 @@ impl Herdr {
         }
     }
 
+    /// Whether the pane runs flume's pane shell for the start in `start`,
+    /// read once the pane shows its first output: that shell marks its
+    /// start before it runs anything. Otherwise herdr ran a shell of its
+    /// own choosing, which may ask a question of its own as it starts:
+    /// why nothing is typed there, naming what herdr shows running and
+    /// its login mode
+    /// (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path,
+    /// flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+    fn pane_shell_ran(&self, pane: &Pane, start: &Path) -> Result<(), String> {
+        if start.join(PANE_SHELL_RAN).exists() {
+            return Ok(());
+        }
+        let shown = match self.ask(&pane.socket, &["pane", "process-info", "--pane", &pane.id]) {
+            Call::Answered(info) => foreground(&info)
+                .into_iter()
+                .map(|process| process.cmdline.unwrap_or_else(|| process.args.join(" ")))
+                .filter(|ran| !ran.is_empty())
+                .collect::<Vec<_>>()
+                .join(", "),
+            Call::Refused { .. } | Call::Unanswered(_) => String::new(),
+        };
+        let ran = if shown.is_empty() {
+            "a shell of its own".to_string()
+        } else {
+            shown
+        };
+        Err(format!(
+            "herdr ran {ran} in the pane {}, not flume's pane shell, so nothing was typed there: \
+             a shell herdr chooses may ask a question of its own as it starts. herdr runs flume's \
+             pane shell only in its login mode, which [terminal] shell_mode = \"login\" sets in \
+             herdr's configuration \
+             (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path)",
+            pane.id
+        ))
+    }
+
     /// The panes on `socket` that `within` takes, flume opened none of,
     /// by id.
     fn foreign_panes(
@@ -1964,10 +2016,14 @@ fn linked(link: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// The pane's shell for a host user whose login shell is `login`, written
-/// in the start's folder `start` as `shell`, whose path it gives: `PATH`
-/// set to `path`, flume's for the place, before anything starts, since
-/// herdr may run this shell under another, a login shell that sets
-/// `PATH` again; then zsh started as sh, bash with `--noprofile
+/// in the start's folder `start` as `shell`, whose path it gives. The
+/// shell first makes its mark, `shell.ran` in `start`, which this removes
+/// where one is left from before, so flume reads that the shell runs in
+/// the pane before it types there
+/// (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path).
+/// Then it sets `PATH` to `path`, flume's for the place, before anything
+/// starts, since herdr may run this shell under another, a login shell
+/// that sets `PATH` again; then zsh started as sh, bash with `--noprofile
 /// --norc`, any other `/bin/sh`, each reading no startup file of the
 /// host's, `ENV` and `BASH_ENV` unset, and `SHELL` the user's own again
 /// for what runs in it
@@ -1981,6 +2037,13 @@ fn linked(link: &Path, to: &Path) -> std::io::Result<()> {
 /// So the `PATH` flume set is the pane's, whatever shell herdr wraps it in.
 pub fn write_pane_shell(start: &Path, login: &str, path: &str) -> Result<PathBuf, String> {
     let shell = start.join("shell");
+    let ran = start.join(PANE_SHELL_RAN);
+    match fs::remove_file(&ran) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {error}", ran.display()))
+        }
+        _ => {}
+    }
     let name = Path::new(login)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -2004,7 +2067,8 @@ pub fn write_pane_shell(start: &Path, login: &str, path: &str) -> Result<PathBuf
         _ => (String::new(), "/bin/sh -i".to_string()),
     };
     let script = format!(
-        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
+        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\n# Its mark, which flume reads before it types into the pane.\n: > {}\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
+        quoted(&ran.display().to_string()),
         quoted(path),
         quoted(login)
     );
@@ -2401,6 +2465,10 @@ impl Terminal for Herdr {
                 return Opened::Refused { reason: words };
             }
         }
+        if let Err(reason) = self.pane_shell_ran(&pane, &start) {
+            self.abandon(identity, &pane, &bin);
+            return Opened::Refused { reason };
+        }
         // Asked again, with what is left of the start's bound and at least
         // herdr's shortest, while herdr answers that the terminal cannot
         // yet take the line, as the shell may draw its prompt, or say
@@ -2627,6 +2695,10 @@ impl Terminal for Herdr {
                 self.abandon(identity, &pane, &bin);
                 return Opened::Refused { reason: words };
             }
+        }
+        if let Err(reason) = self.pane_shell_ran(&pane, &start) {
+            self.abandon(identity, &pane, &bin);
+            return Opened::Refused { reason };
         }
         let line = run_line(command);
         match self.ask(&pane.socket, &["pane", "run", &pane.id, &line]) {

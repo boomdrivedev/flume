@@ -1492,6 +1492,16 @@ impl UnderHerdr {
         // beneath the configuration home.
         let socket = format!("config/herdr/sessions/{longest}/herdr-client.sock");
         let link = short_link(walk.home(), &socket);
+        // The set's herdr configuration, herdr's login mode, in which a
+        // pane runs flume's pane shell on every host
+        // (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path).
+        let herdr = link.join("config/herdr");
+        std::fs::create_dir_all(&herdr).expect("herdr's configuration folder");
+        std::fs::write(
+            herdr.join("config.toml"),
+            "[terminal]\nshell_mode = \"login\"\n",
+        )
+        .expect("herdr's configuration");
         UnderHerdr {
             walk: walk.with_home(link.clone()),
             link,

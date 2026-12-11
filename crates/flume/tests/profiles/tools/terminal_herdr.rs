@@ -249,9 +249,10 @@ type SystemStartup<'a> = (&'a Path, &'a dyn Fn(&Scratch) -> String);
 
 /// What a test's server runs its panes' shells under.
 enum Under<'a> {
-    /// herdr's default shell mode, the server's `SHELL` the scratch's
-    /// shell that reads no startup file.
-    Default,
+    /// The set's herdr configuration, herdr's login mode, in which a pane
+    /// runs flume's pane shell on every host, the server's `SHELL` the
+    /// scratch's shell that reads no startup file.
+    Set,
     /// The system startup files of the test's own, and its login shell,
     /// in the set's herdr configuration.
     SystemStartup(SystemStartup<'a>),
@@ -290,7 +291,7 @@ fn bash_program() -> PathBuf {
 
 impl TestServer {
     fn start(label: &str) -> TestServer {
-        TestServer::made(label, Under::Default).expect("a server")
+        TestServer::made(label, Under::Set).expect("a server")
     }
 
     /// A server whose `SHELL` is a login shell that sets `PATH` again,
@@ -432,7 +433,11 @@ impl TestServer {
             }
             Under::LoginShell(config) => (None, login, config.map(configured)),
             Under::Asking(config) => (None, scratch.path("bin/asking"), Some(configured(config))),
-            Under::Default => (None, scratch.path("bin/shell"), None),
+            Under::Set => (
+                None,
+                scratch.path("bin/shell"),
+                Some(configured(SET_HERDR_CONFIG)),
+            ),
         };
         let mut server = TestServer {
             scratch,
