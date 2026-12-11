@@ -138,7 +138,7 @@ and no priority, a change of priority commits nothing, and no wait for
 room reaches the store.
 
 flume's store speaks versions 1, 2 and 4 of its schema, as the cloud
-does, and not version 3. So every host records each end's delivery, its
+does, and not versions 3 or 5. So every host records each end's delivery, its
 hand-overs and its confirms in its drive's store. Version 4 holds every
 delivery of an end, each hand-over of it, each confirm and each name a
 recipient has confirmed under, as the events `Delivery`, `Handover`,
@@ -181,6 +181,69 @@ again. The claims of the hand-overs in flight, which keep two settles
 from handing one delivery twice, are flume host's alone, in its memory,
 and go with it; no document of deliveries lies in the state folder, and
 a `deliveries.json` an earlier release left is read by nothing.
+
+Version 5 holds a host's decline of a launch the cloud offers,
+`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, the
+first thing it `lack`s, `repository`, `kind`, `stream` or `room`, flume's
+`words` for why, from 1 to 1,000 characters, and `at`. It names no
+place, and goes into the store's event log and into no table. Until
+flume's store speaks version 5, a host commits no decline, and takes and
+launches the offers of its store all the same.
+
+The cloud's planning offers each launch of a drive in the drive's store
+by `LaunchOffered`: the `launch`, the `lease`'s number and its
+`expires_at`, the repository's `owner/name`, the kind, the place's name,
+its brief, base, stream, priority and intent, and whether its submission
+is held. It offers it again at the same number with a later expiry for
+each renewal of a taken lease, and at the next number once a lease
+lapses. flume host reads each launch's offers, takes and declines from
+its store's log, of every writer, planning's and each host's, in the
+store's settled order: those the cloud confirmed, where the store has a
+backend, and every event of its log where it has none, so every host of
+the drive reads one order. A lease's expiry is the newest offered at its
+number, and flume commits no renewal of its own.
+
+flume host decides the offers of each store whose drive a `host.toml`
+names, as the host that file names, at each run of its lead and at each
+change of the store's offers, takes and declines. An offer is open while
+its number is its launch's newest, its expiry is after the host's clock,
+and no settled take names it; an offer past its expiry, at an older
+number, or that a take holds, is neither taken nor declined. Of an open
+offer, flume host makes the launch's own resolution, writing nothing,
+and the first thing it lacks, in this order: `repository`, no bare
+repository at `<clones>/<owner>/<name>/<name>.git` under the root
+[`[host] clones`](/flume/reference/configuration/) names, or none named,
+or no binding or base the clone gives; `kind`, a kind flume cannot run
+there or whose input the offer lacks; `stream`, a stream the host does
+not declare or whose multiplexer flume does not carry; and `room`, a
+stage waiting for room in the stream, or its agents running not under
+the host's bound and the stream's. Where it lacks nothing, it takes the
+offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
+`place`'s id, its `host` and `at`, once for each number. Where it lacks
+one, it declines the offer by `LaunchDeclined`, once for each lack it
+names, and takes it once it lacks nothing.
+
+A take launches a place only once it is settled and the first take of
+its number in the store's order, while its lease's expiry is after the
+host's clock. A host whose take is not first launches nothing and
+commits nothing more for that number, and a take settled past its expiry
+waits for a renewal. The place takes the take's id, runs in the folder
+`<clones>/<owner>/<name>`, in the offer's drive, with the offer's kind,
+name, brief, base, stream, priority, intent and held submission, and
+names no recipient: the drive's members answer its questions by moves in
+the store, and its end reaches planning as its `PlaceEnded`. Its
+`PlaceLaunched` names the lease, and so does each later event of it. A
+launch from a won take that flume refuses before its `PlaceLaunched`
+commits the place's `PlaceLaunched` and its `PlaceEnded` `refused` in one
+commit, so no lease stays held by no place. Each decision reads the
+store again, so a take launches its place once across a restart.
+
+While its lease's expiry is at or before the host's clock, a place starts
+no stage run and submits nothing, its running agent goes on, and flume
+host says once for each expiry that it waits on its lease; a renewal at
+its number lets it go on. An offer of its launch at a newer number drops
+the place as `flume drop` does, its `PlaceEnded` `dropped` committed under
+its own lease first.
 
 The store keeps a place once its document goes, its end with it. A
 commit that repeats a launch, an end, a run, an end of a run, a wait's

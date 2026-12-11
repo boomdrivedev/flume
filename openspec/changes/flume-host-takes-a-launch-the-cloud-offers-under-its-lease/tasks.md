@@ -39,4 +39,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 6. The site
 
-- [ ] 6.1 Update `site/src/content/docs/reference/configuration.md` (`[host] clones`, the root of the host's clones, from the managed layer alone) and `reference/state.md` (version 5 and its `LaunchDeclined`; a launch's offer, its take, its decline, its lease's expiry and its replacement as flume host reads them; an offer's repository at `<clones>/<owner>/<name>/<name>.git`). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 6.1 Update `site/src/content/docs/reference/configuration.md` (`[host] clones`, the root of the host's clones, from the managed layer alone) and `reference/state.md` (version 5 and its `LaunchDeclined`; a launch's offer, its take, its decline, its lease's expiry and its replacement as flume host reads them; an offer's repository at `<clones>/<owner>/<name>/<name>.git`). Check: `sluice exec <base> -- moon run site:build`.
