@@ -100,6 +100,13 @@ which flume reads at each agent's start. With
 `services.flume.package = null` the module writes the file and installs
 no `flume`.
 
+Where it installs `flume`, the module runs `flume host` as that user's
+service, kept running: a launchd agent on nix-darwin, a systemd user
+unit on NixOS. The service finds the programs it starts, `claude` among
+them, on a `PATH` of the user's Nix profiles, then the operating
+system's folders, then `~/.local/bin`, where Claude Code's own installer
+puts `claude`. A program your profiles install comes first.
+
 Declare each source of kinds the host keeps under
 `services.flume.sources`, each key named as
 [the source's file](/flume/reference/configuration/#the-hosts-sources)

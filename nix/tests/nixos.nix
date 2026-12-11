@@ -52,6 +52,18 @@ let
   says = evaluated: words: lib.hasInfix words (toString (t.failures evaluated));
   # flume's resident's user unit.
   unit = base.config.systemd.user.services.flume-host;
+  # alice's profiles, then the system's folders, then her ~/.local/bin,
+  # where Claude Code's own installer puts `claude`, each under systemd's
+  # %h for her home (flume-hosts-service-path-ends-with-the-users-local-bin).
+  path = lib.concatStringsSep ":" [
+    "/etc/profiles/per-user/alice/bin"
+    "%h/.nix-profile/bin"
+    "%h/.local/state/nix/profile/bin"
+    "/run/wrappers/bin"
+    "/run/current-system/sw/bin"
+    "/nix/var/nix/profiles/default/bin"
+    "%h/.local/bin"
+  ];
 in
 {
   "Enabled on NixOS" =
@@ -67,7 +79,10 @@ in
     ) "flume-host runs no flake's flume host: ${unit.serviceConfig.ExecStart}"
     ++ t.expect (unit.unitConfig.ConditionUser == "alice") "flume-host runs for others than alice"
     ++ t.expect (unit.serviceConfig.Restart == "always") "flume-host is not kept running"
-    ++ t.expect (builtins.elem "default.target" unit.wantedBy) "flume-host is not started with alice's manager";
+    ++ t.expect (builtins.elem "default.target" unit.wantedBy) "flume-host is not started with alice's manager"
+    ++
+      t.expect (unit.environment.PATH == path)
+        "flume-host's PATH is not alice's profiles, the system's folders, then her ~/.local/bin: ${unit.environment.PATH}";
 
   "Sources on NixOS" =
     t.expect (t.failures sourced == [ ]) "the system fails: ${toString (t.failures sourced)}"

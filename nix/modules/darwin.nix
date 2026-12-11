@@ -39,7 +39,11 @@ let
   home = if user == null then null else config.users.users.${user}.home or null;
   # The user's own profiles first, then the system's, as a login shell
   # finds the tools the profiles run: git, the merge queue and the
-  # terminal.
+  # terminal. Then the user's ~/.local/bin, last, where Claude Code's own
+  # installer puts `claude`, so a tool a profile installs comes before
+  # anything there. flume's modules own this list, and crew and Boomdrive
+  # cite it where they run `claude`
+  # (flume-hosts-service-path-ends-with-the-users-local-bin).
   path = lib.concatStringsSep ":" [
     "/etc/profiles/per-user/${toString user}/bin"
     "${toString home}/.nix-profile/bin"
@@ -51,6 +55,7 @@ let
     "/bin"
     "/usr/sbin"
     "/sbin"
+    "${toString home}/.local/bin"
   ];
 in
 {
