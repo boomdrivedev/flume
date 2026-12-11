@@ -139,11 +139,12 @@ impl DriveStoreHarness for Harness {
 }
 
 /// The drive store seam's scenarios over the profile, drive-store-profile's
-/// "A store as the cloud speaks it and a store of every version" among
-/// them: the harness opens each store through `profiles::drive_store`,
-/// which speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses
-/// `v3.PlaceLaunched`, and opens it again speaking every version where a
-/// scenario asks it.
+/// "A store as the cloud speaks it and a store of every version" and
+/// `offers_takes_and_declines_in_settled_order` among them: the harness
+/// opens each store through `profiles::drive_store`, which speaks versions
+/// 1, 2 and 4, takes a `v4.Delivery` and refuses `v3.PlaceLaunched`, and
+/// opens it again speaking every version, 1 to 5, where a scenario asks
+/// it.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {
