@@ -5,7 +5,7 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::{v1, v2, v3, v4, Failure, Refused};
+use flume_events::{v1, v2, v3, v4, v5, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -184,6 +184,14 @@ fn each_example_reads_through_its_type_and_its_schema() {
     ];
     let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     assert_eq!(event_files(4), names);
+
+    // And every event file of version 5.
+    let held = [(
+        "LaunchDeclined",
+        holds_in::<v5::LaunchDeclined>(5, "LaunchDeclined"),
+    )];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(5), names);
 }
 
 /// drive-store-schema's "Each example passes the check, and a value past
@@ -1053,4 +1061,67 @@ fn version_four_examples_read_through_weir_delivery() {
         }
     }
     assert!(read >= 8, "{read} examples");
+}
+
+/// drive-store-schema's "A decline's facts": `v5.LaunchDeclined` requires
+/// exactly `launch`, `lease`, `host`, `lack`, `words` and `at`, each
+/// example passes, and a lack of no such word, a lease of 0, empty words, a
+/// host of null and a decline naming a place are each refused
+/// (each-event-of-a-place-holds-its-own-facts,
+/// a-launch-is-offered-only-to-hosts-that-can-take-it).
+#[test]
+fn launch_declined_holds_a_declines_facts() {
+    assert_eq!(
+        required_in(5, "LaunchDeclined"),
+        ["at", "host", "lack", "launch", "lease", "words"]
+    );
+    let examples = read_in(5, "LaunchDeclined.schema.json")["examples"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(examples.len() >= 2, "v5.LaunchDeclined gives two examples");
+    for example in &examples {
+        assert_eq!(
+            fails_in(5, "LaunchDeclined", example),
+            Vec::<Failure>::new(),
+            "v5.LaunchDeclined: {example}"
+        );
+    }
+    let example = &examples[0];
+    for lack in ["repository", "kind", "stream", "room"] {
+        let lacking = setting(example, "lack", json!(lack));
+        assert_eq!(
+            fails_in(5, "LaunchDeclined", &lacking),
+            Vec::<Failure>::new(),
+            "{lack}"
+        );
+    }
+
+    let money = setting(example, "lack", json!("money"));
+    assert_eq!(
+        fails_in(5, "LaunchDeclined", &money),
+        [failure("/lack", "enum")]
+    );
+    let none = setting(example, "lease", json!(0));
+    assert_eq!(
+        fails_in(5, "LaunchDeclined", &none),
+        [failure("/lease", "minimum")]
+    );
+    let empty = setting(example, "words", json!(""));
+    assert_eq!(
+        fails_in(5, "LaunchDeclined", &empty),
+        [failure("/words", "minLength")]
+    );
+    let long = setting(example, "words", json!("a".repeat(1001)));
+    assert_eq!(
+        fails_in(5, "LaunchDeclined", &long),
+        [failure("/words", "maxLength")]
+    );
+    let nobody = setting(example, "host", Value::Null);
+    assert_eq!(
+        fails_in(5, "LaunchDeclined", &nobody),
+        [failure("/host", "type")]
+    );
+    let placed = setting(example, "place", json!("4bf92f3577b34da6a3ce929d0e0e4736"));
+    assert!(!fails_in(5, "LaunchDeclined", &placed).is_empty());
 }

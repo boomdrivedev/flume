@@ -456,6 +456,16 @@ impl DriveStore for SocketDrive {
     /// The store's delivery events after `after`, from flume host's open
     /// store of the drive, each written `{"number", "name", "args"}` and
     /// read back through weir-delivery's JSON.
+    /// flume host alone decides a drive's offers, so a command asks it for
+    /// none: the socket's client refuses them, naming the store
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    fn offers(&self) -> Result<Vec<flume_seams::OfferFacts>, String> {
+        Err(format!(
+            "the store {} gives no offers through flume host's socket: flume host alone reads a drive's offers",
+            self.id
+        ))
+    }
+
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         let answer = self.ask(&Ask::Deliveries {
             drive: self.drive.clone(),

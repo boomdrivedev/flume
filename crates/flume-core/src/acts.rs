@@ -557,7 +557,7 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not open the agent: {reason}"))
             }
-            Start::Unrecorded(reason) => Answer::refused(reason),
+            Start::Unrecorded(reason) | Start::Lapsed(reason) => Answer::refused(reason),
             Start::Unresolved(reason) => Answer::refused(reason),
             Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
         }
@@ -1866,7 +1866,9 @@ impl Engine {
                 "{name} asks for {}, which has nothing to fill it",
                 part.name()
             )),
-            Start::Unrecorded(reason) | Start::Unresolved(reason) => Answer::refused(reason),
+            Start::Unrecorded(reason) | Start::Unresolved(reason) | Start::Lapsed(reason) => {
+                Answer::refused(reason)
+            }
             Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
         }
     }
