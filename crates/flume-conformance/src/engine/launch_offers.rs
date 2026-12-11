@@ -6,7 +6,7 @@
 //! cannot, naming the first thing it lacks, the place launched from the
 //! first settled take of a lease, a launch from a won take refused, and a
 //! place past its lease's expiry, which starts and submits nothing until
-//! a renewal moves it.
+//! a renewal moves it, and a place whose lease is replaced, dropped.
 
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
@@ -113,6 +113,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: a_place_past_its_leases_expiry_submits_nothing: a place past its lease's expiry whose last stage delivered submits nothing, and submits once a renewal reaches the store",
             cites: &["102"],
             run: a_place_past_its_leases_expiry_submits_nothing,
+        },
+        Scenario {
+            name: "launch offers: a_replaced_lease_drops_its_place: an offer of a place's launch at the next lease drops the place as a drop does, its end committed under its own lease before any take of the next",
+            cites: &["102"],
+            run: a_replaced_lease_drops_its_place,
         },
     ]
 }
@@ -836,6 +841,58 @@ fn a_place_past_its_leases_expiry_submits_nothing(_: &()) -> Outcome {
         world.queue.log.count("submit"),
         1,
         "the submissions once renewed"
+    );
+    Ok(())
+}
+
+/// launch-offers' "An offer at the next number".
+fn a_replaced_lease_drops_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+    let id = launched_from(&world, &offer)?;
+    let place = world
+        .status(&id)?
+        .store_id
+        .ok_or("status names the place's id in the store not")?;
+    let closes = world.terminal.log.count("close");
+    world.bring_offer(&Offer {
+        lease: 2,
+        expires_at: world.host.now() + 30 * 60,
+        ..offer
+    });
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.dropped, vec![place.clone()], "the places dropped");
+    let events = world.offers_drive().events();
+    let ended = events
+        .iter()
+        .position(|event| event.name() == "v1.PlaceEnded" && event.place() == Some(place.as_str()))
+        .ok_or("the store holds no end of the place")?;
+    ensure_eq!(
+        events[ended].args()["outcome"],
+        serde_json::json!("dropped"),
+        "the place's end"
+    );
+    ensure_eq!(
+        lease_of(&events[ended]),
+        named_lease("launch-a", 1),
+        "the end's lease"
+    );
+    let taken = events.iter().position(|event| match event {
+        Event::LeaseTaken(take) => take.lease == 2,
+        _ => false,
+    });
+    ensure!(
+        taken.is_none_or(|taken| ended < taken),
+        "a take of lease 2 came before the place's end"
+    );
+    ensure!(
+        world.terminal.log.count("close") > closes,
+        "the place's agent was not ended"
+    );
+    ensure!(
+        world.place.log.count("remove") > 0,
+        "the place was not removed"
     );
     Ok(())
 }

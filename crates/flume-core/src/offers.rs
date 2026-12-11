@@ -14,6 +14,9 @@
 //! place only from its take that is settled and the first of its lease in
 //! the store's settled order, while the lease is live by its clock
 //! (flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
+//! It drops a place of its own whose launch the settled order offers at a
+//! newer lease (a-host-has-no-runner,
+//! a-launch-granted-again-starts-from-its-base).
 
 use crate::launch::{Lack, Lacking};
 use crate::{lock, Engine, RoomWanted};
@@ -41,7 +44,8 @@ impl LeaseLapses {
 /// it committed, by its launch, its lease's number and its place's id;
 /// each decline it committed, by its launch, its lease's number and its
 /// lack; each place it launched from a take, by its id in the store; each
-/// launch from a take that flume refused, with its words; and what it says
+/// launch from a take that flume refused, with its words; each place it
+/// dropped for a replaced lease, by its id in the store; and what it says
 /// in its log of each offer it left, by its launch and its lease's number,
 /// with why.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -50,6 +54,7 @@ pub struct OffersDecided {
     pub declined: Vec<(String, i64, Lack)>,
     pub launched: Vec<String>,
     pub refused: Vec<(String, String)>,
+    pub dropped: Vec<String>,
     pub left: Vec<(String, i64, String)>,
 }
 
@@ -80,9 +85,12 @@ impl Engine {
     /// the first of its launch's newest lease, while the lease is live and
     /// the store launches no place for it; each decision reads the store
     /// again, so a take launches once across a restart
-    /// (every-act-of-flume-is-safe-to-repeat). It answers what it took,
-    /// declined, launched and left, or why the store's offers cannot be
-    /// read.
+    /// (every-act-of-flume-is-safe-to-repeat). Before all else of an
+    /// offer, it drops each place of its own whose launch the offer offers
+    /// at a newer lease, as `flume drop` drops it, its `PlaceEnded`
+    /// `dropped` committed under its own lease first. It answers what it
+    /// took, declined, launched, dropped and left, or why the store's
+    /// offers cannot be read.
     pub fn decide_offers(&self, of: &str, host: &str) -> Result<OffersDecided, String> {
         let drive = self.drives.store(of);
         let offers = drive
@@ -90,7 +98,18 @@ impl Engine {
             .map_err(|why| format!("flume's store {} gives no offers: {why}", drive.id()))?;
         let now = self.host.now();
         let mut decided = OffersDecided::default();
+        // The store's places are read once, and only where a lease was
+        // replaced.
+        let replaced = offers.iter().any(|offer| offer.lease > 1);
+        let places = if replaced {
+            drive
+                .places()
+                .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?
+        } else {
+            vec![]
+        };
         for offer in &offers {
+            self.drop_replaced(of, offer, &places, &mut decided);
             let number = offer.lease;
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
             let first = offer.newest().and_then(NumberFacts::first_take);
@@ -171,6 +190,57 @@ impl Engine {
             }
         }
         Ok(decided)
+    }
+
+    /// Drops each place of this host's in the drive `of` that `places`, the
+    /// store's, holds under a lease of `offer`'s launch older than its
+    /// newest, with no end: as `flume drop` drops it, its `PlaceEnded`
+    /// `dropped` committed under its own lease, then its agent ended and
+    /// the place tidied
+    /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
+    /// A place no document of this host's holds is another host's, and is
+    /// left.
+    fn drop_replaced(
+        &self,
+        of: &str,
+        offer: &OfferFacts,
+        places: &[PlaceFacts],
+        decided: &mut OffersDecided,
+    ) {
+        let replaced = places.iter().filter(|place| {
+            place.ended.is_none()
+                && place
+                    .lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.launch == offer.launch && lease.number < offer.lease)
+        });
+        for place in replaced {
+            let held = self.store.read_every().into_iter().find(|read| {
+                crate::drive::drive_of(&read.state.place) == of
+                    && crate::drive::store_id(read.state.trace.as_ref()).as_deref()
+                        == Some(place.id.as_str())
+                    && matches!(read.state.phase, Phase::Making { .. } | Phase::Live)
+            });
+            let Some(held) = held else {
+                continue;
+            };
+            let id = held.state.place.id;
+            let answer = self.drop_place(&id, true);
+            match answer.refusal() {
+                None => {
+                    self.log(&format!(
+                        "dropped the place {id}: planning offers its launch {} at lease {}",
+                        offer.launch, offer.lease
+                    ));
+                    decided.dropped.push(place.id.clone());
+                }
+                Some(why) => decided.left.push((
+                    offer.launch.clone(),
+                    offer.lease,
+                    format!("the place {id}, whose lease was replaced, was not dropped: {why}"),
+                )),
+            }
+        }
     }
 
     /// Launches the place `place` of the host's first settled take of
