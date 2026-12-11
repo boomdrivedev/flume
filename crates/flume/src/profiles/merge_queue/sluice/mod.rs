@@ -153,6 +153,13 @@
 //! revision taken ([`as_taken`]), and runs no `sluice inbox` for it; a
 //! branch the overview names no queue for holds no take
 //! (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+//! A place's checks are `sluice exec <base>`, the place's base its one
+//! argument, which runs under sluice's bound the checks the base's policy
+//! requires for the projects the worktree's head affects: no `--worktree`,
+//! since the agent runs it in its place, and no command after `--`, which
+//! would run that command in place of the checks. The profile forms it as
+//! text, running no `sluice` command and asking nothing of sluice host
+//! (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
 
 pub mod ask;
 pub mod subscription;
@@ -1067,6 +1074,10 @@ impl MergeQueue for Sluice {
             }
         };
         self.submitted(place, &ask, &place.branch, &place.base, false)
+    }
+
+    fn checks(&self, place: &PlaceRef) -> String {
+        format!("sluice exec {}", place.base)
     }
 
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {

@@ -188,7 +188,8 @@ impl Agent for StandInAgent {
 }
 
 /// The stand-in merge queue: the base where the repository holds it,
-/// nothing submitted and nothing to collect.
+/// nothing submitted and nothing to collect, and its checks a command of
+/// its own naming the place's base.
 struct StandInQueue;
 
 impl MergeQueue for StandInQueue {
@@ -235,6 +236,9 @@ impl MergeQueue for StandInQueue {
         Forecast::CouldNotRead {
             reason: "the stand-in queue forecasts nothing".into(),
         }
+    }
+    fn checks(&self, place: &PlaceRef) -> String {
+        format!("stand-in-checks {}", place.base)
     }
 }
 
@@ -321,6 +325,9 @@ impl MergeQueue for HoldingQueue {
         Forecast::CouldNotRead {
             reason: "the holding stand-in queue forecasts nothing".into(),
         }
+    }
+    fn checks(&self, place: &PlaceRef) -> String {
+        StandInQueue.checks(place)
     }
 }
 
