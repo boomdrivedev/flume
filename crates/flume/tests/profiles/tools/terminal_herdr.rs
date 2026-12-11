@@ -239,6 +239,10 @@ struct TestServer {
 /// `SHELL` names, flume's pane shell, and not the server's `SHELL`.
 const SET_HERDR_CONFIG: &str = "[terminal]\nshell_mode = \"login\"\n";
 
+/// herdr's non-login mode, its default on Linux: a pane runs the
+/// server's own `SHELL`, and the pane's `SHELL` is only a variable.
+const NON_LOGIN_HERDR_CONFIG: &str = "[terminal]\nshell_mode = \"non_login\"\n";
+
 /// A server's login shell, and the text of the system startup files its
 /// panes run under, given the server's scratch.
 type SystemStartup<'a> = (&'a Path, &'a dyn Fn(&Scratch) -> String);
@@ -256,6 +260,12 @@ enum Under<'a> {
     /// `PATH` again with another `claude` first and then runs the pane's
     /// own shell.
     LoginShell(Option<&'a str>),
+    /// The herdr configuration `config`, the server's `SHELL` the
+    /// scratch's `asking`: a shell that asks a question as it starts and
+    /// takes one key, which it writes to the scratch's `took`, as zsh's
+    /// new-user menu does for a member with no startup files, and then
+    /// runs an interactive `/bin/sh`.
+    Asking(&'a str),
 }
 
 /// The pinned herdr, by its own path, whose folder holds nothing else.
@@ -291,6 +301,12 @@ impl TestServer {
     /// that sets `PATH` again may run before flume's pane shell.
     fn under_login_shell(label: &str, config: Option<&str>) -> TestServer {
         TestServer::made(label, Under::LoginShell(config)).expect("a server")
+    }
+
+    /// A server whose `SHELL` asks a question as it starts and takes one
+    /// key, under the herdr configuration `config`.
+    fn asking(label: &str, config: &str) -> TestServer {
+        TestServer::made(label, Under::Asking(config)).expect("a server")
     }
 
     /// A server whose `SHELL` is the login shell `shell`, as a host's
@@ -334,6 +350,18 @@ impl TestServer {
                  case $SHELL in ''|{}) exec /bin/sh -i ;; esac\nexec \"$SHELL\"\n",
                 scratch.path("other").display(),
                 quoted(&login.to_string_lossy())
+            ),
+        );
+        // A shell that asks a question as it starts and takes one key by
+        // its own `read`, so the pane's foreground holds the shell alone,
+        // as zsh's new-user menu reads its key.
+        executable(
+            scratch.path("bin/asking"),
+            &format!(
+                "#!{}\nprintf 'This is a first start. Type one of the keys in parentheses: (q) quit, (0) write a startup file: '\n\
+                 IFS= read -rsn1 key\nprintf '%s' \"$key\" > {}\nprintf '\\n'\nexec /bin/sh -i\n",
+                bash_program().display(),
+                quoted(&scratch.path("took").to_string_lossy())
             ),
         );
         // Startup files of each shell that put another `claude` first.
@@ -403,6 +431,7 @@ impl TestServer {
                 (Some(Stood::new(&file)?), shell.to_path_buf(), Some(config))
             }
             Under::LoginShell(config) => (None, login, config.map(configured)),
+            Under::Asking(config) => (None, scratch.path("bin/asking"), Some(configured(config))),
             Under::Default => (None, scratch.path("bin/shell"), None),
         };
         let mut server = TestServer {
@@ -2142,6 +2171,61 @@ fn the_pane_keeps_flumes_path_under_herdrs_default_and_login_shell_modes() {
             "under herdr's {mode} shell mode"
         );
     }
+}
+
+#[test]
+fn a_shell_herdr_chose_is_refused_with_nothing_typed() {
+    // a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path,
+    // flume-answers-for-an-agent-only-whether-it-may-work-in-the-place:
+    // in herdr's non-login mode a pane runs the server's own `SHELL`,
+    // here a shell that asks a question as it starts and takes one key,
+    // as zsh's new-user menu does for a member with no startup files. The
+    // open and the run are refused naming herdr's login mode, the shell
+    // takes no key, and no pane of theirs stays. In herdr's login mode
+    // the same server runs flume's pane shell, and the agent comes up
+    // waiting.
+    let took = |server: &TestServer| fs::read_to_string(server.scratch.path("took")).ok();
+    let server = TestServer::asking("herdr-asking-non-login", NON_LOGIN_HERDR_CONFIG);
+    let profile = server.profile().with_start_timeout(Duration::from_secs(10));
+    let place = server.place("fix--one");
+    let who = identity(1);
+    let open = profile.open(
+        &place,
+        &server.folder(),
+        &server.command(&[]),
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    let run_by = identity(2);
+    let run = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), "exit 0".into()],
+        env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        ..AgentCommand::default()
+    };
+    let ran = profile.run(&place, &server.folder(), &run, &run_by, &OpenIn::Own, None);
+    for (what, answer) in [("open", open), ("run", ran)] {
+        assert!(
+            matches!(&answer, Opened::Refused { reason } if reason.contains("shell_mode = \"login\"")),
+            "the {what} in a shell herdr chose gave {answer:?}"
+        );
+    }
+    assert_eq!(took(&server), None, "the shell herdr chose took a key");
+    assert_eq!(profile.pane(&who), None, "the refused open's pane kept");
+    assert_eq!(profile.pane(&run_by), None, "the refused run's pane kept");
+    drop(server);
+
+    let server = TestServer::asking("herdr-asking-login", SET_HERDR_CONFIG);
+    let profile = server.profile();
+    let who = identity(1);
+    opened(&server, &profile, &who, &server.command(&[]));
+    assert_eq!(
+        took(&server),
+        None,
+        "the server's own shell ran in the pane"
+    );
+    assert_eq!(profile.close(&who), Closed::Closed);
 }
 
 #[test]

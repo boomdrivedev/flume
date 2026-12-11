@@ -4189,4 +4189,87 @@ mod tests {
         while herdr.state(&who) != AgentState::Stopped {}
         let _ = fs::remove_dir_all(scratch);
     }
+
+    #[test]
+    fn a_pane_herdr_ran_its_own_shell_in_is_refused() {
+        // herdr answers every call but runs no shell of flume's, as its
+        // non-login mode runs its server's own `SHELL`: the open and the
+        // run are refused naming what ran and herdr's login mode, nothing
+        // is typed, and each pane is closed
+        // (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path,
+        // flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+        let scratch =
+            std::env::temp_dir().join(format!("flume-herdr-own-shell-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        fs::create_dir_all(&scratch).expect("a scratch folder");
+        let answers = Arc::new(Answers {
+            log: std::sync::Mutex::default(),
+            answer: Box::new(|call| match call.args {
+                ["workspace", "list", ..] => printed(json!({ "result": { "workspaces": [] } })),
+                ["workspace", "create", ..] => printed(json!({ "result": {
+                    "workspace": { "workspace_id": "w1" },
+                    "tab": { "tab_id": "w1:t1" },
+                    "root_pane": { "pane_id": "w1:p1" },
+                } })),
+                ["pane", "process-info", ..] => printed(json!({ "result": { "process_info": {
+                    "pane_id": "w1:p1",
+                    "shell_pid": 7,
+                    "foreground_processes": [{ "pid": 7, "name": "zsh", "argv": ["/bin/zsh"] }],
+                } } })),
+                _ => printed(json!({ "result": {} })),
+            }),
+        });
+        let herdr = Herdr::new(
+            Server::Socket("/run/h.sock".into()),
+            scratch.join("records"),
+        )
+        .with_runs(answers.clone())
+        .with_login(&[("SHELL".into(), "/bin/zsh".into())]);
+        let command = AgentCommand {
+            program: "/bin/sh".into(),
+            kind: Some("claude".into()),
+            ..AgentCommand::default()
+        };
+        let folder = scratch.join("state").to_string_lossy().into_owned();
+        let run_by = Identity {
+            start: 2,
+            ..identity()
+        };
+        let opened = herdr.open(&place(), &folder, &command, &identity(), &OpenIn::Own, None);
+        let ran = Terminal::run(
+            &herdr,
+            &place(),
+            &folder,
+            &command,
+            &run_by,
+            &OpenIn::Own,
+            None,
+        );
+        for answer in [opened, ran] {
+            let Opened::Refused { reason } = answer else {
+                panic!("a pane herdr ran its own shell in gave {answer:?}");
+            };
+            assert!(
+                reason.contains("/bin/zsh") && reason.contains("shell_mode = \"login\""),
+                "the refusal names neither what ran nor herdr's login mode: {reason}"
+            );
+        }
+        let log = answers.log.lock().expect("the log").clone();
+        assert!(
+            !log.iter().any(|line| line.starts_with("agent start")
+                || line.starts_with("pane run")
+                || line.starts_with("pane send")),
+            "something was typed into the pane: {log:#?}"
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|line| line.starts_with("pane close w1:p1 "))
+                .count(),
+            2,
+            "each pane closed: {log:#?}"
+        );
+        assert_eq!(herdr.pane(&identity()), None, "the open's pane kept");
+        assert_eq!(herdr.pane(&run_by), None, "the run's pane kept");
+        let _ = fs::remove_dir_all(scratch);
+    }
 }
