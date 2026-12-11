@@ -32,7 +32,8 @@ A command SHALL take its repository by the folder it runs in or is
 given, and flume SHALL find no clone by an address and ask no other
 tool where a repository is (143; record 0055). flume host's launch from
 an offer alone SHALL find its repository by the offer's address, and
-only at the host's own clone of it under flume's data folder.
+only at the host's one clone of it under the root of clones that the
+host's configuration names.
 
 #### Scenario: No clone found by its address
 

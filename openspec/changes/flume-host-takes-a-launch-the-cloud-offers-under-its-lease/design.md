@@ -9,7 +9,7 @@ See proposal.md, "Why". What flume has today, on this change's base:
 - **The seam.** `DriveStore` (`crates/flume-seams/src/drive.rs`) gives places, unanswered moves, the host's own delivery events after a number in the settled order, commits, `speaks` and `sync`. Only `deliveries` reads the settled order: the profile reads LiveStore's `events_stream` up to the sync state's upstream head, filtered to its own client id.
 - **Acting on another writer's event.** flume host's lead (`crates/flume/src/resident.rs`, `DriveLead::moves`) keeps a wait on each open store's unanswered moves, runs `Engine::answer_moves(drive, host)` on the blocking pool with the host's id from `Accounts::host_of(drive)`, and wakes on each change of the query or once a minute.
 - **The launch.** `Engine::launch` and `make_place_whole` (`crates/flume-core/src/launch.rs`) take a repository's folder, resolve the binding, the base, the kind and its locks, the runs, the stream and its terminal and the drive, and only then commit `PlaceLaunched` through `Engine::create` (`held.rs`). A refusal before that commits nothing; one after it commits `PlaceEnded` `refused`. Every place's lease is null: `facts_of_held` gives none. `Engine::launch_notes` is a launch made inside a settle, made safe to repeat by `launch_made`.
-- **The clone.** No flume code finds a clone by its address (launching, "flume finds no clone by its address") or clones one. Boom holds that flume host keeps the host's one clone of each repository registered to its drives (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository@45efe9a370f7`, `a-connected-host-clones-each-repository-registered-to-its-drives@95c962e424ad`). The cloning is its own unit, `flume-host-clones-each-repository-registered-to-its-drives`.
+- **The clone.** No flume code finds a clone by its address (launching, "flume finds no clone by its address") or clones one. The host keeps its one clone of each repository at `<data>/repositories/<owner>/<name>/<name>.git` (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository@45efe9a370f7`), and the host's configuration names no root of it. `[host]` holds keys that the managed layer alone gives, such as `readers_with_storage`.
 - **Room.** `Engine::queue` and `StreamRoom` (`crates/flume-core/src/room.rs`) count a stream's room as a stage's start counts it; `start_waiting` starts what waits.
 
 The claims this design relies on, beside the sources the proposal names:
@@ -29,7 +29,7 @@ The claims this design relies on, beside the sources the proposal names:
 
 **Non-Goals:**
 
-- Cloning, fetching, packing or pruning the host's clones. That is `flume-host-clones-each-repository-registered-to-its-drives`.
+- Cloning, fetching, packing or pruning the host's clones, and any folder of flume's own for them.
 - Listing version 5 as spoken. That is the commit that follows the cloud's mark.
 - The cloud's pin of version 5, and planning's raise of an uncovered launch from its declines.
 - A stream of the drive's own for an offered launch. `an-attached-drives-places-run-in-a-stream-of-the-drives-own@a90a6a265f0c` waits on the person, and an offered launch's stream follows the launch's order as it stands.
@@ -60,14 +60,16 @@ An offer is open where its number is the launch's newest, the newest expiry offe
 - Not taken: a pass in `settle_every`. A settle runs over the host, not per drive with the host's id, and the lead already wakes on the store's changes.
 - Not taken: the drive `local`. No `host.toml` names it, so no host's id holds a take there, and planning never offers into it.
 
-### 4. An offer's repository is the host's own clone under flume's data folder
+### 4. An offer's repository is the host's one clone, under the root the host's configuration names
 
-flume host finds an offer's repository only at `<flume's data folder>/repositories/<owner>/<name>/<name>.git`, a bare repository, by the offer's `owner/name`, and launches in its folder `<owner>/<name>`, the bare-container layout flume's place profile reads. One function, `crates/flume/src/host/clones.rs`'s `location(data, repository)`, gives that path; the host profile's `Host::clone_of(repository)` gives the folder where a bare repository stands there; and the cloning unit takes the same function. The core reaches it through the host seam alone.
+The host already keeps its one clone of each repository at `<data>/repositories/<owner>/<name>/<name>.git`, the folder that `flume launch` takes and every place is cut from (boomdrive's `crates/boomdrive/src/clone.rs`, crew's `nix/modules/runner/clone-dir.nix`). That is the host's one clone (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository@45efe9a370f7`). The managed layer of flume's host configuration names its root, `[host] clones`, an absolute path or a leading `~` the home, read from the managed layer alone as `readers_with_storage` is. flume host finds an offer's repository only at `<clones>/<owner>/<name>/<name>.git`, a bare repository, by the offer's `owner/name`, and launches in the folder `<clones>/<owner>/<name>`, the bare-container layout flume's place profile reads. With no root named, the host has no clone, and lacks the repository of every offer.
 
-This is boomdrive-design's ruling of 2026-12-11, answering this change's question: "flume host keeps the host's clones itself ... one bare clone per repository at <flume's data folder>/repositories/<owner>/<name>/<name>.git, which flume host alone fetches, packs and prunes. This change finds an offer's repository there by the offer's owner/name, through one function of flume host's that the cloning work will use too ... It reads no runner's folder and gives no setting that points at one: that makes two writers of one clone, against 45efe9a370f7, and leans on a runner most hosts lack." It changes launching's "flume finds no clone by its address" for a launch from an offer alone. It is proposed to Boom as `flume-host-finds-an-offers-repository-at-its-own-clone-under-flumes-data-folder@8b43699102e8`.
+One function, `crates/flume/src/host/clones.rs`'s `location(root, repository)`, gives the path. The host profile's `Host::clone_of(repository)` gives the folder where a bare repository stands there, reading the root from the configuration as it stands now. The core reaches it through the host seam alone, and names no tool. flume makes no folder of its own and clones nothing.
 
-- Not taken: a setting that names the root of the host's clones. It points at a runner's folder, and makes two writers of one clone.
-- Not taken: cloning in this change. It is its own unit, which the planner orders.
+This is boomdrive-design's ruling of 2026-12-11, answering this change's question: "take your option (1). The host already keeps its one copy of each repository at <data>/repositories/<owner>/<name>/<name>.git, the folder flume launch takes and every place is cut from ... flume's host configuration names that root, and flume host finds an offer's clone at <root>/<owner>/<name>/<name>.git; no clone there is the lack 'repository', and the offer is declined with it. Make no folder of flume's own and build no cloning." It changes launching's "flume finds no clone by its address" for a launch from an offer alone. It is proposed to Boom as `flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names@0f4f4d19959c`.
+
+- Not taken: a folder of flume's own under its data folder. The host keeps its one clone already, and a second folder makes a second copy.
+- Not taken: a search of the host's folders, or an ask of another tool. flume finds no clone by its address and asks no tool where a repository is; the configuration's root is the one word it reads.
 
 ### 5. A host takes an offer only where the launch's own resolution finds nothing lacking
 
@@ -123,7 +125,7 @@ Where the settled order offers a place's launch at a newer number, flume host dr
 ## Risks / Trade-offs
 
 - [The cloud does not speak version 5] → No host commits a decline until a commit lists version 5 as spoken, and planning sees an offer no host can take as offered. Hosts still take and launch offers. The cloud pins version 5 from this change's revision and marks it, and the commit that lists it follows.
-- [No clone yet] → Until the cloning unit lands, no host keeps a clone under flume's data folder, so every host lacks the repository of every offer. Tests put a bare clone at that path in the scratch home.
+- [No root named] → A host whose managed layer names no `[host] clones` lacks the repository of every offer, and declines each with `repository` once the store speaks version 5. The host's configurer sets the root to the folder where the host keeps its clones. Tests name a scratch root holding a bare clone.
 - [A take that does not settle] → A host cut off from the cloud never sees its take settled, so it launches nothing, and the offer expires by its clock. Planning offers it again.
 - [The host's clock and the cloud's differ] → A place may start or submit for a few seconds past the cloud's expiry, or wait a few seconds before it. A replacement drops it all the same.
 - [Two agents across a lapse] → A host cut off for longer than a lease keeps its running agent until its stage ends, while another host runs the next number. The old place starts and submits nothing past its expiry, and drops once its sync brings the replacement.
@@ -131,6 +133,6 @@ Where the settled order offers a place's launch at a newer number, flume host dr
 
 ## Migration Plan
 
-No held state changes. Version 5 adds a folder of the schema, and versions 1 to 4 keep their trees. A rollback to a release before this one opens no store that holds a `v5.LaunchDeclined`, so a rollback is safe only while version 5 is not spoken. A place launched from an offer by this release stands in the held state as any place does.
+No held state changes. A host takes offers once its managed layer names `[host] clones`. Version 5 adds a folder of the schema, and versions 1 to 4 keep their trees. A rollback to a release before this one opens no store that holds a `v5.LaunchDeclined`, so a rollback is safe only while version 5 is not spoken. A place launched from an offer by this release stands in the held state as any place does.
 
-The narrative `flumes-store-and-its-events` is proposed anew as `flumes-store-and-its-events@d42df5da198c`, drawing version 5 and including the five decisions above (`a-stores-narrative-draws-its-newest-schema-version`).
+The narrative `flumes-store-and-its-events` is proposed anew as `flumes-store-and-its-events@915e9445e0f1`, drawing version 5 and including the five decisions above (`a-stores-narrative-draws-its-newest-schema-version`).

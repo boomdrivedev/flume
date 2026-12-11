@@ -96,12 +96,12 @@ A place launched from an offer SHALL name no recipient, and SHALL NOT be refused
 
 ### Requirement: An offer's repository is the host's clone of it
 
-flume host SHALL find an offer's repository only at the host's clone of it, the bare repository `<flume's data folder>/repositories/<owner>/<name>/<name>.git`, by the offer's `owner/name`, and SHALL launch in that clone's folder `<owner>/<name>`. It SHALL read no other folder for an offer, and SHALL clone nothing (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
+flume host SHALL find an offer's repository only at the host's one clone of it, the bare repository `<root>/<owner>/<name>/<name>.git` under the root of clones that the host's configuration names, by the offer's `owner/name`, and SHALL launch in the folder `<root>/<owner>/<name>`. With no root named, the host SHALL have no clone. It SHALL make no folder of its own and clone nothing (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
 
-#### Scenario: The clone under flume's data folder
+#### Scenario: The clone under the root the configuration names
 
-- **WHEN** the unit test `the_hosts_clone_of_a_repository_is_under_flumes_data` gives a scratch data folder holding a bare repository at `repositories/acme/atlas/atlas.git` and a plain folder at `repositories/acme/other/other.git`, and asks the host for `acme/atlas`, `acme/other` and `acme/gone`
-- **THEN** the host gives the folder `repositories/acme/atlas` for the first, and none for the second and the third
+- **WHEN** the unit test `the_hosts_clone_of_a_repository_is_under_its_clone_root` names a scratch root of clones holding a bare repository at `acme/atlas/atlas.git` and a plain folder at `acme/other/other.git`, and asks the host for `acme/atlas`, `acme/other` and `acme/gone`, and then names no root and asks for `acme/atlas`
+- **THEN** the host gives the folder `<root>/acme/atlas` for the first, none for the second and the third, and none once no root is named
 
 ### Requirement: A host declines an offer naming the first thing it lacks
 

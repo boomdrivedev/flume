@@ -24,7 +24,7 @@ The drive store seam SHALL give, for each launch that its settled events offer: 
 
 ### Requirement: The host gives its clone of a repository
 
-The host seam SHALL give the folder of the host's clone of a repository by its `owner/name`, the folder that holds the clone's bare repository, or none where the host keeps no clone of it. It SHALL name no tool (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
+The host seam SHALL give the folder of the host's one clone of a repository by its `owner/name`, the folder that holds the clone's bare repository under the root of clones that the host's configuration names, or none where there is no clone there. It SHALL name no tool (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
 
 #### Scenario: The fake host's clones
 
