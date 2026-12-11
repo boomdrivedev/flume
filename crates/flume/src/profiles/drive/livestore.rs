@@ -24,6 +24,14 @@
 //! (a-reader-keeps-its-own-position,
 //! a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
 //!
+//! A launch's offers, takes and declines are read from the same log, by
+//! their names and of every writer, planning's and each host's: up to the
+//! upstream head where the store has a backend, so only those the cloud
+//! confirmed, in their order there, and the whole log where it has none.
+//! A host's decline, version 5's, goes into the log and into no table
+//! (one-host-at-a-time-holds-a-launchs-numbered-lease,
+//! a-launch-is-offered-only-to-hosts-that-can-take-it).
+//!
 //! The seam's calls are synchronous. Each call runs on a thread of the
 //! runtime's blocking pool, as the core runs. A read runs on the LiveStore
 //! store that the open store holds. A commit waits on weir-resident's
@@ -33,14 +41,15 @@
 //! A commit holds the profile's own lock while it does three things. It
 //! reads the places that its batch names, and the place of each run that
 //! its ends of runs name. It holds the batch against those places by the
-//! guard of a repeated commit. It commits what the guard takes. So two
-//! commits at once never take one fact twice
-//! (every-act-of-flume-is-safe-to-repeat).
+//! guard of a repeated commit, and its takes and declines against the
+//! offers of the store's copy, its own unconfirmed events among them. It
+//! commits what the guard takes. So two commits at once never take one
+//! fact twice (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
     AnswerFacts, CloudSync, DriveStore, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
-    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
-    RunFacts, StageFacts, StoreSync, SyncFailure,
+    MoveAnswerFacts, MoveFacts, OfferFacts, Offers, PlaceFacts, Places, QuestionFacts,
+    RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync, SyncFailure,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -132,6 +141,49 @@ impl LiveStoreDrive {
         self.store()?
             .commit(inputs)
             .map_err(|error| error.to_string())
+    }
+
+    /// The events named `names` of the store's leader's log, of every
+    /// writer, in the store's order, read whole: up to the upstream head
+    /// that the cloud confirmed where `settled` and the store has a
+    /// backend, so none that waits for the cloud to confirm it, and the
+    /// whole log otherwise, the copy's own unconfirmed events among it.
+    /// Where the store is shut, or its log cannot be read, the call gives
+    /// why.
+    fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
+        let id = self.open.id();
+        let leader = self
+            .open
+            .leader()
+            .ok_or_else(|| format!("flume's store {id} is shut"))?;
+        let until = match self.open.backend() {
+            weir_resident::sync::Backend::Cloud { .. } if settled => {
+                Some(leader.sync_state().borrow().upstream_head)
+            }
+            _ => None,
+        };
+        let query = livestore_sqlite::EventQuery {
+            since: Some(livestore_core::SeqNum::new(0, 0, 0)),
+            until,
+            filter: Some(names.iter().map(|name| (*name).to_string()).collect()),
+            client_ids: None,
+            session_ids: None,
+            batch_size: Some(usize::MAX),
+            include_client_only: false,
+        };
+        let events = leader
+            .db()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .query_events(&query)
+            .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
+        events
+            .into_iter()
+            .map(|event| {
+                Event::read(&event.name, event.args.clone())
+                    .map_err(|refused| format!("flume's store {id} holds {refused}"))
+            })
+            .collect()
     }
 
     /// LiveStore's store, or words that say the store is shut.
@@ -257,7 +309,17 @@ impl DriveStore for LiveStoreDrive {
         for id in &named {
             held.extend(places(&store, Some(id))?);
         }
-        let taken = Places::admit(events, &held)?;
+        let mut taken = Places::admit(events, &held)?;
+        // A take or a decline is held against the offers of the store's
+        // copy, its own unconfirmed events among them, so the host takes no
+        // lease twice and declines it once for each lack.
+        if taken
+            .iter()
+            .any(|event| matches!(event, Event::LeaseTaken(_) | Event::LaunchDeclined(_)))
+        {
+            let copy = self.logged(&OFFER_EVENTS, false)?;
+            taken = Offers::of(&copy).admit(&taken);
+        }
         if taken.is_empty() {
             return Ok(0);
         }
@@ -335,6 +397,18 @@ impl DriveStore for LiveStoreDrive {
                 })
             })
             .collect()
+    }
+
+    /// Each launch's offers, takes and declines, folded from the store's
+    /// log of every writer in the store's settled order: those the cloud
+    /// confirmed, up to the upstream head, where the store has a backend,
+    /// and the whole log where it has none. None of the host's own that
+    /// waits for the cloud to confirm it is among them
+    /// (one-host-at-a-time-holds-a-launchs-numbered-lease). Where the
+    /// store is shut, or its log cannot be read, the call gives why.
+    fn offers(&self) -> Result<Vec<OfferFacts>, String> {
+        let events = self.logged(&OFFER_EVENTS, true)?;
+        Ok(Offers::of(&events).offers())
     }
 
     /// The versions the store was opened speaking: those the cloud speaks
@@ -610,16 +684,22 @@ pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Sp
 /// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 const DELIVERY_EVENTS: [&str; 4] = ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"];
 
+/// The names of a launch's offer, a host's take and a host's decline,
+/// which the profile reads from the store's log
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+const OFFER_EVENTS: [&str; 3] = ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"];
+
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
 /// the generated events of each version, with version 2's `StageEnded`,
 /// version 3's launch, change of priority and wait for room, and version
-/// 4's delivery, hand-over, confirm and known name beside version 1's
-/// events. It also holds the tables and the materializer of each event.
-/// Each materializer writes what `Places::apply` gives for its event; a
-/// delivery's events write no table, the store's log alone holding them
+/// 4's delivery, hand-over, confirm and known name, and version 5's
+/// decline, beside version 1's events. It also holds the tables and the
+/// materializer of each event. Each materializer writes what
+/// `Places::apply` gives for its event; a delivery's events and a decline
+/// write no table, the store's log alone holding them
 /// (each-event-of-a-place-holds-its-own-facts).
 pub fn schema() -> Arc<Schema> {
-    use flume_events::{v1, v2, v3, v4};
+    use flume_events::{v1, v2, v3, v4, v5};
     Schema::builder()
         .table(places_table())
         .table(room_waits_table())
@@ -926,6 +1006,9 @@ pub fn schema() -> Arc<Schema> {
         .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
+        // A host's decline is read from the store's log, and makes no row
+        // of any table.
+        .materialize::<v5::LaunchDeclined, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v1::LeaseTaken, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"insert or replace into "leases" ("launch", "lease", "place", "host", "at")
