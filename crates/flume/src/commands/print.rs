@@ -4640,6 +4640,39 @@ mod tests {
     }
 
     #[test]
+    fn a_window_past_its_reset_in_the_persons_form() {
+        // The conformance suite's work-1, its seven_day window read 91%
+        // and reset an hour ago, in the person's form: reset at its time
+        // with no reading since, not its old use, beside its five_hour
+        // window as the reading gives it.
+        use flume_conformance::engine::account_pools::{a_window_reset_since_its_reading, READER};
+        let (world, _, now) = a_window_reset_since_its_reading().unwrap();
+        let host = match world.engine().status(None) {
+            Answer::Status { host, .. } => host,
+            other => panic!("status answered {other:?}"),
+        };
+        let pool = host.pools.iter().find(|pool| pool.name == "work").unwrap();
+        let lines = pool_lines(pool);
+        let at = lines
+            .iter()
+            .position(|line| line.starts_with("    work-1 "))
+            .unwrap();
+        assert_eq!(
+            lines[at + 1],
+            format!(
+                "      five_hour 42% (resets {}) · seven_day reset at {}, no reading since · stale, taken at {} from {READER}",
+                now + 3600,
+                now - 3600,
+                now - 3 * 3600
+            )
+        );
+        assert!(
+            !lines.iter().any(|line| line.contains("past its threshold")),
+            "{lines:#?}"
+        );
+    }
+
+    #[test]
     fn a_move_off_an_account_past_its_threshold() {
         let moved = MoveStatus::of(&AccountMove {
             on: MoveOn::Intent {
