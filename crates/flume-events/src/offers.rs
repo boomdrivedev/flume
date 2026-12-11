@@ -1,0 +1,411 @@
+//! What flume's store gives of each launch that planning offers: the fold
+//! of `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`, in the
+//! order the store gives them, into one [`OfferFacts`] for each launch
+//! (a-launch-is-offered-only-to-hosts-that-can-take-it,
+//! one-host-at-a-time-holds-a-launchs-numbered-lease,
+//! planning-renews-a-taken-lease-while-its-host-is-alive). The drive store
+//! gives the events in its settled order, so the first take of a lease that
+//! the fold gives is the first that every host of the drive reads.
+
+use crate::{v1, v5, Event};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+/// A launch as planning's newest offer gives it, `v1.LaunchOffered`'s
+/// facts: the lease's number and expiry, the repository's `owner/name`, the
+/// kind's identity, the place's name, the brief, the base, the stream, the
+/// priority, the intent and whether its submission is held.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferedFacts {
+    pub lease: i64,
+    pub expires_at: String,
+    pub repository: String,
+    pub kind: String,
+    pub name: String,
+    pub brief: String,
+    pub base: Option<String>,
+    pub stream: Option<String>,
+    pub priority: i64,
+    pub intent: Option<String>,
+    pub hold_submission: bool,
+}
+
+/// A host's take of a lease, as `v1.LeaseTaken` gives it: the place it
+/// takes the lease for, the host where its `host.toml` names one, and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakeFacts {
+    pub place: String,
+    pub host: Option<String>,
+    pub at: String,
+}
+
+/// A host's decline of a lease, as `v5.LaunchDeclined` gives it: the host,
+/// the first thing it lacks, flume's words for why, and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclineFacts {
+    pub host: String,
+    /// `repository`, `kind`, `stream` or `room`.
+    pub lack: String,
+    pub words: String,
+    pub at: String,
+}
+
+/// One numbered lease of a launch: the newest expiry offered at its number,
+/// none where no offer names the number, each take of it in the store's
+/// order, and each decline of it in the store's order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NumberFacts {
+    pub number: i64,
+    pub expires_at: Option<String>,
+    pub takes: Vec<TakeFacts>,
+    pub declines: Vec<DeclineFacts>,
+}
+
+impl NumberFacts {
+    fn new(number: i64) -> NumberFacts {
+        NumberFacts {
+            number,
+            expires_at: None,
+            takes: vec![],
+            declines: vec![],
+        }
+    }
+
+    /// The first take of the lease in the store's order, which holds it
+    /// (one-host-at-a-time-holds-a-launchs-numbered-lease).
+    pub fn first_take(&self) -> Option<&TakeFacts> {
+        self.takes.first()
+    }
+
+    /// The newest decline of the lease by `host`.
+    pub fn newest_decline_by(&self, host: &str) -> Option<&DeclineFacts> {
+        self.declines
+            .iter()
+            .rev()
+            .find(|decline| decline.host == host)
+    }
+}
+
+/// What flume's store gives of one launch that planning offers: its id, its
+/// newest offer's facts, its newest lease's number, and each numbered lease
+/// that an offer, a take or a decline names, in order of number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferFacts {
+    pub launch: String,
+    pub offer: OfferedFacts,
+    /// The greatest number that planning offered the launch at: planning
+    /// offers a launch again at the next number once its lease lapses.
+    pub lease: i64,
+    pub leases: Vec<NumberFacts>,
+}
+
+impl OfferFacts {
+    /// The lease numbered `number`, when an event names it.
+    pub fn number(&self, number: i64) -> Option<&NumberFacts> {
+        self.leases.iter().find(|held| held.number == number)
+    }
+
+    /// The launch's newest lease, the one its newest offer names.
+    pub fn newest(&self) -> Option<&NumberFacts> {
+        self.number(self.lease)
+    }
+
+    /// The newest expiry offered at `number`, which each renewal moves.
+    pub fn expires_at(&self, number: i64) -> Option<&str> {
+        self.number(number)?.expires_at.as_deref()
+    }
+}
+
+/// The offers that a list of events makes, one for each launch, in the
+/// order each launch was first offered. A take or a decline folds in
+/// whatever its order against its launch's offer, and a launch that no
+/// offer names is given nowhere.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    launches: Vec<String>,
+    offered: std::collections::BTreeMap<String, Unoffered>,
+}
+
+/// A launch's facts as the fold holds them before an offer names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Unoffered {
+    offer: Option<OfferedFacts>,
+    lease: i64,
+    leases: Vec<NumberFacts>,
+}
+
+impl Offers {
+    /// The offers that `events` make, applied in order.
+    pub fn of<'a>(events: impl IntoIterator<Item = &'a Event>) -> Offers {
+        let mut offers = Offers::default();
+        for event in events {
+            offers.apply(event);
+        }
+        offers
+    }
+
+    /// The fold of one event:
+    ///
+    /// - `v1.LaunchOffered` makes its number's lease where none is held,
+    ///   sets the number's expiry to its own, and where its number is at
+    ///   least the launch's newest, makes it the newest and its facts the
+    ///   offer's.
+    /// - `v1.LeaseTaken` pushes its take to its number's takes.
+    /// - `v5.LaunchDeclined` pushes its decline to its number's declines.
+    ///
+    /// Every other event changes nothing.
+    pub fn apply(&mut self, event: &Event) {
+        match event {
+            Event::LaunchOffered(offered) => {
+                let launch = self.launch_mut(&offered.launch);
+                let facts = offered_of(offered);
+                if offered.lease >= launch.lease {
+                    launch.lease = offered.lease;
+                    launch.offer = Some(facts.clone());
+                }
+                number_mut(&mut launch.leases, offered.lease).expires_at = Some(facts.expires_at);
+            }
+            Event::LeaseTaken(taken) => {
+                let launch = self.launch_mut(&taken.launch);
+                number_mut(&mut launch.leases, taken.lease)
+                    .takes
+                    .push(TakeFacts {
+                        place: taken.place.0.clone(),
+                        host: taken.host.clone(),
+                        at: taken.at.0.clone(),
+                    });
+            }
+            Event::LaunchDeclined(declined) => {
+                let launch = self.launch_mut(&declined.launch);
+                number_mut(&mut launch.leases, declined.lease)
+                    .declines
+                    .push(DeclineFacts {
+                        host: declined.host.clone(),
+                        lack: word(&declined.lack),
+                        words: declined.words.clone(),
+                        at: declined.at.0.clone(),
+                    });
+            }
+            _ => {}
+        }
+    }
+
+    fn launch_mut(&mut self, launch: &str) -> &mut Unoffered {
+        if !self.offered.contains_key(launch) {
+            self.launches.push(launch.to_string());
+        }
+        self.offered.entry(launch.to_string()).or_default()
+    }
+
+    /// Each launch that an offer names, in the order each was first named.
+    pub fn offers(&self) -> Vec<OfferFacts> {
+        self.launches
+            .iter()
+            .filter_map(|launch| {
+                let held = self.offered.get(launch)?;
+                Some(OfferFacts {
+                    launch: launch.clone(),
+                    offer: held.offer.clone()?,
+                    lease: held.lease,
+                    leases: held.leases.clone(),
+                })
+            })
+            .collect()
+    }
+}
+
+fn number_mut(leases: &mut Vec<NumberFacts>, number: i64) -> &mut NumberFacts {
+    let at = match leases.binary_search_by(|held| held.number.cmp(&number)) {
+        Ok(at) => at,
+        Err(at) => {
+            leases.insert(at, NumberFacts::new(number));
+            at
+        }
+    };
+    &mut leases[at]
+}
+
+fn offered_of(offered: &v1::LaunchOffered) -> OfferedFacts {
+    OfferedFacts {
+        lease: offered.lease,
+        expires_at: offered.expires_at.0.clone(),
+        repository: offered.repository.clone(),
+        kind: offered.kind.clone(),
+        name: offered.name.clone(),
+        brief: offered.brief.clone(),
+        base: offered.base.clone(),
+        stream: offered.stream.clone(),
+        priority: offered.priority,
+        intent: offered.intent.clone(),
+        hold_submission: offered.hold_submission,
+    }
+}
+
+/// The word that a generated text value writes as.
+fn word<T: Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(word)) => word,
+        other => panic!("a word of the schema writes as text, not {other:?}"),
+    }
+}
+
+/// `v1.LeaseTaken` of the lease `number` of `launch`, for the place
+/// `place`, by `host`, at `at`.
+pub fn lease_taken_event(
+    launch: &str,
+    number: i64,
+    place: &str,
+    host: Option<&str>,
+    at: &str,
+) -> Event {
+    let taken: v1::LeaseTaken = serde_json::from_value(json!({
+        "launch": launch,
+        "lease": number,
+        "place": place,
+        "host": host,
+        "at": at,
+    }))
+    .expect("a take's facts make a LeaseTaken");
+    Event::LeaseTaken(taken)
+}
+
+/// `v5.LaunchDeclined` of the lease `number` of `launch`, by `host`, naming
+/// `lack` and `words`, at `at`. The words are cut to the thousand
+/// characters the schema holds.
+pub fn launch_declined_event(
+    launch: &str,
+    number: i64,
+    host: &str,
+    lack: &str,
+    words: &str,
+    at: &str,
+) -> Event {
+    let words: String = words.chars().take(1000).collect();
+    let declined: v5::LaunchDeclined = serde_json::from_value(json!({
+        "launch": launch,
+        "lease": number,
+        "host": host,
+        "lack": lack,
+        "words": words,
+        "at": at,
+    }))
+    .expect("a decline's facts make a LaunchDeclined");
+    Event::LaunchDeclined(declined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offered(launch: &str, lease: i64, expires_at: &str, name: &str) -> Event {
+        Event::read(
+            "v1.LaunchOffered",
+            json!({
+                "launch": launch,
+                "lease": lease,
+                "expires_at": expires_at,
+                "repository": "acme/atlas",
+                "kind": "flume/fix@2",
+                "name": name,
+                "brief": "Give each drive its store.",
+                "base": "main",
+                "stream": null,
+                "priority": 0,
+                "intent": null,
+                "hold_submission": false,
+            }),
+        )
+        .expect("an offer")
+    }
+
+    /// launch-offers' fold: each launch's newest offer's facts, its newest
+    /// lease's number, the newest expiry offered at each number, each
+    /// number's takes in order and each number's declines, in the order
+    /// given (a-launch-is-offered-only-to-hosts-that-can-take-it,
+    /// one-host-at-a-time-holds-a-launchs-numbered-lease).
+    #[test]
+    fn offers_fold_into_each_launchs_newest_lease_takes_and_declines() {
+        let place_b = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let place_a = "00f067aa0ba902b7a3ce929d0e0e4736";
+        let events = [
+            offered("one", 1, "2026-12-11T10:00:00Z", "first"),
+            offered("two", 1, "2026-12-11T10:05:00Z", "other"),
+            offered("one", 1, "2026-12-11T10:15:00Z", "first"),
+            lease_taken_event("one", 1, place_b, Some("b"), "2026-12-11T09:31:00Z"),
+            lease_taken_event("one", 1, place_a, Some("a"), "2026-12-11T09:30:00Z"),
+            offered("one", 2, "2026-12-11T11:00:00Z", "second"),
+            launch_declined_event(
+                "one",
+                2,
+                "a",
+                "room",
+                "a stage waits for room",
+                "2026-12-11T10:31:00Z",
+            ),
+            launch_declined_event(
+                "one",
+                2,
+                "a",
+                "stream",
+                "no stream work",
+                "2026-12-11T10:32:00Z",
+            ),
+            // A take of a launch no offer names is given nowhere.
+            lease_taken_event("three", 1, place_a, None, "2026-12-11T09:30:00Z"),
+        ];
+        let offers = Offers::of(&events).offers();
+        let launches: Vec<&str> = offers.iter().map(|held| held.launch.as_str()).collect();
+        assert_eq!(launches, ["one", "two"]);
+
+        let one = &offers[0];
+        assert_eq!(one.lease, 2);
+        assert_eq!(one.offer.lease, 2);
+        assert_eq!(one.offer.name, "second");
+        assert_eq!(one.offer.expires_at, "2026-12-11T11:00:00Z");
+        assert_eq!(one.expires_at(1), Some("2026-12-11T10:15:00Z"));
+        assert_eq!(one.expires_at(2), Some("2026-12-11T11:00:00Z"));
+
+        let first = one.number(1).expect("lease 1");
+        let hosts: Vec<Option<&str>> = first
+            .takes
+            .iter()
+            .map(|take| take.host.as_deref())
+            .collect();
+        assert_eq!(hosts, [Some("b"), Some("a")]);
+        assert_eq!(
+            first.first_take().map(|take| take.place.as_str()),
+            Some(place_b)
+        );
+        assert!(first.declines.is_empty());
+
+        let second = one.newest().expect("lease 2");
+        assert_eq!(second.number, 2);
+        assert!(second.takes.is_empty());
+        let lacks: Vec<&str> = second
+            .declines
+            .iter()
+            .map(|decline| decline.lack.as_str())
+            .collect();
+        assert_eq!(lacks, ["room", "stream"]);
+        let newest = second.newest_decline_by("a").expect("a's decline");
+        assert_eq!(
+            (newest.lack.as_str(), newest.words.as_str()),
+            ("stream", "no stream work")
+        );
+        assert!(second.newest_decline_by("b").is_none());
+
+        let two = &offers[1];
+        assert_eq!(two.lease, 1);
+        assert_eq!(two.offer.name, "other");
+        assert_eq!(two.number(1).map(|held| held.takes.len()), Some(0));
+
+        // An offer at an older number, given after the newer, moves its
+        // own number's expiry and leaves the newest as it was.
+        let mut late = events.to_vec();
+        late.push(offered("one", 1, "2026-12-11T10:45:00Z", "first"));
+        let offers = Offers::of(&late).offers();
+        assert_eq!(offers[0].lease, 2);
+        assert_eq!(offers[0].offer.name, "second");
+        assert_eq!(offers[0].expires_at(1), Some("2026-12-11T10:45:00Z"));
+    }
+}

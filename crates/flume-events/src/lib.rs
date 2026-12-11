@@ -57,7 +57,13 @@ pub const DECLINES: u32 = 5;
 pub const MAKERS: &[(&str, &str)] = &[("v1.MoveMade", "by")];
 
 mod event;
+mod offers;
 mod places;
+
+pub use offers::{
+    launch_declined_event, lease_taken_event, DeclineFacts, NumberFacts, OfferFacts, OfferedFacts,
+    Offers, TakeFacts,
+};
 
 pub use places::{
     unanswered_of, AnswerFacts, EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
