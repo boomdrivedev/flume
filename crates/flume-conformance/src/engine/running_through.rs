@@ -583,7 +583,7 @@ fn change_6s_failed_submission_past_the_bound_waits(_: &()) -> Outcome {
 }
 
 /// The file each conflict of the change place `plan` contests.
-const CONTESTED: &str = "openspec/specs/host-setup/spec.md";
+const CONTESTED: &str = "specs/setup.md";
 
 /// The submission of the change place `plan` as status gives it: its
 /// submits and its goings-back.
