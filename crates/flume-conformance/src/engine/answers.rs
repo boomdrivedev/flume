@@ -899,6 +899,7 @@ fn host_status() -> HostStatus {
                             name: "5-hour".into(),
                             used: 9_250,
                             resets_at: Some(61_200),
+                            reset: false,
                             past: true,
                         }],
                     }),

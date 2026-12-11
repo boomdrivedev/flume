@@ -169,7 +169,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: readings_under_the_threshold,
         },
         Scenario {
-            name: "account pools: a window past its reset reads as nothing used, and an account it would hold past its threshold takes the start",
+            name: "account pools: a window past its reset reads as nothing used, an account it would hold past its threshold takes the start, and status gives the window reset at its time with no reading since, `used` 0 and `reset` true in its JSON form, beside a window not reset as the reading gives it",
             cites: &["184", "185"],
             run: a_window_past_its_reset,
         },
@@ -2169,21 +2169,54 @@ fn readings_under_the_threshold(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_window_past_its_reset(_: &()) -> Outcome {
+/// A pool `work` whose work-1 holds a reading taken three hours before
+/// the host's clock, its `five_hour` window 42% used, resetting an hour
+/// after it, and its `seven_day` window 91% used, resetting an hour
+/// before it; the fix one launched on it. It gives the world, the fix
+/// and the host's clock. Its scenario reads status's JSON form, and
+/// flume's command reads the person's form.
+pub fn a_window_reset_since_its_reading() -> Result<(World, PlaceId, Seconds), String> {
     let world = World::new();
     let now = world.host.now();
     read_pool(&world, Strategy::FillFirst, &["work-1", "work-2"]);
     reads(
         &world,
         "work-1",
-        now - 2 * 3600,
-        vec![window("5-hour", 9_500, Some(now - 3600))],
+        now - 3 * 3600,
+        vec![
+            window("five_hour", 4_200, Some(now + 3600)),
+            window("seven_day", 9_100, Some(now - 3600)),
+        ],
     );
     let id = fix_in(&world, None, "one")?;
+    Ok((world, id, now))
+}
+
+fn a_window_past_its_reset(_: &()) -> Outcome {
+    let (world, id, now) = a_window_reset_since_its_reading()?;
     ensure_eq!(
         account_of(&world, &id, "code"),
         on("work", "work-1"),
-        "the start on work-1, its 5-hour window reset an hour ago"
+        "the start on work-1, its seven_day window reset an hour ago"
+    );
+    ensure_eq!(
+        account_status(&world, "work-1")?.past,
+        None,
+        "what holds work-1 past its threshold"
+    );
+    let json: serde_json::Value = serde_json::from_str(&world.engine().status(None).to_json())
+        .map_err(|error| error.to_string())?;
+    let work_1 = json["status"]["host"]["pools"][0]["accounts"]
+        .as_array()
+        .and_then(|accounts| accounts.iter().find(|account| account["name"] == "work-1"))
+        .ok_or("status's JSON form gives no work-1")?;
+    ensure_eq!(
+        work_1["reading"]["windows"],
+        serde_json::json!([
+            {"name": "five_hour", "used": 42, "resets_at": now + 3600, "past": false},
+            {"name": "seven_day", "used": 0, "resets_at": now - 3600, "reset": true, "past": false},
+        ]),
+        "work-1's windows in status's JSON form"
     );
     Ok(())
 }
