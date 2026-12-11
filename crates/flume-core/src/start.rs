@@ -1395,7 +1395,8 @@ impl Engine {
     }
 
     /// Commits `StageStarted` of the stage's run `run` under a new run id,
-    /// taken at `at`; or the store's words, naming the place. A run the
+    /// taken at `at`, under the lease that the store's launch of the place
+    /// names; or the store's words, naming the place. A run the
     /// store holds is a repeat, which it takes nothing of
     /// (every-act-of-flume-is-safe-to-repeat).
     fn commit_run(
@@ -1409,7 +1410,8 @@ impl Engine {
         let started = crate::drive::started_of(held, stage, run, &self.new_run_id(), at)
             .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
         let drive = self.drive_of(&held.place);
-        drive.commit(&[started]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![started]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
                 drive.id(),

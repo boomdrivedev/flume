@@ -79,11 +79,13 @@ impl Engine {
         }
     }
 
-    /// Commits `event` of the place `held` to flume's store. When the store
+    /// Commits `event` of the place `held` to flume's store, under the
+    /// lease that the store's launch of the place names. When the store
     /// refuses, it answers the store's words and names the place.
     fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
         let drive = self.drive_of(&held.place);
-        drive.commit(&[event]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![event]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused the place {}: {why}",
                 drive.id(),
@@ -220,7 +222,8 @@ impl Engine {
 
     /// Commits the events of a write of the place `next` to flume's store
     /// in one batch, its ends of runs first, then its waits for room's
-    /// begins and ends, then its ends' deliveries; it commits nothing where
+    /// begins and ends, each under the lease that the store's launch of
+    /// the place names, then its ends' deliveries; it commits nothing where
     /// the write makes none. When the store refuses the batch, it answers
     /// the store's words and names the place.
     fn commit_write(
@@ -243,6 +246,7 @@ impl Engine {
         let drive = self.drive_of(&next.place);
         let mut events = ends;
         events.extend(waits);
+        let mut events = self.leased(next, events);
         events.extend(deliveries);
         drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(

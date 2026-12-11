@@ -1404,7 +1404,8 @@ impl Engine {
         else {
             return Ok(());
         };
-        drive.commit(&[changed]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![changed]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused the priority of the place {}: {why}",
                 drive.id(),
