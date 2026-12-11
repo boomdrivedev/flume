@@ -3432,6 +3432,58 @@ fn a_place_launched_at_change_5_keeps_it() {
     );
 }
 
+#[test]
+fn a_place_launched_at_change_6_keeps_it() {
+    // A place launched by a flume holding change@1 to change@6 alone is
+    // settled by one holding change@7 too; it keeps change@6's statechart
+    // and prompts as its launch read them, its verify asking for the whole
+    // checks and not the merge queue's, and status names change@6
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    let world = World::new();
+    world.agent.map_mode(Mode::Full, "all");
+    world.kinds.set_own_packages(
+        Weir.flumes_own()
+            .into_iter()
+            .filter(|own| own.kind.name != "change" || own.kind.version <= 6)
+            .collect(),
+    );
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "old", Some("plan it"))),
+    )
+    .expect("a change launched");
+    let id = World::id("change", "old");
+    settled_to(&world, &id, "main.propose#1/1");
+    world.kinds.set_own_packages(Weir.flumes_own());
+    write_change(&world, "old");
+    settled_to(&world, &id, "main.apply#1/1");
+    world.tick("change/old", "old", 1, 1);
+    settled_to(&world, &id, "main.verify#1/1");
+    let held = world.held(&id).expect("the place");
+    assert_eq!(held.place.kind.version, 6, "the place's kind");
+    assert_eq!(
+        held.place.kind.statechart,
+        own("change", 6).statechart,
+        "change@6's statechart and prompts as its launch read them"
+    );
+    let verify = chart_opened(&world, "old", "main.verify#1/1");
+    assert!(
+        verify.contains("First run the repository's whole checks once")
+            && !verify.contains("queue-checks"),
+        "change@6's verify not opened: {verify}"
+    );
+    let status = world.status(&id).expect("status");
+    assert_eq!(
+        (
+            status.kind.as_str(),
+            status.version,
+            status.identity.as_deref()
+        ),
+        ("change", 6, Some("flume/change@6"))
+    );
+}
+
 /// The package `<name>@<version>` of the source `acme` in `kinds_dir`,
 /// read; panics naming why where it could not be.
 fn package_at(kinds_dir: &Path, name: &str, version: u32) -> Packaged {
