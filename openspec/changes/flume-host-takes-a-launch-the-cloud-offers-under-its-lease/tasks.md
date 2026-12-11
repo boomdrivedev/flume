@@ -16,7 +16,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 ## 3. The fakes and the seam's scenarios
 
 - [x] 3.1 Have the fake drive store give `offers` over its own and another writer's events in its numbered order, and, while a test holds its settling, keep its own commits unsettled, out of `offers`, numbering them after another writer's events taken meanwhile once the test lets it settle, with the unit test `the_fake_drive_store_settles_its_commits_after_another_writers`, as seam-fakes' delta says. Check: `devenv shell -- cargo test -p flume-fakes the_fake_drive_store_settles_its_commits_after_another_writers`.
-- [ ] 3.2 Have the fake host give the clone of each repository a test sets by its `owner/name` and none for any other, with the unit test `the_fake_host_gives_the_clones_a_test_sets`. Check: `devenv shell -- cargo test -p flume-fakes the_fake_host_gives_the_clones_a_test_sets`.
+- [x] 3.2 Have the fake host give the clone of each repository a test sets by its `owner/name` and none for any other, with the unit test `the_fake_host_gives_the_clones_a_test_sets`. Check: `devenv shell -- cargo test -p flume-fakes the_fake_host_gives_the_clones_a_test_sets`.
 - [ ] 3.3 Add the drive store scenario `offers_takes_and_declines_in_settled_order`, and have the scenario `a store speaks the versions it was opened with` read versions 1 to 5, as seam-contracts' delta says. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_drive_store_passes_the_drive_store_scenarios`.
 
 ## 4. The core
