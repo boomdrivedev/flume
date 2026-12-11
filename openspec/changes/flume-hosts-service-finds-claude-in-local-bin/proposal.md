@@ -21,7 +21,7 @@ crew's companions run `claude` on the same list with `~/.local/bin` last, after 
 
 ### Modified Capabilities
 
-- `host-module`: flume host's service has a `PATH` that ends with the user's `~/.local/bin`, after the operating system's folders.
+- `host-module`: a requirement that flume host's service has a `PATH` that ends with the user's `~/.local/bin`, after the operating system's folders.
 
 ## Impact
 
