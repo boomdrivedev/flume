@@ -8,7 +8,7 @@ that role, and one that needs an answer as asking it; a stop-short
 written before that says neither SHALL read as needing an answer. The
 JSON form SHALL give the role as the stop-short's `addressee` beside its
 `needs`, whichever it says
-(an-agent-stops-short-only-through-flume-with-its-starts-secret).
+(a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
 
 #### Scenario: A stage that found work for a role
 
