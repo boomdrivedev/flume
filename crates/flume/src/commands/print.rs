@@ -1813,8 +1813,9 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
 }
 
 /// An account's reading as a person reads it: each window's use and
-/// reset, then when flume took it and from which agent, stale where it is
-/// not fresh; or why there is none
+/// reset, or, where its reset has passed, when it reset and that no
+/// reading has come since, then when flume took it and from which agent,
+/// stale where it is not fresh; or why there is none
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn reading_line(reading: &ReadingStatus) -> String {
     match reading {
@@ -1827,12 +1828,16 @@ fn reading_line(reading: &ReadingStatus) -> String {
         } => {
             let mut parts: Vec<String> = windows
                 .iter()
-                .map(|window| {
-                    let used = format!("{} {}%", window.name, percentage(window.used));
-                    match window.resets_at {
-                        Some(resets_at) => format!("{used} (resets {resets_at})"),
-                        None => used,
+                .map(|window| match window.resets_at {
+                    Some(resets_at) if window.reset => {
+                        format!("{} reset at {resets_at}, no reading since", window.name)
                     }
+                    Some(resets_at) => format!(
+                        "{} {}% (resets {resets_at})",
+                        window.name,
+                        percentage(window.used)
+                    ),
+                    None => format!("{} {}%", window.name, percentage(window.used)),
                 })
                 .collect();
             parts.push(if *fresh {
@@ -4564,6 +4569,7 @@ mod tests {
             name: name.into(),
             used,
             resets_at,
+            reset: false,
             past,
         };
         let code = "flume:r:fix--one:code:1";

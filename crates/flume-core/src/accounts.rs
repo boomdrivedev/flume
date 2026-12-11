@@ -68,12 +68,20 @@ pub(crate) enum Reading {
     Taken(AccountReading),
 }
 
+/// Whether the window's reset has passed at `now`: it names one at `now`
+/// or before. Its use then reads as none until a newer reading gives it
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+pub(crate) fn reset_passed(window: &UsageWindow, now: Seconds) -> bool {
+    window.resets_at.is_some_and(|resets_at| resets_at <= now)
+}
+
 /// The window's use now in hundredths of a percent: none where its reset
 /// has passed at `now`, its `used` otherwise.
 pub(crate) fn used_now(window: &UsageWindow, now: Seconds) -> u32 {
-    match window.resets_at {
-        Some(resets_at) if resets_at <= now => 0,
-        _ => window.used,
+    if reset_passed(window, now) {
+        0
+    } else {
+        window.used
     }
 }
 
@@ -152,8 +160,9 @@ impl AccountRoom {
     }
 
     /// Its reading as status gives it: when flume took it, from which
-    /// agent and session, whether it is fresh, and each window with
-    /// whether it holds the account past its threshold; or why it has
+    /// agent and session, whether it is fresh, and each window with its
+    /// use now, whether its reset has passed and whether it holds the
+    /// account past its threshold, as the choice reads it; or why it has
     /// none.
     pub fn reading_status(&self) -> Option<ReadingStatus> {
         Some(match &self.reading {
@@ -170,8 +179,9 @@ impl AccountRoom {
                     .iter()
                     .map(|window| WindowStatus {
                         name: window.name.clone(),
-                        used: window.used,
+                        used: used_now(window, self.now),
                         resets_at: window.resets_at,
+                        reset: reset_passed(window, self.now),
                         past: holds_until(reading, window, self.threshold, self.now).is_some(),
                     })
                     .collect(),
@@ -805,12 +815,16 @@ mod tests {
     fn a_window_past_its_reset_reads_as_nothing_used() {
         let passed = window("5-hour", 9_500, Some(NOW - 3600));
         assert_eq!(used_now(&passed, NOW), 0);
+        assert!(reset_passed(&passed, NOW));
         assert_eq!(used_now(&window("5-hour", 9_500, Some(NOW)), NOW), 0);
+        assert!(reset_passed(&window("5-hour", 9_500, Some(NOW)), NOW));
         assert_eq!(
             used_now(&window("5-hour", 9_500, Some(NOW + 1)), NOW),
             9_500
         );
+        assert!(!reset_passed(&window("5-hour", 9_500, Some(NOW + 1)), NOW));
         assert_eq!(used_now(&window("7-day", 9_500, None), NOW), 9_500);
+        assert!(!reset_passed(&window("7-day", 9_500, None), NOW));
         let read = taken(NOW - 2 * 3600, vec![passed]);
         assert_eq!(past(&read, THRESHOLD, NOW), None);
     }
@@ -1069,7 +1083,10 @@ mod tests {
     fn status_gives_the_reading_with_its_agent_or_why_it_has_none() {
         let read = taken(
             NOW - 120,
-            vec![window("five_hour", 4_200, Some(NOW + 3600))],
+            vec![
+                window("five_hour", 4_200, Some(NOW + 3600)),
+                window("seven_day", 9_100, Some(NOW - 60)),
+            ],
         );
         assert_eq!(
             room(None, Reading::Taken(read), None).reading_status(),
@@ -1078,12 +1095,22 @@ mod tests {
                 agent: "flume:r:fix--one:code:1".into(),
                 session: Some("s-1".into()),
                 fresh: true,
-                windows: vec![WindowStatus {
-                    name: "five_hour".into(),
-                    used: 4_200,
-                    resets_at: Some(NOW + 3600),
-                    past: false,
-                }],
+                windows: vec![
+                    WindowStatus {
+                        name: "five_hour".into(),
+                        used: 4_200,
+                        resets_at: Some(NOW + 3600),
+                        reset: false,
+                        past: false,
+                    },
+                    WindowStatus {
+                        name: "seven_day".into(),
+                        used: 0,
+                        resets_at: Some(NOW - 60),
+                        reset: true,
+                        past: false,
+                    },
+                ],
             })
         );
         let stale = taken(NOW - 20 * 60, vec![]);

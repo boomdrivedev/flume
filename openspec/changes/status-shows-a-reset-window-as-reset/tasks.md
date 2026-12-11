@@ -9,6 +9,6 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 2. Status
 
-- [ ] 2.1 `reset_passed` in `crates/flume-core/src/accounts.rs` decides whether a window's reset has passed, and `used_now` reads through it; `reading_status` gives each window `used_now` and `reset`, and `WindowStatus` in `answer.rs` carries `reset`, serialized only while true (design 1, 2). Check: `sluice exec <base> -- moon run core:test`, then as 1.1.
-- [ ] 2.2 `reading_line` in `crates/flume/src/commands/print.rs` prints a reset window as reset at its time with no reading since (design 3). Check: as 1.2.
+- [x] 2.1 `reset_passed` in `crates/flume-core/src/accounts.rs` decides whether a window's reset has passed, and `used_now` reads through it; `reading_status` gives each window `used_now` and `reset`, and `WindowStatus` in `answer.rs` carries `reset`, serialized only while true (design 1, 2). Check: `sluice exec <base> -- moon run core:test`, then as 1.1.
+- [x] 2.2 `reading_line` in `crates/flume/src/commands/print.rs` prints a reset window as reset at its time with no reading since (design 3). Check: as 1.2.
 - [ ] 2.3 The site's guide and state reference give the reset window in the person's form and `reset` in the JSON form. Check: `sluice exec <base> -- moon run site:build`.
