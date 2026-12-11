@@ -160,8 +160,12 @@ impl Engine {
     /// no place for it: the offer's launch, its place under the take's id,
     /// its `PlaceLaunched` naming the lease, and no recipient
     /// (a-place-launched-from-an-offer-names-no-recipient). A launch flume
-    /// refuses is answered with its words. It is why where the store
-    /// cannot be read for the place.
+    /// refuses after its `PlaceLaunched` ends `refused` as any launch
+    /// does; one it refuses before then commits the place's
+    /// `PlaceLaunched` and its `PlaceEnded` `refused` in one commit, so no
+    /// lease stays held by no place, and flume host says the refusal's
+    /// words in one line. Each is answered with its words. It is why where
+    /// the store cannot be read for the place.
     fn launch_taken(
         &self,
         of: &str,
@@ -209,14 +213,69 @@ impl Engine {
                 decided.launched.push(place.to_string());
             }
             Err(words) => {
+                let launched = drive.place(place).ok().flatten().is_some();
+                let ended = if launched {
+                    String::new()
+                } else {
+                    match drive.commit(&self.refused_take(offer, place, &lease)) {
+                        Ok(_) => String::new(),
+                        Err(why) => {
+                            format!("; flume's store {} refused its end: {why}", drive.id())
+                        }
+                    }
+                };
+                let line = format!("{words}{ended}").replace('\n', " ");
                 self.log(&format!(
-                    "flume refused the launch of lease {} of the launch {}: {words}",
+                    "flume refused the launch of lease {} of the launch {} as the place {place}: {line}",
                     lease.number, lease.launch
                 ));
-                decided.refused.push((place.to_string(), words));
+                decided.refused.push((place.to_string(), line));
             }
         }
         Ok(())
+    }
+
+    /// The events of a launch from the host's won take of `offer`, as the
+    /// place `place` under `lease`, that flume refused before its
+    /// `PlaceLaunched`: the place's `PlaceLaunched`, with the offer's name,
+    /// kind and repository, the base offered, else the clone's default
+    /// branch, else `HEAD`, and no branch, then its `PlaceEnded`
+    /// `refused`, both at the host's time, to commit as one
+    /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store).
+    fn refused_take(&self, offer: &OfferFacts, place: &str, lease: &LeaseFacts) -> Vec<Event> {
+        let offered = &offer.offer;
+        let at = rfc3339_of(self.host.now());
+        let base = offered
+            .base
+            .clone()
+            .or_else(|| {
+                self.host
+                    .clone_of(&offered.repository)
+                    .and_then(|folder| self.history.default_branch(&folder))
+            })
+            .unwrap_or_else(|| "HEAD".to_string());
+        let mut facts = PlaceFacts::launched(
+            place,
+            Some(lease.clone()),
+            LaunchFacts {
+                name: offered.name.clone(),
+                kind: offered.kind.clone(),
+                repository: Some(offered.repository.clone()),
+                branch: String::new(),
+                base,
+                launched_at: at.clone(),
+                stream: None,
+                priority: None,
+            },
+        );
+        facts.ended = Some(EndedFacts {
+            outcome: "refused".to_string(),
+            commit: None,
+            ended_at: at,
+        });
+        let mut events = vec![facts.launched_event()];
+        events.extend(facts.ended_event());
+        events
     }
 
     /// The launch that `offer` gives in the drive `of`: in the host's one

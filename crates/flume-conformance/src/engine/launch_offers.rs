@@ -3,12 +3,13 @@
 //! flume-takes-a-launch-only-under-a-lease-while-its-stream-has-room,
 //! one-host-at-a-time-holds-a-launchs-numbered-lease): which offers are
 //! open, the take of an offer the host can run, the decline of one it
-//! cannot, naming the first thing it lacks, and the place launched from
-//! the first settled take of a lease.
+//! cannot, naming the first thing it lacks, the place launched from the
+//! first settled take of a lease, and a launch from a won take refused.
 
-use super::kind_sources::holds;
+use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
 use super::world::*;
+use crate::seams::kinds::{entry, hash_of};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
 
@@ -88,6 +89,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: the_store_gives_every_writers_takes: planning's offer, another host's take and the host's own take settled after it are given in that order",
             cites: &["102"],
             run: the_store_gives_every_writers_takes,
+        },
+        Scenario {
+            name: "launch offers: a_launch_refused_after_its_take_ends_refused: a take of an offer whose kind's source is gone before the take settles commits its place launched and ended refused under the lease, and no place stands on the host",
+            cites: &["2", "4", "102"],
+            run: a_launch_refused_after_its_take_ends_refused,
         },
     ]
 }
@@ -609,5 +615,67 @@ fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
         vec![Some(OTHER_HOST.to_string()), Some(HOST_ID.to_string())],
         "the lease's takes"
     );
+    Ok(())
+}
+
+/// launch-offers' "A kind gone between the take and the launch".
+fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+    host_locks(&world, vec![entry("acme", "review", 1, &hash_of('1'))]);
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(&Offer {
+        kind: "acme/review@1".into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    });
+    let taken = world.decide_offers()?;
+    ensure_eq!(taken.taken.len(), 1, format!("the decision: {taken:?}"));
+    let place = taken.taken[0].2.clone();
+    world.host.remove_source("acme");
+    store.settle();
+    let decided = world.decide_offers()?;
+    ensure_eq!(
+        decided.refused.len(),
+        1,
+        format!("the decision: {decided:?}")
+    );
+    ensure!(
+        !decided.refused[0].1.contains('\n'),
+        "the refusal's words are not one line: {}",
+        decided.refused[0].1
+    );
+    let named = named_lease("launch-a", 1);
+    let events: Vec<Event> = store
+        .events()
+        .into_iter()
+        .filter(|event| event.place() == Some(place.as_str()))
+        .collect();
+    let names: Vec<&str> = events.iter().map(Event::name).collect();
+    ensure_eq!(
+        names,
+        vec!["v1.PlaceLaunched", "v1.PlaceEnded"],
+        "the place's events"
+    );
+    for event in &events {
+        ensure_eq!(lease_of(event), named, format!("{}'s lease", event.name()));
+    }
+    ensure_eq!(
+        events[1].args()["outcome"],
+        serde_json::json!("refused"),
+        "the place's end"
+    );
+    ensure_eq!(
+        store.taken().last().map(Vec::len),
+        Some(2),
+        "the events of the last commit"
+    );
+    ensure!(
+        world.store.read_every().is_empty(),
+        "a place stands on the host"
+    );
+    let again = world.decide_offers()?;
+    ensure!(again.refused.is_empty(), "refused again: {again:?}");
     Ok(())
 }
