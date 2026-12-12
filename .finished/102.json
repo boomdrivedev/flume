@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 102,
+  "branch": "bolt/each-drive-runs-in-its-own-stream",
+  "head": "5e9710073907a1d09e156eeaccffcc67ebf6a75b",
+  "from": {
+    "agent": "change/a-stream-states-its-own-threshold-on-its-pools-accounts",
+    "worktree": "change/a-stream-states-its-own-threshold-on-its-pools-accounts",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-stream-states-its-own-threshold-on-its-pools-accounts",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T19:26:56Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "4dac4f07b183e10c46b70f4bc69200e732045fe9",
+    "on": "d622c6a38c8c08b6e0aa0aed163ab38270a11b18",
+    "submissions": [
+      102
+    ]
+  },
+  "result": "passed",
+  "landed_as": "056a0edf5b10beaed512f80c083acc17a36730c3",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 42000,
+  "span": "00-f9a0af410427397bc19cfc131114daa6-ecdf8c1294378776-01"
+}

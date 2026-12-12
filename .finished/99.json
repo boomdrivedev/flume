@@ -1,0 +1,33 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 99,
+  "branch": "bolt/each-drive-runs-in-its-own-stream",
+  "head": "adf2a66669a84efac524111491ef182185991c5e",
+  "from": {
+    "agent": "change/a-stream-states-its-own-threshold-on-its-pools-accounts",
+    "worktree": "change/a-stream-states-its-own-threshold-on-its-pools-accounts",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-stream-states-its-own-threshold-on-its-pools-accounts",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T18:58:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/streams/spec.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-12T19:26:56Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-3aea526d00d9468429ebee0d08a5e4a1-dfae32735aaa62f1-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-12T18:58:50Z"
+  }
+}

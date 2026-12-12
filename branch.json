@@ -1,0 +1,17 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/each-drive-runs-in-its-own-stream",
+  "log": "sluice/log@1",
+  "base": "8036ba9daf10537326207ac7483f2dd67a23f2b5",
+  "verified": false,
+  "window": 4,
+  "next_place": 5,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "8036ba9daf10537326207ac7483f2dd67a23f2b5",
+  "kept": "2026-12-12T19:58:15Z"
+}
