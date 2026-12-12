@@ -1488,14 +1488,18 @@ release from flume host's hello, the version flume host names first on
 its socket. A server whose release is older than the host's refuses
 each call, marked an error: the refusal names both releases and says to
 reconnect the server or start a new session, and the server reads and
-writes nothing of the host's state. Reconnecting the server, or
-starting a new session, starts the host's release. Starting the session
-and listing the tools read no release, so an older server still lists
-its tools. A server of the host's release or a newer one answers each
-call as above, and so does every server where no flume host answers,
-each tool then refusing as it does. A build of main says `0.0.0`, which
-names no release, as a version that is not three parts of digits names
-none, so such a build is never refused for its release.
+writes nothing of the host's state. A server of no version, a build
+with no `flume.version` beside it such as a build of main or of a
+place, counts older than every release: while the host's hello names a
+release, it refuses each call so, calling itself a flume of no version
+and naming its revision. Reconnecting the server, or starting a new
+session, starts the host's release. Starting the session and listing
+the tools read no release, so an older server still lists its tools. A
+server of the host's release or a newer one answers each call as above,
+and so does every server, of a version or none, where the host's hello
+names no release (an empty version, `0.0.0`, or a version that is not
+three parts of digits) or where no flume host answers, each tool then
+refusing as it does.
 
 ## Run by agents
 

@@ -236,3 +236,14 @@ after each task.
   `<revision>-<digest>`. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run site:build`
   passes.
+- [x] 7.2 `reference/commands.md`'s paragraph on `flume mcp`'s release
+  gate says what design decision 3 gives: a server of no version, a
+  build with no `flume.version` beside it such as a build of main,
+  counts older than every release and, while flume host's hello names
+  one, refuses each call, calling itself a flume of no version and
+  naming its revision; and every server, of a version or none, answers
+  where the host's hello names no release or no flume host answers. The
+  paragraph no longer says a build of main says `0.0.0` or is never
+  refused for its release. True when
+  `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run site:build`
+  passes.
