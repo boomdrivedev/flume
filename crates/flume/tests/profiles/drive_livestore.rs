@@ -139,11 +139,12 @@ impl DriveStoreHarness for Harness {
 }
 
 /// The drive store seam's scenarios over the profile, drive-store-profile's
-/// "A store as the cloud speaks it and a store of every version" among
-/// them: the harness opens each store through `profiles::drive_store`,
-/// which speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses
-/// `v3.PlaceLaunched`, and opens it again speaking every version where a
-/// scenario asks it.
+/// "A store as the cloud speaks it and a store of every version" and
+/// `offers_takes_and_declines_in_settled_order` among them: the harness
+/// opens each store through `profiles::drive_store`, which speaks versions
+/// 1, 2 and 4, takes a `v4.Delivery` and refuses `v3.PlaceLaunched`, and
+/// opens it again speaking every version, 1 to 5, where a scenario asks
+/// it.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {
@@ -279,6 +280,172 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
             .core(move || drive.deliveries(0).expect("read after 0 again"))
             .await;
         assert_eq!(reread, first, "read again after an opening");
+        again.stop().await;
+    });
+}
+
+/// Planning's offer of `LAUNCH` at `lease`, expiring at `expires_at`.
+fn offered(lease: i64, expires_at: &str) -> Event {
+    Event::read(
+        "v1.LaunchOffered",
+        serde_json::json!({
+            "launch": LAUNCH,
+            "lease": lease,
+            "expires_at": expires_at,
+            "repository": "acme/atlas",
+            "kind": "flume/fix@2",
+            "name": "store-drives",
+            "brief": "Give each drive its store.",
+            "base": "main",
+            "stream": null,
+            "priority": 0,
+            "intent": null,
+            "hold_submission": false,
+        }),
+    )
+    .expect("an offer")
+}
+
+const LAUNCH: &str = "c0ffee00-1234-4abc-9def-0123456789ab";
+
+/// The place of another host's take.
+const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+/// drive-store-profile's "Offers, takes and declines of a store of local"
+/// and "Read again after an opening": a store of `local` has no backend,
+/// so its whole log is settled and every writer's event in it is given,
+/// planning's offers and another host's take as its sync would bring
+/// them, and the host's own decline; and the store opened again gives
+/// the same (one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let at = "2026-12-11T09:30:00Z";
+        let brought = vec![
+            offered(1, "2026-12-11T10:00:00Z"),
+            lease_taken_event(LAUNCH, 1, OTHER, Some("hst-other"), at),
+            offered(2, "2026-12-11T11:00:00Z"),
+        ];
+        let declined = launch_declined_event(
+            LAUNCH,
+            2,
+            "hst-this",
+            "room",
+            "a stage waits for room in the stream work",
+            at,
+        );
+        let drive = opened.drive.clone();
+        let offers = kit
+            .tasks()
+            .core(move || {
+                for event in &brought {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                drive.commit(&[declined]).expect("the decline");
+                drive.offers().expect("the offers")
+            })
+            .await;
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        let offer = &offers[0];
+        assert_eq!(offer.lease, 2);
+        assert_eq!(offer.expires_at(2), Some("2026-12-11T11:00:00Z"));
+        let first = offer.number(1).expect("lease 1");
+        let takes: Vec<(&str, Option<&str>)> = first
+            .takes
+            .iter()
+            .map(|take| (take.place.as_str(), take.host.as_deref()))
+            .collect();
+        assert_eq!(takes, [(OTHER, Some("hst-other"))]);
+        let second = offer.number(2).expect("lease 2");
+        let declines: Vec<(&str, &str, &str)> = second
+            .declines
+            .iter()
+            .map(|decline| {
+                (
+                    decline.host.as_str(),
+                    decline.lack.as_str(),
+                    decline.words.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            declines,
+            [(
+                "hst-this",
+                "room",
+                "a stage waits for room in the stream work"
+            )]
+        );
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let drive = again.drive.clone();
+        let reread = kit
+            .tasks()
+            .core(move || drive.offers().expect("the offers again"))
+            .await;
+        assert_eq!(reread, offers, "read again after an opening");
+        again.stop().await;
+    });
+}
+
+/// The place of the host's own take.
+const OURS: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
+
+/// The rows that the wait on `drive`'s offers follows, as they stand.
+async fn offers_and_takes(drive: &LiveStoreDrive) -> Vec<String> {
+    let stop = tokio_util::sync::CancellationToken::new();
+    drive
+        .follow_offers()
+        .expect("the wait on the offers")
+        .until(&stop, |rows| Some(rows.clone()))
+        .await
+        .expect("the rows of the offers and takes")
+}
+
+/// drive-store-profile's "Two takes of one lease in a store of local" and
+/// "Two takes read again after an opening": a store of `local` has no
+/// backend, so its log is its settled order. Of another host's take of a
+/// lease, brought as its sync would bring it, and the host's own take
+/// after it, the `leases` table keeps the first, and so does the store
+/// opened again (a-lease-goes-to-the-first-take-in-the-stores-order).
+#[test]
+fn the_leases_table_keeps_the_first_take_of_each_lease() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let brought = vec![
+            offered(1, "2026-12-11T10:00:00Z"),
+            lease_taken_event(LAUNCH, 1, OTHER, Some("hst-other"), "2026-12-11T09:30:00Z"),
+        ];
+        let ours = lease_taken_event(LAUNCH, 1, OURS, Some("hst-this"), "2026-12-11T09:30:01Z");
+        let drive = opened.drive.clone();
+        let taken = kit
+            .tasks()
+            .core(move || {
+                for event in &brought {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                drive.commit(&[ours]).expect("the host's own take")
+            })
+            .await;
+        assert_eq!(taken, 1, "the host's own take is committed");
+        let rows = offers_and_takes(&opened.drive).await;
+        assert_eq!(
+            rows,
+            [
+                format!("{LAUNCH} 1 2026-12-11T10:00:00Z"),
+                format!("{LAUNCH} 1 {OTHER} hst-other"),
+            ],
+            "the offer's row and its lease's one row, the first take's"
+        );
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let reread = offers_and_takes(&again.drive).await;
+        assert_eq!(reread, rows, "read again after an opening");
         again.stop().await;
     });
 }
@@ -738,6 +905,7 @@ fn the_tables_give_what_the_events_mean() {
             (4, "Handover"),
             (4, "Confirmation"),
             (4, "Known"),
+            (5, "LaunchDeclined"),
         ] {
             let mut examples = examples_in(version, event);
             match (version, event) {

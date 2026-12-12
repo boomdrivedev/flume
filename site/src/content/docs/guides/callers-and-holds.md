@@ -431,6 +431,18 @@ stream. Status names the role it asked:
   stage construct: ended_short, started 1 times, asking west/ops, saying: Is west's deploy of the parser still running?
 ```
 
+Found work is work for a stage before the agent's own, not a question,
+so status, the inbox and a session's words give the role a stop-short
+that found work named as handed the words, not asked:
+
+```text
+  stage verify: ended_short, started 1 times, handed to west/ops, saying: The parser's tests fail on the staging queue.
+```
+
+A question only the caller can settle, a design choice, a ruling or a
+fact outside the repository, is a stop-short that needs an answer,
+never found work.
+
 With no `--to`, the end goes to the place's recipients. flume reads
 nothing of the words to choose a role: the agent picks, and a role that
 takes a question not its own passes it on

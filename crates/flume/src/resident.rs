@@ -320,9 +320,14 @@ pub trait Keeps: Send + Sync + 'static {
     fn open_drive(&self, drive: &str) -> impl Future<Output = Result<(), String>> + Send;
     /// Runs once over the members' moves with no answer in each open
     /// store. It does and answers each move, and takes the wait on the
-    /// moves where it does not hold one. Otherwise it answers the words of
-    /// each refusal. A refusal is a refused answer, a place that the run
-    /// could not bring into line, or a wait that it could not take.
+    /// moves where it does not hold one. Beside them it decides the offers
+    /// of each open store whose drive a `host.toml` names, as the host that
+    /// file names, and takes the wait on them where it does not hold one
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). Otherwise it
+    /// answers the words of each refusal. A refusal is a refused answer, a
+    /// place that the run could not bring into line, a wait that it could
+    /// not take, a launch from a take that flume refused, or offers it
+    /// could not read.
     fn moves(&self) -> impl Future<Output = Result<(), Vec<String>>> + Send;
     /// Runs once over the live controls that each open store holds and this
     /// host has not answered. It does and answers each control, and takes
@@ -345,9 +350,12 @@ pub trait Keeps: Send + Sync + 'static {
     /// Returns at the first of these:
     /// - A commit in an open store changed its moves with no answer, or
     ///   the live controls this host has not answered, since the last run.
+    /// - A commit changed the offers or the takes of an open store whose
+    ///   drive a `host.toml` names, or the cloud confirmed an offer, a take
+    ///   or a decline of it, since the last run.
     /// - The minute passed.
-    /// - The wait on those moves or controls ended. The next run then takes
-    ///   the wait again.
+    /// - The wait on those moves, controls or offers ended. The next run
+    ///   then takes the wait again.
     ///
     /// It never returns while no wait is held
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
@@ -490,6 +498,10 @@ pub struct Opened {
     /// core it builds shares, since a core lives one settle
     /// (a-worktree-names-its-one-submitter).
     worktree_claims: Arc<flume_core::WorktreeClaims>,
+    /// Each lease's expiry flume host said a place waits on, which every
+    /// core it builds shares, so it says it once for each expiry
+    /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+    lease_lapses: Arc<flume_core::LeaseLapses>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -520,6 +532,7 @@ impl Opened {
             changed,
             claims: Arc::default(),
             worktree_claims: Arc::default(),
+            lease_lapses: Arc::default(),
         }
     }
 
@@ -601,8 +614,9 @@ impl Opened {
     }
 
     /// The cores of `build`. Each core takes the stores of the slots as
-    /// they stand when it reads them, flume host's claims, and flume host's
-    /// memory of each worktree's claim. Each makes every claim, submit,
+    /// they stand when it reads them, flume host's claims, flume host's
+    /// memory of each worktree's claim, and its memory of each lease's
+    /// expiry it said a place waits on. Each makes every claim, submit,
     /// take and release itself, with no submitter to ask, since flume host
     /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
@@ -612,6 +626,7 @@ impl Opened {
                 core.with_drives(opened.clone() as Arc<dyn DriveStores>)
                     .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
                     .with_worktree_claims(opened.worktree_claims.clone())
+                    .with_lease_lapses(opened.lease_lapses.clone())
                     .without_submitter()
             })
         })
@@ -669,6 +684,10 @@ impl DriveStore for Moving {
 
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         self.drive.deliveries(after)
+    }
+
+    fn offers(&self) -> Result<Vec<flume_seams::OfferFacts>, String> {
+        self.drive.offers()
     }
 
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
@@ -738,6 +757,10 @@ impl DriveStore for Shut {
     }
 
     fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        self.refused()
+    }
+
+    fn offers(&self) -> Result<Vec<flume_seams::OfferFacts>, String> {
         self.refused()
     }
 
@@ -817,6 +840,11 @@ pub struct DriveLead {
     /// to take each wait failed.
     moves: tokio::sync::Mutex<BTreeMap<String, crate::profiles::MovesWait>>,
     unwatched: tokio::sync::Mutex<BTreeMap<String, String>>,
+    /// The wait on the offers, takes and declines of each open store whose
+    /// drive a `host.toml` names, by its drive, as the profile gives it.
+    /// `unfollowed` holds why the last try to take each wait failed.
+    offers: tokio::sync::Mutex<BTreeMap<String, crate::profiles::OffersWait>>,
+    unfollowed: tokio::sync::Mutex<BTreeMap<String, String>>,
     /// Each move, by its id, that the last run of the moves read for a
     /// place that its store does not hold. The lead says the line of such a
     /// move once while the move stands.
@@ -860,6 +888,8 @@ impl DriveLead {
             drives: tokio::sync::Mutex::new(BTreeMap::new()),
             moves: tokio::sync::Mutex::new(BTreeMap::new()),
             unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
+            offers: tokio::sync::Mutex::new(BTreeMap::new()),
+            unfollowed: tokio::sync::Mutex::new(BTreeMap::new()),
             strays: tokio::sync::Mutex::new(BTreeSet::new()),
             controls: tokio::sync::Mutex::new(BTreeMap::new()),
             controls_unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
@@ -938,6 +968,73 @@ impl DriveLead {
             .follow_controls(host.as_deref())
     }
 
+    /// A wait on the offers, takes and declines of the store of `drive`
+    /// that the lead opened, as the profile gives it. Otherwise why there
+    /// is none.
+    pub async fn follow_offers(&self, drive: &str) -> Result<crate::profiles::OffersWait, String> {
+        self.drives
+            .lock()
+            .await
+            .get(drive)
+            .ok_or_else(|| {
+                format!(
+                    "flume host has not opened flume's store {}",
+                    flume_core::drive::store_id_of(drive)
+                )
+            })?
+            .store
+            .follow_offers()
+    }
+
+    /// Decides the offers of the store of `drive`, whose drive a
+    /// `host.toml` names with the host's id `host`, on the blocking pool,
+    /// taking the wait on them where it is not held and marking them seen
+    /// before the run reads them. It answers the words of each refusal: a
+    /// wait it could not take, said once while its words stand, a launch
+    /// from a take that flume refused, and offers it could not read
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    async fn decide(&self, drive: &str, host: &str) -> Vec<String> {
+        let mut refused = vec![];
+        let mut held = self.offers.lock().await;
+        if !held.contains_key(drive) {
+            let mut unfollowed = self.unfollowed.lock().await;
+            match self.follow_offers(drive).await {
+                Ok(wait) => {
+                    held.insert(drive.to_string(), wait);
+                    unfollowed.remove(drive);
+                }
+                Err(why) => {
+                    if unfollowed.get(drive) != Some(&why) {
+                        refused.push(format!(
+                            "the wait on the offers of flume's store {} did not open: {why}; flume host decides them at each of its other runs",
+                            flume_core::drive::store_id_of(drive)
+                        ));
+                    }
+                    unfollowed.insert(drive.to_string(), why);
+                }
+            }
+        }
+        if let Some(wait) = held.get_mut(drive) {
+            wait.seen();
+        }
+        drop(held);
+        let build = self.build.clone();
+        let (of, host) = (drive.to_string(), host.to_string());
+        let decided = core(&self.tasks, move || {
+            let core = build()?;
+            core.decide_offers(&of, &host)
+        })
+        .await
+        .and_then(|decided| decided);
+        match decided {
+            Ok(decided) => refused.extend(decided.refused.into_iter().map(|(place, words)| {
+                format!("the launch of the place {place} was refused: {words}")
+            })),
+            Err(why) => refused.push(why),
+        }
+        refused
+    }
+
     /// The backend of the store of `drive` that the lead opened, where the
     /// store is open.
     #[cfg(test)]
@@ -987,6 +1084,7 @@ impl DriveLead {
     async fn shut_one(&self, drive: &str, led: &Led) -> Result<(), String> {
         self.drives.lock().await.remove(drive);
         self.moves.lock().await.remove(drive);
+        self.offers.lock().await.remove(drive);
         self.opened.fill(
             drive,
             Err("flume host opens it again with the host's attachments as they stand".into()),
@@ -1027,6 +1125,7 @@ impl DriveLead {
                     },
                 );
                 self.moves.lock().await.remove(drive);
+                self.offers.lock().await.remove(drive);
                 self.opened.fill(drive, Ok(store));
                 Ok(())
             }
@@ -1121,9 +1220,10 @@ impl Keeps for DriveLead {
                 .as_ref()
                 .and_then(|accounts| accounts.host_of(&drive));
             let of = drive.clone();
+            let answering = host.clone();
             let done = core(&self.tasks, move || {
                 let core = build()?;
-                core.answer_moves(&of, host.as_deref())
+                core.answer_moves(&of, answering.as_deref())
             })
             .await
             .and_then(|done| done);
@@ -1133,6 +1233,13 @@ impl Keeps for DriveLead {
                     strays.extend(done.strays);
                 }
                 Err(why) => refused.push(why),
+            }
+            // Beside its members' moves, the offers of a store whose drive
+            // a `host.toml` names, as the host that file names; a store no
+            // file names is offered nothing
+            // (a-launch-is-offered-only-to-hosts-that-can-take-it).
+            if let Some(host) = host {
+                refused.extend(self.decide(&drive, &host).await);
             }
         }
         // Where a store does not hold the place of a move, say the move
@@ -1269,33 +1376,52 @@ impl Keeps for DriveLead {
     async fn moved(&self, stop: &CancellationToken) {
         let mut moves = self.moves.lock().await;
         let mut controls = self.controls.lock().await;
-        if moves.is_empty() && controls.is_empty() {
-            drop((moves, controls));
+        let mut offers = self.offers.lock().await;
+        if moves.is_empty() && controls.is_empty() && offers.is_empty() {
+            drop((moves, controls, offers));
             std::future::pending::<()>().await;
             return;
         }
-        // Which wait woke, by whether it is the moves' and its drive.
-        type Woke = (bool, String, Result<(), String>);
+        // Which wait woke, the moves', the controls' or the offers' of a
+        // store, and its drive.
+        enum Followed {
+            Moves,
+            Controls,
+            Offers,
+        }
+        type Woke = (Followed, String, Result<(), String>);
         let mut waits: Vec<std::pin::Pin<Box<dyn Future<Output = Woke> + Send + '_>>> = vec![];
         for (drive, wait) in moves.iter_mut() {
             let drive = drive.clone();
-            waits.push(Box::pin(
-                async move { (true, drive, wait.changed(stop).await) },
-            ));
+            waits.push(Box::pin(async move {
+                (Followed::Moves, drive, wait.changed(stop).await)
+            }));
         }
         for (drive, wait) in controls.iter_mut() {
             let drive = drive.clone();
-            waits.push(Box::pin(
-                async move { (false, drive, wait.changed(stop).await) },
-            ));
+            waits.push(Box::pin(async move {
+                (Followed::Controls, drive, wait.changed(stop).await)
+            }));
         }
-        let ((of_moves, drive, woke), _, rest) = futures::future::select_all(waits).await;
+        for (drive, wait) in offers.iter_mut() {
+            let drive = drive.clone();
+            waits.push(Box::pin(async move {
+                (Followed::Offers, drive, wait.changed(stop).await)
+            }));
+        }
+        let ((followed, drive, woke), _, rest) = futures::future::select_all(waits).await;
         drop(rest);
         if woke.is_err() {
-            if of_moves {
-                moves.remove(&drive);
-            } else {
-                controls.remove(&drive);
+            match followed {
+                Followed::Moves => {
+                    moves.remove(&drive);
+                }
+                Followed::Controls => {
+                    controls.remove(&drive);
+                }
+                Followed::Offers => {
+                    offers.remove(&drive);
+                }
             }
         }
     }
@@ -1306,6 +1432,7 @@ impl Keeps for DriveLead {
         self.opened.shut("flume host has stopped");
         self.moves.lock().await.clear();
         self.controls.lock().await.clear();
+        self.offers.lock().await.clear();
         self.drives.lock().await.clear();
     }
 }
@@ -2886,6 +3013,90 @@ mod tests {
             assert!(
                 held_locally.is_empty(),
                 "local's store holds {held_locally:?}"
+            );
+            stop.cancel();
+            leading.await.expect("the lead ends at its stop");
+        });
+    }
+
+    /// launch-offers' "An offer in an attached drive's store wakes the
+    /// lead": the lead runs over the store of a drive that a `host.toml`
+    /// names with the host `hst-` and 32 hexadecimal digits; planning's
+    /// offer, which the store's sync brings, wakes the lead before the
+    /// minute, and the lead takes it as that host
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    #[test]
+    fn an_offer_in_an_attached_drives_store_wakes_the_lead() {
+        use flume_conformance::engine::world::{Offer, World};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            // The world keeps the clone of the offer's repository, and its
+            // attachments name drv-a.
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&["drv-a"]);
+            world.keep_clone();
+            let host = crate::host::attach::tests::HOST_ID;
+            assert!(
+                host.strip_prefix("hst-").is_some_and(
+                    |hex| hex.len() == 32 && hex.chars().all(|digit| digit.is_ascii_hexdigit())
+                ),
+                "{host}"
+            );
+            // flume host's lead over the stores of local and of drv-a, which
+            // the host's attachment names.
+            let accounts = accounts_in(kit.state());
+            attach_drives(&accounts, &["drv-a"]);
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            let say: Say = Arc::new(|_| {});
+            keep_once(&keeps, &mut BTreeSet::new(), &say, Run::Acting).await;
+            let mut followed = keeps
+                .follow_offers("drv-a")
+                .await
+                .expect("a wait on drv-a's offers");
+            let (_changed, changes) = watch::channel(0u64);
+            let (asks, asked) = mpsc::unbounded_channel();
+            let stop = kit.tasks().token().child_token();
+            let keeps = Arc::new(keeps);
+            let leading = {
+                let keeps = keeps.clone();
+                let stop = stop.clone();
+                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
+            };
+            let (reply, read_back) = oneshot::channel();
+            asks.send(LeadAsk::Read(reply))
+                .expect("the lead takes a read");
+            read_back
+                .await
+                .expect("the lead answers the read")
+                .expect("the stores' document");
+            // Planning's offer, which drv-a's store's sync brings.
+            let now = flume_seams::Host::now(&*world.host);
+            let offer = Offer::new("launch-a", 1, now + 30 * 60).event();
+            let synced = keeps.drives.lock().await["drv-a"].store.clone();
+            let before = tokio::time::Instant::now();
+            kit.tasks()
+                .core(move || synced.brought(&[offer]))
+                .await
+                .expect("drv-a's store takes the offer its sync brings");
+            followed
+                .until(&stop, |rows| {
+                    rows.iter()
+                        .any(|row| row.starts_with("launch-a 1 ") && row.ends_with(host))
+                        .then_some(())
+                })
+                .await
+                .expect("the lead took the offer as the host");
+            assert!(
+                tokio::time::Instant::now() - before < Duration::from_secs(60),
+                "the lead woke at the wait's minute"
             );
             stop.cancel();
             leading.await.expect("the lead ends at its stop");
