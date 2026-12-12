@@ -12,6 +12,7 @@ effort = "high"
 
 [host]
 agents = 8
+clones = "~/.local/share/boomdrive/repositories"
 ends_expire = "48h"
 multiplexer = "printed"
 pin = ["streams.work.agents"]
