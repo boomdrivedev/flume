@@ -1,6 +1,9 @@
 //! The place profile over plain `git worktree`. A place is a worktree of
-//! the repository on a branch of its own, made with no hook run, read by
-//! `git status` and the worktree's lock, removed by the teardown it was
+//! the repository on a branch of its own, made with no hook run, read in
+//! flume's own process with no git process, its worktree's entry and
+//! lock, its branch, head and the paths it holds beyond its commits as
+//! `git status` names them (flumes-reads-start-no-git-process), removed
+//! by the teardown it was
 //! handed and `git worktree remove` with no force
 //! (flume-removes-a-place-through-its-repositorys-teardown), and its
 //! branch removed only when `git cherry` against the base names no commit
@@ -53,7 +56,7 @@
 //! gives, the merge queue's own; nothing of the readiness is kept in the
 //! place, its git directory among it.
 
-use crate::git::Git;
+use crate::git::{Git, Reader, Worktree};
 use crate::shell::tail;
 use flume_seams::{
     BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
@@ -211,7 +214,7 @@ pub fn location(repository: &str, place: &str, own: Option<&Path>) -> Result<Str
         "every place goes under flume's data directory, and neither $XDG_DATA_HOME nor $HOME is set"
             .to_string()
     })?;
-    let common = Git::at(repository)
+    let common = Reader::at(repository)
         .common_dir()
         .unwrap_or_else(|_| repository.to_string());
     Ok(canonical(own)
@@ -247,28 +250,15 @@ impl GitWorktree {
     }
 
     /// The worktree entry of `location` in `repository`'s list, if git
-    /// holds one: whether its directory is there, and its lock's words.
-    fn entry(&self, repository: &str, location: &str) -> Result<Option<Entry>, String> {
-        let listed = Git::at(repository).text(&["worktree", "list", "--porcelain"])?;
+    /// holds one: whether its directory is there, and its lock's words;
+    /// read from the repository's files in flume's own process, as `git
+    /// worktree list` reads them.
+    fn entry(&self, repository: &str, location: &str) -> Result<Option<Worktree>, String> {
         let wanted = canonical(Path::new(location));
-        let mut found = None;
-        for block in listed.split("\n\n") {
-            let mut entry: Option<Entry> = None;
-            for line in block.lines() {
-                if let Some(path) = line.strip_prefix("worktree ") {
-                    entry = Some(Entry {
-                        path: PathBuf::from(path),
-                        lock: None,
-                    });
-                } else if let (Some(entry), Some(lock)) = (entry.as_mut(), locked(line)) {
-                    entry.lock = Some(lock);
-                }
-            }
-            if let Some(entry) = entry.filter(|entry| canonical(&entry.path) == wanted) {
-                found = Some(entry);
-            }
-        }
-        Ok(found)
+        Ok(Reader::at(repository)
+            .worktrees()?
+            .into_iter()
+            .rfind(|entry| canonical(&entry.path) == wanted))
     }
 
     /// Runs `step` in the place: whether it passed, what it printed on its
@@ -557,7 +547,7 @@ fn claimed(location: &Path, repository: &str) -> Option<String> {
             gitdir.display()
         ));
     }
-    let common = match Git::at(repository).common_dir() {
+    let common = match Reader::at(repository).common_dir() {
         Ok(common) => common,
         Err(reason) => {
             return Some(format!(
@@ -654,20 +644,6 @@ fn held_words(location: &str, holds: Holds) -> String {
     format!("{location} holds work: {}", words.join("; "))
 }
 
-/// A worktree as `git worktree list` gives it.
-struct Entry {
-    path: PathBuf,
-    lock: Option<String>,
-}
-
-/// A `locked` line's words, `locked` alone where it gives none.
-fn locked(line: &str) -> Option<String> {
-    if line == "locked" {
-        return Some("locked".into());
-    }
-    line.strip_prefix("locked ").map(str::to_string)
-}
-
 /// `path` as the file system resolves it, its parent where it does not
 /// exist yet.
 fn canonical(path: &Path) -> PathBuf {
@@ -678,38 +654,6 @@ fn canonical(path: &Path) -> PathBuf {
         (Some(parent), Some(name)) => canonical(parent).join(name),
         _ => path.to_path_buf(),
     }
-}
-
-/// What `git status --porcelain=v2 -z` says of a place: its branch, its
-/// head and what it holds.
-fn status(text: &str) -> (Option<String>, Option<String>, Holds) {
-    let mut branch = None;
-    let mut head = None;
-    let mut holds = Holds::default();
-    let mut fields = text.split('\0');
-    while let Some(field) = fields.next() {
-        if let Some(oid) = field.strip_prefix("# branch.oid ") {
-            head = Some(oid.to_string());
-        } else if let Some(name) = field.strip_prefix("# branch.head ") {
-            branch = Some(name.to_string());
-        } else if let Some(path) = field.strip_prefix("? ") {
-            holds.untracked.push(path.to_string());
-        } else if field.starts_with("1 ") {
-            holds
-                .uncommitted
-                .extend(field.splitn(9, ' ').nth(8).map(str::to_string));
-        } else if field.starts_with("2 ") {
-            holds
-                .uncommitted
-                .extend(field.splitn(10, ' ').nth(9).map(str::to_string));
-            fields.next();
-        } else if field.starts_with("u ") {
-            holds
-                .uncommitted
-                .extend(field.splitn(11, ' ').nth(10).map(str::to_string));
-        }
-    }
-    (branch, head, holds)
 }
 
 impl Place for GitWorktree {
@@ -725,8 +669,9 @@ impl Place for GitWorktree {
         location: &str,
     ) -> MakeOutcome {
         let git = Git::at(repository);
+        let reader = Reader::at(repository);
         let reference = format!("refs/heads/{branch}");
-        if git.commit(&reference).is_ok() {
+        if reader.commit(&reference).is_ok() {
             return MakeOutcome::BranchExists;
         }
         if Path::new(location).symlink_metadata().is_ok() {
@@ -751,7 +696,7 @@ impl Place for GitWorktree {
                     let _ = std::fs::remove_dir_all(location);
                 }
                 let _ = git.text(&["worktree", "prune"]);
-                if git.commit(&reference).is_ok() {
+                if reader.commit(&reference).is_ok() {
                     let _ = git.text(&["branch", "-D", branch]);
                 }
                 MakeOutcome::Refused { reason }
@@ -781,26 +726,17 @@ impl Place for GitWorktree {
         let Some(entry) = entry.filter(|entry| entry.path.is_dir()) else {
             return PlaceRead::Gone;
         };
-        let text = match Git::at(&place.location).text(&[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "--untracked-files=all",
-            "-z",
-        ]) {
-            Ok(text) => text,
+        let status = match Reader::at(&place.location).status() {
+            Ok(status) => status,
             Err(reason) => return PlaceRead::CouldNotRead { reason },
         };
-        let (branch, head, mut holds) = status(&text);
-        holds.lock = entry.lock;
-        match (branch, head) {
-            (Some(branch), Some(head)) => PlaceRead::Live {
-                branch,
-                head: Revision::new(head),
-                holds,
-            },
-            _ => PlaceRead::CouldNotRead {
-                reason: format!("git status in {} named no branch or head", place.location),
+        PlaceRead::Live {
+            branch: status.branch,
+            head: Revision::new(status.head),
+            holds: Holds {
+                uncommitted: status.uncommitted,
+                untracked: status.untracked,
+                lock: entry.lock,
             },
         }
     }
@@ -867,7 +803,10 @@ impl Place for GitWorktree {
 
     fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
         let git = Git::at(repository);
-        if git.commit(&format!("refs/heads/{branch}")).is_err() {
+        if Reader::at(repository)
+            .commit(&format!("refs/heads/{branch}"))
+            .is_err()
+        {
             return BranchRemoved::Gone;
         }
         let base = match &self.data.base_remote {
