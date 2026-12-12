@@ -156,6 +156,14 @@ while it codes, and never `{{checks}}`; and no task its `propose` writes
 runs `{{checks}}`, a suite or a layer. flume forms the command and runs
 none of it.
 
+`change@7`'s `apply` and `verify` also say which stop-short asks. A
+question only the caller can settle, a design choice, a ruling or a
+fact outside the repository, is a stop-short that needs an answer: the
+place waits on it, with the agent kept open for the answer. Found work
+goes back to the stage before with no answer, so the agent stops short
+having found work only for what that stage settles itself, `propose`
+for `apply` and `apply` for `verify`.
+
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
 ([the version a launch takes](#the-version-a-launch-takes)).
