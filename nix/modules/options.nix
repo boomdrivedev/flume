@@ -109,7 +109,7 @@ let
       "least-busy"
       "most-left"
     ]) "How the pool chooses an account for a start.";
-    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets; flume's 90 where unset (185).";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets or its reading is an hour old, when one start may try it; flume's 100 where unset (185).";
     accounts = unset (types.listOf (table account)) "The pool's accounts, in order.";
   };
 
