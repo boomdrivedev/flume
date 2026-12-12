@@ -1,7 +1,7 @@
 use crate::{lock, Log};
 use flume_seams::{
-    delivery_of, unanswered_of, DriveStore, DriveStores, Event, MoveFacts, PlaceFacts, Places,
-    StoreSync, LOCAL_DRIVE,
+    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, MoveFacts,
+    PlaceFacts, Places, StoreSync, LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -14,8 +14,9 @@ const LOCAL: &str = "flume_local";
 /// fold of them, each commit logged with the names of its events, each
 /// event's version held to the versions the store speaks and each event
 /// held to its version's file by `Event::fits`, as the profile holds it,
-/// and the batch held against the places it names by the guard of a
-/// repeated commit, before a commit is taken. It gives its own events of
+/// and the batch held against the places it names and the live controls of
+/// its log by the guards of a repeated commit, before a commit is taken. It
+/// gives its live controls from its log in commit order. It gives its own events of
 /// version 4 after a number with those numbers
 /// (a-reader-keeps-its-own-position). A test gives the versions the store
 /// speaks, scripts the next commit's refusal, makes the store unreadable,
@@ -124,8 +125,8 @@ impl FakeDriveStore {
     /// refuses them.
     pub fn seed(&self, events: &[Event]) {
         let mut state = lock(&self.state);
-        let held = Places::of(&state.events).places();
-        let taken = Places::admit(events, &held)
+        let taken = state
+            .admit(events)
             .unwrap_or_else(|why| panic!("the fake drive store refuses the seed: {why}"));
         state.events.extend(taken);
     }
@@ -137,8 +138,8 @@ impl FakeDriveStore {
     /// panics where the store refuses them.
     pub fn commit_as_another_host(&self, events: &[Event]) {
         let mut state = lock(&self.state);
-        let held = Places::of(&state.events).places();
-        let taken = Places::admit(events, &held)
+        let taken = state
+            .admit(events)
             .unwrap_or_else(|why| panic!("the fake drive store refuses the events: {why}"));
         for event in taken {
             let at = state.events.len();
@@ -236,6 +237,17 @@ impl DriveStore for FakeDriveStore {
         Ok(unanswered_of(&Places::of(&state.events).places()))
     }
 
+    /// Each live control of the log, in commit order, with each host's
+    /// answer of it.
+    fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+        self.log.push("controls");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(Controls::of(&state.events, &state.events).controls())
+    }
+
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         self.log.push(format!("deliveries {after}"));
         self.delivery_events(after)
@@ -259,13 +271,12 @@ impl DriveStore for FakeDriveStore {
             .take()
             .or_else(|| state.refuse_every.clone())
             .or(holding);
-        let held = Places::of(&state.events).places();
         let refused = scripted
             .or_else(|| state.unspoken(&self.id, events))
             .or_else(|| events.iter().find_map(|event| event.fits().err()));
         let admitted = match refused {
             Some(words) => Err(words),
-            None => Places::admit(events, &held),
+            None => state.admit(events),
         };
         state.commits.push((events.to_vec(), admitted.is_ok()));
         let taken = admitted?;
@@ -289,6 +300,17 @@ impl DriveStore for FakeDriveStore {
 }
 
 impl DriveState {
+    /// The events of `events` that the guards of a repeated commit take,
+    /// held against the places and the live controls of the store's log;
+    /// why where either refuses the batch.
+    fn admit(&self, events: &[Event]) -> Result<Vec<Event>, String> {
+        let places = Places::admit(events, &Places::of(&self.events).places())?;
+        Controls::admit(
+            &places,
+            &Controls::of(&self.events, &self.events).controls(),
+        )
+    }
+
     /// Whether the store speaks the version `version`.
     fn speaks(&self, version: u32) -> bool {
         match &self.spoken {
@@ -435,6 +457,10 @@ impl DriveStore for Unopened {
     }
 
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
+        self.refused()
+    }
+
+    fn controls(&self) -> Result<Vec<ControlFacts>, String> {
         self.refused()
     }
 

@@ -38,9 +38,9 @@
 //! (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
-    AnswerFacts, CloudSync, DriveStore, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
-    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
-    RunFacts, StageFacts, StoreSync, SyncFailure,
+    AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
+    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts,
+    RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync, SyncFailure,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -134,6 +134,49 @@ impl LiveStoreDrive {
             .map_err(|error| error.to_string())
     }
 
+    /// The events named `names` of the store's leader's log, of every
+    /// writer, in the store's order, read whole: up to the upstream head
+    /// that the cloud confirmed where `settled` and the store has a
+    /// backend, so none that waits for the cloud to confirm it, and the
+    /// whole log otherwise, the copy's own unconfirmed events among it.
+    /// Where the store is shut, or its log cannot be read, the call gives
+    /// why.
+    pub fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
+        let id = self.open.id();
+        let leader = self
+            .open
+            .leader()
+            .ok_or_else(|| format!("flume's store {id} is shut"))?;
+        let until = match self.open.backend() {
+            weir_resident::sync::Backend::Cloud { .. } if settled => {
+                Some(leader.sync_state().borrow().upstream_head)
+            }
+            _ => None,
+        };
+        let query = livestore_sqlite::EventQuery {
+            since: Some(livestore_core::SeqNum::new(0, 0, 0)),
+            until,
+            filter: Some(names.iter().map(|name| (*name).to_string()).collect()),
+            client_ids: None,
+            session_ids: None,
+            batch_size: Some(usize::MAX),
+            include_client_only: false,
+        };
+        let events = leader
+            .db()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .query_events(&query)
+            .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
+        events
+            .into_iter()
+            .map(|event| {
+                Event::read(&event.name, event.args.clone())
+                    .map_err(|refused| format!("flume's store {id} holds {refused}"))
+            })
+            .collect()
+    }
+
     /// LiveStore's store, or words that say the store is shut.
     fn store(&self) -> Result<Store, String> {
         self.open
@@ -202,6 +245,19 @@ impl DriveStore for LiveStoreDrive {
             .iter()
             .map(move_of)
             .collect()
+    }
+
+    /// Each live control, folded from the store's log of every writer: the
+    /// asks in the store's settled order, those the cloud confirmed, up to
+    /// the upstream head, where the store has a backend, and the whole log
+    /// where it has none; and the answers from the whole log, the host's own
+    /// that wait for the cloud to confirm them among them, so the host does
+    /// no control again before the cloud confirms its answer. Where the
+    /// store is shut, or its log cannot be read, the call gives why.
+    fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+        let asks = self.logged(&[ASKED], true)?;
+        let answers = self.logged(&[ANSWERED], false)?;
+        Ok(Controls::of(&asks, &answers).controls())
     }
 
     /// Holds each event to its version's file through `Event::fits`. Then,
@@ -605,6 +661,14 @@ pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Sp
     versions: flume_events::VERSIONS,
     ..SPOKEN
 };
+
+/// The name of a live control's ask, which the profile reads from the
+/// store's log in its settled order.
+const ASKED: &str = "v1.LiveControlAsked";
+
+/// The name of a live control's answer, which the profile reads from the
+/// store's whole log.
+const ANSWERED: &str = "v1.LiveControlAnswered";
 
 /// The names of a delivery's four events, version 4's, which the profile
 /// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).

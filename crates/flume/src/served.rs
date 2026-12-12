@@ -453,6 +453,15 @@ impl DriveStore for SocketDrive {
         Ok(flume_seams::unanswered_of(&self.places()?))
     }
 
+    /// No command reads a store's live controls but `flume store`, which
+    /// reads them in flume host's stores' document.
+    fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
+        Err(format!(
+            "flume's store {} gives its live controls through flume host's read ask, as `flume store` prints them",
+            self.id
+        ))
+    }
+
     /// The store's delivery events after `after`, from flume host's open
     /// store of the drive, each written `{"number", "name", "args"}` and
     /// read back through weir-delivery's JSON.

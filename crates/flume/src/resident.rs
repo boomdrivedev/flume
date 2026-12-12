@@ -646,6 +646,10 @@ impl DriveStore for Moving {
         self.drive.unanswered()
     }
 
+    fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
+        self.drive.controls()
+    }
+
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         self.drive.deliveries(after)
     }
@@ -709,6 +713,10 @@ impl DriveStore for Shut {
     }
 
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
+        self.refused()
+    }
+
+    fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
         self.refused()
     }
 
@@ -1759,6 +1767,10 @@ mod tests {
             panic!("a store that panics")
         }
 
+        fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
+            panic!("a store that panics")
+        }
+
         fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
             panic!("a store that panics")
         }
@@ -2731,6 +2743,10 @@ mod tests {
             let mut moves = self.drive.unanswered()?;
             moves.push(self.stray.clone());
             Ok(moves)
+        }
+
+        fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
+            self.drive.controls()
         }
 
         fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {

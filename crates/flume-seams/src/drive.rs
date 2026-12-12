@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::Seconds;
 
 pub use flume_events::{
-    unanswered_of, AnswerFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
-    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
-    RunFacts, StageFacts, DELIVERIES, SPOKEN, VERSIONS,
+    unanswered_of, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, PlaceFacts,
+    Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, DELIVERIES, SPOKEN,
+    VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -38,6 +39,13 @@ pub trait DriveStore: Send + Sync {
     /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String>;
 
+    /// Each live control that the store holds, in the store's settled
+    /// order, each with its id, its act and its time, and each host's answer
+    /// of it, as [`Controls`] folds them. It answers why when the store
+    /// cannot be read (a-live-control-is-the-clouds-on-every-host,
+    /// flume-host-does-each-live-control-and-each-host-answers-it).
+    fn controls(&self) -> Result<Vec<ControlFacts>, String>;
+
     /// The events of version 4, a delivery's, that the host's own copy of
     /// the store committed after the number `after`, in the store's
     /// settled order, each read through weir-delivery's JSON with its
@@ -50,8 +58,9 @@ pub trait DriveStore: Send + Sync {
     /// client asks flume host for it (each-command-of-flume-asks-flume-host).
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
 
-    /// Commits `events` in order, all or none. The guard against a repeated
-    /// commit ([`Places::admit`]) chooses which events the store takes. It
+    /// Commits `events` in order, all or none. The guards against a
+    /// repeated commit ([`Places::admit`] and, for the answers of live
+    /// controls, [`Controls::admit`]) choose which events the store takes. It
     /// answers how many events the store took
     /// (every-act-of-flume-is-safe-to-repeat). When the store refuses, it
     /// answers why. The answer names the place whose launch, end or run the
