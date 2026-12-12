@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex};
 pub const HELD_WITHOUT_WORDS: &str =
     "the forge refused its landing; the merge queue's record gives none of its words";
 
+/// The words a submit whose answer is lost is refused with.
+pub const ANSWER_LOST: &str = "the merge queue's answer to the submit could not be read";
+
 /// What the fake merge queue does with a submission: refused or decided
 /// at submit, or held and decided by the round that next reaches it.
 #[derive(Clone, Debug)]
@@ -51,6 +54,23 @@ pub enum Plan {
         then: Box<Plan>,
         to_place: bool,
     },
+    /// Submit makes it as the inner plan makes it, its request opened or
+    /// its entry recorded and decided by its rounds, and answers it
+    /// refused with [`ANSWER_LOST`], as a submit whose answer could not be
+    /// read is answered. A take, a round and a decision read it as the
+    /// inner plan.
+    AnswerLost(Box<Plan>),
+}
+
+impl Plan {
+    /// The plan a submission is made and decided by: this one, or the
+    /// inner plan of a lost answer.
+    fn made(&self) -> &Plan {
+        match self {
+            Plan::AnswerLost(inner) => inner.made(),
+            plan => plan,
+        }
+    }
 }
 
 /// A request the fake opened for a branch, and what submit planned for
@@ -245,7 +265,7 @@ impl FakeMergeQueue {
                 .plans
                 .entry(take.id.clone())
                 .or_insert((Plan::Land, None))
-                .0 = plan;
+                .0 = plan.made().clone();
             self.settle(repository, &take);
         }
     }
@@ -392,7 +412,7 @@ impl FakeMergeQueue {
                 .plans
                 .entry(submission.id.clone())
                 .or_insert((Plan::Land, None))
-                .0 = plan;
+                .0 = plan.made().clone();
             self.settle(repository, &submission);
         }
     }
@@ -619,10 +639,12 @@ impl FakeMergeQueue {
                 .unwrap_or((Plan::Land, None));
             (plan, location, queue.taken.get(&submission.id).cloned())
         };
-        let (state, outcome) = match plan {
-            Plan::Hold | Plan::Refuse(_) | Plan::ConflictAtSubmit(..) | Plan::Request { .. } => {
-                return
-            }
+        let (state, outcome) = match plan.made().clone() {
+            Plan::Hold
+            | Plan::Refuse(_)
+            | Plan::ConflictAtSubmit(..)
+            | Plan::Request { .. }
+            | Plan::AnswerLost(_) => return,
             Plan::Land => {
                 let head = taken.clone().unwrap_or_else(|| {
                     self.git
@@ -689,38 +711,26 @@ impl FakeMergeQueue {
                 ));
         }
     }
-}
 
-impl MergeQueue for FakeMergeQueue {
-    fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
-        // A submission by name comes from no worktree, so its outcome is
-        // left in no place's inbox.
-        let (branch, location) = match head {
-            SubmitHead::Worktree { head } => {
-                self.log
-                    .push(format!("submit {} {head} {}", place.branch, place.base));
-                (place.branch.clone(), Some(place.location.clone()))
-            }
-            SubmitHead::Branch { branch, .. } => {
-                self.log.push(format!("submit {branch} named"));
-                (branch.clone(), None)
-            }
-        };
-        let mut queue = lock(&self.state);
-        queue.given.push(place.clone());
-        if let Some(reason) = &queue.unreadable {
-            return Submitted::Refused {
-                reason: reason.clone(),
-            };
-        }
-        let plan = queue.submits.pop_front().unwrap_or(Plan::Land);
+    /// A submit of `branch` made as `plan` makes it, `location` the
+    /// place whose inbox its outcomes are left in, none for a submission
+    /// by name: refused, decided as it is taken in, a request opened, or
+    /// an entry recorded for its rounds to decide.
+    fn make(
+        &self,
+        queue: &mut QueueState,
+        place: &PlaceRef,
+        branch: &str,
+        location: Option<String>,
+        plan: Plan,
+    ) -> Submitted {
         if let Plan::Refuse(reason) = plan {
             return Submitted::Refused { reason };
         }
         // A later submission of the branch withdraws its held one.
         if let Some(held) = queue
             .submissions
-            .get_mut(&(place.repository.clone(), branch.clone()))
+            .get_mut(&(place.repository.clone(), branch.to_string()))
             .and_then(|all| all.last_mut())
             .filter(|newest| matches!(newest.state, SubmissionState::Held { .. }))
         {
@@ -732,9 +742,9 @@ impl MergeQueue for FakeMergeQueue {
                 .branch_head(&place.repository, &place.base)
                 .expect("a base");
             let submission = Self::record(
-                &mut queue,
+                queue,
                 &place.repository,
-                &branch,
+                branch,
                 &place.base,
                 SubmissionState::Conflict {
                     files: files.clone(),
@@ -766,7 +776,7 @@ impl MergeQueue for FakeMergeQueue {
             };
         }
         if let Plan::Request { then, to_place } = plan {
-            let key = (place.repository.clone(), branch.clone());
+            let key = (place.repository.clone(), branch.to_string());
             let number = match queue.requests.get(&key) {
                 Some(open) => open.number.clone(),
                 None => {
@@ -786,15 +796,48 @@ impl MergeQueue for FakeMergeQueue {
             return Submitted::Requested { request: number };
         }
         let submission = Self::record(
-            &mut queue,
+            queue,
             &place.repository,
-            &branch,
+            branch,
             &place.base,
             SubmissionState::Waiting,
             None,
         );
         queue.plans.insert(submission.id.clone(), (plan, location));
         Submitted::Submitted { submission }
+    }
+}
+
+impl MergeQueue for FakeMergeQueue {
+    fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
+        // A submission by name comes from no worktree, so its outcome is
+        // left in no place's inbox.
+        let (branch, location) = match head {
+            SubmitHead::Worktree { head } => {
+                self.log
+                    .push(format!("submit {} {head} {}", place.branch, place.base));
+                (place.branch.clone(), Some(place.location.clone()))
+            }
+            SubmitHead::Branch { branch, .. } => {
+                self.log.push(format!("submit {branch} named"));
+                (branch.clone(), None)
+            }
+        };
+        let mut queue = lock(&self.state);
+        queue.given.push(place.clone());
+        if let Some(reason) = &queue.unreadable {
+            return Submitted::Refused {
+                reason: reason.clone(),
+            };
+        }
+        let planned = queue.submits.pop_front().unwrap_or(Plan::Land);
+        let made = self.make(&mut queue, place, &branch, location, planned.made().clone());
+        match planned {
+            Plan::AnswerLost(_) => Submitted::Refused {
+                reason: ANSWER_LOST.into(),
+            },
+            _ => made,
+        }
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {
@@ -1023,7 +1066,7 @@ impl MergeQueue for FakeMergeQueue {
                     reason: reason.clone(),
                 };
             }
-            let plan = queue.takes.pop_front().unwrap_or(Plan::Land);
+            let plan = queue.takes.pop_front().unwrap_or(Plan::Land).made().clone();
             let lands_now = matches!(plan, Plan::Land);
             let state = match &plan {
                 Plan::Refuse(reason) => {
@@ -1031,7 +1074,9 @@ impl MergeQueue for FakeMergeQueue {
                         reason: reason.clone(),
                     }
                 }
-                Plan::Land | Plan::Hold | Plan::Request { .. } => SubmissionState::UnderTest,
+                Plan::Land | Plan::Hold | Plan::Request { .. } | Plan::AnswerLost(_) => {
+                    SubmissionState::UnderTest
+                }
                 Plan::Fail(words) => SubmissionState::Failed {
                     words: words.clone(),
                 },

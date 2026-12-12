@@ -4,7 +4,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 1. The fake merge queue
 
-- [ ] 1.1 The fake merge queue in `crates/flume-fakes/src/merge_queue.rs` has a plan whose submit is made as its inner plan makes it, its request opened or its entry recorded, and answered refused with words saying that the answer could not be read, words that name no tool (design 4). Check: `sluice exec <base> -- moon run fakes:lint`.
+- [x] 1.1 The fake merge queue in `crates/flume-fakes/src/merge_queue.rs` has a plan whose submit is made as its inner plan makes it, its request opened or its entry recorded, and answered refused with words saying that the answer could not be read, words that name no tool (design 4). Check: `sluice exec <base> -- moon run fakes:lint`.
 
 ## 2. The refused place is pending
 
