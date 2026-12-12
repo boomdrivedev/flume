@@ -1309,6 +1309,7 @@ impl Engine {
             }
             StreamFrom::HostKind => format!("the host's configuration names for {kind}"),
             StreamFrom::Intent => "the intent's affinity stands in".to_string(),
+            StreamFrom::Drive => "the place's drive names".to_string(),
             StreamFrom::Default => "the place takes".to_string(),
         };
         Err(format!(

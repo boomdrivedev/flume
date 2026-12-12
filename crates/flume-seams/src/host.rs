@@ -512,6 +512,10 @@ pub enum StreamFrom {
     HostRepository,
     /// The host's configuration for the kind.
     HostKind,
+    /// The place's drive's own stream, where an attachment of the host
+    /// names the drive
+    /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own).
+    Drive,
     /// Nothing named one.
     Default,
 }
