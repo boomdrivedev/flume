@@ -1562,6 +1562,11 @@ fn the_modules_files_read_whole() {
     assert_eq!(config.terminal_app.as_deref(), Some("printed"));
     assert_eq!(config.pool.as_deref(), Some("work"));
     assert_eq!(
+        config.clones,
+        Some(format!("{}/.local/share/boomdrive/repositories", home())),
+        "clones, the root of the host's clones under the home"
+    );
+    assert_eq!(
         config
             .streams
             .keys()

@@ -24,6 +24,14 @@
 //! (a-reader-keeps-its-own-position,
 //! a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
 //!
+//! A launch's offers, takes and declines are read from the same log, by
+//! their names and of every writer, planning's and each host's: up to the
+//! upstream head where the store has a backend, so only those the cloud
+//! confirmed, in their order there, and the whole log where it has none.
+//! A host's decline, version 5's, goes into the log and into no table
+//! (one-host-at-a-time-holds-a-launchs-numbered-lease,
+//! a-launch-is-offered-only-to-hosts-that-can-take-it).
+//!
 //! The seam's calls are synchronous. Each call runs on a thread of the
 //! runtime's blocking pool, as the core runs. A read runs on the LiveStore
 //! store that the open store holds. A commit waits on weir-resident's
@@ -33,10 +41,11 @@
 //! A commit holds the profile's own lock while it does three things. It
 //! reads the places that its batch names, and the place of each run that
 //! its ends of runs name. It holds the batch against those places by the
-//! guard of a repeated commit, and its answers of live controls against the
-//! controls of the store's whole log. It commits what the guards take. So
-//! two commits at once never take one fact twice
-//! (every-act-of-flume-is-safe-to-repeat).
+//! guard of a repeated commit, its answers of live controls against the
+//! controls of the store's whole log, and its takes and declines against
+//! the offers of the store's copy, its own unconfirmed events among them.
+//! It commits what the guards take. So two commits at once never take one
+//! fact twice (every-act-of-flume-is-safe-to-repeat).
 //!
 //! A live control's asks are read from the store's log in its settled
 //! order, as its deliveries are, of every writer; their answers from the
@@ -45,8 +54,8 @@
 
 use flume_seams::{
     AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
-    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts,
-    RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync, SyncFailure,
+    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, OfferFacts, Offers, PlaceFacts, Places,
+    QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync, SyncFailure,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -69,6 +78,12 @@ pub struct LiveStoreDrive {
     runtime: Handle,
     committing: Mutex<()>,
     spoken: &'static [u32],
+    /// Whether a test brought events into the store as its sync would,
+    /// standing in for the cloud: the store's settled reads, its offers and
+    /// its live controls' asks, then read its whole log as confirmed
+    /// ([`LiveStoreDrive::brought`]).
+    #[cfg(test)]
+    brought: std::sync::atomic::AtomicBool,
 }
 
 impl LiveStoreDrive {
@@ -81,7 +96,69 @@ impl LiveStoreDrive {
             runtime,
             committing: Mutex::new(()),
             spoken,
+            #[cfg(test)]
+            brought: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// A wait on the store's offers, takes and declines. It wakes where a
+    /// commit changes the offers or the takes that the store's tables
+    /// hold, whether flume made the commit or the store's sync brought it;
+    /// where the cloud confirms an offer, a take or a decline, so a take
+    /// that settles wakes it; and at the minute where nothing does. Where
+    /// the store is shut, the call gives words that say so
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute,
+    /// flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
+    pub fn follow_offers(&self) -> Result<OffersWait, String> {
+        let decode: Decoder<Vec<String>> = Arc::new(|rows| {
+            Ok(rows
+                .iter()
+                .filter_map(|row| row.get("row").and_then(Value::as_str).map(str::to_string))
+                .collect())
+        });
+        let rows = query_db(QueryInput::new(OFFERS_AND_TAKES, vec![], decode));
+        let watch = self
+            .open
+            .watch(rows)
+            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))?;
+        let confirmed = match (self.open.backend(), self.open.leader()) {
+            (weir_resident::sync::Backend::Cloud { .. }, Some(leader)) => {
+                let heads = leader.sync_state();
+                let seen = heads.borrow().upstream_head;
+                let offered = move |since: livestore_core::SeqNum,
+                                    until: livestore_core::SeqNum| {
+                    let query = livestore_sqlite::EventQuery {
+                        since: Some(since),
+                        until: Some(until),
+                        filter: Some(
+                            OFFER_EVENTS
+                                .iter()
+                                .map(|name| (*name).to_string())
+                                .collect(),
+                        ),
+                        client_ids: None,
+                        session_ids: None,
+                        batch_size: Some(1),
+                        include_client_only: false,
+                    };
+                    // A log that cannot be read wakes the lead, whose run
+                    // reads it again and says why.
+                    leader
+                        .db()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .query_events(&query)
+                        .map_or(true, |events| !events.is_empty())
+                };
+                Some(Confirmed {
+                    heads,
+                    seen,
+                    offered: Box::new(offered),
+                })
+            }
+            _ => None,
+        };
+        Ok(OffersWait { watch, confirmed })
     }
 
     /// A wait on the moves with no answer. A commit that changes those moves
@@ -156,8 +233,14 @@ impl LiveStoreDrive {
     /// already (an-event-that-names-its-maker-is-pushed-by-its-maker). A
     /// test stands in by it for the store's object, so a member's move
     /// reaches the host's store as it does from the page.
+    ///
+    /// The test stands in for the cloud too: the store's offers and its
+    /// live controls' asks read its whole log from then, as the cloud
+    /// confirmed what it holds.
     #[cfg(test)]
     pub(crate) fn brought(&self, events: &[Event]) -> Result<(), String> {
+        self.brought
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let inputs = events
             .iter()
             .map(|event| {
@@ -177,7 +260,9 @@ impl LiveStoreDrive {
     /// whole log otherwise, the copy's own unconfirmed events among it.
     /// Where the store is shut, or its log cannot be read, the call gives
     /// why.
-    pub fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
+    fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
+        #[cfg(test)]
+        let settled = settled && !self.brought.load(std::sync::atomic::Ordering::SeqCst);
         let id = self.open.id();
         let leader = self
             .open
@@ -218,6 +303,86 @@ impl LiveStoreDrive {
         self.open
             .store()
             .ok_or_else(|| format!("flume's store {} is shut", self.open.id()))
+    }
+}
+
+/// weir-resident's wait on the offers and the takes that flume's store's
+/// tables hold, with what the cloud confirms of the store's offers, takes
+/// and declines where the store has a backend
+/// ([`LiveStoreDrive::follow_offers`]).
+pub struct OffersWait {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+    confirmed: Option<Confirmed>,
+}
+
+/// The upstream head of a store with a backend, as the wait last saw it,
+/// and whether the cloud confirmed an offer, a take or a decline after one
+/// head up to another.
+struct Confirmed {
+    heads: tokio::sync::watch::Receiver<livestore_core::SyncState>,
+    seen: livestore_core::SeqNum,
+    offered: Box<dyn Fn(livestore_core::SeqNum, livestore_core::SeqNum) -> bool + Send + Sync>,
+}
+
+impl OffersWait {
+    /// Marks the offers and takes as they stand now, and what the cloud
+    /// confirmed so far, as seen, and gives the rows of the offers and
+    /// takes. So a commit or a confirmation during the read that follows
+    /// still wakes the next [`OffersWait::changed`].
+    pub fn seen(&mut self) -> Vec<String> {
+        if let Some(confirmed) = &mut self.confirmed {
+            confirmed.seen = confirmed.heads.borrow_and_update().upstream_head;
+        }
+        self.watch.seen()
+    }
+
+    /// Returns at the first commit that changed the offers or the takes
+    /// since they were last seen, at the first confirmation of an offer, a
+    /// take or a decline since then, or at the minute. At `stop`, or where
+    /// the store shut, the call gives words that say why the wait ended.
+    pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        loop {
+            let Some(confirmed) = &mut self.confirmed else {
+                return self
+                    .watch
+                    .changed(stop)
+                    .await
+                    .map_err(|ended| ended.to_string());
+            };
+            tokio::select! {
+                woke = self.watch.changed(stop) => {
+                    return woke.map_err(|ended| ended.to_string());
+                }
+                moved = confirmed.heads.changed() => {
+                    if moved.is_err() {
+                        // The store's leader ended: the watch alone says
+                        // why at its next wake.
+                        self.confirmed = None;
+                        continue;
+                    }
+                    let head = confirmed.heads.borrow_and_update().upstream_head;
+                    let since = std::mem::replace(&mut confirmed.seen, head);
+                    if head.is_greater_than(&since) && (confirmed.offered)(since, head) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs `fact` on the rows of the offers and takes, at the start and
+    /// at each wake. Returns the first answer that `fact` gives. At `stop`,
+    /// or where the store shut, the call gives words that say why the
+    /// wait ended.
+    pub async fn until<A>(
+        &mut self,
+        stop: &CancellationToken,
+        fact: impl FnMut(&Vec<String>) -> Option<A>,
+    ) -> Result<A, String> {
+        self.watch
+            .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
     }
 }
 
@@ -407,6 +572,16 @@ impl DriveStore for LiveStoreDrive {
             let answers = self.logged(&[ANSWERED], false)?;
             taken = Controls::admit(&taken, &Controls::of(&asks, &answers).controls())?;
         }
+        // A take or a decline is held against the offers of the store's
+        // copy, its own unconfirmed events among them, so the host takes no
+        // lease twice and declines it once for each lack.
+        if taken
+            .iter()
+            .any(|event| matches!(event, Event::LeaseTaken(_) | Event::LaunchDeclined(_)))
+        {
+            let copy = self.logged(&OFFER_EVENTS, false)?;
+            taken = Offers::of(&copy).admit(&taken);
+        }
         if taken.is_empty() {
             return Ok(0);
         }
@@ -484,6 +659,18 @@ impl DriveStore for LiveStoreDrive {
                 })
             })
             .collect()
+    }
+
+    /// Each launch's offers, takes and declines, folded from the store's
+    /// log of every writer in the store's settled order: those the cloud
+    /// confirmed, up to the upstream head, where the store has a backend,
+    /// and the whole log where it has none. None of the host's own that
+    /// waits for the cloud to confirm it is among them
+    /// (one-host-at-a-time-holds-a-launchs-numbered-lease). Where the
+    /// store is shut, or its log cannot be read, the call gives why.
+    fn offers(&self) -> Result<Vec<OfferFacts>, String> {
+        let events = self.logged(&OFFER_EVENTS, true)?;
+        Ok(Offers::of(&events).offers())
     }
 
     /// The versions the store was opened speaking: those the cloud speaks
@@ -665,6 +852,9 @@ fn offers_table() -> Table {
         .column(Column::boolean("hold_submission"))
 }
 
+/// The holder of each launch's numbered lease: the first take of it in
+/// the store's order, its place, its host and when
+/// (a-lease-goes-to-the-first-take-in-the-stores-order).
 fn leases_table() -> Table {
     Table::new("leases")
         .column(Column::text("launch"))
@@ -799,16 +989,31 @@ const ANSWERED: &str = "v1.LiveControlAnswered";
 /// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 const DELIVERY_EVENTS: [&str; 4] = ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"];
 
+/// The rows of each launch's offer, its lease and expiry, and of each take,
+/// its lease, place and host, that a wait on a store's offers follows.
+pub const OFFERS_AND_TAKES: &str = r#"select "launch" || ' ' || "lease" || ' ' || "expires_at" as "row"
+       from "offers"
+     union all
+     select "launch" || ' ' || "lease" || ' ' || "place" || ' ' || coalesce("host", '') as "row"
+       from "leases"
+     order by "row""#;
+
+/// The names of a launch's offer, a host's take and a host's decline,
+/// which the profile reads from the store's log
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+const OFFER_EVENTS: [&str; 3] = ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"];
+
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
 /// the generated events of each version, with version 2's `StageEnded`,
 /// version 3's launch, change of priority and wait for room, and version
-/// 4's delivery, hand-over, confirm and known name beside version 1's
-/// events. It also holds the tables and the materializer of each event.
-/// Each materializer writes what `Places::apply` gives for its event; a
-/// delivery's events write no table, the store's log alone holding them
+/// 4's delivery, hand-over, confirm and known name, and version 5's
+/// decline, beside version 1's events. It also holds the tables and the
+/// materializer of each event. Each materializer writes what
+/// `Places::apply` gives for its event; a delivery's events and a decline
+/// write no table, the store's log alone holding them
 /// (each-event-of-a-place-holds-its-own-facts).
 pub fn schema() -> Arc<Schema> {
-    use flume_events::{v1, v2, v3, v4};
+    use flume_events::{v1, v2, v3, v4, v5};
     Schema::builder()
         .table(places_table())
         .table(room_waits_table())
@@ -1118,10 +1323,19 @@ pub fn schema() -> Arc<Schema> {
         .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
+        // A host's decline is read from the store's log, and makes no row
+        // of any table.
+        .materialize::<v5::LaunchDeclined, _>(|_, _| -> Made { Ok(vec![]) })
+        // A lease's first take in the store's order takes its row, and a
+        // later take of the same lease changes nothing. A rebase applies
+        // the log again in the order the cloud fixed, so the row names the
+        // holder that the fold's first take and the broker name
+        // (a-lease-goes-to-the-first-take-in-the-stores-order).
         .materialize::<v1::LeaseTaken, _>(|e, _| -> Made {
             Ok(vec![statement(
-                r#"insert or replace into "leases" ("launch", "lease", "place", "host", "at")
-                   values (?, ?, ?, ?, ?)"#,
+                r#"insert into "leases" ("launch", "lease", "place", "host", "at")
+                   values (?, ?, ?, ?, ?)
+                   on conflict ("launch", "lease") do nothing"#,
                 vec![
                     text(&e.launch),
                     number(e.lease),

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A host declined a launch's offer at a lease's number: the launch, the lease's number, the host, the first thing it lacks, flume's words for why, and when. It names no place.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["launch", "lease", "host", "lack", "words", "at"],
+  "properties": {
+    "launch": {
+      "$ref": "shared.schema.json#/$defs/launch_id"
+    },
+    "lease": {
+      "description": "The number of the lease whose offer the host declined.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "host": {
+      "description": "The host that declined, as its `host.toml` names it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "lack": {
+      "description": "The first thing the host lacks to take the launch: its clone of the repository, a kind it can run, a stream it can run, or room in the stream.",
+      "type": "string",
+      "enum": ["repository", "kind", "stream", "room"]
+    },
+    "words": {
+      "description": "flume's words for why the host cannot take the launch.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When the host declined it."
+    }
+  },
+  "examples": [
+    {
+      "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+      "lease": 1,
+      "host": "hst-0123456789abcdef0123456789abcdef",
+      "lack": "repository",
+      "words": "this host keeps no clone of madswan/atlas",
+      "at": "2026-12-11T09:16:00Z"
+    },
+    {
+      "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+      "lease": 2,
+      "host": "hst-fedcba9876543210fedcba9876543210",
+      "lack": "room",
+      "words": "a stage waits for room in the stream work",
+      "at": "2026-12-11T09:46:00Z"
+    }
+  ]
+}

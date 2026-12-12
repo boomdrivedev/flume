@@ -2,13 +2,15 @@
 # aarch64-darwin whose primary user is alice, at /Users/alice, its system
 # profile and its post-activation read, and the module imported twice. The
 # post-activation runs the sources step after the link, with each source
-# of nix/tests/sources.nix and its file, or with none.
+# of nix/tests/sources.nix and its file, or with none, and links the file
+# rendered from `settings`, the root of the host's clones in it where set.
 t:
 let
   inherit (t) lib;
   set = t.outputs.packages.aarch64-darwin;
 
   base = t.darwinSystem { };
+  cloned = t.darwinSystem { services.flume.settings = t.rooted.settings; };
   sourced = t.darwinSystem { services.flume.sources = import ./sources.nix; };
   # NixOS's user activation with no source, beside nix-darwin's.
   nixos =
@@ -28,20 +30,25 @@ let
   activationOf =
     evaluated:
     builtins.unsafeDiscardStringContext evaluated.config.system.activationScripts.postActivation.text;
-  # As the primary user, under their home, with the file rendered from
-  # the default settings, and then the sources step with `sources`, each
-  # source's name and its file rendered from it.
+  # As the primary user, under their home, with the file rendered as
+  # `text`, and then the sources step with `sources`, each source's name
+  # and its file rendered from it.
   link =
-    sources: evaluated:
+    text: sources: evaluated:
     builtins.unsafeDiscardStringContext ''
       sudo --user=alice -- /usr/bin/env HOME=/Users/alice \
-        /bin/sh ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" (builtins.readFile ./files/empty.toml)).outPath} || true
+        /bin/sh ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" text).outPath} || true
       sudo --user=alice -- /usr/bin/env HOME=/Users/alice \
         /bin/sh ${../modules/activate.sh} sources${t.sourcesGiven evaluated.pkgs sources} || true
     '';
-  runs =
-    sources: evaluated:
-    t.expect (lib.hasInfix (link sources evaluated) (activationOf evaluated)) "the post-activation runs no ${builtins.toJSON (link sources evaluated)}: ${builtins.toJSON (activationOf evaluated)}";
+  runsWith =
+    text: sources: evaluated:
+    t.expect (lib.hasInfix (link text sources evaluated) (activationOf evaluated))
+      "the post-activation runs no ${
+        builtins.toJSON (link text sources evaluated)
+      }: ${builtins.toJSON (activationOf evaluated)}";
+  # The file rendered from the default settings.
+  runs = runsWith (builtins.readFile ./files/empty.toml);
   links = runs [ ];
 
   # Every launchd job nix-darwin declares, by its name.
@@ -101,6 +108,10 @@ in
       "acme"
       "tools"
     ] sourced;
+
+  "The root of the host's clones on nix-darwin" =
+    t.expect (t.failures cloned == [ ]) "the system fails: ${toString (t.failures cloned)}"
+    ++ runsWith t.rooted.text [ ] cloned;
 
   "No source declared" =
     links base

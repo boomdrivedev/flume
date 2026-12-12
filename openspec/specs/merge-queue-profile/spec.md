@@ -390,3 +390,17 @@ Where sluice host answers a submit with sluice's `claimed` refusal, its code 7 a
 
 - **WHEN** the unit test `a_submit_sluice_refuses_as_claimed_is_refused_in_its_words` submits a place through a stand-in sluice host that answers the submit with code 7 and sluice's `claimed` document naming the worktree, `fix/one` and a socket
 - **THEN** the submit is refused, its words sluice's message naming the worktree, `fix/one` and the socket
+
+### Requirement: sluice's checks are `sluice exec <base>`
+
+The sluice profile SHALL give a place's checks as `sluice exec <base>`,
+the place's base as its one argument and no command after it, which
+runs under sluice's bound the checks the base's policy requires for the
+projects the worktree's head affects. It SHALL form the command with no
+`sluice` command run and no ask of sluice host
+(`an-agent-checks-its-places-changes-with-the-merge-queues-own-command`).
+
+#### Scenario: A place on a bolt
+
+- **WHEN** the profile gives the checks of a place whose base is `bolt/a-piece`, through a stand-in sluice host that logs every ask
+- **THEN** the answer is `sluice exec bolt/a-piece`, with nothing after it, the stand-in logged no ask, and no `sluice` command ran

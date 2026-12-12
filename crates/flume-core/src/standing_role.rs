@@ -36,12 +36,14 @@ pub(crate) fn standing_role(kind: &Kind) -> bool {
 }
 
 /// The parts of a stage's prompt nothing fills for a place with no
-/// branch: its branch, its base, its change and a report on its branch.
-const NO_BRANCH: [PromptPart; 4] = [
+/// branch: its branch, its base, its change, a report on its branch and
+/// its merge queue's checks.
+const NO_BRANCH: [PromptPart; 5] = [
     PromptPart::Branch,
     PromptPart::Base,
     PromptPart::Change,
     PromptPart::Report,
+    PromptPart::Checks,
 ];
 
 /// Why the role at `address`, whose entry gives `repositories` where

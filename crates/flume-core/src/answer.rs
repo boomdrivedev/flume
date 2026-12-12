@@ -1135,6 +1135,18 @@ pub struct WaitingPlace {
     pub hold: Option<Hold>,
 }
 
+/// The role a stop-short named, in the words status gives it: handed to
+/// the role where the stop-short found work, whose work goes back with no
+/// answer, and asking it where the stop-short needs an answer or, written
+/// before, says neither
+/// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
+pub fn to_role(needs: Option<StopKind>, role: &str) -> String {
+    match needs {
+        Some(StopKind::FoundWork) => format!("handed to {role}"),
+        Some(StopKind::NeedsAnswer) | None => format!("asking {role}"),
+    }
+}
+
 /// The host's agents running, its bound, the room left and the stages
 /// waiting for room in the order they would start; a host that states no
 /// bound has no room to judge and no queue
