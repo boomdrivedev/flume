@@ -37,7 +37,10 @@ sidebar:
 | `flume hook <event>` | From an agent program's hook: what flume does with the hook's input. |
 
 `flume --help` and `flume <command> --help` print each command's own
-words. `flume --version` prints the version.
+words. `flume --version` prints the revision flume was built from and
+the build that made it, `flume revision <revision>, built by <compiler>
+for <target>`, and no version: a running flume reads its version from
+`flume.version` beside its binary, and has none where none is there.
 
 ## Every command
 
@@ -727,9 +730,11 @@ the merge queue, and at least every `<bound>`, a minute by default.
 It serves status on a socket of its own, `host-<key>.sock` in
 `/tmp/flume-<uid>`, or in `$FLUME_USER_SCRATCH` where set, the key the
 first 10 hex digits of the SHA-1 of flume's state folder. Each line is
-one JSON object. A client says `{"hello":"<client>/<version>"}`, flume
-host answers with its `version`, its `protocol`, `4`, its `pid` and
-`since`, and the client then asks one thing:
+one JSON object. A client says `{"hello":"<client>/<version>"}`, and
+flume's own hello adds its `revision` and `build`. flume host answers
+with its `version`, empty where its package names none, its `revision`
+and `build`, as `flume --version` names them, its `protocol`, `4`, its
+`pid` and `since`, and the client then asks one thing:
 
 - `{"ask":"status"}`: one `{"document": …}` line, the answer
   `flume --json status` prints, and the connection closes;

@@ -226,7 +226,7 @@ after each task.
 
 ## 7. The pages say what holds
 
-- [ ] 7.1 The site's `install.mdx`, `guides/claude-code.mdx`,
+- [x] 7.1 The site's `install.mdx`, `guides/claude-code.mdx`,
   `guides/places-and-herdr.mdx`, `guides/walkthrough.md`,
   `reference/commands.md` and `reference/state.md`, and `README.md`,
   say what design decision 14 gives: `flume --version` names a
