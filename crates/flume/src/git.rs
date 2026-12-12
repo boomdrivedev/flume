@@ -262,9 +262,58 @@ impl Git {
         }
         self.remote_head().ok_or_else(|| {
             format!(
-                "the copy's refs/remotes/{REMOTE}/HEAD names no branch it holds, and flume asks {REMOTE} for none: a fetch sets it"
+                "the copy's refs/remotes/{REMOTE}/HEAD names no branch it holds, and flume asks {REMOTE} for none: a launch's fetch records it, or {} records it with no call",
+                self.set_head()
             )
         })
+    }
+
+    /// The remote's default branch recorded in the copy: one fetch of the
+    /// remote taking each of its branches to `refs/remotes/origin/`, which
+    /// sets `refs/remotes/origin/HEAD` where it is unset and never moves
+    /// it, whatever the repository's own refspec and setting, then the
+    /// default branch read from the copy as [`Git::default_branch`] reads
+    /// it. Refused with git's words where the fetch fails, or saying that
+    /// it set no `origin/HEAD`, each with the command that records it with
+    /// no call; a repository with no remote makes no call and is answered
+    /// as [`Git::default_branch`] answers it
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    pub fn record_default_branch(&self) -> Result<String, String> {
+        if !self.remotes()?.iter().any(|remote| remote == REMOTE) {
+            return self.default_branch();
+        }
+        self.bytes(&[
+            "-c",
+            &format!("remote.{REMOTE}.followRemoteHEAD=create"),
+            "-c",
+            &format!("remote.{REMOTE}.fetch=+refs/heads/*:refs/remotes/{REMOTE}/*"),
+            "fetch",
+            "--quiet",
+            REMOTE,
+        ])
+        .map_err(|words| {
+            format!(
+                "the fetch of {REMOTE} that records its default branch failed: {words}; {} records it with no call",
+                self.set_head()
+            )
+        })?;
+        self.remote_head().ok_or_else(|| {
+            format!(
+                "the fetch of {REMOTE} set no refs/remotes/{REMOTE}/HEAD naming a branch it holds; {} records it with no call",
+                self.set_head()
+            )
+        })
+    }
+
+    /// The command that records the remote's default branch in the copy
+    /// with no call to it, `git -C <git directory> remote set-head origin
+    /// <branch>`, the git directory the common one, which serves a bare
+    /// repository and its worktrees alike.
+    fn set_head(&self) -> String {
+        let directory = self
+            .common_dir()
+            .unwrap_or_else(|_| self.path().to_string_lossy().into_owned());
+        format!("`git -C {directory} remote set-head {REMOTE} <branch>`")
     }
 
     /// The branch `refs/remotes/origin/HEAD` names, where it is set and

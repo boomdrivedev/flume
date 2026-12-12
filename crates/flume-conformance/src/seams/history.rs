@@ -36,6 +36,10 @@ pub trait HistoryHarness {
 
     /// The repository's remote `origin` removed.
     fn origin_removed(&self, repository: &str);
+
+    /// The repository's copy made to name no default branch of its
+    /// `origin`, as a repository made by `git init` and a push holds it.
+    fn default_unrecorded(&self, repository: &str);
 }
 
 // ---- git's history: a unit that reads git appends its own scenarios at the list's end ----
@@ -88,7 +92,54 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             cites: &["178"],
             run: a_revisions_files::<H>,
         },
+        Scenario {
+            name: "history: a default branch the copy lacks, recorded from origin and read after with no call; a record with origin out of reach refused naming the command that records it",
+            cites: &["20", "126"],
+            run: the_default_branch_recorded::<H>,
+        },
     ]
+}
+
+/// The record of a default branch the copy lacks, which a launch alone
+/// makes: it gives origin's default branch and leaves the copy naming
+/// it; with origin out of reach it is refused naming the command that
+/// records it with no call, and the copy still names none
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+fn the_default_branch_recorded<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, _) = harness.branch();
+    let made = harness.made_default();
+    harness.origin_ahead(&repository, &branch);
+    harness.default_unrecorded(&repository);
+    ensure_eq!(
+        harness.seam().default_branch(&repository),
+        None,
+        "the default branch before the record"
+    );
+    ensure_eq!(
+        harness.seam().record_default_branch(&repository),
+        Ok(made.clone()),
+        "the record"
+    );
+    ensure_eq!(
+        harness.seam().default_branch(&repository),
+        Some(made),
+        "the default branch after the record"
+    );
+    harness.default_unrecorded(&repository);
+    harness.origin_gone(&repository);
+    match harness.seam().record_default_branch(&repository) {
+        Ok(branch) => return Err(format!("a record with origin out of reach gave {branch}")),
+        Err(words) => ensure!(
+            words.contains("remote set-head origin"),
+            "the refused record's words name no `remote set-head origin`: {words}"
+        ),
+    }
+    ensure_eq!(
+        harness.seam().default_branch(&repository),
+        None,
+        "the default branch after a refused record"
+    );
+    Ok(())
 }
 
 /// The files of two revisions, the second adding one to the first's, read

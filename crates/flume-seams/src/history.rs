@@ -88,6 +88,17 @@ pub trait History: Send + Sync {
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn default_branch(&self, repository: &str) -> Option<String>;
 
+    /// The repository's default branch recorded in the host's copy from
+    /// its `origin`, then read from the copy as
+    /// [`History::default_branch`] reads it: a call to the remote, which
+    /// a launch alone makes, and only where the copy names no default
+    /// branch, so every later read finds it with no call. Refused with the
+    /// remote's words and the command that records it with no call,
+    /// `git -C <git directory> remote set-head origin <branch>`
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    fn record_default_branch(&self, repository: &str) -> Result<String, String>;
+
     /// Whether `name` is a valid branch name.
     fn valid_branch(&self, name: &str) -> bool;
 }
