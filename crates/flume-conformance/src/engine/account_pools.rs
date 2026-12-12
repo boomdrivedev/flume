@@ -274,6 +274,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_threshold_with_no_pool,
         },
         Scenario {
+            name: "account pools: Every account past the stream's threshold: vpp at 20 stating 60 and willdan at 10 stating none on a fill-first pool at 90, work-1 65% used until 17:00 and work-2 70% until 16:00; vpp's stage waits for room on the host, 16:00 its pool's soonest time, willdan's starts on work-1 though vpp's stands before it, and the first settle after 16:00 starts vpp's on work-2",
+            cites: &["143", "70", "145", "185"],
+            run: every_account_past_the_streams_threshold,
+        },
+        Scenario {
             name: "account pools: a most-left pool's account reading 40% and 80% used two minutes ago has 20 left, taking a start before one with 19 left and after one with 21",
             cites: &["184", "145"],
             run: a_fresh_reading,
@@ -2126,6 +2131,12 @@ fn read_pool(world: &World, strategy: Strategy, names: &[&str]) {
 /// The fix `name`'s code stage waits for room on the pool `work`, its
 /// want naming `until` as the pool's soonest time, and not on its caller.
 fn waits_on_the_pool(world: &World, id: &PlaceId, until: Option<Seconds>) -> Outcome {
+    waits_on_pool(world, id, "work", until)
+}
+
+/// The fix `name`'s code stage waits for room on `pool`, its want naming
+/// `until` as the pool's soonest time, and not on its caller.
+fn waits_on_pool(world: &World, id: &PlaceId, pool: &str, until: Option<Seconds>) -> Outcome {
     ensure_eq!(
         world.stage_state(id, "code"),
         Some(StageState::WaitingForRoom),
@@ -2139,7 +2150,7 @@ fn waits_on_the_pool(world: &World, id: &PlaceId, until: Option<Seconds>) -> Out
     ensure_eq!(
         queued.wants,
         RoomWanted::Pool {
-            pool: "work".into(),
+            pool: pool.into(),
             until
         },
         format!("what {id}'s code waits on")
@@ -4514,6 +4525,56 @@ fn a_threshold_with_no_pool(_: &()) -> Outcome {
         ),
         (Some(StageState::Begun), None),
         "vpp's stage, under no account"
+    );
+    Ok(())
+}
+
+fn every_account_past_the_streams_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let sixteen = now + 3600;
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 20, 10);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    reads_in(
+        &world,
+        "willdan",
+        "work-2",
+        now,
+        vec![window("five_hour", 7_000, Some(sixteen))],
+    );
+    let vpp = fix_in(&world, Some("vpp"), "vpp")?;
+    waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    let willdan = fix_in(&world, Some("willdan"), "willdan")?;
+    ensure_eq!(
+        account_of(&world, &willdan, "code"),
+        on("willdan", "work-1"),
+        "willdan's stage, though vpp's stands before it"
+    );
+    let streams: Vec<(String, i64, usize)> = host(&world)?
+        .streams
+        .into_iter()
+        .map(|stream| (stream.name, stream.priority, stream.queue.len()))
+        .filter(|(name, _, _)| name == "vpp" || name == "willdan")
+        .collect();
+    ensure_eq!(
+        streams,
+        vec![("vpp".to_string(), 20, 1), ("willdan".to_string(), 10, 0)],
+        "vpp before willdan in the order stages start, its stage waiting"
+    );
+    waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    world.host.advance(sixteen + 1 - world.host.now());
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &vpp, "code"),
+        on("willdan", "work-2"),
+        "vpp's stage at the first settle after 16:00"
     );
     Ok(())
 }
