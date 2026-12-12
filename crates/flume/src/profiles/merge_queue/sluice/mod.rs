@@ -168,7 +168,7 @@
 pub mod ask;
 pub mod subscription;
 
-use crate::git::Git;
+use crate::git::{Git, Reader};
 use crate::shell;
 use flume_seams::{
     BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
@@ -796,20 +796,22 @@ fn branch_table<'a>(policy: &'a toml::Table, base: &str) -> Option<&'a toml::Tab
 }
 
 /// The policy at the base's revision: the local base's, else a remote's
-/// tracking copy's; none where neither holds one.
+/// tracking copy's; none where neither holds one. Read in flume's own
+/// process, with no git process (flumes-reads-start-no-git-process).
 fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
-    let git = Git::at(repository);
+    let reader = Reader::at(repository);
     let mut revisions = vec![format!("refs/heads/{base}")];
     revisions.extend(
-        git.remotes()?
+        reader
+            .remotes()?
             .into_iter()
             .map(|remote| format!("refs/remotes/{remote}/{base}")),
     );
     for revision in revisions {
-        if git.commit(&revision).is_err() {
+        if reader.commit(&revision).is_err() {
             continue;
         }
-        if let Some(text) = git.file(&revision, POLICY)? {
+        if let Some(text) = reader.file(&revision, POLICY)? {
             return text
                 .parse::<toml::Table>()
                 .map(Some)
@@ -935,14 +937,13 @@ pub fn equipped(passed: bool, printed: &str, errors: &str) -> Vec<ReadyStep> {
 }
 
 /// The base's revision where its tracking copy or the local branch holds
-/// it, with no fetch.
+/// it, with no fetch and no git process.
 fn base_at(repository: &str, base: &str) -> Option<Revision> {
-    let git = Git::at(repository);
     let at = match base_remote(repository, base).ok()? {
         Some(remote) => format!("refs/remotes/{remote}/{base}"),
         None => format!("refs/heads/{base}"),
     };
-    git.commit(&at).ok().map(Revision::new)
+    Reader::at(repository).commit(&at).ok().map(Revision::new)
 }
 
 impl Sluice {
@@ -1323,10 +1324,10 @@ impl MergeQueue for Sluice {
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     /// An act's read alone: a launch's base, a submit of a base place and
     /// a take (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// Its fetch alone starts git, a call to the remote.
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = Git::at(repository);
         let at = match lands(repository, base) {
-            Ok(Lands::On(remote)) => match git.fetch_branch(&remote, base) {
+            Ok(Lands::On(remote)) => match Git::at(repository).fetch_branch(&remote, base) {
                 Ok(tracking) => tracking,
                 Err(reason) => return BaseRevision::Refused { reason },
             },
@@ -1334,7 +1335,7 @@ impl MergeQueue for Sluice {
             Ok(Lands::Not) => return BaseRevision::Unlanded,
             Err(reason) => return BaseRevision::Refused { reason },
         };
-        match git.commit(&at) {
+        match Reader::at(repository).commit(&at) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
@@ -1347,16 +1348,17 @@ impl MergeQueue for Sluice {
     /// table names a remote, refused naming that ref where the copy lacks
     /// it; the local base where it names none; and none where the policy
     /// names no table for the base
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks). Read in
+    /// flume's own process, with no git process
+    /// (flumes-reads-start-no-git-process).
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = Git::at(repository);
         let at = match lands(repository, base) {
             Ok(Lands::On(remote)) => format!("refs/remotes/{remote}/{base}"),
             Ok(Lands::Locally) => format!("refs/heads/{base}"),
             Ok(Lands::Not) => return BaseRevision::Unlanded,
             Err(reason) => return BaseRevision::Refused { reason },
         };
-        match git.commit(&at) {
+        match Reader::at(repository).commit(&at) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
