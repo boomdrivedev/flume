@@ -19,7 +19,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 4. flume launch naming no base
 
-- [ ] 4.1 `default_base` in `crates/flume/src/commands/place.rs` reads `GitHistory`'s `default_branch` and, where it gives none, `record_default_branch`, its refusal naming the command (design 5). The test `a_launch_naming_no_base_records_the_default_branch` in `crates/flume/tests/commands.rs` holds the `command-line` scenarios "A bare repository's HEAD on a branch never made", "A repository made by git init and a push" and "A default branch that cannot be recorded". Check: `devenv shell -- cargo test -p flume --test commands a_launch_naming_no_base_records_the_default_branch`.
+- [x] 4.1 `default_base` in `crates/flume/src/commands/place.rs` reads `GitHistory`'s `default_branch` and, where it gives none, `record_default_branch`, its refusal naming the command (design 5). The test `a_launch_naming_no_base_records_the_default_branch` in `crates/flume/tests/commands.rs` holds the `command-line` scenarios "A bare repository's HEAD on a branch never made", "A repository made by git init and a push" and "A default branch that cannot be recorded". Check: `devenv shell -- cargo test -p flume --test commands a_launch_naming_no_base_records_the_default_branch`.
 
 ## 5. The site
 
