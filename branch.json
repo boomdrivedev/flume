@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-piece-runs-only-its-own-checks",
+  "log": "sluice/log@1",
+  "base": "ccff9bb142047977abc808330387e383b653dea8",
+  "verified": true,
+  "covered_by": {
+    "at": "ccff9bb142047977abc808330387e383b653dea8",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 4
+  },
+  "window": 4,
+  "next_place": 5,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ccff9bb142047977abc808330387e383b653dea8",
+  "kept": "2026-12-12T00:07:38Z"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 77,
+  "branch": "bolt/a-piece-runs-only-its-own-checks",
+  "head": "d272cd5bbb33e2263644cc7c9d71159b2f3ac09f",
+  "from": {
+    "agent": "fix/a-piece-runs-only-its-own-checks--change-7-asks-its-caller-by-a-stop-that-needs-an-answer",
+    "worktree": "fix/a-piece-runs-only-its-own-checks--change-7-asks-its-caller-by-a-stop-that-needs-an-answer",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-piece-runs-only-its-own-checks--change-7-asks-its-caller-by-a-stop-that-needs-an-answer",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T00:06:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5464b840cb092c4b6a09a3ebd46b29eaa657d4d7",
+    "on": "7c1c88ca5c0897ecc002b7777ec8868cfc30f2d6",
+    "submissions": [
+      77
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ccff9bb142047977abc808330387e383b653dea8",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 30000,
+  "span": "00-2167fa2b5ed6c8ac9e871c66ac53264c-85521631ef199e49-01"
+}

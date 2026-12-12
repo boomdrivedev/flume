@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 76,
+  "branch": "bolt/a-piece-runs-only-its-own-checks",
+  "head": "d85aa5addee799999d477ac400d54febe31569d6",
+  "from": {
+    "agent": "fix/a-piece-runs-only-its-own-checks-1",
+    "worktree": "fix/a-piece-runs-only-its-own-checks-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-piece-runs-only-its-own-checks-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T23:49:38Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d70c5eab63879c4cce5a5f777d25681e5e069668",
+    "on": "825bfecde676f42a9da9c5dd99e7cbf46024c306",
+    "submissions": [
+      76
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7c1c88ca5c0897ecc002b7777ec8868cfc30f2d6",
+  "drive": "local",
+  "under_test_ms": 28000,
+  "span": "00-d2cbf592e578d2ac249496f257074c98-0a913c92a753ec36-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 26,
+  "branch": "bolt/a-piece-runs-only-its-own-checks",
+  "head": "1475762a391cadf797b1bfa8b1d35c48318a0118",
+  "from": {
+    "agent": "change/a-places-checks-are-the-ones-its-repository-names-for-what-it-touched",
+    "worktree": "change/a-places-checks-are-the-ones-its-repository-names-for-what-it-touched",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-places-checks-are-the-ones-its-repository-names-for-what-it-touched",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T23:37:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "836e7d493fb197421443a3409b1d870023c863fe",
+    "on": "0c3cdad80adbdfa8fbf73b10ca1dabcaa5a9fafd",
+    "submissions": [
+      26
+    ]
+  },
+  "result": "passed",
+  "landed_as": "825bfecde676f42a9da9c5dd99e7cbf46024c306",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 118000,
+  "span": "00-f2045a5b577d3094a3cda722b4ea66a2-0818117ce879e970-01"
+}
