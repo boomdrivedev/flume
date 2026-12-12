@@ -29,4 +29,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 5. The spec
 
-- [ ] 5.1 The `streams`, `the-list` and `seam-contracts` deltas hold what the tasks built, each scenario naming the test that holds it. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 5.1 The `streams`, `the-list` and `seam-contracts` deltas hold what the tasks built, each scenario naming the test that holds it. Check: `sluice exec <base> -- moon run root:changes`.

@@ -22,7 +22,7 @@ SHALL be refused naming it, leaving nothing made (4, 8, 143, 147).
 
 #### Scenario: An undeclared stream
 
-- **WHEN** a launch names `--stream nightly`, the host declares no `nightly`, and no drive that an attachment names has a stream of that name
+- **WHEN** the engine scenario `an_undeclared_stream` attaches the host to `drv-a`, named `vpp`, and a launch of `drv-a` names `--stream nightly`, which the host does not declare and no attached drive's stream is named
 - **THEN** the launch is refused naming `nightly`, and nothing is made (4)
 
 #### Scenario: The stream fixed at the launch
@@ -38,7 +38,7 @@ SHALL be refused naming it, leaving nothing made (4, 8, 143, 147).
 #### Scenario: A place of an attached drive
 
 - **WHEN** the engine scenario `a_place_of_an_attached_drive` attaches the host to the drive `drv-a`, named `vpp`, declares no stream, and launches one fix naming `drv-a` and one naming no drive
-- **THEN** the fix of `drv-a` runs in `vpp`, from `drive`, and the other in `default`, from `default`, and status gives each with where it came from, in the JSON form and the person's as `stream vpp (from drive)` (143)
+- **THEN** the fix of `drv-a` runs in `vpp`, from `drive`, and the other in `default`, from `default`; status gives each with where it came from in the JSON form, and the unit test `a_drives_stream_line` gives the person's form as `stream vpp (from drive)` (143)
 
 #### Scenario: The host's word over the drive's
 
@@ -60,7 +60,7 @@ the host sends SHALL read it as one of the host's streams
 #### Scenario: Two drives, each its stream
 
 - **WHEN** the engine scenario `each_attached_drive_has_its_stream` attaches the host to `drv-a`, named `vpp`, and `drv-b`, named `atlas`, and the host declares no stream
-- **THEN** status's streams are `atlas`, `default` and `vpp`, and an open of the session `vpp` shows the session `vpp`
+- **THEN** status's streams are `atlas`, `default` and `vpp`, and an open of the session `vpp` shows the session `vpp`, from `stream-name`, under the title `vpp`
 
 #### Scenario: Two drives of one name
 
