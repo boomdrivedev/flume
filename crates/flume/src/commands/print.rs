@@ -4680,6 +4680,63 @@ mod tests {
     }
 
     #[test]
+    fn a_held_seats_age_and_its_one_start_in_the_persons_form() {
+        // The conformance suite's work-1, past its threshold of 90 by a
+        // reading twenty minutes old, and work-2, spent until Monday:
+        // each reading's age, and when each one start is due; then,
+        // once work-1's reading is an hour old, its one start out.
+        use flume_conformance::engine::account_pools::{
+            a_held_seat_and_a_spent_one, the_held_seats_one_start, READER,
+        };
+        let (world, now, monday) = a_held_seat_and_a_spent_one().unwrap();
+        let taken = now - 20 * 60;
+        let lines = || {
+            let host = match world.engine().status(None) {
+                Answer::Status { host, .. } => host,
+                other => panic!("status answered {other:?}"),
+            };
+            pool_lines(host.pools.iter().find(|pool| pool.name == "work").unwrap())
+        };
+        assert_eq!(
+            lines(),
+            vec![
+                "  pool work, fill-first, threshold 90%:".to_string(),
+                "    work-1 (agent): 0 agents running, no bound of its own".to_string(),
+                format!(
+                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, 20m ago"
+                ),
+                format!(
+                    "      past its threshold in seven_day until {monday}, its one start due at {}",
+                    taken + 3600
+                ),
+                format!(
+                    "    work-2 (agent): 0 agents running, no bound of its own, spent until {monday}, its one start due at {}",
+                    now + 3600
+                ),
+                "      no reading: no session flume started has reported its windows".to_string(),
+            ]
+        );
+        the_held_seats_one_start(&world, now).unwrap();
+        assert_eq!(
+            lines()[1..5].to_vec(),
+            vec![
+                "    work-1 (agent): 1 agents running, no bound of its own".to_string(),
+                format!(
+                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, 1h ago"
+                ),
+                format!(
+                    "      past its threshold in seven_day until {monday}, its one start due at {}",
+                    taken + 3600
+                ),
+                format!(
+                    "      one start out since {}: it takes no other until that agent reports or ends",
+                    taken + 3600
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn a_move_off_an_account_past_its_threshold() {
         let moved = MoveStatus::of(&AccountMove {
             on: MoveOn::Intent {

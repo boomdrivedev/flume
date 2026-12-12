@@ -239,6 +239,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_threshold_the_pool_states,
         },
         Scenario {
+            name: "account pools: a pool stating no threshold holds an account at 100% and not at 99%, and status gives its threshold as 100",
+            cites: &["185"],
+            run: a_pool_stating_no_threshold,
+        },
+        Scenario {
+            name: "account pools: an account at 91% in seven_day under a threshold of 90, its reset days away, takes no start while its reading is under an hour old and one start once it is an hour old; a second start waits on that agent's report, a report of 91% holds it again for the next hour, and a report of 0% frees it",
+            cites: &["185", "145"],
+            run: a_seat_past_its_threshold_takes_one_start_an_hour_on,
+        },
+        Scenario {
+            name: "account pools: a spent account whose record names a reset days away takes one start an hour after it was marked, a second start waiting on that agent, and that agent's record saying it is still spent marks it again for another hour",
+            cites: &["146", "145"],
+            run: a_spent_seat_takes_one_start_an_hour_on,
+        },
+        Scenario {
+            name: "account pools: status gives each reading's age, and for an account past its threshold or spent the window, until when, when its one start is due and when that start went, in the JSON form",
+            cites: &["184", "185", "146"],
+            run: status_gives_a_holds_age_and_its_one_start,
+        },
+        Scenario {
             name: "account pools: a most-left pool whose one account is past its threshold until Monday and whose other is spent until 15:00 though its reading gives 50% holds the stage waiting for room, not on its caller, 15:00 its pool's soonest time, a reading of 10% at 14:00 leaving the pause, and the first settle after 15:00 starts it on the spent one",
             cites: &["S88", "70", "130", "145", "146", "185"],
             run: s88_every_account_past_its_threshold_or_spent,
@@ -2858,6 +2878,249 @@ fn a_threshold_the_pool_states(_: &()) -> Outcome {
             )
         );
     }
+    Ok(())
+}
+
+fn a_pool_stating_no_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        None,
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    let resets = Some(now + 3600);
+    reads(&world, "work-1", now, vec![window("5-hour", 9_900, resets)]);
+    let first = fix_in(&world, None, "one")?;
+    ensure_eq!(
+        account_of(&world, &first, "code"),
+        on("work", "work-1"),
+        "the first start, work-1 at 99% on a pool stating no threshold"
+    );
+    reads(
+        &world,
+        "work-1",
+        now,
+        vec![window("5-hour", 10_000, resets)],
+    );
+    let second = fix_in(&world, None, "two")?;
+    ensure_eq!(
+        account_of(&world, &second, "code"),
+        on("work", "work-2"),
+        "the second start, work-1 at 100% on a pool stating no threshold"
+    );
+    let json = serde_json::to_value(host(&world)?).map_err(|error| error.to_string())?;
+    ensure_eq!(
+        json["pools"][0]["threshold"],
+        serde_json::json!(100),
+        "the threshold status gives a pool stating none"
+    );
+    Ok(())
+}
+
+/// The first code agent of the fix `name`, the place `id`, reports
+/// `windows` taken at the host's clock, and the report is taken as its
+/// account's reading with its start's secret.
+fn reports(world: &World, id: &PlaceId, name: &str, windows: &[UsageWindow]) -> Outcome {
+    let who = World::identity("fix", name, "code", 1);
+    world.agent.report_windows(&who, world.host.now(), windows);
+    world
+        .engine()
+        .take_reading(&who.to_string(), &secret_of(world, id)?)
+}
+
+fn a_seat_past_its_threshold_takes_one_start_an_hour_on(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let monday = now + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        Some(90),
+        vec![account("work-1", None)],
+    );
+    let past = vec![window("seven_day", 9_100, Some(monday))];
+    reads(&world, "work-1", now, past.clone());
+    let due = now + 3600;
+    let one = fix_in(&world, None, "one")?;
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(due - 1 - world.host.now());
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &one, "code"),
+        on("work", "work-1"),
+        "the one start once work-1's reading is an hour old"
+    );
+    let two = fix_in(&world, None, "two")?;
+    waits_on_the_pool(&world, &two, Some(monday))?;
+    reports(&world, &one, "one", &past)?;
+    let again = world.host.now() + 3600;
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &two, Some(again))?;
+    world.host.advance(again - 1 - world.host.now());
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &two, Some(again))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &two, "code"),
+        on("work", "work-1"),
+        "the one start an hour after one's report of 91%"
+    );
+    let three = fix_in(&world, None, "three")?;
+    waits_on_the_pool(&world, &three, Some(monday))?;
+    reports(&world, &two, "two", &[window("seven_day", 0, Some(monday))])?;
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &three, "code"),
+        on("work", "work-1"),
+        "the start after two's report of 0%"
+    );
+    let four = fix_in(&world, None, "four")?;
+    ensure_eq!(
+        account_of(&world, &four, "code"),
+        on("work", "work-1"),
+        "a start beside it, work-1 freed"
+    );
+    Ok(())
+}
+
+fn a_spent_seat_takes_one_start_an_hour_on(_: &()) -> Outcome {
+    let world = World::new();
+    let marked = world.host.now();
+    let monday = marked + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        None,
+        vec![account("work-1", None)],
+    );
+    spent(&world, "work", "work-1", monday);
+    let due = marked + 3600;
+    let one = fix_in(&world, None, "one")?;
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(due - 1 - world.host.now());
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &one, "code"),
+        on("work", "work-1"),
+        "the one start an hour after work-1 was marked spent"
+    );
+    let two = fix_in(&world, None, "two")?;
+    waits_on_the_pool(&world, &two, Some(monday))?;
+    world.host.advance(60);
+    let again = world.host.now();
+    stops_at_limit(&world, "one", 1, Some(monday));
+    world.settle(&one);
+    ensure_eq!(
+        spent_until(&world, "work", "work-1").map(|spent| (spent.until, spent.recorded_at)),
+        Some((monday, again)),
+        "work-1 marked spent again by its one start's record"
+    );
+    waits_on_the_pool(&world, &two, Some(again + 3600))?;
+    world.host.advance(3600 - 1);
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &two, Some(again + 3600))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &two, "code"),
+        on("work", "work-1"),
+        "the one start an hour after work-1 was marked spent again"
+    );
+    Ok(())
+}
+
+/// A pool `work` of threshold 90, its work-1's reading taken twenty
+/// minutes ago giving its `seven_day` window 91% used, resetting Monday,
+/// and its work-2 marked spent until Monday now: the world, now, and
+/// Monday.
+pub fn a_held_seat_and_a_spent_one() -> Result<(World, Seconds, Seconds), String> {
+    let world = World::new();
+    let now = world.host.now();
+    let monday = now + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        Some(90),
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    reads(
+        &world,
+        "work-1",
+        now - 20 * 60,
+        vec![window("seven_day", 9_100, Some(monday))],
+    );
+    spent(&world, "work", "work-2", monday);
+    Ok((world, now, monday))
+}
+
+/// The world of [`a_held_seat_and_a_spent_one`] once work-1's reading
+/// is an hour old, and a fix `one` launched then, which takes work-1 as
+/// its one start: the place.
+pub fn the_held_seats_one_start(world: &World, now: Seconds) -> Result<PlaceId, String> {
+    world.host.advance(now - 20 * 60 + 3600 - world.host.now());
+    let id = fix_in(world, None, "one")?;
+    ensure_eq!(
+        account_of(world, &id, "code"),
+        on("work", "work-1"),
+        "the one start once work-1's reading is an hour old"
+    );
+    Ok(id)
+}
+
+fn status_gives_a_holds_age_and_its_one_start(_: &()) -> Outcome {
+    let (world, now, monday) = a_held_seat_and_a_spent_one()?;
+    let taken = now - 20 * 60;
+    let accounts = |world: &World| -> Result<serde_json::Value, String> {
+        let json = serde_json::to_value(host(world)?).map_err(|error| error.to_string())?;
+        Ok(json["pools"][0]["accounts"].clone())
+    };
+    let held = accounts(&world)?;
+    ensure_eq!(
+        (
+            &held[0]["reading"]["age"],
+            &held[0]["past"],
+            held[0].get("tried_at")
+        ),
+        (
+            &serde_json::json!(20 * 60),
+            &serde_json::json!({"window": "seven_day", "until": monday, "due": taken + 3600}),
+            None
+        ),
+        "work-1's reading's age, what holds it past its threshold and when its one start is due"
+    );
+    ensure_eq!(
+        (&held[1]["spent_until"], &held[1]["spent_due"]),
+        (&serde_json::json!(monday), &serde_json::json!(now + 3600)),
+        "work-2's spent time and when its one start is due"
+    );
+    the_held_seats_one_start(&world, now)?;
+    let out = accounts(&world)?;
+    ensure_eq!(
+        (
+            &out[0]["reading"]["age"],
+            &out[0]["tried_at"],
+            &out[0]["past"]
+        ),
+        (
+            &serde_json::json!(3600),
+            &serde_json::json!(taken + 3600),
+            &serde_json::json!({"window": "seven_day", "until": monday, "due": taken + 3600})
+        ),
+        "work-1's reading's age, when its one start went, and what holds it"
+    );
     Ok(())
 }
 
