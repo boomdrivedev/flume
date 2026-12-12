@@ -7,12 +7,11 @@
 //! asks nothing of a person: git never prompts.
 //!
 //! Two forms reach the repository that [`Git::at`]'s search finds. The
-//! [`Reader`] reads it in flume's own process with gix, as sluice host
-//! reads the same clones, and starts no process: refs, the commits and
-//! files of a revision, a tree's paths, ancestry, configuration, the
-//! common folder, the worktrees with their locks and a worktree's status
-//! (flumes-reads-start-no-git-process,
-//! sluice-host-reads-git-in-process-and-starts-git-only-to-reach-a-remote-or-change-the-repository).
+//! [`Reader`] reads it in flume's own process with gix, the library and
+//! the version the merge queue's resident reads the same clones with, and
+//! starts no process: refs, the commits and files of a revision, a tree's
+//! paths, ancestry, configuration, the common folder, the worktrees with
+//! their locks and a worktree's status (flumes-reads-start-no-git-process).
 //! [`Git`] starts git, for an act that writes a repository or a call to a
 //! remote alone.
 
@@ -27,7 +26,11 @@ use std::process::{Command, Output};
 /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 pub const REMOTE: &str = "origin";
 
-/// A repository git is run in.
+/// A repository git is run in, for an act that writes it or a call to a
+/// remote alone: a worktree's add, prune and remove, a checkout's move, a
+/// branch's removal with `git cherry`'s check of its changes against its
+/// base, a fetch and an `ls-remote`. Every read is the [`Reader`]'s
+/// (flumes-reads-start-no-git-process).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Git {
     /// `-C <dir>` where git finds the repository from a directory, or
@@ -90,15 +93,6 @@ impl Git {
         self.at.path()
     }
 
-    /// The repository's common git directory, by its absolute path with
-    /// every link resolved.
-    pub fn common_dir(&self) -> Result<String, String> {
-        let common = self.text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-        let common = PathBuf::from(common.trim());
-        let common = common.canonicalize().unwrap_or(common);
-        Ok(common.to_string_lossy().into_owned())
-    }
-
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         match &self.at {
@@ -115,105 +109,85 @@ impl Git {
             .map_err(|error| format!("git {} could not run: {error}", args.join(" ")))
     }
 
-    /// git's output, or its own words where it refused.
-    pub fn bytes(&self, args: &[&str]) -> Result<Vec<u8>, String> {
-        let output = self.output(args)?;
-        if output.status.success() {
-            Ok(output.stdout)
-        } else {
-            let words = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(format!("git {}: {words}", args.join(" ")))
-        }
-    }
-
     /// git's output as text, or its own words where it refused.
-    pub fn text(&self, args: &[&str]) -> Result<String, String> {
-        let bytes = self.bytes(args)?;
-        String::from_utf8(bytes)
+    fn text(&self, args: &[&str]) -> Result<String, String> {
+        let output = self.output(args)?;
+        if !output.status.success() {
+            let words = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(format!("git {}: {words}", args.join(" ")));
+        }
+        String::from_utf8(output.stdout)
             .map_err(|_| format!("git {} gave text that is not UTF-8", args.join(" ")))
     }
 
-    /// Whether git answered yes, which a refusal is not.
-    pub fn holds(&self, args: &[&str]) -> bool {
-        self.output(args)
-            .is_ok_and(|output| output.status.success())
-    }
-
-    /// git's yes or no where it answers by its exit, 0 for yes and 1 for
-    /// no, as `merge-base --is-ancestor` does; its words where it could
-    /// not answer.
-    pub fn answer(&self, args: &[&str]) -> Result<bool, String> {
-        let output = self.output(args)?;
-        match output.status.code() {
-            Some(0) => Ok(true),
-            Some(1) => Ok(false),
-            _ => {
-                let words = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                Err(format!("git {}: {words}", args.join(" ")))
-            }
-        }
-    }
-
-    /// The commit `revision` names, or why it names none.
-    pub fn commit(&self, revision: &str) -> Result<String, String> {
-        self.text(&[
-            "rev-parse",
-            "--verify",
+    /// A worktree of `revision` added at `folder` with no hook run: on the
+    /// new branch `branch` where one is given, else detached; git's words
+    /// where it refused.
+    pub fn add_worktree(
+        &self,
+        folder: &str,
+        revision: &str,
+        branch: Option<&str>,
+    ) -> Result<(), String> {
+        let mut args = vec![
+            "-c",
+            "core.hooksPath=/dev/null",
+            "worktree",
+            "add",
             "--quiet",
-            &format!("{revision}^{{commit}}"),
-        ])
-        .map(|text| text.trim().to_string())
-        .map_err(|_| format!("{revision} names no commit"))
-    }
-
-    /// The file at `path` in `revision`, `None` where the revision holds
-    /// none there.
-    pub fn file(&self, revision: &str, path: &str) -> Result<Option<String>, String> {
-        let spec = format!("{revision}:{path}");
-        if !self.holds(&["cat-file", "-e", &spec]) {
-            return Ok(None);
+        ];
+        match branch {
+            Some(branch) => args.extend(["-b", branch]),
+            None => args.push("--detach"),
         }
-        self.text(&["show", &spec]).map(Some)
+        args.extend([folder, revision]);
+        self.text(&args).map(drop)
     }
 
-    /// The paths under `directory` in `revision`, relative to it, every
-    /// file at any depth.
-    pub fn files(&self, revision: &str, directory: &str) -> Result<Vec<String>, String> {
-        let directory = directory.trim_end_matches('/');
-        let listed = self.text(&[
-            "ls-tree",
-            "-r",
-            "--name-only",
-            "-z",
+    /// What git keeps of worktrees whose folders are gone let go.
+    pub fn prune_worktrees(&self) -> Result<(), String> {
+        self.text(&["worktree", "prune"]).map(drop)
+    }
+
+    /// The worktree at `folder` removed, with no `--force`; git's words
+    /// where it refused.
+    pub fn remove_worktree(&self, folder: &str) -> Result<(), String> {
+        self.text(&["worktree", "remove", folder]).map(drop)
+    }
+
+    /// The checkout git runs in moved to `revision`, detached, with no
+    /// `--force` and no hook run, so git carries a change it can and
+    /// refuses a move that would overwrite one, in its words.
+    pub fn move_checkout(&self, revision: &str) -> Result<(), String> {
+        self.text(&[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "checkout",
+            "--quiet",
+            "--detach",
             revision,
-            "--",
-            &format!("{directory}/"),
-        ])?;
-        Ok(listed
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .filter_map(|path| path.strip_prefix(&format!("{directory}/")))
-            .map(str::to_string)
+        ])
+        .map(drop)
+    }
+
+    /// `git cherry <base> <branch>`, which the removal of a branch reads to
+    /// judge each of its commits by its change against the base
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it): each
+    /// commit of the branch the base lacks a change of, or why git could
+    /// not say.
+    pub fn cherry(&self, base: &str, branch: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .text(&["cherry", base, branch])?
+            .lines()
+            .filter_map(|line| line.strip_prefix("+ "))
+            .map(|commit| commit.trim().to_string())
             .collect())
     }
 
-    /// The names directly under `directory` in `revision`.
-    pub fn names(&self, revision: &str, directory: &str) -> Result<Vec<String>, String> {
-        let directory = directory.trim_end_matches('/');
-        let listed = self.text(&[
-            "ls-tree",
-            "--name-only",
-            "-z",
-            revision,
-            "--",
-            &format!("{directory}/"),
-        ])?;
-        Ok(listed
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .filter_map(|path| path.strip_prefix(&format!("{directory}/")))
-            .map(str::to_string)
-            .collect())
+    /// The branch `branch` deleted, `git branch -D`; git's words where it
+    /// refused.
+    pub fn delete_branch(&self, branch: &str) -> Result<(), String> {
+        self.text(&["branch", "-D", branch]).map(drop)
     }
 
     /// `branch` fetched from `remote` to its tracking ref, `git fetch
@@ -222,7 +196,7 @@ impl Git {
     /// ref, or why the fetch failed.
     pub fn fetch_branch(&self, remote: &str, branch: &str) -> Result<String, String> {
         let tracking = format!("refs/remotes/{remote}/{branch}");
-        self.bytes(&[
+        self.text(&[
             "fetch",
             "--quiet",
             remote,
@@ -252,59 +226,6 @@ impl Git {
             }
         }
     }
-
-    /// The repository's remotes, by name.
-    pub fn remotes(&self) -> Result<Vec<String>, String> {
-        Ok(self
-            .text(&["remote"])?
-            .lines()
-            .map(str::to_string)
-            .collect())
-    }
-
-    /// The repository's default branch: where it has the remote, the
-    /// remote's as the host's copy holds it, the branch
-    /// `refs/remotes/origin/HEAD` names, with no call to the remote; where
-    /// it has none, the branch its own `HEAD` names. A branch that names no
-    /// commit is never the default, so a bare repository's `HEAD` left on a
-    /// branch never made decides nothing, and an `origin/HEAD` the copy
-    /// lacks gives none until a fetch sets it
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    pub fn default_branch(&self) -> Result<String, String> {
-        if !self.remotes()?.iter().any(|remote| remote == REMOTE) {
-            let branch = self
-                .text(&["symbolic-ref", "--quiet", "--short", "HEAD"])
-                .map_err(|_| "it has no remote, and its HEAD names no branch".to_string())?;
-            let branch = branch.trim();
-            self.commit(&format!("refs/heads/{branch}")).map_err(|_| {
-                format!("it has no remote, and its HEAD names {branch}, which holds no commit")
-            })?;
-            return Ok(branch.to_string());
-        }
-        self.remote_head().ok_or_else(|| {
-            format!(
-                "the copy's refs/remotes/{REMOTE}/HEAD names no branch it holds, and flume asks {REMOTE} for none: a fetch sets it"
-            )
-        })
-    }
-
-    /// The branch `refs/remotes/origin/HEAD` names, where it is set and
-    /// the branch names a commit.
-    fn remote_head(&self) -> Option<String> {
-        let named = self
-            .text(&[
-                "symbolic-ref",
-                "--quiet",
-                &format!("refs/remotes/{REMOTE}/HEAD"),
-            ])
-            .ok()?;
-        let branch = named
-            .trim()
-            .strip_prefix(&format!("refs/remotes/{REMOTE}/"))?;
-        self.commit(&format!("refs/remotes/{REMOTE}/{branch}"))
-            .ok()?;
-        Some(branch.to_string())
-    }
 }
 
 /// Whether `path` is a git directory itself, as a bare repository is.
@@ -316,7 +237,7 @@ fn is_git_dir(path: &Path) -> bool {
 /// repository [`Git::at`]'s search finds, opened at each read with none
 /// of git's variables of the environment applied, nothing kept between
 /// reads and nothing written. Where it cannot answer, it gives the words
-/// [`Git`] gave for the same read
+/// git's own reads gave for the same read
 /// (flumes-reads-start-no-git-process,
 /// status-reads-each-fact-where-it-lives-and-changes-nothing).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1236,10 +1157,10 @@ mod tests {
                 ("README.md", "# scratch\n"),
                 ("dir/b.txt", "b\n"),
                 ("dir/sub/c.txt", "c\n"),
-                ("openspec/config.yaml", "schema: spec-driven\n"),
-                ("openspec/specs/one/spec.md", "# One\n"),
-                ("openspec/changes/plan/tasks.md", "- [ ] 1.1 one\n"),
-                ("openspec/changes/planned/tasks.md", "- [ ] 1.1 other\n"),
+                ("plans/config.yaml", "schema: plain\n"),
+                ("plans/specs/one/spec.md", "# One\n"),
+                ("plans/changes/plan/tasks.md", "- [ ] 1.1 one\n"),
+                ("plans/changes/planned/tasks.md", "- [ ] 1.1 other\n"),
             ],
             "the first",
         );
@@ -1282,9 +1203,9 @@ mod tests {
         };
         let missing = "0123456789012345678901234567890123456789";
         let specs = [
-            "openspec/config.yaml",
-            "openspec/specs/.openspec-store/store.yaml",
-            "openspec/changes/plan",
+            "plans/config.yaml",
+            "plans/specs/.store/store.yaml",
+            "plans/changes/plan",
         ];
         let listed = |revision: &str| {
             reader.listing(revision, &specs).map(|listed| {

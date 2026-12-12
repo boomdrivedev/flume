@@ -354,22 +354,14 @@ impl GitWorktree {
         }
         for (at, checkout) in checkouts.iter().enumerate() {
             let folder = format!("{location}/{}", checkout.folder);
-            let added = Git::at(&checkout.repository).text(&[
-                "-c",
-                "core.hooksPath=/dev/null",
-                "worktree",
-                "add",
-                "--quiet",
-                "--detach",
-                &folder,
-                &checkout.revision.0,
-            ]);
+            let added =
+                Git::at(&checkout.repository).add_worktree(&folder, &checkout.revision.0, None);
             if let Err(reason) = added {
                 // All or nothing: every checkout made goes, with what
                 // stands at the location and git's entries of them.
                 let _ = clear(Path::new(location));
                 for made in &checkouts[..=at] {
-                    let _ = Git::at(&made.repository).text(&["worktree", "prune"]);
+                    let _ = Git::at(&made.repository).prune_worktrees();
                 }
                 self.ungrouped(Path::new(location));
                 return MakeOutcome::Refused {
@@ -395,15 +387,8 @@ impl GitWorktree {
             Ok(Some(entry)) if !entry.path.is_dir() => return Moved::Gone,
             Ok(Some(_)) => {}
         }
-        match Git::at(&checkout.location).text(&[
-            "-c",
-            "core.hooksPath=/dev/null",
-            "checkout",
-            "--quiet",
-            "--detach",
-            &revision.0,
-        ]) {
-            Ok(_) => Moved::Moved,
+        match Git::at(&checkout.location).move_checkout(&revision.0) {
+            Ok(()) => Moved::Moved,
             Err(reason) => Moved::Kept { reason },
         }
     }
@@ -443,12 +428,12 @@ impl GitWorktree {
                 Err(reason) => return refused(reason),
                 Ok(None) => continue,
                 Ok(Some(entry)) if !entry.path.is_dir() => {
-                    let _ = git.text(&["worktree", "prune"]);
+                    let _ = git.prune_worktrees();
                     continue;
                 }
                 Ok(Some(_)) => {}
             }
-            let removed = git.text(&["worktree", "remove", &folder]);
+            let removed = git.remove_worktree(&folder);
             match (removed, self.entry(&checkout.repository, &folder)) {
                 (_, Err(reason)) => return refused(reason),
                 (Err(words), Ok(Some(_))) => return refused(words),
@@ -677,27 +662,16 @@ impl Place for GitWorktree {
         if Path::new(location).symlink_metadata().is_ok() {
             return MakeOutcome::LocationExists;
         }
-        let made = git.text(&[
-            "-c",
-            "core.hooksPath=/dev/null",
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            branch,
-            location,
-            &revision.0,
-        ]);
-        match made {
-            Ok(_) => MakeOutcome::Made,
+        match git.add_worktree(location, &revision.0, Some(branch)) {
+            Ok(()) => MakeOutcome::Made,
             Err(reason) => {
                 // All or nothing: what the refused add left is undone.
                 if Path::new(location).exists() {
                     let _ = std::fs::remove_dir_all(location);
                 }
-                let _ = git.text(&["worktree", "prune"]);
+                let _ = git.prune_worktrees();
                 if reader.commit(&reference).is_ok() {
-                    let _ = git.text(&["branch", "-D", branch]);
+                    let _ = git.delete_branch(branch);
                 }
                 MakeOutcome::Refused { reason }
             }
@@ -757,7 +731,7 @@ impl Place for GitWorktree {
                 // A worktree whose directory is gone leaves git's entry of
                 // it, which goes too, and what stands at its location
                 // once git holds no worktree there goes with the place.
-                let _ = Git::at(&place.repository).text(&["worktree", "prune"]);
+                let _ = Git::at(&place.repository).prune_worktrees();
                 return self.left(place);
             }
             PlaceRead::CouldNotRead { reason } => return refused(reason),
@@ -785,7 +759,7 @@ impl Place for GitWorktree {
         // stands going at a later remove as a gone place's, never in this
         // call, while the writer that made git fail may still be writing.
         // What a process wrote after a removal that passed goes now.
-        let removed = Git::at(&place.repository).text(&["worktree", "remove", &place.location]);
+        let removed = Git::at(&place.repository).remove_worktree(&place.location);
         match (removed, self.entry(&place.repository, &place.location)) {
             (_, Err(reason)) => refused(reason),
             (Err(words), Ok(Some(_))) => refused(words),
@@ -813,22 +787,17 @@ impl Place for GitWorktree {
             Some(remote) => format!("refs/remotes/{remote}/{base}"),
             None => format!("refs/heads/{base}"),
         };
-        let cherry = match git.text(&["cherry", &base, &format!("refs/heads/{branch}")]) {
-            Ok(cherry) => cherry,
+        let commits: Vec<Revision> = match git.cherry(&base, &format!("refs/heads/{branch}")) {
+            Ok(commits) => commits.into_iter().map(Revision::new).collect(),
             // A base that cannot be read judges nothing: the branch is kept
             // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
             Err(_) => return BranchRemoved::Kept { commits: vec![] },
         };
-        let commits: Vec<Revision> = cherry
-            .lines()
-            .filter_map(|line| line.strip_prefix("+ "))
-            .map(|commit| Revision::new(commit.trim()))
-            .collect();
         if !commits.is_empty() {
             return BranchRemoved::Kept { commits };
         }
-        match git.text(&["branch", "-D", branch]) {
-            Ok(_) => BranchRemoved::Removed,
+        match git.delete_branch(branch) {
+            Ok(()) => BranchRemoved::Removed,
             Err(_) => BranchRemoved::Kept { commits: vec![] },
         }
     }

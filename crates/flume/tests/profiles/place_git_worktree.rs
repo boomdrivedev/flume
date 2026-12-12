@@ -238,7 +238,7 @@ impl PlaceHarness for Harness {
     }
 
     fn head(&self, repository: &str, branch: &str) -> Option<Revision> {
-        flume::git::Git::at(repository)
+        flume::git::Reader::at(repository)
             .commit(&format!("refs/heads/{branch}"))
             .ok()
             .map(Revision::new)
@@ -1559,7 +1559,7 @@ fn checkouts_made(profile: &GitWorktree, repositories: &[(&str, &str)]) -> (Stri
             repository: repository.to_string(),
             folder: folder.to_string(),
             revision: Revision::new(
-                flume::git::Git::at(repository)
+                flume::git::Reader::at(repository)
                     .commit("refs/heads/main")
                     .expect("main's head"),
             ),
@@ -1626,9 +1626,13 @@ fn checkouts_made_of_a_bare_repository_and_a_clone() {
                 holds: Holds::default(),
             }
         );
-        let listed = flume::git::Git::at(&checkout.repository)
-            .text(&["worktree", "list", "--porcelain"])
-            .expect("the worktrees listed");
+        let listed: Vec<String> = flume::git::Reader::at(&checkout.repository)
+            .worktrees()
+            .expect("the worktrees listed")
+            .into_iter()
+            .map(|worktree| worktree.path.to_string_lossy().into_owned())
+            .collect();
+        let listed = listed.join("\n");
         assert!(listed.contains(&place.location), "{listed}");
     }
     assert!(!ran.exists(), "a hook ran at make");
@@ -1712,9 +1716,13 @@ fn checkouts_removed_to_the_group_folder() {
         Removed::Removed
     );
     for checkout in &checkouts {
-        let listed = flume::git::Git::at(&checkout.repository)
-            .text(&["worktree", "list", "--porcelain"])
-            .expect("the worktrees listed");
+        let listed: Vec<String> = flume::git::Reader::at(&checkout.repository)
+            .worktrees()
+            .expect("the worktrees listed")
+            .into_iter()
+            .map(|worktree| worktree.path.to_string_lossy().into_owned())
+            .collect();
+        let listed = listed.join("\n");
         assert!(!listed.contains(&location), "{listed}");
     }
     assert!(!Path::new(&location).exists(), "the location still stands");

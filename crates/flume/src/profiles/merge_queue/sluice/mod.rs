@@ -1074,7 +1074,7 @@ impl MergeQueue for Sluice {
         // so sluice names the worktree as its submitter and no session.
         let ask = match head {
             SubmitHead::Branch { branch, .. } => ask::submit(
-                &Git::at(&place.repository).path().to_string_lossy(),
+                &Reader::at(&place.repository).path().to_string_lossy(),
                 &place.base,
                 Some(branch),
                 &place.drive,
@@ -1095,7 +1095,7 @@ impl MergeQueue for Sluice {
         // repository, which holds no worktree of either; sluice takes the
         // base's head as it stands, which flume read as the revision.
         let ask = ask::submit(
-            &Git::at(&place.repository).path().to_string_lossy(),
+            &Reader::at(&place.repository).path().to_string_lossy(),
             &place.branch,
             Some(&place.base),
             &place.drive,
@@ -1121,7 +1121,7 @@ impl MergeQueue for Sluice {
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
+        let folder = Reader::at(repository).path().to_string_lossy().into_owned();
         let bases = match self.bases(&folder) {
             Ok(bases) => bases,
             Err(reason) => return SubmissionRead::CouldNotRead { reason }.into(),
@@ -1254,7 +1254,7 @@ impl MergeQueue for Sluice {
     }
 
     fn read_submissions(&self, repository: &str, branches: &[&str]) -> Vec<ReadAcross> {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
+        let folder = Reader::at(repository).path().to_string_lossy().into_owned();
         let bases = match self.bases(&folder) {
             Ok(bases) => bases,
             Err(reason) => {
@@ -1417,7 +1417,7 @@ impl MergeQueue for Sluice {
     /// (sluice-makes-a-branch-only-from-a-branch-it-lands-on).
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         let args = ["branch", "create", branch, "--from", base, "--json"];
-        let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
+        let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchOpened::Refused { reason },
         };
@@ -1444,7 +1444,7 @@ impl MergeQueue for Sluice {
     /// (sluice-removes-a-branch-only-once-its-work-landed-elsewhere).
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed {
         let args = ["branch", "delete", branch, "--into", into, "--json"];
-        let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
+        let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchClosed::Kept { reason },
         };
