@@ -18,4 +18,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 4. The site
 
-- [ ] 4.1 `site/src/content/docs/guides/merge-queue.md` says, under the refused outcome, that while the place waits on you after a refusal, flume reads sluice's records at each settle, a watch's among them: a landing there ends the work, and an open entry there becomes the place's submission and ends the wait, so a submit whose answer flume could not read is followed to its landing. The paragraph on what a watch reads names the refused place as read. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 4.1 `site/src/content/docs/guides/merge-queue.md` says, under the refused outcome, that while the place waits on you after a refusal, flume reads sluice's records at each settle, a watch's among them: a landing there ends the work, and an open entry there becomes the place's submission and ends the wait, so a submit whose answer flume could not read is followed to its landing. The paragraph on what a watch reads names the refused place as read. Check: `sluice exec <base> -- moon run site:build`.
