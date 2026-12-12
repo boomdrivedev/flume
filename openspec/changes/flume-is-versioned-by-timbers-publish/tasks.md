@@ -205,7 +205,7 @@ after each task.
   notes. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run root:toolchain`
   passes.
-- [ ] 6.3 `check-versions.sh [<root>]` fails with one line for each
+- [x] 6.3 `check-versions.sh [<root>]` fails with one line for each
   finding of design decision 11, naming the file, and passes over the
   tree. `root:versions` runs it with its inputs: `Cargo.toml`, each
   crate's `Cargo.toml`, both Claude Code manifests, the herdr manifest,
