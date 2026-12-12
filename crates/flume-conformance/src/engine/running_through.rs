@@ -14,7 +14,7 @@
 
 use super::agent_modes::mode_from;
 use super::settling::{
-    archive, change_at_verify, construct_begun, deliver_fix, fix_begun, write_change,
+    archive, change_at_verify, construct_begun, deliver_fix, fix_begun, write_change, FORGE,
 };
 use super::world::*;
 use crate::seams::kinds::entry;
@@ -163,6 +163,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "run through: while flume host keeps watch, a fix whose submit opened a request and whose answer was lost waits on its caller refused, and once an intake takes the request in and its entry lands, the watch's next settle ends the fix's work, landed, submitted once",
             cites: &["113"],
             run: a_landing_read_after_a_lost_answer,
+        },
+        Scenario {
+            name: "run through: while flume host keeps watch, a fix whose submit opened a request and whose answer was lost waits on its caller refused, and once an intake takes the request in, the watch's next settle makes its entry the fix's submission with no verdict and no wait, and the settle after the entry lands ends the fix's work, landed; an entry whose landing the merge queue holds is made the fix's submission, and the fix waits on its caller to retry code with the forge's words, taking no verdict and counting no send-back; each submitted once",
+            cites: &["124", "113"],
+            run: an_open_entry_read_after_a_lost_answer,
         },
         Scenario {
             name: "fix round: a finding then a failure past the kind's bound sends nothing more back, and status gives the move and the words",
@@ -1617,6 +1622,94 @@ fn a_landing_read_after_a_lost_answer(_: &()) -> Outcome {
         Some("landed"),
         format!("the fix's end, its state left {state:?}")
     );
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+    Ok(())
+}
+
+/// A fix's submit opens a request, and its answer is lost, so flume reads
+/// the submit refused. An intake takes the request in, and its entry is
+/// under test, or the merge queue holds its landing with the forge's
+/// words. The watch's next settle makes that entry the fix's submission
+/// and ends its wait on its caller. The entry under test is then read as
+/// any open submission, to its landing; the held one has the fix wait on
+/// its caller with the forge's words
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it,
+/// a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+fn an_open_entry_read_after_a_lost_answer(_: &()) -> Outcome {
+    // The entry under test.
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let lost = Plan::AnswerLost(Box::new(request(Plan::Land, false)));
+    let id = fix_refused(&world, lost)?;
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let entry = world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    watch_settles(&world);
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(
+        (
+            ours.id.as_deref(),
+            &ours.request,
+            &ours.verdict,
+            &ours.waiting
+        ),
+        (Some(entry.id.as_str()), &entry.request, &None, &None),
+        "the fix's submission, its request, its verdict and its wait"
+    );
+    ensure_eq!(ours.submits, 1, "the submits counted");
+    world.queue.run_round(REPOSITORY, "main");
+    watch_settles(&world);
+    let state = world.held(&id).map(|held| (held.phase, held.submission));
+    let ended = world.ended(&held);
+    ensure_eq!(
+        ended.as_deref(),
+        Some("landed"),
+        format!("the fix's end, its state left {state:?}")
+    );
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+
+    // The entry whose landing the merge queue holds.
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let held = Plan::Held {
+        words: FORGE.into(),
+        recorded: true,
+    };
+    let lost = Plan::AnswerLost(Box::new(request(held, false)));
+    let id = fix_refused(&world, lost)?;
+    let entry = world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    world.queue.run_round(REPOSITORY, "main");
+    watch_settles(&world);
+    watch_settles(&world);
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.phase, Phase::Live, "the fix's phase");
+    let ours = &held.submission;
+    ensure_eq!(
+        (ours.id.as_deref(), &ours.verdict, ours.send_backs),
+        (Some(entry.id.as_str()), &None, 0),
+        "the fix's submission, its verdict and its send-backs"
+    );
+    let waiting = held.waiting.clone().ok_or("the fix waits on nobody")?;
+    ensure_eq!(
+        (waiting.on.act, waiting.on.stage.as_deref(), waiting.on.why),
+        (Act::Retry, Some("code"), Waits::ForgeRefused),
+        "the move waited on, its stage and why"
+    );
+    ensure!(
+        waiting
+            .on
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains(FORGE)),
+        "the wait's words are not the forge's: {:?}",
+        waiting.on.words
+    );
+    ensure_eq!(held.stages[0].starts, 1, "code's starts");
     ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
     Ok(())
 }
