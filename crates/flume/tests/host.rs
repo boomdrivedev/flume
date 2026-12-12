@@ -136,6 +136,45 @@ fn a_rewritten_origin_is_read_as_configured() {
     );
 }
 
+/// A branch at origin as the host's copy holds it, read with no call to
+/// the remote: each clone's `origin` out of reach, the copy's `main` is
+/// read, a branch origin holds and the copy does not is lacked, and a
+/// repository with no origin has none (flumes-reads-start-no-git-process).
+#[test]
+fn the_branch_at_origin_held_is_the_copys() {
+    let origin = Repository::new("held-origin");
+    let remote = origin.bare_remote();
+    let holds = Repository::clone_of(&remote, Scratch::new("held-holds"));
+    let held = holds.git(&["rev-parse", "refs/remotes/origin/main"]);
+    let lacks = Repository::clone_of(&remote, Scratch::new("held-lacks"));
+    let elsewhere = Repository::clone_of(&remote, Scratch::new("held-elsewhere"));
+    elsewhere.git(&["checkout", "--quiet", "-b", "feature"]);
+    elsewhere.write("feature.txt", "on origin alone\n");
+    elsewhere.commit("a branch the copy never fetched");
+    elsewhere.git(&["push", "--quiet", "origin", "feature"]);
+    for clone in [&holds, &lacks] {
+        clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    }
+    let none = Repository::new("held-none");
+    assert_eq!(
+        GitHistory.origin_held(&holds.name(), "main"),
+        OriginBranch::At {
+            revision: Revision::new(held)
+        },
+        "the copy's origin/main"
+    );
+    assert_eq!(
+        GitHistory.origin_held(&lacks.name(), "feature"),
+        OriginBranch::Lacks,
+        "a branch origin holds and the copy does not"
+    );
+    assert_eq!(
+        GitHistory.origin_held(&none.name(), "main"),
+        OriginBranch::NoOrigin,
+        "a repository with no origin"
+    );
+}
+
 #[test]
 fn a_head_reads_none_for_a_branch_that_does_not_exist() {
     let repository = Repository::new("no-branch");

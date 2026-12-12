@@ -58,6 +58,24 @@ impl History for GitHistory {
         }
     }
 
+    /// `refs/remotes/origin/<branch>` as the host's copy holds it, read in
+    /// flume's own process with no call to the remote.
+    fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {
+        let reader = Reader::at(repository);
+        match reader.remotes() {
+            Ok(remotes) if remotes.iter().any(|remote| remote == REMOTE) => {}
+            Ok(_) => return OriginBranch::NoOrigin,
+            Err(reason) => return OriginBranch::Refused { reason },
+        }
+        match reader.reference(&format!("refs/remotes/{REMOTE}/{branch}")) {
+            Ok(Some(revision)) => OriginBranch::At {
+                revision: Revision::new(revision),
+            },
+            Ok(None) => OriginBranch::Lacks,
+            Err(reason) => OriginBranch::Refused { reason },
+        }
+    }
+
     /// `remote.origin.url` as the configuration holds it, where `git
     /// remote get-url` would rewrite it by `url.<base>.insteadOf`; none
     /// where the configuration gives none
