@@ -132,7 +132,7 @@ after each task.
 
 ## 4. The flake's package names no version
 
-- [ ] 4.1 `nix/packages/flume.nix` takes `name = "flume"`, reads
+- [x] 4.1 `nix/packages/flume.nix` takes `name = "flume"`, reads
   nothing of `Cargo.toml`, gives its build `env.FLUME_REVISION`, the
   source's `rev`, else its `dirtyRev`, else `unknown`, and gives
   `passthru.withVersion` as design decision 8 gives it. Its comment and
