@@ -14,4 +14,4 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 3. The count of the gate
 
-- [ ] 3.1 The count over real git in `crates/flume/tests/profiles/calls/main.rs` builds its `Git` and its profiles over a `Direct` on its scratch state folder and still counts 0 calls to a remote (design 7). Check: `sluice exec <base> -- moon run flume:calls`.
+- [x] 3.1 The count over real git in `crates/flume/tests/profiles/calls/main.rs` builds its `Git` and its profiles over a `Direct` on its scratch state folder and still counts 0 calls to a remote (design 7). Check: `sluice exec <base> -- moon run flume:calls`.
