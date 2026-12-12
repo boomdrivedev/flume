@@ -138,11 +138,15 @@
 //! branch as the entry's `from.head`, so read-submission reads its
 //! outcome, and no inbox runs for it
 //! (a-submission-by-name-is-the-branchs-own-work). A base place's branch
-//! is forecast by that command with `--check` in place of `--no-wait`
-//! and with no drive, run in the repository, which forms the candidate
-//! sluice forms for a head not yet submitted, behind every entry already
-//! submitted, and submits nothing; [`forecast_of`] reads its answer
-//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). A base place
+//! is forecast by one `forecast` ask on sluice host's socket as that
+//! command with `--check` in place of `--no-wait` and with no drive in
+//! the repository asks it, which forms the candidate sluice forms for a
+//! head not yet submitted, behind every entry already submitted, and
+//! submits nothing; [`forecast_of`] reads its answer
+//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). The forecast
+//! starts no program, since `sluice` reads git's state, and where no sluice
+//! host answers it could not read, naming the socket, and the next settle
+//! asks again (flumes-reads-start-no-git-process). A base place
 //! takes its base in by one `submit` ask on sluice host's socket as
 //! `sluice submit <branch> --head <base> --drive <drive> --no-wait --json`
 //! in the repository asks it, the repository its folder and the base its
@@ -1453,11 +1457,23 @@ impl MergeQueue for Sluice {
         }
     }
 
+    /// sluice host's `forecast` of `branch` onto `base`, asked on its
+    /// socket as `sluice submit <base> --check --head <branch> --json` in
+    /// the repository asks it, its code, output and errors read as that
+    /// command's; could not read, naming the socket, where no sluice host
+    /// answers there. It starts no program
+    /// (flumes-reads-start-no-git-process).
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
-        let git = Git::at(repository);
+        let folder = Reader::at(repository).path().to_string_lossy().into_owned();
         let args = ["submit", base, "--check", "--head", branch, "--json"];
-        match self.exited(git.path(), &args) {
-            Ok((code, stdout, stderr)) => forecast_of(code, &stdout, &stderr, &args, base),
+        match self.host_output(&ask::forecast(&folder, base, branch)) {
+            Ok(output) => forecast_of(
+                Some(output.code),
+                &output.stdout,
+                &output.stderr,
+                &args,
+                base,
+            ),
             Err(reason) => Forecast::CouldNotRead { reason },
         }
     }
@@ -2046,6 +2062,76 @@ mod tests {
                 with: vec![],
                 words: "would conflict: README.md with main\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: c0ffee.".into(),
             }
+        );
+    }
+
+    /// A forecast in conflict on README.md, as sluice host answers it.
+    fn forecast_in_conflict(ask: &Value) -> Vec<Value> {
+        match ask["ask"].as_str() {
+            Some("forecast") => {
+                let answer = serde_json::json!({
+                    "conflict": {"paths": ["README.md"], "with": []},
+                    "head": "aaa111", "onto": "c0ffee", "ahead": [],
+                });
+                vec![serde_json::json!({
+                    "output": { "stdout": answer.to_string(), "code": 2, "stderr": [] }
+                })]
+            }
+            _ => vec![serde_json::json!({ "error": "not asked here" })],
+        }
+    }
+
+    #[test]
+    fn the_forecast_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice() {
+        // merge-queue-profile's scenario (flumes-reads-start-no-git-process):
+        // the seam's `sluice` is no program and its calls are logged, so a
+        // forecast that started one would show; a stand-in sluice host on
+        // its socket answers the forecast in conflict, then is gone.
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), forecast_in_conflict);
+        let repository = host.dir.join("repository");
+        std::fs::create_dir_all(&repository).expect("the repository's folder");
+        let folder = repository.to_string_lossy().into_owned();
+        let Forecast::Conflict {
+            head, onto, files, ..
+        } = seam.forecast(&folder, "train/a", "main")
+        else {
+            panic!("no conflict forecast");
+        };
+        assert_eq!(
+            (head, onto, files),
+            (
+                Revision::new("aaa111"),
+                Revision::new("c0ffee"),
+                vec!["README.md".to_string()]
+            ),
+            "the answer's head and base"
+        );
+        assert_eq!(
+            host.asks(),
+            vec![serde_json::json!({
+                "ask": "forecast",
+                "folder": folder,
+                "branch": "main",
+                "worktree": folder,
+                "head": "train/a",
+                "json": true,
+            })],
+            "the ask the forecast command in the repository makes"
+        );
+        // The stand-in gone: nothing answers on its socket.
+        let socket = subscription::socket_from(|name| seam.var(name)).expect("the socket");
+        std::fs::remove_file(&socket).expect("the stand-in's socket removed");
+        match seam.forecast(&folder, "train/a", "main") {
+            Forecast::CouldNotRead { reason } => assert!(
+                reason.contains(&socket.display().to_string()),
+                "the socket is named: {reason}"
+            ),
+            other => panic!("a forecast with no sluice host read {other:?}"),
+        }
+        assert_eq!(
+            ran.ran.lock().expect("the log").clone(),
+            Vec::<String>::new(),
+            "no sluice ran"
         );
     }
 
