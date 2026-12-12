@@ -155,6 +155,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_open_entry_stays_the_submission_through_a_submit_anew,
         },
         Scenario {
+            name: "run through: while flume host keeps watch, a fix whose submit the merge queue refused, its records holding no entry of the fix's branch, is read at each of the watch's settles, which read its branch and ask its inbox nothing, and the fix waits on its caller with the merge queue's words, submitted once",
+            cites: &["112", "225"],
+            run: a_refusal_the_records_hold_nothing_for,
+        },
+        Scenario {
+            name: "run through: while flume host keeps watch, a fix whose submit opened a request and whose answer was lost waits on its caller refused, and once an intake takes the request in and its entry lands, the watch's next settle ends the fix's work, landed, submitted once",
+            cites: &["113"],
+            run: a_landing_read_after_a_lost_answer,
+        },
+        Scenario {
             name: "fix round: a finding then a failure past the kind's bound sends nothing more back, and status gives the move and the words",
             cites: &["112", "131", "23", "130", "56"],
             run: a_finding_then_a_failure_past_the_bound,
@@ -1503,6 +1513,111 @@ fn an_open_entry_stays_the_submission_through_a_submit_anew(_: &()) -> Outcome {
             format!("{answer}: submissions once it landed")
         );
     }
+    Ok(())
+}
+
+/// The merge queue's words for a submit it refused, as it refuses one
+/// while its queue is closed.
+const CLOSED: &str = "the queue is closed";
+
+/// A fix whose submit the merge queue answered as `plan` plans it,
+/// delivered and settled once, under a watch that settles nothing: the
+/// submit refused, and the fix waiting on its caller with the merge
+/// queue's words.
+fn fix_refused(world: &World, plan: Plan) -> Result<PlaceId, String> {
+    world.keep_watch();
+    let id = fix_begun(world, "one")?;
+    world.queue.plan_submits(vec![plan]);
+    deliver_fix(world, &id);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure!(
+        matches!(ours.verdict, Some(Verdict::Refused { .. })) && ours.waiting.is_some(),
+        "the submit is not refused: {ours:?}"
+    );
+    Ok(id)
+}
+
+/// A watch's settle, as flume host keeps watch.
+fn watch_settles(world: &World) {
+    world.engine().settle_every(60);
+}
+
+/// The merge queue refuses a fix's submit, and its records hold no entry
+/// of the fix's branch. Each of the watch's settles reads the fix, its
+/// branch from the base's records and never its inbox, and the refusal
+/// stays its verdict
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn a_refusal_the_records_hold_nothing_for(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_refused(&world, Plan::Refuse(CLOSED.into()))?;
+    for settle in ["first", "second"] {
+        world.queue.log.clear();
+        watch_settles(&world);
+        ensure!(
+            world
+                .queue
+                .log
+                .of("read_submission")
+                .iter()
+                .any(|read| read.split(' ').any(|branch| branch == "fix/one")),
+            "the watch's {settle} settle read nothing of the fix: {:?}",
+            world.queue.log.calls()
+        );
+        ensure_eq!(
+            world.queue.log.count("inbox"),
+            0,
+            format!("inboxes the watch's {settle} settle asked")
+        );
+    }
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.phase, Phase::Live, "the fix's phase");
+    let waiting = held.waiting.ok_or("the fix waits on nobody")?;
+    ensure_eq!(
+        (waiting.on.act, waiting.on.why),
+        (Act::Retry, Waits::Submission),
+        "the move waited on and why"
+    );
+    ensure!(
+        waiting
+            .on
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains(CLOSED)),
+        "the wait's words are not the merge queue's: {:?}",
+        waiting.on.words
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions anew");
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+    Ok(())
+}
+
+/// A fix's submit opens a request, and its answer is lost, so flume reads
+/// the submit refused, as on the Willdan box, where flume held a chore
+/// refused while its entry landed. An intake takes the request in, and
+/// its entry lands. The watch's next settle reads the landing from the
+/// base's records, and the fix's work is over, landed
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn a_landing_read_after_a_lost_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let lost = Plan::AnswerLost(Box::new(request(Plan::Land, false)));
+    let id = fix_refused(&world, lost)?;
+    let held = world.held(&id).ok_or("the place is gone")?;
+    world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    world.queue.run_round(REPOSITORY, "main");
+    watch_settles(&world);
+    let state = world.held(&id).map(|held| (held.phase, held.submission));
+    let ended = world.ended(&held);
+    ensure_eq!(
+        ended.as_deref(),
+        Some("landed"),
+        format!("the fix's end, its state left {state:?}")
+    );
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
     Ok(())
 }
 
