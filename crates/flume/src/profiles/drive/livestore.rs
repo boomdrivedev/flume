@@ -729,6 +729,9 @@ fn offers_table() -> Table {
         .column(Column::boolean("hold_submission"))
 }
 
+/// The holder of each launch's numbered lease: the first take of it in
+/// the store's order, its place, its host and when
+/// (a-lease-goes-to-the-first-take-in-the-stores-order).
 fn leases_table() -> Table {
     Table::new("leases")
         .column(Column::text("launch"))
@@ -1172,10 +1175,16 @@ pub fn schema() -> Arc<Schema> {
         // A host's decline is read from the store's log, and makes no row
         // of any table.
         .materialize::<v5::LaunchDeclined, _>(|_, _| -> Made { Ok(vec![]) })
+        // A lease's first take in the store's order takes its row, and a
+        // later take of the same lease changes nothing. A rebase applies
+        // the log again in the order the cloud fixed, so the row names the
+        // holder that the fold's first take and the broker name
+        // (a-lease-goes-to-the-first-take-in-the-stores-order).
         .materialize::<v1::LeaseTaken, _>(|e, _| -> Made {
             Ok(vec![statement(
-                r#"insert or replace into "leases" ("launch", "lease", "place", "host", "at")
-                   values (?, ?, ?, ?, ?)"#,
+                r#"insert into "leases" ("launch", "lease", "place", "host", "at")
+                   values (?, ?, ?, ?, ?)
+                   on conflict ("launch", "lease") do nothing"#,
                 vec![
                     text(&e.launch),
                     number(e.lease),

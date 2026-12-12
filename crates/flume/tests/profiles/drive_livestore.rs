@@ -391,6 +391,65 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
     });
 }
 
+/// The place of the host's own take.
+const OURS: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
+
+/// The rows that the wait on `drive`'s offers follows, as they stand.
+async fn offers_and_takes(drive: &LiveStoreDrive) -> Vec<String> {
+    let stop = tokio_util::sync::CancellationToken::new();
+    drive
+        .follow_offers()
+        .expect("the wait on the offers")
+        .until(&stop, |rows| Some(rows.clone()))
+        .await
+        .expect("the rows of the offers and takes")
+}
+
+/// drive-store-profile's "Two takes of one lease in a store of local" and
+/// "Two takes read again after an opening": a store of `local` has no
+/// backend, so its log is its settled order. Of another host's take of a
+/// lease, brought as its sync would bring it, and the host's own take
+/// after it, the `leases` table keeps the first, and so does the store
+/// opened again (a-lease-goes-to-the-first-take-in-the-stores-order).
+#[test]
+fn the_leases_table_keeps_the_first_take_of_each_lease() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let brought = vec![
+            offered(1, "2026-12-11T10:00:00Z"),
+            lease_taken_event(LAUNCH, 1, OTHER, Some("hst-other"), "2026-12-11T09:30:00Z"),
+        ];
+        let ours = lease_taken_event(LAUNCH, 1, OURS, Some("hst-this"), "2026-12-11T09:30:01Z");
+        let drive = opened.drive.clone();
+        let taken = kit
+            .tasks()
+            .core(move || {
+                for event in &brought {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                drive.commit(&[ours]).expect("the host's own take")
+            })
+            .await;
+        assert_eq!(taken, 1, "the host's own take is committed");
+        let rows = offers_and_takes(&opened.drive).await;
+        assert_eq!(
+            rows,
+            [
+                format!("{LAUNCH} 1 2026-12-11T10:00:00Z"),
+                format!("{LAUNCH} 1 {OTHER} hst-other"),
+            ],
+            "the offer's row and its lease's one row, the first take's"
+        );
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let reread = offers_and_takes(&again.drive).await;
+        assert_eq!(reread, rows, "read again after an opening");
+        again.stop().await;
+    });
+}
+
 /// The store's folder: the store of `local`, opened with no attachment,
 /// has no backend (an-unattached-host-keeps-one-drive-of-its-own-named-local).
 #[test]
