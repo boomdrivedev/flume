@@ -1616,6 +1616,10 @@ impl HistoryHarness for FakeHistoryHarness {
     fn origin_removed(&self, repository: &str) {
         self.git.remove_origin_url(repository);
     }
+
+    fn default_unrecorded(&self, repository: &str) {
+        self.git.default_unrecorded(repository);
+    }
 }
 
 /// The fake claim store, scripted for each claim store scenario as a

@@ -31,6 +31,9 @@ struct GitState {
     /// Each repository's `remote.origin.url` as its configuration would
     /// hold it; a repository named here by none has none.
     origin_urls: BTreeMap<String, String>,
+    /// The repositories whose copy names no default branch of `origin`
+    /// until a record of it.
+    unrecorded: BTreeSet<String>,
 }
 
 struct Node {
@@ -77,9 +80,53 @@ impl FakeGit {
             .insert(repository.into(), branch.into());
     }
 
-    /// The repository's default branch, if it was made.
+    /// The repository's default branch as its copy names it: the one it
+    /// was made with, and none while its copy names no default branch of
+    /// `origin`.
     pub fn default_branch(&self, repository: &str) -> Option<String> {
-        lock(&self.state).defaults.get(repository).cloned()
+        let state = lock(&self.state);
+        if state.unrecorded.contains(repository) {
+            return None;
+        }
+        state.defaults.get(repository).cloned()
+    }
+
+    /// The repository's copy made to name no default branch of its
+    /// `origin`, as a repository made by `git init` and a push holds it;
+    /// the repository is given an `origin` holding no branch where it has
+    /// none, and one out of reach stays so.
+    pub fn default_unrecorded(&self, repository: &str) {
+        let mut state = lock(&self.state);
+        state
+            .origins
+            .entry(repository.into())
+            .or_insert_with(|| Ok(BTreeMap::new()));
+        state.unrecorded.insert(repository.into());
+    }
+
+    /// The repository's default branch recorded in its copy from its
+    /// `origin`, as a fetch of it sets `origin/HEAD`: the one it was made
+    /// with. Refused, the copy left naming none, where a fetch of `origin`
+    /// fails, with the reason [`FakeGit::origin_fails`] gave and the
+    /// command that records it with no call; refused as git's default
+    /// branch refuses where the repository has no `origin`.
+    pub fn record_default_branch(&self, repository: &str) -> Result<String, String> {
+        let mut state = lock(&self.state);
+        let unrecorded = |reason: &str| {
+            format!(
+                "{reason}; `git -C {repository}/.git remote set-head origin <branch>` records it with no call"
+            )
+        };
+        match state.origins.get(repository) {
+            None => return Err("it has no remote, and its HEAD names no branch".into()),
+            Some(Err(reason)) => return Err(unrecorded(reason)),
+            Some(Ok(_)) => {}
+        }
+        let Some(branch) = state.defaults.get(repository).cloned() else {
+            return Err(unrecorded("the fetch of origin set no origin/HEAD"));
+        };
+        state.unrecorded.remove(repository);
+        Ok(branch)
     }
 
     /// A commit on `branch` over its head, touching `touches`.
@@ -432,6 +479,11 @@ impl History for FakeHistory {
         self.git
             .default_branch(repository)
             .ok_or_else(|| format!("no default branch of {repository} was made"))
+    }
+
+    fn record_default_branch(&self, repository: &str) -> Result<String, String> {
+        self.log.push(format!("record_default_branch {repository}"));
+        self.git.record_default_branch(repository)
     }
 
     fn valid_branch(&self, name: &str) -> bool {

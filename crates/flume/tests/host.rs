@@ -99,6 +99,13 @@ impl HistoryHarness for Harness {
     fn origin_removed(&self, _repository: &str) {
         self.repository.git(&["remote", "remove", "origin"]);
     }
+
+    /// `origin/HEAD` deleted where it stands, as a repository made by
+    /// `git init` and a push holds it.
+    fn default_unrecorded(&self, _repository: &str) {
+        self.repository
+            .git(&["update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD"]);
+    }
 }
 
 #[test]
@@ -180,10 +187,10 @@ fn a_head_reads_none_for_a_branch_that_does_not_exist() {
 
 /// The default branch is the remote's as the host's copy holds it,
 /// `origin/HEAD`, with no call to the remote: none while the copy lacks
-/// it, with words saying a fetch sets it, so the bare repository's `HEAD`
-/// naming `master`, a branch never made, decides nothing; `main` once a
-/// fetch set it; and the repository's own only where it has no remote,
-/// none with words naming a branch never made
+/// it, with words naming the command that records it, so the bare
+/// repository's `HEAD` naming `master`, a branch never made, decides
+/// nothing; `main` once a fetch set it; and the repository's own only
+/// where it has no remote, none with words naming a branch never made
 /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
 /// a-host-fetches-only-for-an-act-even-under-load).
 #[test]
@@ -198,8 +205,8 @@ fn the_default_branch_is_the_remotes() {
         .default_branch(&name)
         .expect_err("no origin/HEAD in the copy, and the remote, out of reach, is not asked");
     assert!(
-        unset.contains("refs/remotes/origin/HEAD") && unset.contains("a fetch sets it"),
-        "the words of an unset origin/HEAD: {unset}"
+        unset.contains("refs/remotes/origin/HEAD") && unset.contains("remote set-head origin"),
+        "the words of an unset origin/HEAD name no `remote set-head origin`: {unset}"
     );
     assert_eq!(container.origin_head(), "", "origin/HEAD set");
     container.git(&[

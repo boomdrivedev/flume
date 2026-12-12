@@ -1066,7 +1066,7 @@ fn each_step_named_as_it_passed(_: &()) -> Outcome {
     Ok(())
 }
 
-fn nothing_made(world: &World) -> Outcome {
+pub(crate) fn nothing_made(world: &World) -> Outcome {
     ensure_eq!(makes(&world.place.log), 0, "makes");
     ensure!(world.store.places().is_empty(), "held state was left");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
@@ -1300,7 +1300,7 @@ fn no_base_revision(_: &()) -> Outcome {
 
 /// The repository's main at a first commit, and origin's two commits past
 /// it, which the host's own main lacks.
-fn origin_ahead(world: &World) -> Result<(Revision, Revision), String> {
+pub(crate) fn origin_ahead(world: &World) -> Result<(Revision, Revision), String> {
     let local = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     world.git.set_branch(REPOSITORY, "origin-main", &local);
     world.git.commit(REPOSITORY, "origin-main", &["one.rs"]);

@@ -68,6 +68,18 @@ fn flume_host_takes_the_launches_the_cloud_offers() {
     pass_all("launch offers", &engine::launch_offers::scenarios(), || ());
 }
 
+/// A launch that records the default branch its copy lacks, run alone as
+/// the drive store's scenarios are
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+#[test]
+fn a_launch_records_the_default_branch_its_copy_lacks() {
+    pass_all(
+        "default branch",
+        &engine::default_branch::scenarios(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone, the fake a scenario of one store reads, and its
 /// fake host names no attached drive.

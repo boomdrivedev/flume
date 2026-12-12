@@ -4,7 +4,8 @@
 //! `log -1 --format=%H -- <path>` for the newest commit touching a path,
 //! `log <start>..<head> -- <path>` for a path in a commit since,
 //! `rev-parse --git-common-dir` for the repository's common git
-//! directory, `symbolic-ref` for its default branch,
+//! directory, `symbolic-ref` for its default branch, `fetch` of each
+//! branch of `origin` for the record of a default branch the copy lacks,
 //! `check-ref-format --branch`, and `fetch` from `origin` for a branch
 //! as origin holds it, `ls-remote --exit-code` telling a branch origin
 //! lacks from a fetch that failed, and `config --get remote.origin.url`
@@ -201,6 +202,16 @@ impl History for GitHistory {
     fn default_branch(&self, repository: &str) -> Result<String, String> {
         let common = self.git(repository).common_dir()?;
         self.git(&common).default_branch()
+    }
+
+    /// `git fetch origin` of each of its branches with
+    /// `followRemoteHEAD=create`, in the common git directory, which sets
+    /// `origin/HEAD` where the copy lacks it; then the default branch read
+    /// as [`GitHistory::default_branch`] reads it
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    fn record_default_branch(&self, repository: &str) -> Result<String, String> {
+        let common = self.git(repository).common_dir()?;
+        self.git(&common).record_default_branch()
     }
 
     fn valid_branch(&self, name: &str) -> bool {

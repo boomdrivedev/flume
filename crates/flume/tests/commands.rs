@@ -1684,6 +1684,128 @@ fn refusal_of(ran: &Ran) -> String {
         .unwrap_or_else(|| panic!("a refusal: {}", ran.text))
 }
 
+/// The ref `origin/HEAD` names in the repository git runs in at `dir`,
+/// empty where it is not set.
+fn origin_head_at(dir: &Path) -> String {
+    git(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(symref)",
+            "refs/remotes/origin/HEAD",
+        ],
+    )
+}
+
+/// A repository made by `git init` and bound to `git-worktree`, its `main`
+/// pushed to a new bare remote it names as `origin`: no `origin/HEAD`, as
+/// a push leaves it. The repository and its remote.
+fn pushed(label: &str) -> (Repository, PathBuf) {
+    let repository = repository(label, None);
+    let remote = repository.scratch.path("pushed.git");
+    git(
+        &repository.scratch.root,
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch=main",
+            &remote.to_string_lossy(),
+        ],
+    );
+    repository.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+    repository.git(&["push", "--quiet", "origin", "main"]);
+    assert_eq!(
+        origin_head_at(&repository.dir),
+        "",
+        "origin/HEAD set by the push"
+    );
+    (repository, remote)
+}
+
+#[test]
+fn a_launch_naming_no_base_records_the_default_branch() {
+    // The command-line spec's "A bare repository's HEAD on a branch never
+    // made", "A repository made by git init and a push" and "A default
+    // branch that cannot be recorded": a launch naming no base records the
+    // default branch the copy lacks, and is refused naming the command
+    // that records it where it cannot
+    // (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    let host = Host::new("default-base");
+    let kinds = kinds_file(&host, false);
+    let program = format!("program={UNSTARTED}");
+    let launch = |dir: &Path, name: &str| {
+        host.stand_in(
+            dir,
+            &[
+                "launch", "--kind", "fix", "--name", name, "--kinds", &kinds, "--agent", &program,
+                "--json",
+            ],
+            &[],
+        )
+    };
+
+    let origin = repository("default-bare", None);
+    let remote = origin.bare_remote();
+    let origins = git(&remote, &["rev-parse", "main"]);
+    let container = common::Container::of(&remote, Scratch::new("default-bare"));
+    for name in ["one", "two"] {
+        let ran = launch(&container.dir, name);
+        assert_eq!(ran.code, 0, "{}", ran.text);
+        let answer = ran.answer();
+        let place = the_place(&answer);
+        assert_eq!(place.base, "main", "the place {name}'s base");
+        assert_eq!(
+            container.git(&["rev-parse", &format!("refs/heads/{}", place.branch)]),
+            origins,
+            "the place {name}'s branch, cut from origin's main"
+        );
+    }
+
+    let (made, remote) = pushed("default-pushed");
+    let ran = launch(&made.dir, "one");
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let answer = ran.answer();
+    let place = the_place(&answer);
+    assert_eq!(place.base, "main", "the place's base");
+    assert_eq!(
+        made.git(&["rev-parse", &format!("refs/heads/{}", place.branch)]),
+        git(&remote, &["rev-parse", "main"]),
+        "the place's branch, cut from origin's main"
+    );
+    assert_eq!(
+        origin_head_at(&made.dir),
+        "refs/remotes/origin/main",
+        "origin/HEAD as the launch recorded it"
+    );
+
+    let (unreached, _) = pushed("default-unreached");
+    let nothing = unreached.scratch.path("nothing");
+    std::fs::create_dir_all(&nothing).expect("the unreachable origin");
+    unreached.git(&["remote", "set-url", "origin", &nothing.to_string_lossy()]);
+    let ran = launch(&unreached.dir, "unrecorded");
+    assert_eq!(ran.code, 1, "{}", ran.text);
+    let reason = refusal_of(&ran);
+    let common = unreached
+        .dir
+        .join(".git")
+        .canonicalize()
+        .expect("the git directory");
+    assert!(
+        reason.contains(&format!(
+            "git -C {} remote set-head origin <branch>",
+            common.display()
+        )),
+        "the refusal names no command that records it: {reason}"
+    );
+    assert!(
+        reason.contains("fatal"),
+        "the refusal gives no git words: {reason}"
+    );
+    assert_eq!(origin_head_at(&unreached.dir), "", "origin/HEAD set");
+    nothing_made_of(&host, &unreached, "unrecorded");
+}
+
 #[test]
 fn a_launch_naming_amp_is_taken_and_refused_a_model() {
     // The agent-programs spec's "A program the common profile binds,

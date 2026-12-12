@@ -11,9 +11,10 @@
 
 use crate::git::{self, ChildCall, Git};
 use crate::host::config;
+use crate::host::history::GitHistory;
 use crate::profiles::place::git_worktree;
 use crate::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume_seams::{History, PlaceId, Store};
 use std::path::{Path, PathBuf};
 
 /// The repository the command runs in: `given`'s, or the working
@@ -108,11 +109,17 @@ fn held(place: &PlaceId) -> bool {
 }
 
 /// The base a launch naming none is cut from: the repository's default
-/// branch, the remote's where it has one and its own only where it has
-/// none.
+/// branch as the host's copy names it, the remote's where it has one and
+/// its own only where it has none, recorded from the remote with one
+/// fetch where the copy names none, so the core's own read finds it with
+/// no call; refused naming git's words and the command that records it
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks). Its git runs
+/// through `calls`.
 pub fn default_base(repository: &str, calls: &ChildCall) -> Result<String, String> {
-    Git::at(repository, calls)
-        .default_branch()
+    let history = GitHistory::new(calls.clone());
+    history
+        .default_branch(repository)
+        .or_else(|_| history.record_default_branch(repository))
         .map_err(|reason| {
             format!("the launch names no base, and {repository} names no default branch: {reason}")
         })

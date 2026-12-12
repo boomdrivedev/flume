@@ -760,24 +760,35 @@ and status says why under the host's addresses.
 ## The repository's `.config/flume.toml`
 
 flume reads it from git at a revision, never from the working copy. It
-reads the `[profiles]` table at the repository's default branch, after
-one fetch of `origin` where the repository has it, and the kinds at the
-base's current revision for each launch. A place keeps what its launch read.
-flume never writes it.
+reads the `[profiles]` table at the repository's default branch as the
+host's copy holds it, with no fetch, and the kinds at the base's current
+revision for each launch. A place keeps what its launch read. flume
+never writes it.
 
 It reads the repository's lock of kinds, `.config/flume.lock`, at the
 base's current revision too, where a launch's kind needs a lock
 ([the locks of kinds](#the-locks-of-kinds)).
 
 The repository's default branch is its remote's: the branch
-`origin/HEAD` names. Where the repository has `origin` and no
-`origin/HEAD`, as a repository made by `git init --bare` and then given
-a remote has none, flume asks `origin` which branch its `HEAD` names and
-sets `origin/HEAD` to it, as `git clone` does. A repository with no
-`origin` has its own `HEAD`'s branch as its default. A `HEAD` naming a
-branch that holds no commit names no default branch, so a launch that
-names no base, and the binding's read, are refused rather than taking
-it.
+`origin/HEAD` names in the host's copy, read with no call to `origin`.
+Where the repository has `origin` and the copy names no default branch,
+as a repository made by `git init` and a push, or by `git init --bare`
+and then given a remote, names none, a launch records it with one fetch
+of `origin`, which sets `origin/HEAD` as `git clone` does, before it
+reads the binding or its base. Every later read finds it in the copy
+with no call, and status, a settle and a wake never record it. Where
+that fetch cannot record it, as with `origin` out of reach, the launch
+is refused, nothing made, naming git's words and the command that
+records it with no call:
+
+```sh
+git -C <git directory> remote set-head origin <branch>
+```
+
+A repository with no `origin` has its own `HEAD`'s branch as its
+default. A `HEAD` naming a branch that holds no commit names no default
+branch, so a launch that names no base, and the binding's read, are
+refused rather than taking it.
 
 ```toml
 [profiles]

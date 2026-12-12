@@ -377,9 +377,62 @@ impl Git {
         }
         self.remote_head().ok_or_else(|| {
             format!(
-                "the copy's refs/remotes/{REMOTE}/HEAD names no branch it holds, and flume asks {REMOTE} for none: a fetch sets it"
+                "the copy's refs/remotes/{REMOTE}/HEAD names no branch it holds, and flume asks {REMOTE} for none: a launch's fetch records it, or {} records it with no call",
+                self.set_head()
             )
         })
+    }
+
+    /// The remote's default branch recorded in the copy: one fetch of the
+    /// remote taking each of its branches to `refs/remotes/origin/`, which
+    /// sets `refs/remotes/origin/HEAD` where it is unset and never moves
+    /// it, whatever the repository's own refspec and setting, then the
+    /// default branch read from the copy as [`Git::default_branch`] reads
+    /// it. The fetch is a call to a remote, run to weir-bounded's limit.
+    /// Refused with git's words, or weir-bounded's where its limit stopped
+    /// it, where the fetch fails, or saying that it set no `origin/HEAD`,
+    /// each with the command that records it with no call; a repository
+    /// with no remote makes no call and is answered
+    /// as [`Git::default_branch`] answers it
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    pub fn record_default_branch(&self) -> Result<String, String> {
+        if !self.remotes()?.iter().any(|remote| remote == REMOTE) {
+            return self.default_branch();
+        }
+        let follow = format!("remote.{REMOTE}.followRemoteHEAD=create");
+        let refspec = format!("remote.{REMOTE}.fetch=+refs/heads/*:refs/remotes/{REMOTE}/*");
+        let args = ["-c", &follow, "-c", &refspec, "fetch", "--quiet", REMOTE];
+        let failed = |words: String| {
+            format!(
+                "the fetch of {REMOTE} that records its default branch failed: {words}; {} records it with no call",
+                self.set_head()
+            )
+        };
+        let output = self.reach(&args, "git fetch", REMOTE).map_err(failed)?;
+        if !output.status.success() {
+            return Err(failed(format!(
+                "git {}: {}",
+                args.join(" "),
+                output.words()
+            )));
+        }
+        self.remote_head().ok_or_else(|| {
+            format!(
+                "the fetch of {REMOTE} set no refs/remotes/{REMOTE}/HEAD naming a branch it holds; {} records it with no call",
+                self.set_head()
+            )
+        })
+    }
+
+    /// The command that records the remote's default branch in the copy
+    /// with no call to it, `git -C <git directory> remote set-head origin
+    /// <branch>`, the git directory the common one, which serves a bare
+    /// repository and its worktrees alike.
+    fn set_head(&self) -> String {
+        let directory = self
+            .common_dir()
+            .unwrap_or_else(|_| self.path().to_string_lossy().into_owned());
+        format!("`git -C {directory} remote set-head {REMOTE} <branch>`")
     }
 
     /// The branch `refs/remotes/origin/HEAD` names, where it is set and
@@ -693,6 +746,42 @@ pub(crate) mod tests {
         );
         for (arguments, limit) in &made {
             let wanted = reaching(arguments).then_some(TRY_FOR);
+            assert_eq!(*limit, wanted, "the limit of git {arguments:?}");
+        }
+    }
+
+    /// history-and-host's "The record's limit": the record of the default
+    /// branch of a clone whose copy has no `origin/HEAD`, through a child
+    /// call that records each call, gives `main`, its `git fetch` with
+    /// weir-bounded's `TRY_FOR` and every other call with no limit.
+    #[test]
+    fn the_record_of_the_default_branch_is_a_call_to_a_remote() {
+        let scratch = Scratch::new("record");
+        let (clone, _) = cloned(&scratch, ":");
+        git(
+            Path::new(&clone),
+            &["remote", "set-head", REMOTE, "--delete"],
+        );
+        let recorded = Arc::new(Recorded {
+            direct: direct(&scratch.path("state")),
+            calls: std::sync::Mutex::default(),
+        });
+        let calls: ChildCall = recorded.clone();
+        let git = Git::at(&clone, &calls);
+        assert!(git.default_branch().is_err(), "a copy with no origin/HEAD");
+        recorded.calls.lock().expect("the calls").clear();
+        assert_eq!(git.record_default_branch(), Ok("main".to_string()));
+        let made = recorded.calls.lock().expect("the calls").clone();
+        let fetches = |arguments: &[String]| arguments.iter().any(|a| a == "fetch");
+        assert_eq!(
+            made.iter()
+                .filter(|(arguments, _)| fetches(arguments))
+                .count(),
+            1,
+            "one git fetch among {made:?}"
+        );
+        for (arguments, limit) in &made {
+            let wanted = fetches(arguments).then_some(TRY_FOR);
             assert_eq!(*limit, wanted, "the limit of git {arguments:?}");
         }
     }

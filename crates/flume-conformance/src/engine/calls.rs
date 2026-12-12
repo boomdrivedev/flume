@@ -6,9 +6,10 @@
 //! checkout, a submit or a take, reads its base where the remote holds it
 //! (a-host-fetches-only-for-an-act-even-under-load).
 //!
-//! A call to a remote is a call of one of the two reads of the seams that
-//! ask the remote for its state: the history's branch at origin,
-//! `origin_branch`, and the merge queue's base where it lives now,
+//! A call to a remote is a call of one of the three reads of the seams
+//! that ask the remote for its state: the history's branch at origin,
+//! `origin_branch`, its record of a default branch the copy lacks,
+//! `record_default_branch`, and the merge queue's base where it lives now,
 //! `base_revision`. The fakes log each, and the count is of those lines.
 
 use super::base_places::train_on;
@@ -20,20 +21,30 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
-    vec![Scenario {
-        name: "calls: 100 reads of status of every place, of each bolt and of the repository, settles, wakes and decisions of offers over ten minutes of the host's clock, with five live bolts, one whose branch cannot be read, a change at work on one, a role's run live and an offer into a stream with no room, make no call to a remote",
-        cites: &["126", "130", "203", "20"],
-        run: reads_under_load_call_no_remote,
-    }]
+    vec![
+        Scenario {
+            name: "calls: 100 reads of status of every place, of each bolt and of the repository, settles, wakes and decisions of offers over ten minutes of the host's clock, with five live bolts, one whose branch cannot be read, a change at work on one, a role's run live and an offer into a stream with no room, make no call to a remote",
+            cites: &["126", "130", "203", "20"],
+            run: reads_under_load_call_no_remote,
+        },
+        Scenario {
+            name: "calls: a fix launched where the copy names no default branch records it with one call, and 100 rounds of a settle and a status of every place over ten minutes of the host's clock, then a second fix, record it no more",
+            cites: &["126", "20"],
+            run: a_launch_over_a_copy_with_no_default_branch,
+        },
+    ]
 }
 
 /// The bolts the load holds live, each a base place on `main`.
 const BOLTS: [&str; 5] = ["one", "two", "three", "four", "five"];
 
 /// Every call to a remote that the fakes logged: each read of a branch at
-/// origin and each read of a base where the merge queue says it lives now.
+/// origin, each record of a default branch the copy lacks and each read of
+/// a base where the merge queue says it lives now.
 pub fn remote_calls(world: &World) -> usize {
-    world.history.log.count("origin_branch") + world.queue.log.count("base_revision")
+    world.history.log.count("origin_branch")
+        + world.history.log.count("record_default_branch")
+        + world.queue.log.count("base_revision")
 }
 
 fn reads_under_load_call_no_remote(_: &()) -> Outcome {
@@ -125,5 +136,35 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         "the unread bolt's words: {:?}",
         last.cannot_read
     );
+    Ok(())
+}
+
+/// seam-contracts' "The calls of a launch over a copy with no default
+/// branch": the first launch records it, and the rounds' reads and the
+/// second launch find it in the copy with no call
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
+    let world = World::new();
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world.git.set_origin(REPOSITORY, "main", &main);
+    world.git.default_unrecorded(REPOSITORY);
+    let records = || world.history.log.count("record_default_branch");
+    let first = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(records(), 1, "the records of the first launch");
+    let before = remote_calls(&world);
+    for _ in 0..100 {
+        world.host.advance(6);
+        world.engine().settle(None);
+        world.engine().status(None);
+        world.status(&first)?;
+    }
+    ensure_eq!(
+        remote_calls(&world) - before,
+        0,
+        "the calls to a remote of 100 rounds of settles and statuses"
+    );
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    ensure_eq!(records(), 1, "the records after the second launch");
     Ok(())
 }

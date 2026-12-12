@@ -722,6 +722,20 @@ impl Engine {
         self.make_resolved(launch, resolution, None)
     }
 
+    /// The repository's default branch for a launch: the one the host's
+    /// copy names, else recorded from `origin` with one call where the
+    /// copy names none, so every later read finds it with no call. Only a
+    /// launch, a host's decision of an offer to launch and a wake that
+    /// launches read it so; every other read takes
+    /// [`History::default_branch`] alone
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
+        self.history
+            .default_branch(repository)
+            .or_else(|_| self.history.record_default_branch(repository))
+    }
+
     /// The launch's own resolution, as a launch makes it before it writes
     /// anything: every refusal a launch makes before its place's first
     /// held state, with the first thing the host lacks that it names, and
@@ -744,6 +758,14 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
+        // The default branch the copy lacks is recorded before the binding
+        // is read at it, so a launch never fails only because the copy
+        // names none (sluice-host-alone-fetches-and-only-when-an-act-asks).
+        self.launch_default_branch(repository).map_err(|reason| {
+            Lack::Repository.of(format!(
+                "{repository} names no default branch, and a launch could not record it: {reason}"
+            ))
+        })?;
         let kinds = self.resolver.kinds();
         let binding = match kinds.read_binding(repository) {
             BindingRead::Read { binding } => binding,

@@ -422,9 +422,9 @@ impl Engine {
         })?;
         let base = match &offered.base {
             Some(base) => base.clone(),
-            None => self.history.default_branch(&folder).map_err(|why| {
+            None => self.launch_default_branch(&folder).map_err(|reason| {
                 Lack::Repository.of(format!(
-                    "the clone of {} at {folder} names no default branch, and the offer names no base: {why}",
+                    "the clone of {} at {folder} names no default branch, and the offer names no base: {reason}",
                     offered.repository
                 ))
             })?,
@@ -449,7 +449,10 @@ impl Engine {
     /// room: nothing, or the first thing the host lacks to run it, in the
     /// order repository, kind, stream, room
     /// (a-launch-is-offered-only-to-hosts-that-can-take-it). A decision is
-    /// made at each run of the lead, so it makes no call to a remote; the
+    /// made at each run of the lead, so it makes no call to a remote but
+    /// the record of a default branch the host's copy lacks, which stands
+    /// once made, since a launch never fails only because the copy names
+    /// none (sluice-host-alone-fetches-and-only-when-an-act-asks); the
     /// launch from the take reads the base where the remote holds it
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<(), Lacking> {
