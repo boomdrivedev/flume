@@ -1843,6 +1843,58 @@ fn own_work_ends_with_its_tasks_notification() {
     assert_eq!(harness.seam.own_work(&folder, &who), Reading::No);
 }
 
+/// agent-profile's "A shell moved into the background at its bound": a
+/// Bash call Claude Code moved into the background when it passed its
+/// two-minute bound, as a change@6 apply agent's did on deneb on
+/// 2026-12-11, is own work named by its task's id, with the call's
+/// description and time, until the transcript holds its notification.
+#[test]
+fn a_shell_moved_into_the_background_is_named() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    assert_eq!(harness.seam.own_tasks(&folder, &who), vec![]);
+    append(
+        &harness.transcript(&who),
+        &fixture("background-timed-out.jsonl"),
+    );
+    assert_eq!(harness.seam.own_work(&folder, &who), Reading::Yes);
+    assert_eq!(
+        harness.seam.own_tasks(&folder, &who),
+        vec![OwnTask {
+            id: "bxkqrt10o".into(),
+            description: Some("Pin resvg and add export".into()),
+            since: flume_seams::rfc3339_read("2026-12-11T23:42:03Z"),
+        }]
+    );
+    append(
+        &harness.transcript(&who),
+        &fixture("background-killed.jsonl"),
+    );
+    assert_eq!(harness.seam.own_work(&folder, &who), Reading::No);
+    assert_eq!(harness.seam.own_tasks(&folder, &who), vec![]);
+}
+
+/// A shell started in the background is named by its task's id, with the
+/// description and time of the call that started it.
+#[test]
+fn a_shell_started_in_the_background_is_named() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    harness.start_own_work(&who);
+    assert_eq!(
+        harness.seam.own_tasks(&folder, &who),
+        vec![OwnTask {
+            id: "bqfr9yv77".into(),
+            description: Some("Run the tests".into()),
+            since: flume_seams::rfc3339_read("2026-10-29T00:58:00Z"),
+        }]
+    );
+}
+
 #[test]
 fn a_question_answered_in_the_transcript_is_no_longer_asked() {
     // The mark stops counting once the transcript holds the call's
