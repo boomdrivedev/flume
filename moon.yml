@@ -75,6 +75,15 @@ tasks:
     inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # check-versions.sh's cases, each a scratch copy of the files
+  # root:versions reads with one break of the spec versioning's cases
+  # planted, check its exit and its words, which name the file
+  # (no-file-of-a-tree-carries-a-version; check-versions-cases.sh).
+  versions-cases:
+    command: 'sh check-versions-cases.sh'
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
   # fails a warning as an error, by the openspec devenv.nix pins
   # (the-gate-validates-specs-strictly).

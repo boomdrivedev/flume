@@ -215,7 +215,7 @@ after each task.
   file of the tree carries flume's version. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run root:versions`
   passes.
-- [ ] 6.4 `check-versions-cases.sh` plants each break of the spec
+- [x] 6.4 `check-versions-cases.sh` plants each break of the spec
   `versioning`'s cases in a scratch copy of the files `root:versions`
   reads, runs `check-versions.sh` over it, and fails naming each case
   that passed or whose words do not name the file, as
