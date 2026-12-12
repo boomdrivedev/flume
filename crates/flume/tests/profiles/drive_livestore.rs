@@ -1374,3 +1374,66 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
         );
     });
 }
+
+/// drive-store-profile's "A control committed and answered": the wait on
+/// the controls that no host named `hst-a` answered wakes at once at a
+/// `pause` committed to the open store and gives it, gives it still after
+/// its answer by `hst-b`, and gives none after its answer by `hst-a`
+/// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+#[test]
+fn a_control_committed_wakes_the_wait_on_the_controls() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        let stop = tokio_util::sync::CancellationToken::new();
+        let mut wait = drive
+            .follow_controls(Some("hst-a"))
+            .expect("the wait on the controls");
+        assert_eq!(wait.seen(), Vec::<String>::new());
+        let pause = ControlFacts {
+            id: "ctl-pause".into(),
+            act: ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |host: &str| ControlAnswerFacts {
+            done: true,
+            words: None,
+            host: Some(host.into()),
+            at: "2026-12-11T09:00:05Z".into(),
+        };
+        let commit = |events: Vec<Event>| {
+            let asked = drive.clone();
+            kit.tasks().core(move || {
+                asked.commit(&events).expect("the commit");
+            })
+        };
+        // The control wakes the wait at once, not at its minute.
+        let before = tokio::time::Instant::now();
+        commit(vec![pause.asked_event()]).await;
+        wait.changed(&stop).await.expect("the wait wakes");
+        assert_eq!(
+            tokio::time::Instant::now(),
+            before,
+            "the wait woke at its minute"
+        );
+        assert_eq!(wait.seen(), vec![pause.id.clone()]);
+        // Another host's answer leaves it the host's to do.
+        commit(vec![pause.answered_event(&answer("hst-b"))]).await;
+        assert_eq!(wait.seen(), vec![pause.id.clone()]);
+        // The host's own answer wakes the wait, and it gives none.
+        commit(vec![pause.answered_event(&answer("hst-a"))]).await;
+        wait.changed(&stop).await.expect("the wait wakes");
+        assert_eq!(
+            tokio::time::Instant::now(),
+            before,
+            "the wait woke at its minute"
+        );
+        assert_eq!(wait.seen(), Vec::<String>::new());
+    });
+}

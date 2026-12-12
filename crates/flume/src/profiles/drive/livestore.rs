@@ -103,6 +103,36 @@ impl LiveStoreDrive {
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
     }
 
+    /// A wait on the live controls that the host `host`, by its id for the
+    /// store's drive or none, has not answered: a stream's control that the
+    /// store holds no answer of under the host's id, and a place's control
+    /// that the store holds no answer of at all. A commit that changes those
+    /// controls wakes the wait, whether flume made the commit or the
+    /// store's sync brought it. Where no commit wakes the wait, the minute
+    /// does. Where the store is shut, the call gives words that say so
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute,
+    /// flume-host-does-each-live-control-and-each-host-answers-it).
+    pub fn follow_controls(&self, host: Option<&str>) -> Result<ControlsWait, String> {
+        let decode: Decoder<Vec<String>> = Arc::new(|rows| {
+            Ok(rows
+                .iter()
+                .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect())
+        });
+        let controls = query_db(
+            QueryInput::new(
+                UNANSWERED_CONTROLS,
+                vec![text(host.unwrap_or_default())],
+                decode,
+            )
+            .queried_tables(&["controls", "control_answers"]),
+        );
+        self.open
+            .watch(controls)
+            .map(|watch| ControlsWait { watch })
+            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+    }
+
     /// The store's backend, as weir-resident gave it when it opened the
     /// store. The backend stays fixed while the store is open
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
@@ -220,6 +250,48 @@ impl MovesWait {
     /// at each wake. Returns the first answer that `fact` gives. At
     /// `stop`, or where the store shut, the call gives words that say why
     /// the wait ended.
+    pub async fn until<A>(
+        &mut self,
+        stop: &CancellationToken,
+        fact: impl FnMut(&Vec<String>) -> Option<A>,
+    ) -> Result<A, String> {
+        self.watch
+            .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
+}
+
+/// weir-resident's wait on the live controls that a host has not answered
+/// in flume's store. The wait follows the ids of those controls, as
+/// [`UNANSWERED_CONTROLS`] gives them.
+pub struct ControlsWait {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+}
+
+impl ControlsWait {
+    /// Marks the controls the host has not answered, as they stand now, as
+    /// seen, and gives their ids. So a commit during the read that follows
+    /// still wakes the next [`ControlsWait::changed`].
+    pub fn seen(&mut self) -> Vec<String> {
+        self.watch.seen()
+    }
+
+    /// Returns at the first commit that changed the controls the host has
+    /// not answered since they were last seen, or at the minute. At `stop`,
+    /// or where the store shut, the call gives words that say why the wait
+    /// ended.
+    pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        self.watch
+            .changed(stop)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
+
+    /// Runs `fact` on the ids of the controls the host has not answered, at
+    /// the start and at each wake. Returns the first answer that `fact`
+    /// gives. At `stop`, or where the store shut, the call gives words that
+    /// say why the wait ended.
     pub async fn until<A>(
         &mut self,
         stop: &CancellationToken,
@@ -565,6 +637,17 @@ fn moves_table() -> Table {
 /// The query of the moves with no answer, in order of their ids.
 /// `unanswered` reads this query, and the wait on the moves follows it.
 pub const UNANSWERED: &str = r#"select * from "moves" where "answer_at" is null order by "id""#;
+
+/// The query of the ids of the live controls that a host has not
+/// answered, in order of their ids, the host's id, or the empty text for
+/// none, bound: a place's control with no answer, and a stream's control
+/// with no answer of the host's. The wait on the controls follows it.
+pub const UNANSWERED_CONTROLS: &str = r#"select "id" from "controls"
+   where not exists (select 1 from "control_answers"
+                     where "control_answers"."control" = "controls"."id"
+                       and ("controls"."place" is not null
+                            or "control_answers"."host" = ?))
+   order by "id""#;
 
 fn offers_table() -> Table {
     Table::new("offers")
