@@ -398,7 +398,7 @@ its range and what holds where it is unset (record 0063; principles
 
 #### Scenario: Each number says its unit, range and default
 
-- **WHEN** `nix:test` reads the descriptions of `host.agents`, `host.ends_expire`, a stream's `agents`, `priority` and `threshold`, a label's `owed` and `reserved`, a pool's `threshold`, an account's `agents` and the agents table
+- **WHEN** `nix:test` reads the descriptions of `host.agents`, `host.ends_expire`, a stream's `agents` and `priority`, a label's `owed` and `reserved`, a pool's `threshold`, an account's `agents` and the agents table
 - **THEN** each says what its number counts, its range, `from 1`, `from 0`, `from 1 to 100`, a whole number for `priority` with which way it orders, or seconds, minutes and hours for a time, and what holds where it is unset (70, 143, 181, 185, 198, C.7)
 
 ### Requirement: settings declares the telemetry table
@@ -436,15 +436,3 @@ installs SHALL come before anything in `~/.local/bin`
 
 - **WHEN** `nix:test` evaluates a NixOS system of x86_64-linux with `services.flume.enable` set and `services.flume.user` alice
 - **THEN** the `PATH` of the user unit `flume-host` is alice's profiles, then `/run/wrappers/bin`, `/run/current-system/sw/bin` and `/nix/var/nix/profiles/default/bin`, then `%h/.local/bin`
-
-### Requirement: settings types a stream's threshold
-
-`services.flume.settings` SHALL declare a stream's `threshold`, typed as
-a whole number from 1 to 100 as a pool's is, null unless set, since
-flume reads a stream's threshold from 1 to 100
-(`a-stream-may-hold-its-own-threshold-below-its-pools`).
-
-#### Scenario: A stream's threshold out of range
-
-- **WHEN** `nix:test` evaluates the options with `settings.streams.vpp.threshold = 101`, and again with `settings.streams.vpp.threshold = 0`
-- **THEN** each evaluation fails, and `settings.streams.vpp.threshold = 60` renders `threshold = 60` under `[streams.vpp]`
