@@ -6236,6 +6236,10 @@ fn where_the_base_lives() {
     round_trips(CopiesRead::CouldNotRead {
         reason: "the merge queue's host is down".into(),
     });
+    round_trips(RepositoryRead {
+        submissions: vec![ReadAcross::from(SubmissionRead::None)],
+        copies: CopiesRead::Read { copies: vec![] },
+    });
     for branch in [
         OriginBranch::At {
             revision: Revision::new("c2"),
