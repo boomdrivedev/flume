@@ -279,6 +279,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: every_account_past_the_streams_threshold,
         },
         Scenario {
+            name: "streams: A stream's threshold in status: vpp stating 60 and willdan stating none on a pool at 90, work-1 65% used until 17:00 and work-2 40%; status's JSON form gives vpp its threshold 60 and work-1 past it in five_hour until 17:00, willdan neither, and the pool's work-1 nothing past its threshold",
+            cites: &["143", "185"],
+            run: a_streams_threshold_in_status,
+        },
+        Scenario {
+            name: "account pools: The pool's threshold still holds: vpp stating 95 on a pool at 90, work-1 92% used, starts its stage on work-2, and status gives vpp its threshold 95 and no account past it",
+            cites: &["143", "145", "185"],
+            run: the_pools_threshold_still_holds,
+        },
+        Scenario {
             name: "account pools: a most-left pool's account reading 40% and 80% used two minutes ago has 20 left, taking a start before one with 19 left and after one with 21",
             cites: &["184", "145"],
             run: a_fresh_reading,
@@ -4575,6 +4585,96 @@ fn every_account_past_the_streams_threshold(_: &()) -> Outcome {
         account_of(&world, &vpp, "code"),
         on("willdan", "work-2"),
         "vpp's stage at the first settle after 16:00"
+    );
+    Ok(())
+}
+
+/// The stream `name` in status's JSON form.
+fn stream_json(world: &World, name: &str) -> Result<serde_json::Value, String> {
+    let json: serde_json::Value = serde_json::from_str(&world.engine().status(None).to_json())
+        .map_err(|error| error.to_string())?;
+    json["status"]["host"]["streams"]
+        .as_array()
+        .and_then(|streams| streams.iter().find(|stream| stream["name"] == name))
+        .cloned()
+        .ok_or_else(|| format!("status's JSON form gives no stream {name}"))
+}
+
+fn a_streams_threshold_in_status(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 0, 0);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    reads_in(
+        &world,
+        "willdan",
+        "work-2",
+        now,
+        vec![window("five_hour", 4_000, Some(seventeen))],
+    );
+    let vpp = stream_json(&world, "vpp")?;
+    ensure_eq!(
+        (&vpp["threshold"], &vpp["past"]),
+        (
+            &serde_json::json!(60),
+            &serde_json::json!([
+                {"account": "work-1", "window": "five_hour", "until": seventeen}
+            ])
+        ),
+        "vpp's threshold and the accounts past it"
+    );
+    let willdan = stream_json(&world, "willdan")?;
+    ensure!(
+        willdan.get("threshold").is_none() && willdan.get("past").is_none(),
+        "willdan gives a threshold or accounts past it: {willdan}"
+    );
+    let pool = host(&world)?
+        .pools
+        .into_iter()
+        .find(|pool| pool.name == "willdan")
+        .ok_or("status gives no pool willdan")?;
+    let past: Vec<(String, bool)> = pool
+        .accounts
+        .into_iter()
+        .map(|account| (account.name, account.past.is_some()))
+        .collect();
+    ensure_eq!(
+        past,
+        vec![("work-1".to_string(), false), ("work-2".to_string(), false)],
+        "the pool's accounts past its threshold of 90"
+    );
+    Ok(())
+}
+
+fn the_pools_threshold_still_holds(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    vpp_beside_willdan(&world, Some(95), 0, 0);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 9_200, Some(now + 2 * 3600))],
+    );
+    let id = fix_in(&world, Some("vpp"), "vpp")?;
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        on("willdan", "work-2"),
+        "vpp's stage, work-1 past the pool's 90"
+    );
+    let vpp = stream_json(&world, "vpp")?;
+    ensure_eq!(
+        (&vpp["threshold"], vpp.get("past")),
+        (&serde_json::json!(95), None),
+        "vpp's threshold, and no account past it"
     );
     Ok(())
 }

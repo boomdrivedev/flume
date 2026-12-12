@@ -1543,7 +1543,10 @@ impl RoomWanted {
 /// not carry, or, for a terminal view, its terminal app naming a window
 /// profile flume does not carry, that last also given alone, since it
 /// refuses the stream's open and none of its stages, none where none
-/// holds; and who stands behind it.
+/// holds; who stands behind it; and the threshold it states on its
+/// pool's accounts, none where it states none, with each account of its
+/// pool that the stream's threshold alone holds past, none where none is
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamStatus {
     pub name: String,
@@ -1576,6 +1579,20 @@ pub struct StreamStatus {
     /// where no role does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answerer: Option<StreamAnswerer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<AccountPast>,
+}
+
+/// An account of a stream's pool that the stream's threshold holds past:
+/// the account, the window that holds it, and when it stops holding it
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountPast {
+    pub account: String,
+    pub window: String,
+    pub until: Seconds,
 }
 
 /// The title a window on a stream's part of its terminal carries, and

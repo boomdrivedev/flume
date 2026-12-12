@@ -23,8 +23,8 @@ use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
-    AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued, Reserves,
-    RoomWanted, Step, StreamStatus, TitleFrom, TitleHeld,
+    AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
+    Reserves, RoomWanted, Step, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::borrow::Cow;
@@ -754,6 +754,29 @@ impl Queue {
         Some((pool, room))
     }
 
+    /// Each account of `stream`'s pool that the stream's threshold alone
+    /// holds past, whatever the pool's, with the window and until when,
+    /// in the pool's order; none where the stream states no threshold or
+    /// has no pool the host declares
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    pub fn past_for(&self, stream: &str) -> Vec<AccountPast> {
+        let threshold = self.streams.get(stream).and_then(|of| of.threshold);
+        let room = self.pool_of(stream).and_then(|pool| self.pools.get(pool));
+        let (Some(threshold), Some(room)) = (threshold, room) else {
+            return vec![];
+        };
+        room.accounts
+            .iter()
+            .filter_map(|account| {
+                account.held_at(threshold).past().map(|past| AccountPast {
+                    account: account.account.name.clone(),
+                    window: past.window,
+                    until: past.until,
+                })
+            })
+            .collect()
+    }
+
     /// The account `name` of the pool `pool` as `stream` reads it, as
     /// [`Queue::stream_pool`] reads the stream's pool
     /// (a-stream-may-hold-its-own-threshold-below-its-pools).
@@ -1302,6 +1325,8 @@ impl Engine {
                     (false, None) => Reserves::PassedOver,
                     (false, Some(_)) => Reserves::Held,
                 },
+                threshold: stream.threshold,
+                past: queue.past_for(name),
             })
             .collect();
         streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
