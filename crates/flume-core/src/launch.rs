@@ -519,6 +519,58 @@ impl Engine {
         )
     }
 
+    /// The base's revision and where it was read, as `read` says: now, as
+    /// a launch reads it, or held, as an offer's decision reads it.
+    pub(crate) fn base_read(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        read: BaseRead,
+    ) -> Result<(Revision, BaseFrom), String> {
+        match read {
+            BaseRead::Now => self.base_now(repository, base, queue),
+            BaseRead::Held => self.base_held(repository, base, queue),
+        }
+    }
+
+    /// The base's revision and where it was read as the host's copy holds
+    /// it, with no call to a remote and no git process, as an offer's
+    /// decision reads it: where the merge queue lands it, its `base_held`;
+    /// else `origin/<base>` as the copy holds it; else the host's own
+    /// branch, when the repository has no `origin` or the copy holds no
+    /// `origin/<base>` (flumes-reads-start-no-git-process,
+    /// a-host-fetches-only-for-an-act-even-under-load). A launch from a won
+    /// take reads its base now, so a decision the copy got wrong is a take
+    /// its launch refuses or a decline the next run of the lead decides
+    /// again.
+    fn base_held(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+    ) -> Result<(Revision, BaseFrom), String> {
+        let unread =
+            |reason: String| format!("the base {base}'s revision could not be read: {reason}");
+        if let Some(queue) = queue {
+            match queue.base_held(repository, base) {
+                BaseRevision::At { revision } => return Ok((revision, BaseFrom::MergeQueue)),
+                BaseRevision::Refused { reason } => return Err(unread(reason)),
+                BaseRevision::Unlanded => {}
+            }
+        }
+        let from = match self.history.origin_held(repository, base) {
+            OriginBranch::At { revision } => return Ok((revision, BaseFrom::Origin)),
+            OriginBranch::Refused { reason } => return Err(unread(reason)),
+            OriginBranch::NoOrigin => BaseFrom::NoOrigin,
+            OriginBranch::Lacks => BaseFrom::OriginLacks,
+        };
+        self.history
+            .head(repository, base)
+            .map(|revision| (revision, from))
+            .ok_or_else(|| format!("{repository} has no base {base}"))
+    }
+
     /// The base's current revision and where it was read
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     /// When the merge queue's profile says where the base lives, it is read
@@ -690,7 +742,15 @@ impl Engine {
         checkouts: Option<&[CheckoutHeld]>,
     ) -> Result<HeldState, String> {
         let resolution = self
-            .resolve_launch(launch, role, fix_of, notes_of, checkouts, false)
+            .resolve_launch(
+                launch,
+                role,
+                fix_of,
+                notes_of,
+                checkouts,
+                false,
+                BaseRead::Now,
+            )
             .map_err(|lacking| lacking.words)?;
         self.make_resolved(launch, resolution, None)
     }
@@ -704,7 +764,11 @@ impl Engine {
     /// (a-place-launched-from-an-offer-names-no-recipient). The order of
     /// the refusals runs from what lasts to what passes: the repository,
     /// the kind, then the stream
-    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). Its base is
+    /// read as `base` says: now, as a launch reads it, or held, as an
+    /// offer's decision reads it with no call to a remote
+    /// (flumes-reads-start-no-git-process).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_launch(
         &self,
         launch: &Launch,
@@ -713,6 +777,7 @@ impl Engine {
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
         offered: bool,
+        base: BaseRead,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
         let kinds = self.resolver.kinds();
@@ -742,7 +807,7 @@ impl Engine {
                 first.base_from.unwrap_or(BaseFrom::NoOrigin),
             ),
             None => self
-                .base_now(repository, &launch.base, merge_queue.as_deref())
+                .base_read(repository, &launch.base, merge_queue.as_deref(), base)
                 .map_err(|words| Lack::Repository.of(words))?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
@@ -1289,6 +1354,17 @@ impl Lack {
 pub struct Lacking {
     pub lack: Lack,
     pub words: String,
+}
+
+/// How a launch's resolution reads its base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BaseRead {
+    /// Where it lives now, as a launch reads it, with the call to a remote
+    /// that read makes.
+    Now,
+    /// As the host's copy holds it, with no call to a remote, as an
+    /// offer's decision reads it (flumes-reads-start-no-git-process).
+    Held,
 }
 
 /// What a launch's own resolution makes, with no write: the place's first
