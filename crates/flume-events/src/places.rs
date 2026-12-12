@@ -7,6 +7,10 @@
 //!   events.
 //! - [`Places::admit`]: the guard that checks the launches, ends, runs and
 //!   ends of runs in a commit against the places that a store holds.
+//!
+//! [`Controls`] does the same for the live controls: [`ControlFacts`], the
+//! fold of the asks and their answers, and the guard of a commit's answers
+//! (a-live-control-is-the-clouds-on-every-host).
 
 use crate::{v1, v2, v3, Event};
 use serde::{Deserialize, Serialize};
@@ -184,7 +188,8 @@ pub struct MoveFacts {
 }
 
 /// What flume's store gives of a place. It holds the place's id, lease and
-/// launch, and its end once it ended. It holds its priority now. It holds
+/// launch, and its end once it ended. It holds its priority and its stream
+/// now. It holds
 /// each stage with its runs, in order of the stage's name. It holds each
 /// question with its answer, in order of key. It holds each move made on
 /// the questions with its answer, in order of id. It holds each wait for
@@ -208,16 +213,24 @@ pub struct PlaceFacts {
     /// of `began_at`, read as none from facts that lack them.
     #[serde(default)]
     pub waits: Vec<RoomWaitFacts>,
+    /// The place's stream now: the stream of its newest live control's move
+    /// that a host answered done, else its launch's. It is none for a
+    /// launch of version 1 that no move answered done moved, and read as
+    /// none from facts that lack it.
+    #[serde(default)]
+    pub stream: Option<String>,
 }
 
 impl PlaceFacts {
     /// A place as its `PlaceLaunched` alone makes it. It has no end, no
-    /// stage, no question and no wait, and its priority is its launch's.
+    /// stage, no question and no wait, and its priority and its stream are
+    /// its launch's.
     pub fn launched(id: &str, lease: Option<LeaseFacts>, launch: LaunchFacts) -> PlaceFacts {
         PlaceFacts {
             id: id.to_string(),
             lease,
             priority: launch.priority,
+            stream: launch.stream.clone(),
             launch,
             ended: None,
             stages: vec![],
@@ -507,11 +520,22 @@ pub fn unanswered_of(places: &[PlaceFacts]) -> Vec<MoveFacts> {
 }
 
 /// The places that a list of events makes, by id. It also keeps the place
-/// and stage of each run, by the run's id.
+/// and stage of each run, by the run's id, and each live control's move
+/// asked, by the control's id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     places: BTreeMap<String, PlaceFacts>,
     runs: BTreeMap<String, (String, String)>,
+    moves: BTreeMap<String, AskedMove>,
+}
+
+/// A live control's move as the fold of the places keeps it: its place, its
+/// stream, and whether a host answered it done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AskedMove {
+    place: String,
+    stream: String,
+    done: bool,
 }
 
 impl Places {
@@ -927,10 +951,15 @@ impl Places {
     /// - The first `PlaceEnded` also ends each open wait of its place at the
     ///   end's time, so no wait outlives its place
     ///   (flumes-store-records-each-wait-for-room-and-each-priority).
+    /// - `LiveControlAsked` of a move keeps the move by its id, the first
+    ///   ask of an id alone.
+    /// - `LiveControlAnswered` done of a move kept, at its first answer
+    ///   done, sets the move's place's stream to the move's stream
+    ///   (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
     ///
     /// Any other run or end, and any event of a place that does not exist,
-    /// changes nothing. An offer, a lease and a live control change no
-    /// place, nor does a delivery's event of version 4, which names no
+    /// changes nothing. An offer, a lease and any other live control change
+    /// no place, nor does a delivery's event of version 4, which names no
     /// place (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     /// A place launches once and ends once, so a second launch or end
     /// changes nothing.
@@ -1118,10 +1147,31 @@ impl Places {
                     question.moves = changed.moves.iter().map(word).collect();
                 }
             }
+            Event::LiveControlAsked(asked) => {
+                if let v1::ControlAct::Move { place, stream } = &asked.control {
+                    self.moves
+                        .entry(asked.id.0.clone())
+                        .or_insert_with(|| AskedMove {
+                            place: place.0.clone(),
+                            stream: stream.clone(),
+                            done: false,
+                        });
+                }
+            }
+            Event::LiveControlAnswered(answered) => {
+                let Some(asked) = self.moves.get_mut(answered.id.as_str()) else {
+                    return;
+                };
+                if !answered.done || asked.done {
+                    return;
+                }
+                asked.done = true;
+                if let Some(place) = self.places.get_mut(&asked.place) {
+                    place.stream = Some(asked.stream.clone());
+                }
+            }
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
-            | Event::LiveControlAsked(_)
-            | Event::LiveControlAnswered(_)
             | Event::Delivery(_)
             | Event::Handover(_)
             | Event::Confirmation(_)
@@ -1165,6 +1215,274 @@ impl Places {
                 });
             }
         }
+    }
+}
+
+/// A live control's act, as `LiveControlAsked` gives it: pause, resume or
+/// drain a stream, give a place a priority, or move a place to a stream
+/// (a-live-control-is-the-clouds-on-every-host). Its JSON is the event's,
+/// tagged by `act`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum ControlActFacts {
+    Pause { stream: String },
+    Resume { stream: String },
+    Drain { stream: String },
+    Reprioritise { place: String, priority: i64 },
+    Move { place: String, stream: String },
+}
+
+impl ControlActFacts {
+    /// The act's word: `pause`, `resume`, `drain`, `reprioritise` or
+    /// `move`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            ControlActFacts::Pause { .. } => "pause",
+            ControlActFacts::Resume { .. } => "resume",
+            ControlActFacts::Drain { .. } => "drain",
+            ControlActFacts::Reprioritise { .. } => "reprioritise",
+            ControlActFacts::Move { .. } => "move",
+        }
+    }
+
+    /// The stream that the act names: a stream's control's, or a move's.
+    /// It is none for a reprioritise.
+    pub fn stream(&self) -> Option<&str> {
+        match self {
+            ControlActFacts::Pause { stream }
+            | ControlActFacts::Resume { stream }
+            | ControlActFacts::Drain { stream }
+            | ControlActFacts::Move { stream, .. } => Some(stream),
+            ControlActFacts::Reprioritise { .. } => None,
+        }
+    }
+
+    /// The place that the act names, for a control of a place: a
+    /// reprioritise or a move. It is none for a stream's control.
+    pub fn place(&self) -> Option<&str> {
+        match self {
+            ControlActFacts::Reprioritise { place, .. } | ControlActFacts::Move { place, .. } => {
+                Some(place)
+            }
+            _ => None,
+        }
+    }
+
+    /// The priority that a reprioritise asks, else none.
+    pub fn priority(&self) -> Option<i64> {
+        match self {
+            ControlActFacts::Reprioritise { priority, .. } => Some(*priority),
+            _ => None,
+        }
+    }
+
+    fn of(act: &v1::ControlAct) -> ControlActFacts {
+        match act {
+            v1::ControlAct::Pause { stream } => ControlActFacts::Pause {
+                stream: stream.clone(),
+            },
+            v1::ControlAct::Resume { stream } => ControlActFacts::Resume {
+                stream: stream.clone(),
+            },
+            v1::ControlAct::Drain { stream } => ControlActFacts::Drain {
+                stream: stream.clone(),
+            },
+            v1::ControlAct::Reprioritise { place, priority } => ControlActFacts::Reprioritise {
+                place: place.0.clone(),
+                priority: *priority,
+            },
+            v1::ControlAct::Move { place, stream } => ControlActFacts::Move {
+                place: place.0.clone(),
+                stream: stream.clone(),
+            },
+        }
+    }
+}
+
+/// A host's answer of a live control, as `LiveControlAnswered` gives it:
+/// whether the host did it, its words, the host's id for the store's drive
+/// or none, and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlAnswerFacts {
+    pub done: bool,
+    pub words: Option<String>,
+    pub host: Option<String>,
+    pub at: String,
+}
+
+/// A live control that flume's store holds: its id, its act and its time,
+/// as `LiveControlAsked` gives them, and each host's first answer of it, in
+/// the order the store took them
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlFacts {
+    pub id: String,
+    pub act: ControlActFacts,
+    pub at: String,
+    pub answers: Vec<ControlAnswerFacts>,
+}
+
+impl ControlFacts {
+    /// The answer of the host `host`, by its id or none, when the control
+    /// holds one.
+    pub fn answer_of(&self, host: Option<&str>) -> Option<&ControlAnswerFacts> {
+        self.answers
+            .iter()
+            .find(|answer| answer.host.as_deref() == host)
+    }
+
+    /// Whether the store holds the answer that the host `host` owes the
+    /// control: of a stream's control, the host's own; of a place's
+    /// control, any host's
+    /// (flume-host-does-each-live-control-and-each-host-answers-it).
+    pub fn answered_for(&self, host: Option<&str>) -> bool {
+        if self.act.place().is_some() {
+            !self.answers.is_empty()
+        } else {
+            self.answer_of(host).is_some()
+        }
+    }
+
+    /// `LiveControlAsked` of the control.
+    pub fn asked_event(&self) -> Event {
+        let mut fields = json!({ "id": self.id, "at": self.at });
+        fields["control"] = serde_json::to_value(&self.act).expect("an act writes as JSON");
+        made::<v1::LiveControlAsked>(fields)
+    }
+
+    /// `LiveControlAnswered` of the control with `answer`.
+    pub fn answered_event(&self, answer: &ControlAnswerFacts) -> Event {
+        made::<v1::LiveControlAnswered>(json!({
+            "id": self.id,
+            "done": answer.done,
+            "words": answer.words,
+            "host": answer.host,
+            "at": answer.at,
+        }))
+    }
+}
+
+/// The live controls that the store's events make, in the order of their
+/// asks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Controls {
+    controls: Vec<ControlFacts>,
+}
+
+impl Controls {
+    /// The controls as `held` gives them.
+    pub fn holding(held: &[ControlFacts]) -> Controls {
+        Controls {
+            controls: held.to_vec(),
+        }
+    }
+
+    /// The controls that `asks` and `answers` make: each `LiveControlAsked`
+    /// of `asks`, in order, and then each `LiveControlAnswered` of
+    /// `answers`, in order. Every other event of either changes nothing, so
+    /// one log can be given as both.
+    pub fn of<'a>(
+        asks: impl IntoIterator<Item = &'a Event>,
+        answers: impl IntoIterator<Item = &'a Event>,
+    ) -> Controls {
+        let mut controls = Controls::default();
+        for event in asks {
+            if let Event::LiveControlAsked(_) = event {
+                controls.apply(event);
+            }
+        }
+        for event in answers {
+            if let Event::LiveControlAnswered(_) = event {
+                controls.apply(event);
+            }
+        }
+        controls
+    }
+
+    /// The controls, in the order of their asks.
+    pub fn controls(&self) -> Vec<ControlFacts> {
+        self.controls.clone()
+    }
+
+    /// The control whose id is `id`, when it is asked.
+    pub fn get(&self, id: &str) -> Option<&ControlFacts> {
+        self.controls.iter().find(|control| control.id == id)
+    }
+
+    /// The fold of one event:
+    ///
+    /// - The first `LiveControlAsked` of an id makes the control, after
+    ///   each control asked before it.
+    /// - `LiveControlAnswered` of a control asked adds its answer, the
+    ///   first of its host alone, the host as its id or none.
+    ///
+    /// Every other event, an answer of a control not asked among them,
+    /// changes nothing.
+    pub fn apply(&mut self, event: &Event) {
+        match event {
+            Event::LiveControlAsked(asked) => {
+                if self.get(&asked.id).is_none() {
+                    self.controls.push(ControlFacts {
+                        id: asked.id.0.clone(),
+                        act: ControlActFacts::of(&asked.control),
+                        at: asked.at.0.clone(),
+                        answers: vec![],
+                    });
+                }
+            }
+            Event::LiveControlAnswered(answered) => {
+                let Some(control) = self
+                    .controls
+                    .iter_mut()
+                    .find(|control| control.id == *answered.id)
+                else {
+                    return;
+                };
+                if control.answer_of(answered.host.as_deref()).is_none() {
+                    control.answers.push(ControlAnswerFacts {
+                        done: answered.done,
+                        words: answered.words.clone(),
+                        host: answered.host.clone(),
+                        at: answered.at.0.clone(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The guard of a commit's answers. It answers which of `events` the
+    /// store takes, against `held`, the controls of the store's whole log,
+    /// and the earlier events of the batch
+    /// (every-act-of-flume-is-safe-to-repeat,
+    /// flume-host-does-each-live-control-and-each-host-answers-it):
+    ///
+    /// - `LiveControlAnswered` of a stream's control that its host
+    ///   answered, and of a place's control that any host answered, is a
+    ///   repeat, and the guard drops it.
+    /// - `LiveControlAnswered` of a control that is not asked refuses the
+    ///   whole batch, naming the control.
+    ///
+    /// Every other event passes.
+    pub fn admit(events: &[Event], held: &[ControlFacts]) -> Result<Vec<Event>, String> {
+        let mut working = Controls::holding(held);
+        let mut taken = vec![];
+        for event in events {
+            if let Event::LiveControlAnswered(answered) = event {
+                let id = answered.id.as_str();
+                let Some(control) = working.get(id) else {
+                    return Err(format!(
+                        "the live control {id} is not asked in flume's store, so it cannot be answered"
+                    ));
+                };
+                if control.answered_for(answered.host.as_deref()) {
+                    continue;
+                }
+            }
+            working.apply(event);
+            taken.push(event.clone());
+        }
+        Ok(taken)
     }
 }
 

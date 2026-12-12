@@ -1191,6 +1191,7 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
         places.push(PlaceFacts {
             id,
             lease,
+            stream: launch.stream.clone(),
             launch,
             ended,
             stages,
