@@ -65,6 +65,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["143", "70"],
             run: resumed,
         },
+        Scenario {
+            name: "live controls: status gives work paused for local by the pause's id, with the time flume host did it, and personal no mark",
+            cites: &["143", "70"],
+            run: a_paused_stream_in_status,
+        },
     ]
 }
 
@@ -548,5 +553,38 @@ fn resumed(_: &()) -> Outcome {
         "local's fix did not start once work was resumed: {:?}",
         world.stage_state(&ours, "code")
     );
+    Ok(())
+}
+
+fn a_paused_stream_in_status(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    world.host.advance(3600);
+    let done_at = world.host.now();
+    ask(&world.drive, &[&pause("ctl-pause", "work")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    world.host.advance(60);
+    let streams = host(&world)?.streams;
+    let controls = |name: &str| -> Result<Vec<StreamControls>, String> {
+        Ok(streams
+            .iter()
+            .find(|stream| stream.name == name)
+            .ok_or_else(|| format!("status gives no stream {name}"))?
+            .controls
+            .clone())
+    };
+    ensure_eq!(
+        controls("work")?,
+        vec![StreamControls {
+            drive: LOCAL_DRIVE.into(),
+            paused: Some(ControlMark {
+                control: "ctl-pause".into(),
+                at: done_at,
+            }),
+            draining: None,
+        }],
+        "work's marks"
+    );
+    ensure_eq!(controls("personal")?, vec![], "personal's marks");
     Ok(())
 }
