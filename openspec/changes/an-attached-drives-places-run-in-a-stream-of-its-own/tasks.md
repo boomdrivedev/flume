@@ -25,7 +25,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 4. The site
 
-- [ ] 4.1 `site/src/content/docs/guides/agent-settings.md`'s table of a place's stream's sources gives the drive's stream, `drive`, after `host-kind` and before `default`; `site/src/content/docs/reference/state.md` adds `drive` to the stream's `from`; and `site/src/content/docs/reference/commands.md`'s `--stream` gives the drive's stream in the order (design 5). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 4.1 `site/src/content/docs/guides/agent-settings.md`'s table of a place's stream's sources gives the drive's stream, `drive`, after `host-kind` and before `default`; `site/src/content/docs/reference/state.md` adds `drive` to the stream's `from`; and `site/src/content/docs/reference/commands.md`'s `--stream` gives the drive's stream in the order (design 5). Check: `sluice exec <base> -- moon run site:build`.
 
 ## 5. The spec
 
