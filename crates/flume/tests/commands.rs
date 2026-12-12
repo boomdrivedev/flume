@@ -3036,10 +3036,49 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
         assert_eq!(launched.code, 0, "{}", launched.text);
         host.place_of(&repository, &format!("moving--{name}"))
     };
+    let store_id = |place: &str| {
+        let status = host.flume(&repository.dir, &["status", place, "--json"], &[]);
+        assert_eq!(status.code, 0, "{}", status.text);
+        status.json()["status"]["places"][0]["store_id"]
+            .as_str()
+            .expect("status gives the place's store_id")
+            .to_string()
+    };
+    // The run's environment file of `place`, its line of `variable` given
+    // `value`.
+    let change_variable = |place: &str, variable: &str, value: &str| {
+        let env_file = Path::new(&host.folder(place))
+            .join("printed")
+            .read_dir()
+            .expect("the printed marks")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.to_string_lossy().ends_with(".env"))
+            .expect("the run's environment file");
+        let text = std::fs::read_to_string(&env_file).expect("the environment");
+        let prefix = format!("{variable}=");
+        assert!(
+            text.lines().any(|line| line.starts_with(&prefix)),
+            "the run's environment gives no {variable}: {text}"
+        );
+        let changed: String = text
+            .lines()
+            .map(|line| {
+                if line.starts_with(&prefix) {
+                    format!("{variable}='{value}'")
+                } else {
+                    line.to_string()
+                }
+            })
+            .map(|line| format!("{line}\n"))
+            .collect();
+        std::fs::write(&env_file, changed).expect("the environment changed");
+    };
 
     // The start matched: the program runs as the launcher's own process,
     // its parent the run script's shell, with no FLUME_AGENT and no
-    // FLUME_SECRET, and exits 3. The program writes its process id and its
+    // FLUME_SECRET, its FLUME_PLACE_ID the place's store_id as status
+    // gives it (command-stages' "The command's environment"), and exits 3. The program writes its process id and its
     // parent's and waits, so the test reads its parent's file from the
     // process table while it lives, as flume reads a process, and runs no
     // `ps`, which a sandbox that refuses a setuid program refuses.
@@ -3082,6 +3121,12 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
             .any(|line| line.starts_with("FLUME_AGENT=") || line.starts_with("FLUME_SECRET=")),
         "the program saw its start's identity or secret: {env}"
     );
+    let matched_id = store_id(&place);
+    assert!(
+        env.lines()
+            .any(|line| line == format!("FLUME_PLACE_ID={matched_id}")),
+        "the program read not its place's id {matched_id}: {env}"
+    );
     let parent_runs = parent_runs.expect("the file the program's parent runs");
     assert!(
         parent_runs
@@ -3108,27 +3153,7 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     std::fs::create_dir_all(&seen).expect("the seen folder");
     let place = launch("b");
     let line = printed_line(&host, &place, "main.move#1/1");
-    let env_file = Path::new(&host.folder(&place))
-        .join("printed")
-        .read_dir()
-        .expect("the printed marks")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.to_string_lossy().ends_with(".env"))
-        .expect("the run's environment file");
-    let text = std::fs::read_to_string(&env_file).expect("the environment");
-    let changed: String = text
-        .lines()
-        .map(|line| {
-            if line.starts_with("FLUME_STAGE=") {
-                "FLUME_STAGE='another-stage'".to_string()
-            } else {
-                line.to_string()
-            }
-        })
-        .map(|line| format!("{line}\n"))
-        .collect();
-    std::fs::write(&env_file, changed).expect("the environment changed");
+    change_variable(&place, "FLUME_STAGE", "another-stage");
     run_as_a_person(&host, &repository.dir, &line);
     assert!(!seen.join("env").exists(), "the program ran");
     let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
@@ -3140,6 +3165,30 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     assert_eq!(word["matched"], json!(false), "{word}");
     assert_eq!(word["differed"], json!(["FLUME_STAGE"]), "{word}");
     assert!(!word_text.contains("another-stage"), "{word_text}");
+
+    // Another place's id: the run's FLUME_PLACE_ID changed to the matched
+    // place's, no program runs, the launcher exits non-zero, and its word
+    // names FLUME_PLACE_ID and holds neither id (command-stages' "Another
+    // place's id").
+    let place = launch("c");
+    let own_id = store_id(&place);
+    assert_ne!(own_id, matched_id, "two places share an id");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    change_variable(&place, "FLUME_PLACE_ID", &matched_id);
+    run_as_a_person(&host, &repository.dir, &line);
+    assert!(!seen.join("env").exists(), "the program ran");
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    let code = std::fs::read_to_string(ran_in.join("code")).expect("the code kept");
+    assert_ne!(code.trim(), "0", "the launcher exited 0");
+    let word_text =
+        std::fs::read_to_string(ran_in.join("launched.json")).expect("the launcher's word");
+    let word: Value = serde_json::from_str(&word_text).expect("the word's JSON");
+    assert_eq!(word["matched"], json!(false), "{word}");
+    assert_eq!(word["differed"], json!(["FLUME_PLACE_ID"]), "{word}");
+    assert!(
+        !word_text.contains(&own_id) && !word_text.contains(&matched_id),
+        "{word_text}"
+    );
 }
 
 /// A scratch `amp` in `bin` that writes its arguments, its environment

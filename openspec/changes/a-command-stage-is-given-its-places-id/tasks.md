@@ -8,7 +8,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 2. The command reads it
 
-- [ ] 2.1 The end-to-end test `the_launcher_becomes_the_command_once_its_start_matches` in `crates/flume/tests/commands.rs` holds `command-stages`' "The command's environment" and "Another place's id" (design 3):
+- [x] 2.1 The end-to-end test `the_launcher_becomes_the_command_once_its_start_matches` in `crates/flume/tests/commands.rs` holds `command-stages`' "The command's environment" and "Another place's id" (design 3):
   - In its matched place, the program's environment gives `FLUME_PLACE_ID` the place's `store_id` as `flume status --json` gives it.
   - A further place's run has its environment file give `FLUME_PLACE_ID` another id. Its printed line runs no program, and its launcher exits non-zero. Its word in `launched.json` reads not matched, `differed` is `["FLUME_PLACE_ID"]`, and the word holds neither id.
 

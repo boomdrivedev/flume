@@ -1308,7 +1308,10 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
 /// becomes the program, its arguments whole: for a command, `FLUME_AGENT`
 /// and `FLUME_SECRET` unset, so no process of flume's runs it and it
 /// cannot speak as its start
-/// (a-commands-run-script-keeps-its-output-and-tells-its-exit); for an
+/// (a-commands-run-script-keeps-its-output-and-tells-its-exit), and
+/// `FLUME_PLACE_ID`, its place's id in flume's store, kept with
+/// `FLUME_PLACE` and `FLUME_STAGE`, so the command and each process it
+/// starts read them (a-place-is-named-in-flumes-store-by-its-trace); for an
 /// agent, both kept, so it stops short through flume
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 /// Otherwise nothing runs, an agent's place is settled through flume host,
