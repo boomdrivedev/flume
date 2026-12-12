@@ -29,6 +29,31 @@ pub fn drive_of(place: &PlaceRecord) -> &str {
     &place.drive
 }
 
+/// The stream of each drive of `drives`, by the drive's id: the drive's
+/// name, else its id where it has no name or another drive of `drives`
+/// has the same name
+/// (an-attached-drives-places-run-in-a-stream-of-the-drives-own). An empty
+/// name is no name.
+pub fn drive_streams(drives: &[AttachedDrive]) -> BTreeMap<String, String> {
+    fn name_of(drive: &AttachedDrive) -> Option<&str> {
+        drive.name.as_deref().filter(|name| !name.is_empty())
+    }
+    let mut named: BTreeMap<&str, usize> = BTreeMap::new();
+    for name in drives.iter().filter_map(name_of) {
+        *named.entry(name).or_default() += 1;
+    }
+    drives
+        .iter()
+        .map(|drive| {
+            let stream = match name_of(drive) {
+                Some(name) if named.get(name) == Some(&1) => name,
+                _ => drive.id.as_str(),
+            };
+            (drive.id.clone(), stream.to_string())
+        })
+        .collect()
+}
+
 /// The id of flume's store of `drive`: `flume_<drive>`.
 pub fn store_id_of(drive: &str) -> String {
     format!("{STORE}_{drive}")
@@ -780,6 +805,28 @@ pub struct Kept {
 }
 
 impl crate::Engine {
+    /// The stream of the drive `drive`, where an attachment of the host
+    /// names it, as the attachments stand now ([`drive_streams`]); none for
+    /// a drive that no attachment names.
+    pub(crate) fn drive_stream(&self, drive: &str) -> Option<String> {
+        drive_streams(&self.host.attached_drives()).remove(drive)
+    }
+
+    /// The host's streams in one reading: each that its configuration
+    /// declares, `default` among them, and each attached drive's own
+    /// stream that it does not declare, with no settings of its own, so
+    /// that the host's bound, pool, multiplexer, view and terminal app hold
+    /// for it (an-attached-drives-places-run-in-a-stream-of-the-drives-own).
+    /// A stream that the configuration declares under a drive's stream's
+    /// name is that drive's stream, with its settings.
+    pub(crate) fn host_streams(&self) -> BTreeMap<String, Stream> {
+        let mut streams = self.host.streams();
+        for stream in drive_streams(&self.host.attached_drives()).into_values() {
+            streams.entry(stream).or_default();
+        }
+        streams
+    }
+
     /// Each drive that a held place's document names, in order of id. With
     /// the drives of the host's attachments and `local`, these are the
     /// drives that flume host serves

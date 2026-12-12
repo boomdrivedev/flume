@@ -898,8 +898,7 @@ impl Engine {
     pub(crate) fn queue(&self) -> Queue {
         let every = self.store.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
-            .host
-            .streams()
+            .host_streams()
             .into_iter()
             .map(|(name, stream)| {
                 let room = StreamRoom {
@@ -1169,7 +1168,7 @@ impl Engine {
         owing: &Owing,
     ) -> HostStatus {
         let queue = self.queue();
-        let declared = self.host.streams();
+        let declared = self.host_streams();
         let configuration = self.host.configuration();
         // The sources' roles are read once for the whole status.
         let roles = self.host.roles();

@@ -15,6 +15,50 @@ fn a_trace(trace: &str) -> TraceHeld {
 }
 
 #[test]
+fn a_drives_stream_is_its_name_else_its_id() {
+    let drive = |id: &str, name: Option<&str>| AttachedDrive {
+        id: id.into(),
+        name: name.map(str::to_string),
+    };
+    let streams = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(id, stream)| (id.to_string(), stream.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        drive_streams(&[drive("drv-a", Some("vpp"))]),
+        streams(&[("drv-a", "vpp")]),
+        "a drive by its name"
+    );
+    assert_eq!(
+        drive_streams(&[
+            drive("drv-a", Some("vpp")),
+            drive("drv-b", Some("vpp")),
+            drive("drv-c", None),
+            drive("drv-d", Some("atlas")),
+            drive("drv-e", Some("")),
+        ]),
+        streams(&[
+            ("drv-a", "drv-a"),
+            ("drv-b", "drv-b"),
+            ("drv-c", "drv-c"),
+            ("drv-d", "atlas"),
+            ("drv-e", "drv-e"),
+        ]),
+        "two drives of one name and a drive with no name, each by its id"
+    );
+    assert!(drive_streams(&[]).is_empty(), "no drive");
+    let world = crate::telemetry::tests::World::new();
+    world.host.set_attached_drives(&["drv-a", "drv-b"]);
+    world.host.name_drive("drv-a", "vpp");
+    let engine = world.engine();
+    assert_eq!(engine.drive_stream("drv-a").as_deref(), Some("vpp"));
+    assert_eq!(engine.drive_stream("drv-b").as_deref(), Some("drv-b"));
+    assert_eq!(engine.drive_stream("drv-z"), None, "a drive not attached");
+}
+
+#[test]
 fn a_place_is_named_by_its_trace_alone() {
     // A document that names no trace has no id in the store, and the
     // store holds nothing of it.
