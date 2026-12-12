@@ -533,17 +533,44 @@ impl Engine {
         base: &str,
         queue: Option<&dyn MergeQueue>,
     ) -> Result<(Revision, BaseFrom), String> {
+        self.base_read(repository, base, queue, Resolving::Asked)
+    }
+
+    /// The base's revision and where it was read, as [`Engine::base_now`]
+    /// reads it for an act; for an offer's decision, `resolving`
+    /// [`Resolving::Offered`], as the host's copy holds it, where its
+    /// merge queue lands it, else at `origin/<base>` as the last fetch
+    /// left it, else the host's own branch, with no call to a remote
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    fn base_read(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        resolving: Resolving,
+    ) -> Result<(Revision, BaseFrom), String> {
+        let held = resolving == Resolving::Offered;
         let unread = |reason: String| {
             format!("the base {base}'s current revision could not be read: {reason}")
         };
         if let Some(queue) = queue {
-            match queue.base_revision(repository, base) {
+            let read = if held {
+                queue.base_held(repository, base)
+            } else {
+                queue.base_revision(repository, base)
+            };
+            match read {
                 BaseRevision::At { revision } => return Ok((revision, BaseFrom::MergeQueue)),
                 BaseRevision::Refused { reason } => return Err(unread(reason)),
                 BaseRevision::Unlanded => {}
             }
         }
-        let from = match self.history.origin_branch(repository, base) {
+        let read = if held {
+            self.history.origin_branch_held(repository, base)
+        } else {
+            self.history.origin_branch(repository, base)
+        };
+        let from = match read {
             OriginBranch::At { revision } => return Ok((revision, BaseFrom::Origin)),
             OriginBranch::Refused { reason } => return Err(unread(reason)),
             OriginBranch::NoOrigin => BaseFrom::NoOrigin,
@@ -690,7 +717,7 @@ impl Engine {
         checkouts: Option<&[CheckoutHeld]>,
     ) -> Result<HeldState, String> {
         let resolution = self
-            .resolve_launch(launch, role, fix_of, notes_of, checkouts, false)
+            .resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)
             .map_err(|lacking| lacking.words)?;
         self.make_resolved(launch, resolution, None)
     }
@@ -699,9 +726,11 @@ impl Engine {
     /// anything: every refusal a launch makes before its place's first
     /// held state, with the first thing the host lacks that it names, and
     /// otherwise the place's first held state and what its making reads.
-    /// It writes nothing. A launch from an offer, `offered`, names no
-    /// recipient and is not refused for naming none
-    /// (a-place-launched-from-an-offer-names-no-recipient). The order of
+    /// It writes nothing. A launch from an offer, taken or decided, names
+    /// no recipient and is not refused for naming none
+    /// (a-place-launched-from-an-offer-names-no-recipient); an offer's
+    /// decision reads its base as the host's copy holds it
+    /// (a-host-fetches-only-for-an-act-even-under-load). The order of
     /// the refusals runs from what lasts to what passes: the repository,
     /// the kind, then the stream
     /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
@@ -712,7 +741,7 @@ impl Engine {
         fix_of: Option<&FixOf>,
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
-        offered: bool,
+        resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
         let kinds = self.resolver.kinds();
@@ -742,7 +771,7 @@ impl Engine {
                 first.base_from.unwrap_or(BaseFrom::NoOrigin),
             ),
             None => self
-                .base_now(repository, &launch.base, merge_queue.as_deref())
+                .base_read(repository, &launch.base, merge_queue.as_deref(), resolving)
                 .map_err(|words| Lack::Repository.of(words))?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
@@ -982,7 +1011,7 @@ impl Engine {
             // The drive's members answer an offered place's questions by
             // moves in its store, and its end reaches planning as its
             // `PlaceEnded` (a-place-launched-from-an-offer-names-no-recipient).
-            (None, None) if offered => (vec![], None),
+            (None, None) if resolving != Resolving::Asked => (vec![], None),
             (None, None) => self
                 .recipients_of(launch, role, &stream.name)
                 .map_err(kind_lacks)?,
@@ -1250,6 +1279,21 @@ impl Engine {
             .map(|read| read.state)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
+}
+
+/// What a launch's resolution is made for: an act, which reads its base
+/// where the remote holds it, or an offer's decision, which writes
+/// nothing and reads it as the host's copy holds it
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Resolving {
+    /// A launch its caller asks for.
+    Asked,
+    /// A launch from the host's won take of an offer, naming no
+    /// recipient (a-place-launched-from-an-offer-names-no-recipient).
+    Taken,
+    /// The decision of an offer, naming no recipient.
+    Offered,
 }
 
 /// The first thing a host lacks to run a launch, as its decline names it:

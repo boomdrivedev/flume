@@ -1327,6 +1327,27 @@ fn the_merge_queues_outcomes_are_planned() {
     ));
 }
 
+/// seam-contracts' "A repository's read with no branch": the seam's own
+/// `read_repository`, which the fake keeps, reads the copies, and the
+/// submissions only of a branch asked.
+#[test]
+fn a_repository_is_read_with_its_copies_and_only_the_branches_asked() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    let read = queue.read_repository("/r", &[]);
+    assert_eq!(read.submissions, vec![]);
+    assert_eq!(read.copies, CopiesRead::Read { copies: vec![] });
+    assert_eq!(queue.log.count("read_submission"), 0, "no submission read");
+    assert_eq!(queue.log.count("copies"), 1, "the copies read");
+    let read = queue.read_repository("/r", &["fix/one", "fix/two"]);
+    assert_eq!(read.submissions.len(), 2, "one for each branch");
+    assert_eq!(
+        queue.log.of("read_submission"),
+        vec!["read_submission /r fix/one fix/two"]
+    );
+}
+
 #[test]
 fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
     let git = FakeGit::new();

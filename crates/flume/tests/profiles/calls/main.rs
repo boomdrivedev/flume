@@ -1,11 +1,13 @@
 //! The calls to a remote that flume's reads make over real git, counted
 //! where the remote answers them: each clone's `origin` runs a counting
 //! `upload-pack`, which every fetch and every `git ls-remote` of it runs
-//! once. The reads that status, each settle and each wake make of a
-//! repository, its default branch, its binding as a launch and as status
-//! read it, whether its merge queue lands its default branch and the head
-//! of each bolt where the merge queue lands it, read the host's copy and
-//! make no call (sluice-host-alone-fetches-and-only-when-an-act-asks,
+//! once. The reads that status, each settle, each wake and each decision
+//! of an offer make of a repository, its default branch, its binding as a
+//! launch and as status read it, whether its merge queue lands its default
+//! branch, the head of each bolt where the merge queue lands it and its
+//! default branch at origin as an offer's decision reads it, read the
+//! host's copy and make no call
+//! (sluice-host-alone-fetches-and-only-when-an-act-asks,
 //! a-host-fetches-only-for-an-act-even-under-load).
 
 #[path = "../../common/mod.rs"]
@@ -152,12 +154,12 @@ fn remote(counted: &Counted) -> PathBuf {
 }
 
 /// The a-host-fetches-only-for-an-act-even-under-load count over real
-/// git: 100 rounds of the reads that status, each settle and each wake
-/// make, of a clone with its five bolts, of a clone with no
-/// `origin/HEAD`, and of a clone whose `origin` cannot be reached, make no
-/// call to a remote, and give what the copy holds.
+/// git: 100 rounds of the reads that status, each settle, each wake and
+/// each decision of an offer make, of a clone with its five bolts, of a
+/// clone with no `origin/HEAD`, and of a clone whose `origin` cannot be
+/// reached, make no call to a remote, and give what the copy holds.
 #[test]
-fn reads_of_status_settles_and_wakes_call_no_remote() {
+fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
     let counted = Counted::new();
     let remote = remote(&counted);
     let held = counted.clone_of(&remote, "held", true);
@@ -179,10 +181,12 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
     counted.reset();
     for _ in 0..100 {
         for repository in [&held, &headless, &unreached] {
-            history.default_branch(repository);
+            let _ = history.default_branch(repository);
             weir.read_binding(repository);
             weir.read_binding_held(repository);
             sluice.lands_on(repository, "main");
+            sluice.base_held(repository, "main");
+            history.origin_branch_held(repository, "main");
         }
         for bolt in BOLTS {
             sluice.base_held(&held, &format!("train/{bolt}"));
@@ -213,12 +217,21 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
         },
         "the binding at the copy's origin/main"
     );
-    assert_eq!(history.default_branch(&held), Some("main".into()));
-    assert_eq!(
-        history.default_branch(&headless),
-        None,
-        "a copy with no origin/HEAD names no default branch"
-    );
+    let main = Revision::new(git(&remote, &["rev-parse", "main"]));
+    for repository in [&held, &unreached] {
+        assert_eq!(
+            history.origin_branch_held(repository, "main"),
+            OriginBranch::At {
+                revision: main.clone()
+            },
+            "{repository}'s main at origin as its fetch left it"
+        );
+    }
+    assert_eq!(history.default_branch(&held), Ok("main".into()));
+    match history.default_branch(&headless) {
+        Err(why) => assert!(why.contains("origin/HEAD"), "{why}"),
+        Ok(branch) => panic!("a copy with no origin/HEAD names {branch} its default branch"),
+    }
     match weir.read_binding(&headless) {
         BindingRead::CouldNotRead { reason } => {
             assert!(reason.contains("origin/HEAD"), "{reason}")

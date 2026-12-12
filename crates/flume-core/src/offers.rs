@@ -18,7 +18,7 @@
 //! newer lease (a-host-has-no-runner,
 //! a-launch-granted-again-starts-from-its-base).
 
-use crate::launch::{Lack, Lacking};
+use crate::launch::{Lack, Lacking, Resolving};
 use crate::{lock, Engine, RoomWanted};
 use flume_seams::*;
 use std::collections::BTreeSet;
@@ -278,7 +278,8 @@ impl Engine {
         let made = self
             .offered_launch(of, offer)
             .and_then(|launch| {
-                let resolution = self.resolve_launch(&launch, None, None, None, None, true)?;
+                let resolution =
+                    self.resolve_launch(&launch, None, None, None, None, Resolving::Taken)?;
                 Ok((launch, resolution))
             })
             .map_err(|lacking| lacking.words)
@@ -339,7 +340,7 @@ impl Engine {
             .or_else(|| {
                 self.host
                     .clone_of(&offered.repository)
-                    .and_then(|folder| self.history.default_branch(&folder))
+                    .and_then(|folder| self.history.default_branch(&folder).ok())
             })
             .unwrap_or_else(|| "HEAD".to_string());
         let mut facts = PlaceFacts::launched(
@@ -421,9 +422,9 @@ impl Engine {
         })?;
         let base = match &offered.base {
             Some(base) => base.clone(),
-            None => self.history.default_branch(&folder).ok_or_else(|| {
+            None => self.history.default_branch(&folder).map_err(|why| {
                 Lack::Repository.of(format!(
-                    "the clone of {} at {folder} names no default branch, and the offer names no base",
+                    "the clone of {} at {folder} names no default branch, and the offer names no base: {why}",
                     offered.repository
                 ))
             })?,
@@ -444,12 +445,17 @@ impl Engine {
     }
 
     /// The launch's own resolution of `offer` in the drive `of`, with no
-    /// write, and its stream's room: nothing, or the first thing the host
-    /// lacks to run it, in the order repository, kind, stream, room
-    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    /// write, its base read as the host's copy holds it, and its stream's
+    /// room: nothing, or the first thing the host lacks to run it, in the
+    /// order repository, kind, stream, room
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). A decision is
+    /// made at each run of the lead, so it makes no call to a remote; the
+    /// launch from the take reads the base where the remote holds it
+    /// (a-host-fetches-only-for-an-act-even-under-load).
     fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<(), Lacking> {
         let launch = self.offered_launch(of, offer)?;
-        let resolution = self.resolve_launch(&launch, None, None, None, None, true)?;
+        let resolution =
+            self.resolve_launch(&launch, None, None, None, None, Resolving::Offered)?;
         match self.room_lacking(&resolution.held.place) {
             Some(lacking) => Err(lacking),
             None => Ok(()),

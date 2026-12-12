@@ -465,7 +465,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_review_on_the_accounts_program,
         },
         Scenario {
-            name: "status: A bolt's copy and its age: with origin's copy begun at 1,000 seconds and ended at 1,002, status of every place at 1,060 gives each of two bolts that copy with an age of 60, asking the merge queue for its copies once",
+            name: "status: A bolt's copy and its age: with origin's copy begun at 1,000 seconds and ended at 1,002, status of every place at 1,060 gives each of two bolts that copy with an age of 60, asking the merge queue for its copies once and its submissions once",
             cites: &["56", "203"],
             run: a_bolts_copy_and_its_age,
         },
@@ -530,6 +530,11 @@ fn a_bolts_copy_and_its_age(_: &()) -> Outcome {
         world.queue.log.count("copies"),
         1,
         "the asks of the merge queue's copies"
+    );
+    ensure_eq!(
+        world.queue.log.count("read_submission"),
+        1,
+        "the asks of the merge queue's submissions"
     );
     Ok(())
 }

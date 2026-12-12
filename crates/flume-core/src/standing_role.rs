@@ -117,7 +117,7 @@ impl Engine {
                 let base = self
                     .history
                     .default_branch(repository)
-                    .ok_or_else(|| unread("has no default branch git names".into()))?;
+                    .map_err(|why| unread(format!("has no default branch git names: {why}")))?;
                 let binding = match kinds.read_binding(repository) {
                     BindingRead::Read { binding } => binding,
                     BindingRead::CouldNotRead { reason } => {

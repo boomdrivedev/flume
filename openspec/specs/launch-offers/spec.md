@@ -165,3 +165,19 @@ Where the store's settled order offers a place's launch at a newer lease's numbe
 
 - **WHEN** the engine scenario `a_replaced_lease_drops_its_place` launches a place from a take of lease 1, then brings an offer of the same launch at lease 2 and settles
 - **THEN** the store holds the place ended `dropped` under lease 1, before any take of lease 2, and its agent is ended and its place removed as a drop removes them
+
+### Requirement: An offer's decision reads the copy
+
+flume host's decision of an open offer SHALL read the launch's base as
+the host's copy holds it, where its merge queue lands it, else at
+`origin` as the copy holds it, else the host's own branch, with no call
+to a remote; a decision is made at each run of the lead, and it is no
+act. The launch from the host's won take SHALL read its base where the
+remote holds it, as every launch does
+(`a-host-fetches-only-for-an-act-even-under-load`,
+`sluice-host-alone-fetches-and-only-when-an-act-asks`).
+
+#### Scenario: An offer waiting for room
+
+- **WHEN** the engine scenario `calls` brings an offer of a change on `main` into a stream bound at no agent and decides the drive's offers at each of 100 rounds
+- **THEN** the host declines it once, naming `room`, each decision reads `main` with the fake merge queue's `base_held`, and the fakes log no `base_revision` and no `origin_branch`

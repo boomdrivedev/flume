@@ -299,7 +299,7 @@ fn a_bare_change_runs_propose_apply_and_verify() {
         status["current"] == "main.propose#1/1" && !status["agent"].is_null()
     });
     assert_eq!(status["identity"], "flume/change@8", "{status}");
-    assert_eq!(status["version"], 7, "{status}");
+    assert_eq!(status["version"], 8, "{status}");
     in_full_from_the_kind(&status);
     walk.agent(&place, construct("add-parser"));
     let status = walk.until(&place, "its apply's agent", |status| {

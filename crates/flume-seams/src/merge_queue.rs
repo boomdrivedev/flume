@@ -276,6 +276,16 @@ pub enum CopiesRead {
     CouldNotRead { reason: String },
 }
 
+/// What status reads of one repository's merge queue in one read: the
+/// newest submission of each branch asked, as read-submission gives them
+/// in their order, and the copies of the repository, as copies gives
+/// them (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryRead {
+    pub submissions: Vec<ReadAcross>,
+    pub copies: CopiesRead,
+}
+
 /// lands-on: whether the merge queue lands `base` in a repository, read
 /// from what the repository holds with no fetch: it lands it; it does
 /// not, in its words naming what the repository lacks for it; or why the
@@ -446,6 +456,22 @@ pub trait MergeQueue: Send + Sync {
     /// keeps it, with no call to a remote
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn copies(&self, repository: &str) -> CopiesRead;
+
+    /// The newest submission of each of `branches`, as
+    /// [`MergeQueue::read_submissions`] reads them, and the copies of
+    /// `repository`, as [`MergeQueue::copies`] reads them, in one read of
+    /// the merge queue, so a status of every place reads each repository
+    /// once; with no branch, no submission is read. A profile whose two
+    /// reads ask one thing asks it once here.
+    fn read_repository(&self, repository: &str, branches: &[&str]) -> RepositoryRead {
+        RepositoryRead {
+            submissions: match branches {
+                [] => vec![],
+                branches => self.read_submissions(repository, branches),
+            },
+            copies: self.copies(repository),
+        }
+    }
 
     /// `branch` made at `base`'s current revision as a branch the merge
     /// queue lands on, or refused in its words.
