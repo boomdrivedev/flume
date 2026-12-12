@@ -80,6 +80,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["143", "70"],
             run: a_place_already_in_the_stream,
         },
+        Scenario {
+            name: "live controls: a reprioritise of a fix waiting for room to 7 commits PlacePriorityChanged 7 before its answer done, and status and the store give the fix the priority 7",
+            cites: &["70", "143"],
+            run: a_waiting_place_reprioritised,
+        },
+        Scenario {
+            name: "live controls: a reprioritise whose PlacePriorityChanged the store refuses is answered not done with the store's words, and the fix keeps the priority 0",
+            cites: &["70", "143"],
+            run: a_priority_the_store_refuses,
+        },
     ]
 }
 
@@ -670,5 +680,90 @@ fn a_place_already_in_the_stream(_: &()) -> Outcome {
         "work".to_string(),
         "the change's stream"
     );
+    Ok(())
+}
+
+/// The id of the place `id` in flume's store.
+fn store_id(world: &World, id: &PlaceId) -> Result<String, String> {
+    world
+        .held(id)
+        .and_then(|held| held.trace.map(|trace| trace.trace))
+        .ok_or_else(|| format!("the place {id} names no trace"))
+}
+
+/// On a host of one agent whose store of local speaks every version, a fix
+/// that runs and a fix `two` that waits for room, and a reprioritise of
+/// `two` to 7 asked: `two` and its id in flume's store.
+fn waiting_reprioritised(world: &World) -> Result<(PlaceId, String), String> {
+    world.drive.speak(VERSIONS);
+    world.host.set_bound(Some(1));
+    super::settling::fix_begun(world, "one")?;
+    let two = super::settling::fix_begun(world, "two")?;
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code stage"
+    );
+    let place = store_id(world, &two)?;
+    ask(
+        &world.drive,
+        &[&control(
+            "ctl-priority",
+            ControlActFacts::Reprioritise {
+                place: place.clone(),
+                priority: 7,
+            },
+        )],
+    )?;
+    Ok((two, place))
+}
+
+fn a_waiting_place_reprioritised(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, place) = waiting_reprioritised(&world)?;
+    answer(&world, LOCAL_DRIVE)?;
+    let events = world.drive.events();
+    let changed = events.iter().position(|event| {
+        matches!(event, Event::PlacePriorityChanged(changed)
+            if *changed.place == place && changed.priority == 7)
+    });
+    let answered = events.iter().position(|event| {
+        matches!(event, Event::LiveControlAnswered(answered)
+            if *answered.id == "ctl-priority" && answered.done)
+    });
+    ensure!(
+        matches!((changed, answered), (Some(changed), Some(answered)) if changed < answered),
+        "the store's log holds not PlacePriorityChanged 7 before the answer done: {changed:?}, {answered:?}"
+    );
+    ensure_eq!(world.status(&two)?.priority, 7, "status's priority");
+    ensure_eq!(
+        world
+            .drive
+            .place(&place)?
+            .and_then(|stored| stored.priority),
+        Some(7),
+        "the store's priority"
+    );
+    Ok(())
+}
+
+fn a_priority_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = waiting_reprioritised(&world)?;
+    world.drive.refuse_holding(
+        "v3.PlacePriorityChanged",
+        Some("the store takes no priority now"),
+    );
+    answer(&world, LOCAL_DRIVE)?;
+    let answered = answer_of(&world.drive, "ctl-priority", None)?;
+    ensure!(!answered.done, "the reprioritise was done: {answered:?}");
+    ensure!(
+        answered
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains("the store takes no priority now")),
+        "the answer holds not the store's words: {answered:?}"
+    );
+    ensure_eq!(world.status(&two)?.priority, 0, "status's priority");
     Ok(())
 }
