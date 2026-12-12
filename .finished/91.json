@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 91,
+  "branch": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+  "head": "f786b764a3d320ac6011ff2b19c0d827ba47fc55",
+  "from": {
+    "agent": "chore/flumes-walkthrough-and-base-reads-match-change-at-8-and-the-copy",
+    "worktree": "chore/flumes-walkthrough-and-base-reads-match-change-at-8-and-the-copy",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flumes-walkthrough-and-base-reads-match-change-at-8-and-the-copy",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T16:50:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "dafc2198bdee879206191fe1e42b0fb3c22205ad",
+    "on": "a6f7a9e32eca5762237b3a475ffafe00e0ead6dd",
+    "submissions": [
+      91
+    ]
+  },
+  "result": "passed",
+  "landed_as": "468a9b17057825396844dadb572b0b8c019356ea",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 197000,
+  "span": "00-55494692ce9bc3941779a7976a5ed835-899e5fa2b2d7df64-01"
+}

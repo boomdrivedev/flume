@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+  "log": "sluice/log@1",
+  "base": "468a9b17057825396844dadb572b0b8c019356ea",
+  "verified": true,
+  "covered_by": {
+    "at": "468a9b17057825396844dadb572b0b8c019356ea",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 23
+  },
+  "window": 4,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "468a9b17057825396844dadb572b0b8c019356ea",
+  "kept": "2026-12-12T16:53:45Z"
+}
