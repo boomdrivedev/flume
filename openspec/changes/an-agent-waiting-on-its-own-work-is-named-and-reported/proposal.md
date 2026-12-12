@@ -29,6 +29,13 @@ it has run, in the text form and in `--json`; and a stage whose agent
 has gone past its limit on its own work is reported once to the place's
 recipients, the way an agent working past its limit is, naming the task.
 
+No claim said that flume reports own work that holds a stage. This
+change proposes one to Boom,
+`flume-names-the-own-work-that-holds-an-agent-and-reports-it-past-the-limit`,
+resting on the stop check's claim,
+`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`
+and `flume-never-ends-an-agent-that-is-not-quiet-unless-forced`.
+
 ## What Changes
 
 - **The agent seam names the tasks of its own work.** A profile that
