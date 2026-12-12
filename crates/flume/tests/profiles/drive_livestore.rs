@@ -1295,3 +1295,82 @@ fn the_profile_gives_the_live_controls_in_settled_order() {
         opened.stop().await;
     });
 }
+
+/// drive-store-profile's "An answer committed twice": a `pause`, its answer
+/// done naming `hst-a`, its answer not done naming `hst-a`, then a
+/// `reprioritise` with its answer done and an answer of it naming `hst-b`:
+/// the store's event log holds one answer of each, and the profile gives
+/// the pause answered done by `hst-a`
+/// (every-act-of-flume-is-safe-to-repeat,
+/// flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn a_repeated_answer_of_a_control_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let control = |id: &str, act: ControlActFacts| ControlFacts {
+            id: id.into(),
+            act,
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |done: bool, host: &str| ControlAnswerFacts {
+            done,
+            words: (!done).then(|| "flume host runs no stream work".to_string()),
+            host: Some(host.into()),
+            at: "2026-12-11T09:00:05Z".into(),
+        };
+        let pause = control(
+            "ctl-pause",
+            ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+        );
+        let priority = control(
+            "ctl-priority",
+            ControlActFacts::Reprioritise {
+                place: PLACE.into(),
+                priority: 5,
+            },
+        );
+        let (taken, controls) = kit
+            .tasks()
+            .core(move || {
+                let taken = [
+                    asked.commit(&[pause.asked_event()]),
+                    asked.commit(&[pause.answered_event(&answer(true, "hst-a"))]),
+                    asked.commit(&[pause.answered_event(&answer(false, "hst-a"))]),
+                    asked.commit(&[
+                        priority.asked_event(),
+                        priority.answered_event(&answer(true, "hst-a")),
+                    ]),
+                    asked.commit(&[priority.answered_event(&answer(true, "hst-b"))]),
+                ];
+                (taken, asked.controls().expect("the controls"))
+            })
+            .await;
+        assert_eq!(taken, [Ok(1), Ok(1), Ok(0), Ok(2), Ok(0)]);
+        let answers: Vec<Vec<(bool, Option<&str>)>> = controls
+            .iter()
+            .map(|control| {
+                control
+                    .answers
+                    .iter()
+                    .map(|answer| (answer.done, answer.host.as_deref()))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            answers,
+            [vec![(true, Some("hst-a"))], vec![(true, Some("hst-a"))]]
+        );
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert_eq!(
+            memchr::memmem::find_iter(&log, b"v1.LiveControlAnswered").count(),
+            2,
+            "the LiveControlAnswered events the event log holds"
+        );
+    });
+}
