@@ -177,7 +177,7 @@ after each task.
   `/Cargo.toml` among its inputs. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run plugin-herdr:manifest`
   passes.
-- [ ] 5.5 `plugins/herdr/tests/run.sh` drops its case of a manifest of
+- [x] 5.5 `plugins/herdr/tests/run.sh` drops its case of a manifest of
   another version than the workspace's. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run plugin-herdr:test`
   passes.

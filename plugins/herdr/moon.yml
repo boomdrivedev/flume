@@ -30,7 +30,7 @@ tasks:
   # (.moon/workspace.yml).
   test:
     script: 'sh tests/test.sh'
-    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools']
+    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
     tags: [check-fast]
   # The plugin linked into the pinned herdr under a scratch configuration,
   # herdr's list of plugins naming it; the popup's entry lib/common.sh
