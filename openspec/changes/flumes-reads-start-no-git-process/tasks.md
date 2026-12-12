@@ -15,7 +15,7 @@
 ## 3. The place profile
 
 - [x] 3.1 The place profile reads a place's entry from the reader's worktrees and their locks, its branch, head and work from the reader's status of its worktree, and the common folder of `location` and `claimed` and `make`'s check of its branch through the reader, so `git worktree list`, `git status` and the reads' `git rev-parse` go; `devenv shell -- cargo test -p flume --test profiles the_place_profile_passes_the_place_scenarios` passes.
-- [ ] 3.2 The test `a_places_work_is_what_git_status_names` in `crates/flume/tests/profiles/place_git_worktree.rs` reads the table of places that place-profile's scenario names, each compared with `git status --porcelain=v2 --branch --untracked-files=all -z` run by the test in it, and with the lock's words; `devenv shell -- cargo test -p flume --test profiles a_places_work_is_what_git_status_names` passes.
+- [x] 3.2 The test `a_places_work_is_what_git_status_names` in `crates/flume/tests/profiles/place_git_worktree.rs` reads the table of places that place-profile's scenario names, each compared with `git status --porcelain=v2 --branch --untracked-files=all -z` run by the test in it, and with the lock's words; `devenv shell -- cargo test -p flume --test profiles a_places_work_is_what_git_status_names` passes.
 
 ## 4. The change, kinds and merge queue profiles, and the command
 

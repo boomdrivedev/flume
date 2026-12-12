@@ -372,6 +372,169 @@ fn work(place: &PlaceRef, file: &str) -> String {
     git(dir, &["rev-parse", "HEAD"])
 }
 
+/// What `git status --porcelain=v2 --branch --untracked-files=all -z`
+/// gives in `location`, run by the test: its branch, its head, and the
+/// uncommitted and untracked paths it names.
+fn git_status(location: &str) -> (String, String, Vec<String>, Vec<String>) {
+    let text = git(
+        Path::new(location),
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "-z",
+        ],
+    );
+    let (mut branch, mut head) = (String::new(), String::new());
+    let (mut uncommitted, mut untracked) = (vec![], vec![]);
+    let mut fields = text.split('\0');
+    while let Some(field) = fields.next() {
+        if let Some(oid) = field.strip_prefix("# branch.oid ") {
+            head = oid.to_string();
+        } else if let Some(name) = field.strip_prefix("# branch.head ") {
+            branch = name.to_string();
+        } else if let Some(path) = field.strip_prefix("? ") {
+            untracked.push(path.to_string());
+        } else if field.starts_with("1 ") {
+            uncommitted.extend(field.splitn(9, ' ').nth(8).map(str::to_string));
+        } else if field.starts_with("2 ") {
+            uncommitted.extend(field.splitn(10, ' ').nth(9).map(str::to_string));
+            fields.next();
+        } else if field.starts_with("u ") {
+            uncommitted.extend(field.splitn(11, ' ').nth(10).map(str::to_string));
+        }
+    }
+    (branch, head, uncommitted, untracked)
+}
+
+/// place-profile's scenario: each place of a table, its branch, head,
+/// uncommitted and untracked paths read as `git status` names them in
+/// it, run by the test, never the ignored file, and its lock's words
+/// (flumes-reads-start-no-git-process; wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn a_places_work_is_what_git_status_names() {
+    let repository = Repository::new("status");
+    repository.write("tracked.txt", "tracked\n");
+    repository.write("gone.txt", "gone\n");
+    repository.commit("the tracked files");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    type Shape = fn(&Path, &str);
+    let cases: Vec<(&str, Shape, Option<&str>)> = vec![
+        (
+            "staged",
+            |dir, _| {
+                std::fs::write(dir.join("staged.txt"), "staged\n").unwrap();
+                git(dir, &["add", "staged.txt"]);
+            },
+            None,
+        ),
+        (
+            "changed",
+            |dir, _| std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap(),
+            None,
+        ),
+        (
+            "renamed",
+            |dir, _| {
+                git(dir, &["mv", "tracked.txt", "moved.txt"]);
+            },
+            None,
+        ),
+        (
+            "deleted",
+            |dir, _| std::fs::remove_file(dir.join("gone.txt")).unwrap(),
+            None,
+        ),
+        (
+            "conflict",
+            |dir, name| {
+                let other = format!("other/{name}");
+                git(dir, &["branch", &other]);
+                std::fs::write(dir.join("tracked.txt"), "ours\n").unwrap();
+                git(dir, &["commit", "--quiet", "-am", "ours"]);
+                git(dir, &["checkout", "--quiet", &other]);
+                std::fs::write(dir.join("tracked.txt"), "theirs\n").unwrap();
+                git(dir, &["commit", "--quiet", "-am", "theirs"]);
+                git(dir, &["checkout", "--quiet", "-"]);
+                let merged = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(dir)
+                    .args(["merge", "--quiet", &other])
+                    .output()
+                    .expect("git runs");
+                assert!(!merged.status.success(), "the merge conflicts");
+            },
+            None,
+        ),
+        (
+            "untracked",
+            |dir, _| {
+                std::fs::create_dir_all(dir.join("new/folder")).unwrap();
+                std::fs::write(dir.join("new/folder/notes.txt"), "mine\n").unwrap();
+                std::fs::write(dir.join(".gitignore"), "*.flume-ignored\n").unwrap();
+                std::fs::write(dir.join("build.flume-ignored"), "ignored\n").unwrap();
+            },
+            None,
+        ),
+        (
+            "detached",
+            |dir, _| {
+                git(dir, &["checkout", "--quiet", "--detach", "HEAD"]);
+            },
+            None,
+        ),
+        (
+            "locked-with-words",
+            |dir, _| {
+                git(
+                    dir,
+                    &["worktree", "lock", "--reason", "a long job runs here", "."],
+                );
+            },
+            Some("a long job runs here"),
+        ),
+        (
+            "locked",
+            |dir, _| {
+                git(dir, &["worktree", "lock", "."]);
+            },
+            Some("locked"),
+        ),
+    ];
+    let mut wrong = vec![];
+    for (name, shape, lock) in cases {
+        let place = made(&profile, &repository, name);
+        let dir = Path::new(&place.location);
+        shape(dir, name);
+        let (branch, head, uncommitted, untracked) = git_status(&place.location);
+        let given = PlaceRead::Live {
+            branch,
+            head: Revision::new(head),
+            holds: Holds {
+                uncommitted,
+                untracked,
+                lock: lock.map(str::to_string),
+            },
+        };
+        let read = profile.read(&place);
+        if read != given {
+            wrong.push(format!("{name}: the profile read {read:?}, git {given:?}"));
+        }
+        if let PlaceRead::Live { holds, .. } = &read {
+            if holds
+                .untracked
+                .iter()
+                .chain(&holds.uncommitted)
+                .any(|path| path.ends_with(".flume-ignored"))
+            {
+                wrong.push(format!("{name}: the ignored file is read"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn s10_an_untracked_file_and_a_failed_teardown_keep_their_places() {
     let repository = Repository::new("s10");
