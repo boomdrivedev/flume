@@ -387,14 +387,17 @@ impl Sluice {
                     Some(base) => base,
                     None => match self.base_held(&place.repository, &place.base) {
                         BaseRevision::At { revision } => revision,
-                        BaseRevision::Refused { reason } => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
-                                format!("{words}, and the base's revision is unread: {reason}")
-                            })?,
-                        BaseRevision::Unlanded => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
-                                format!("{words}, and the policy lands no base {}", place.base)
-                            })?,
+                        BaseRevision::Refused { reason } => {
+                            return Err(format!(
+                                "{words}, and the base's revision is unread: {reason}"
+                            ))
+                        }
+                        BaseRevision::Unlanded => {
+                            return Err(format!(
+                                "{words}, and the policy lands no base {}",
+                                place.base
+                            ))
+                        }
                     },
                 };
                 Ok(SubmissionOutcome::Conflict { files, base, words })
@@ -932,17 +935,6 @@ pub fn equipped(passed: bool, printed: &str, errors: &str) -> Vec<ReadyStep> {
         }
         None => vec![refused()],
     }
-}
-
-/// The base's revision where its tracking copy or the local branch holds
-/// it, with no fetch.
-fn base_at(repository: &str, base: &str) -> Option<Revision> {
-    let git = Git::at(repository);
-    let at = match base_remote(repository, base).ok()? {
-        Some(remote) => format!("refs/remotes/{remote}/{base}"),
-        None => format!("refs/heads/{base}"),
-    };
-    git.commit(&at).ok().map(Revision::new)
 }
 
 impl Sluice {
