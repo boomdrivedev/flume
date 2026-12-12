@@ -62,7 +62,7 @@ after each task.
   and the host one version. True when
   `devenv shell -- moon run flume:test-files -- --lib commands::mcp::tests`
   passes.
-- [ ] 2.3 `crates/flume/tests/commands.rs`'s
+- [x] 2.3 `crates/flume/tests/commands.rs`'s
   `a_flume_reads_its_version_beside_its_executable` copies the built
   binary into a temporary folder beside a `flume.version` of `9.8.7`,
   sends `initialize` to its `flume mcp` directly and through a link in
