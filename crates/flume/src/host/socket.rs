@@ -231,13 +231,18 @@ pub struct Listed {
 /// `the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`: the
 /// host's, its stream's, `label` for the room its stream's other labels
 /// hold reserved past its label's share, which status names `kept-free`,
-/// or its pool's.
+/// or its pool's. A stage whose stream a live control paused for its drive
+/// lacks its stream's.
 pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
     match wants {
         RoomWanted::Host => v4::WaitingStageLacks::Host,
         RoomWanted::Stream { .. } => v4::WaitingStageLacks::Stream,
         RoomWanted::KeptFree { .. } => v4::WaitingStageLacks::Label,
         RoomWanted::Pool { .. } => v4::WaitingStageLacks::Pool,
+        // A stream a live control paused for the stage's drive lacks its
+        // resume, a want of its stream's that the socket's version 4 names
+        // as the stream's.
+        RoomWanted::Paused { .. } => v4::WaitingStageLacks::Stream,
     }
 }
 

@@ -8,15 +8,17 @@ use flume_core::{
     group_name, percentage, AgentStatus, Answer, ChartStatus, DriveNotesStatus, Found, HostStatus,
     OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
     Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace,
+    WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
-    ConfigValue, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold, HoldOn,
-    HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess, LocalLayer, Made,
-    NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness, RecipientsFrom, Seconds,
-    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart,
-    UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold,
+    HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess,
+    LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
+    RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom,
+    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1369,10 +1371,15 @@ fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKe
     let label = label
         .map(|label| format!(", label {} (from {})", label.name, word(json!(label.from))))
         .unwrap_or_default();
+    // A stream a live control's move gave the place after its launch
+    // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    let from = match stream.from {
+        StreamFrom::Control => "a live control".to_string(),
+        from => word(json!(from)),
+    };
     format!(
-        "  stream {} (from {}){label}, {}",
+        "  stream {} (from {from}){label}, {}",
         stream.name,
-        word(json!(stream.from)),
         intent_words(intent)
     )
 }
@@ -2116,6 +2123,7 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
         lines.extend(named_lines(stream));
         lines.push(display_line(stream));
         lines.extend(stream.answerer.as_ref().map(answerer_line));
+        lines.extend(stream.controls.iter().map(controls_line));
         lines.extend(label_lines(stream));
         for queued in &stream.queue {
             lines.push(format!("    {}", queued_line(queued)));
@@ -2401,6 +2409,31 @@ fn queued_line(queued: &Queued) -> String {
     )
 }
 
+/// A stream's marks for one drive's places: paused, draining, or both,
+/// each by its live control and since when
+/// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+fn controls_line(controls: &StreamControls) -> String {
+    let drive = &controls.drive;
+    let by =
+        |mark: &ControlMark| format!("by the live control {}, since {}", mark.control, mark.at);
+    match (&controls.paused, &controls.draining) {
+        (Some(paused), Some(draining)) => format!(
+            "    paused for the drive {drive}'s places {}, and draining {}: none of their agents starts in it, and it takes no new place of the drive",
+            by(paused),
+            by(draining)
+        ),
+        (Some(paused), None) => format!(
+            "    paused for the drive {drive}'s places {}: none of their agents starts in it",
+            by(paused)
+        ),
+        (None, Some(draining)) => format!(
+            "    draining for the drive {drive}'s places {}: it takes no new place of the drive",
+            by(draining)
+        ),
+        (None, None) => format!("    neither paused nor draining for the drive {drive}'s places"),
+    }
+}
+
 /// A stream's labels, each as `label <name>: owed <n>, reserved <m>, <r>
 /// agents running, <w> waiting`; `what its labels are owed is passed
 /// over: it states no bound` where it states none; and what it refuses
@@ -2551,6 +2584,115 @@ mod tests {
     };
     use flume_seams::{Binding, Part, Revision};
     use std::collections::BTreeMap;
+
+    /// streams' "A paused stream in status" in the person's form: a line
+    /// under the stream for each drive whose marks it holds, its pause and
+    /// its drain each by its control and since when, and none for a stream
+    /// that holds no mark
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    #[test]
+    fn a_streams_pauses_and_drains() {
+        let mark = |control: &str, at| ControlMark {
+            control: control.into(),
+            at,
+        };
+        let lines: Vec<String> = [
+            StreamControls {
+                drive: "drv-a".into(),
+                paused: Some(mark("ctl-1", 1_796_641_200)),
+                draining: Some(mark("ctl-2", 1_796_641_260)),
+            },
+            StreamControls {
+                drive: "drv-b".into(),
+                paused: None,
+                draining: Some(mark("ctl-3", 1_796_641_320)),
+            },
+            StreamControls {
+                drive: "local".into(),
+                paused: Some(mark("ctl-4", 1_796_641_380)),
+                draining: None,
+            },
+        ]
+        .iter()
+        .map(controls_line)
+        .collect();
+        assert_eq!(
+            lines,
+            [
+                "    paused for the drive drv-a's places by the live control ctl-1, since 1796641200, and draining by the live control ctl-2, since 1796641260: none of their agents starts in it, and it takes no new place of the drive",
+                "    draining for the drive drv-b's places by the live control ctl-3, since 1796641320: it takes no new place of the drive",
+                "    paused for the drive local's places by the live control ctl-4, since 1796641380: none of their agents starts in it",
+            ]
+        );
+        let stream = StreamStatus {
+            name: "work".into(),
+            multiplexer: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Host,
+            },
+            view: ViewHeld {
+                view: View::Terminal,
+                from: NamedBy::Neither,
+            },
+            terminal_app: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Neither,
+            },
+            title: TitleHeld {
+                title: "work".into(),
+                from: TitleFrom::StreamName,
+            },
+            session: SessionHeld {
+                name: Some("work".into()),
+                from: SessionFrom::StreamName,
+            },
+            sessions: vec![],
+            faults: vec![],
+            priority: 0,
+            running: 0,
+            bound: None,
+            room: None,
+            queue: vec![],
+            labels: vec![],
+            reserves: Reserves::None,
+            refused: None,
+            view_refused: None,
+            answerer: None,
+            controls: vec![StreamControls {
+                drive: "local".into(),
+                paused: Some(mark("ctl-4", 1_796_641_380)),
+                draining: None,
+            }],
+        };
+        let personal = StreamStatus {
+            name: "personal".into(),
+            controls: vec![],
+            ..stream.clone()
+        };
+        let host = HostStatus {
+            streams: vec![stream, personal],
+            ..HostStatus::default()
+        };
+        let printed = host_lines(&host);
+        let at = printed
+            .iter()
+            .position(|line| line.starts_with("  stream work,"))
+            .expect("work's line");
+        assert_eq!(
+            printed[at + 3],
+            "    paused for the drive local's places by the live control ctl-4, since 1796641380: none of their agents starts in it"
+        );
+        let personal = printed
+            .iter()
+            .position(|line| line.starts_with("  stream personal,"))
+            .expect("personal's line");
+        assert!(
+            printed[personal..]
+                .iter()
+                .all(|line| !line.contains("live control")),
+            "{printed:?}"
+        );
+    }
 
     #[test]
     fn an_agents_account() {
@@ -2831,6 +2973,7 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
             answerer: None,
+            controls: vec![],
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -2893,6 +3036,7 @@ mod tests {
             refused: None,
             view_refused: None,
             answerer: None,
+            controls: vec![],
         };
         let two = stream(
             vec![
@@ -6465,6 +6609,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -6500,6 +6645,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -6535,6 +6681,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
             ],
             ..HostStatus::default()
@@ -6678,6 +6825,7 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: None,
             answerer: None,
+            controls: vec![],
         };
         let host = HostStatus {
             streams: vec![

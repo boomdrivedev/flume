@@ -816,6 +816,13 @@ pub type OpenDrive = drive::livestore::LiveStoreDrive;
 /// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
 pub use drive::livestore::MovesWait;
 
+/// weir-resident's wait on the live controls that the host has not answered
+/// in flume's store, as the drive store's profile gives it from
+/// `LiveStoreDrive::follow_controls`. So flume host's lead names no item of
+/// LiveStore (code-outside-a-profile-names-no-tool,
+/// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+pub use drive::livestore::ControlsWait;
+
 /// Whether the hook for `event` reads its input on standard input. Every
 /// hook of the agent program reads its input, and so does the report of
 /// the usage windows. The status line and the deliver word read none.

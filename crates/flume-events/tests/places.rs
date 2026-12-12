@@ -1039,6 +1039,7 @@ fn a_places_stream_priority_and_waits_make_their_events() {
     v1.launch.stream = None;
     v1.launch.priority = None;
     v1.priority = None;
+    v1.stream = None;
     let launched_v1 = v1.launched_event();
     assert_eq!(
         (launched_v1.name(), launched_v1.version()),
@@ -1168,4 +1169,242 @@ fn a_wait_or_priority_out_of_turn_is_refused() {
         let words = refused(std::slice::from_ref(&other), &held);
         assert!(words.contains(PLACE), "{words}");
     }
+}
+
+const CONTROL: &str = "ctl-0001";
+const SECOND_CONTROL: &str = "ctl-0002";
+
+/// `LiveControlAsked` of the control `id` with the act `control`, at `at`.
+fn control_asked(id: &str, control: Value, at: &str) -> Event {
+    Event::read(
+        "v1.LiveControlAsked",
+        json!({ "id": id, "control": control, "at": at }),
+    )
+    .unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// `LiveControlAnswered` of the control `id`, done or not, by `host`, at
+/// `at`.
+fn control_answered(id: &str, done: bool, host: Option<&str>, at: &str) -> Event {
+    let words = (!done).then_some("not done");
+    Event::read(
+        "v1.LiveControlAnswered",
+        json!({ "id": id, "done": done, "words": words, "host": host, "at": at }),
+    )
+    .unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// Each answer of a control: whether it was done and its host.
+fn answers_of(control: &flume_events::ControlFacts) -> Vec<(bool, Option<&str>)> {
+    control
+        .answers
+        .iter()
+        .map(|answer| (answer.done, answer.host.as_deref()))
+        .collect()
+}
+
+/// The controls fold each ask in the order of the asks, whatever their ids,
+/// with each host's first answer: a host's second answer changes nothing,
+/// and an answer of a control not asked changes nothing
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn the_controls_fold_each_ask_with_each_hosts_answer() {
+    use flume_events::{ControlActFacts, Controls};
+    let pause = control_asked(
+        SECOND_CONTROL,
+        json!({ "act": "pause", "stream": "work" }),
+        "2026-12-11T09:00:00Z",
+    );
+    let priority = control_asked(
+        CONTROL,
+        json!({ "act": "reprioritise", "place": PLACE, "priority": 5 }),
+        "2026-12-11T08:00:00Z",
+    );
+    let asks = [pause.clone(), priority.clone()];
+    let answers = [
+        control_answered(SECOND_CONTROL, true, Some("hst-a"), "2026-12-11T09:01:00Z"),
+        control_answered(SECOND_CONTROL, false, None, "2026-12-11T09:02:00Z"),
+        control_answered(SECOND_CONTROL, false, Some("hst-a"), "2026-12-11T09:03:00Z"),
+        control_answered("ctl-none", true, None, "2026-12-11T09:04:00Z"),
+    ];
+    let controls = Controls::of(&asks, &answers).controls();
+    let ids: Vec<&str> = controls.iter().map(|control| control.id.as_str()).collect();
+    assert_eq!(ids, [SECOND_CONTROL, CONTROL]);
+    assert_eq!(
+        controls[0].act,
+        ControlActFacts::Pause {
+            stream: "work".into()
+        }
+    );
+    assert_eq!(controls[0].at, "2026-12-11T09:00:00Z");
+    assert_eq!(
+        answers_of(&controls[0]),
+        [(true, Some("hst-a")), (false, None)]
+    );
+    assert_eq!(controls[0].answers[1].words.as_deref(), Some("not done"));
+    assert_eq!(
+        controls[1].act,
+        ControlActFacts::Reprioritise {
+            place: PLACE.into(),
+            priority: 5
+        }
+    );
+    assert!(controls[1].answers.is_empty());
+
+    // An ask again changes nothing, and one log gives the asks and the
+    // answers alike.
+    let log = [pause.clone(), answers[0].clone(), priority, pause];
+    let again = Controls::of(&log, &log).controls();
+    assert_eq!(again.len(), 2);
+    assert_eq!(answers_of(&again[0]), [(true, Some("hst-a"))]);
+
+    // Each control makes its own events back.
+    for control in &controls {
+        let mut back = Controls::default();
+        back.apply(&control.asked_event());
+        for answer in &control.answers {
+            back.apply(&control.answered_event(answer));
+        }
+        assert_eq!(back.controls(), std::slice::from_ref(control));
+    }
+}
+
+/// A move that a host answered done gives its place its stream now; a move
+/// answered not done, and a control of another act, change nothing, and the
+/// launch's stream stays as it was
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+#[test]
+fn a_done_move_gives_the_place_its_stream_now() {
+    let launch = launched_v3("work", 0);
+    let place = the_place(&Places::of([&launch]));
+    assert_eq!(place.stream.as_deref(), Some("work"));
+
+    let personal = control_asked(
+        CONTROL,
+        json!({ "act": "move", "place": PLACE, "stream": "personal" }),
+        "2026-12-11T09:00:00Z",
+    );
+    let nightly = control_asked(
+        SECOND_CONTROL,
+        json!({ "act": "move", "place": PLACE, "stream": "nightly" }),
+        "2026-12-11T09:05:00Z",
+    );
+    let places = Places::of(&[
+        launch.clone(),
+        personal.clone(),
+        nightly.clone(),
+        control_answered(SECOND_CONTROL, false, None, "2026-12-11T09:06:00Z"),
+    ]);
+    assert_eq!(the_place(&places).stream.as_deref(), Some("work"));
+
+    let places = Places::of(&[
+        launch.clone(),
+        personal.clone(),
+        control_answered(CONTROL, true, Some("hst-a"), "2026-12-11T09:01:00Z"),
+        nightly,
+        control_answered(SECOND_CONTROL, false, None, "2026-12-11T09:06:00Z"),
+        control_answered(CONTROL, true, Some("hst-b"), "2026-12-11T09:07:00Z"),
+    ]);
+    let place = the_place(&places);
+    assert_eq!(place.stream.as_deref(), Some("personal"));
+    assert_eq!(place.launch.stream.as_deref(), Some("work"));
+
+    // A move of a place that is not launched moves nothing.
+    let places = Places::of(&[
+        personal,
+        control_answered(CONTROL, true, None, "2026-12-11T09:01:00Z"),
+        launch,
+    ]);
+    assert_eq!(the_place(&places).stream.as_deref(), Some("work"));
+}
+
+/// The guard drops an answer of a stream's control by a host that answered
+/// it, and an answer of a place's control that any host answered; it takes
+/// a batch's own ask with its answer
+/// (every-act-of-flume-is-safe-to-repeat,
+/// flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn a_repeated_answer_of_a_control_is_dropped() {
+    use flume_events::Controls;
+    let pause = control_asked(
+        CONTROL,
+        json!({ "act": "pause", "stream": "work" }),
+        "2026-12-11T09:00:00Z",
+    );
+    let done_a = control_answered(CONTROL, true, Some("hst-a"), "2026-12-11T09:01:00Z");
+    let held = Controls::of([&pause], [&done_a]).controls();
+
+    // The same host again, with another outcome, is a repeat; another host,
+    // and none, each answer once.
+    let again = [
+        control_answered(CONTROL, false, Some("hst-a"), "2026-12-11T09:02:00Z"),
+        control_answered(CONTROL, true, Some("hst-b"), "2026-12-11T09:03:00Z"),
+        control_answered(CONTROL, true, None, "2026-12-11T09:04:00Z"),
+        control_answered(CONTROL, false, Some("hst-b"), "2026-12-11T09:05:00Z"),
+    ];
+    assert_eq!(
+        Controls::admit(&again, &held).map(|taken| taken.len()),
+        Ok(2)
+    );
+    let taken = Controls::admit(&again, &held).expect("taken");
+    assert_eq!(taken[0].name(), "v1.LiveControlAnswered");
+    let folded = Controls::of([&pause], [&done_a].into_iter().chain(&taken)).controls();
+    assert_eq!(
+        answers_of(&folded[0]),
+        [(true, Some("hst-a")), (true, Some("hst-b")), (true, None)]
+    );
+
+    // A place's control takes one answer, whatever host gives it, and a
+    // batch's own ask takes its answer.
+    let priority = control_asked(
+        SECOND_CONTROL,
+        json!({ "act": "reprioritise", "place": PLACE, "priority": 5 }),
+        "2026-12-11T09:10:00Z",
+    );
+    let first = control_answered(SECOND_CONTROL, true, Some("hst-a"), "2026-12-11T09:11:00Z");
+    let batch = [
+        priority.clone(),
+        first.clone(),
+        control_answered(SECOND_CONTROL, true, Some("hst-b"), "2026-12-11T09:12:00Z"),
+        control_answered(SECOND_CONTROL, false, None, "2026-12-11T09:13:00Z"),
+    ];
+    let taken = Controls::admit(&batch, &held).expect("taken");
+    let names: Vec<&str> = taken.iter().map(Event::name).collect();
+    assert_eq!(names, ["v1.LiveControlAsked", "v1.LiveControlAnswered"]);
+    let folded = Controls::of(&taken, &taken).controls();
+    assert_eq!(answers_of(&folded[0]), [(true, Some("hst-a"))]);
+}
+
+/// The guard refuses an answer of a control that the store does not hold,
+/// naming the control, and takes nothing of its batch.
+#[test]
+fn an_answer_of_no_control_is_refused() {
+    use flume_events::Controls;
+    let pause = control_asked(
+        CONTROL,
+        json!({ "act": "pause", "stream": "work" }),
+        "2026-12-11T09:00:00Z",
+    );
+    let held = Controls::of([&pause], []).controls();
+    let refused = Controls::admit(
+        &[
+            control_answered(CONTROL, true, None, "2026-12-11T09:01:00Z"),
+            control_answered(SECOND_CONTROL, true, None, "2026-12-11T09:02:00Z"),
+        ],
+        &held,
+    )
+    .expect_err("the guard refuses the batch");
+    assert!(refused.contains(SECOND_CONTROL), "{refused}");
+    // Nor is it taken where the store holds no control at all.
+    let refused = Controls::admit(
+        &[control_answered(
+            CONTROL,
+            true,
+            None,
+            "2026-12-11T09:01:00Z",
+        )],
+        &[],
+    )
+    .unwrap_err();
+    assert!(refused.contains(CONTROL), "{refused}");
 }
