@@ -211,13 +211,12 @@ Status SHALL give, for each stream, each drive for which a live control paused i
 
 A place's stream SHALL be the launch's, else its intent's affinity's,
 else the one the host names for its repository and kind, for its
-repository, or for its kind, in that order, else its drive's own
-stream where an attachment of the host names its drive, else
-`default`; it SHALL be fixed at the launch and kept with where it came
-from, and nothing after the launch, a live control's move among them,
-SHALL change it. A launch naming a stream that is none of the host's
-streams SHALL be refused naming it, leaving nothing made (4, 8, 143,
-147).
+repository, or for its kind, in that order, else its attached drive's
+own stream, else `default`; it SHALL be fixed at the launch and kept
+with where it came from, and nothing after the launch, a live
+control's move among them, SHALL change it. A launch naming none of
+the host's streams SHALL be refused naming it, leaving nothing made
+(4, 8, 143, 147).
 
 #### Scenario: Each source in its order
 
