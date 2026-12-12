@@ -115,6 +115,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["143", "63"],
             run: a_place_whose_work_is_over,
         },
+        Scenario {
+            name: "live controls: a pause and a resume done while the store refuses each answer are answered done by a core built afresh once it takes them, work neither paused nor draining and the drive's controls recording neither",
+            cites: &["70", "77"],
+            run: a_restart_before_the_answers,
+        },
+        Scenario {
+            name: "live controls: a reprioritise done while the store refuses its answer keeps the dropped fix's document through its tidy until its answer is committed done, once, and then its record goes",
+            cites: &["70", "62", "63"],
+            run: a_places_record_outlives_its_tidy,
+        },
     ]
 }
 
@@ -1043,6 +1053,144 @@ fn a_place_whose_work_is_over(_: &()) -> Outcome {
             .as_deref()
             .is_some_and(|words| words.contains("work of the place") && words.contains("is over")),
         "the answer says not that the place's work is over: {answered:?}"
+    );
+    Ok(())
+}
+
+/// The answers of `id` that `store`'s log holds.
+fn answers_in_log(store: &FakeDriveStore, id: &str) -> usize {
+    store
+        .events()
+        .iter()
+        .filter(|event| matches!(event, Event::LiveControlAnswered(answered) if *answered.id == id))
+        .count()
+}
+
+fn a_restart_before_the_answers(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    ask(
+        &world.drive,
+        &[&pause("ctl-1", "work"), &resume("ctl-2", "work")],
+    )?;
+    world
+        .drive
+        .refuse_holding("v1.LiveControlAnswered", Some("the disk is full"));
+    let first = world.engine().answer_controls(LOCAL_DRIVE, None)?;
+    ensure_eq!(first.refused.len(), 2, "the answers the store refused");
+    let recorded = |world: &World| -> Vec<String> {
+        match world.store.host_document(&HostKey::Controls {
+            drive: LOCAL_DRIVE.into(),
+        }) {
+            Some(HostDocument::Controls(controls)) => {
+                controls.done.into_iter().map(|done| done.id).collect()
+            }
+            _ => vec![],
+        }
+    };
+    ensure_eq!(
+        recorded(&world),
+        vec!["ctl-1".to_string(), "ctl-2".to_string()],
+        "the drive's controls' records before the answers"
+    );
+    ensure_eq!(
+        marks(&world, "work")?,
+        vec![],
+        "work's marks before the answers"
+    );
+    world.drive.refuse_holding("v1.LiveControlAnswered", None);
+    world.restart();
+    let again = answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        again
+            .answered
+            .iter()
+            .map(|(id, answer)| (id.as_str(), answer.done))
+            .collect::<Vec<_>>(),
+        vec![("ctl-1", true), ("ctl-2", true)],
+        "the controls answered after the restart"
+    );
+    ensure_eq!(marks(&world, "work")?, vec![], "work's marks");
+    ensure_eq!(
+        recorded(&world),
+        Vec::<String>::new(),
+        "the drive's controls' records"
+    );
+    Ok(())
+}
+
+fn a_places_record_outlives_its_tidy(_: &()) -> Outcome {
+    let world = World::new();
+    let id = super::settling::fix_begun(&world, "one")?;
+    let place = store_id(&world, &id)?;
+    ask(
+        &world.drive,
+        &[&control(
+            "ctl-priority",
+            ControlActFacts::Reprioritise {
+                place: place.clone(),
+                priority: 5,
+            },
+        )],
+    )?;
+    world
+        .drive
+        .refuse_holding("v1.LiveControlAnswered", Some("the disk is full"));
+    let first = world.engine().answer_controls(LOCAL_DRIVE, None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    ensure_eq!(world.status(&id)?.priority, 5, "the fix's priority");
+    let dropped = world.engine().drop_place(&id, true);
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop was refused: {dropped:?}"
+    );
+    world.engine().settle(None);
+    // The drop's tidy ran whole: its worktree removed, its document moved
+    // to the one the tidy keeps, which records the control.
+    ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
+    ensure!(world.held(&id).is_none(), "the fix's own document stands");
+    let records = |world: &World| -> Option<Vec<String>> {
+        world
+            .store
+            .places()
+            .iter()
+            .filter_map(|id| world.held(id))
+            .find(|held| {
+                matches!(held.phase, Phase::Tidied { .. })
+                    && held
+                        .trace
+                        .as_ref()
+                        .is_some_and(|trace| trace.trace == place)
+            })
+            .map(|held| held.done_controls.into_iter().map(|done| done.id).collect())
+    };
+    ensure_eq!(
+        records(&world),
+        Some(vec!["ctl-priority".to_string()]),
+        "the record the kept document holds through the tidy"
+    );
+    world.drive.refuse_holding("v1.LiveControlAnswered", None);
+    let again = answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        again
+            .answered
+            .iter()
+            .map(|(id, answer)| (id.as_str(), answer.done))
+            .collect::<Vec<_>>(),
+        vec![("ctl-priority", true)],
+        "the control answered once the store takes it"
+    );
+    answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        answers_in_log(&world.drive, "ctl-priority"),
+        1,
+        "the control's answers in the store's log"
+    );
+    world.engine().settle(None);
+    ensure!(
+        records(&world).is_none_or(|records| records.is_empty()),
+        "the record stands once the control is answered: {:?}",
+        records(&world)
     );
     Ok(())
 }
