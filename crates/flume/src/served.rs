@@ -53,9 +53,10 @@
 //!
 //! - `{"ask":"read"}`: flume host brings each store into line. Then it
 //!   answers one line and closes the connection:
-//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`.
+//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "controls": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`.
 //!   `stores` holds each open store, in order of its drive's id, with its
-//!   `sync` read at the ask: `{"backend": "none"}`, or `{"backend":
+//!   live controls in the store's settled order, each with each host's
+//!   answer, and its `sync` read at the ask: `{"backend": "none"}`, or `{"backend":
 //!   "cloud", "connected", "waiting", "last_error": {"words", "at"} | null,
 //!   "token_refusal": <words> | null}`. `closed` holds each store that is
 //!   not open, with why
@@ -369,8 +370,9 @@ pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
 /// ask reads one place. Neither ask runs the lead. A `commit` ask commits
 /// events. Each ask names the drive
 /// (reads-go-through-the-resident, each-command-of-flume-asks-flume-host).
-/// A store's sync is read through flume host's `read` ask, in the stores'
-/// document, and no store of this seam gives it.
+/// A store's live controls are read through flume host's `read` ask, in
+/// the stores' document. A store's sync is read there too, and no store of
+/// this seam gives it.
 pub struct SocketDrive {
     socket: Result<PathBuf, String>,
     id: String,
@@ -453,12 +455,38 @@ impl DriveStore for SocketDrive {
         Ok(flume_seams::unanswered_of(&self.places()?))
     }
 
-    /// No command reads a store's live controls but `flume store`, which
-    /// reads them in flume host's stores' document.
+    /// The store's live controls with their answers, from flume host's
+    /// `read` of the stores' document: the open store of the drive's
+    /// `controls`, or why the store is not open.
     fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
+        let answer = self.ask(&Ask::Read)?;
+        let document = answer
+            .get("document")
+            .ok_or_else(|| format!("flume host gave no document: {answer}"))?;
+        let of_drive = |part: &str| {
+            document
+                .get(part)
+                .and_then(Value::as_array)
+                .and_then(|stores| {
+                    stores
+                        .iter()
+                        .find(|store| store["drive"].as_str() == Some(self.drive.as_str()))
+                })
+        };
+        if let Some(store) = of_drive("stores") {
+            return serde_json::from_value(store["controls"].clone()).map_err(|error| {
+                format!(
+                    "flume host's live controls of {}, {}, are not flume's: {error}",
+                    self.id, store["controls"]
+                )
+            });
+        }
+        let why = of_drive("closed")
+            .and_then(|closed| closed["why"].as_str())
+            .unwrap_or("flume host serves no such drive");
         Err(format!(
-            "flume's store {} gives its live controls through flume host's read ask, as `flume store` prints them",
-            self.id
+            "flume's store {} of the drive {} is not open: {why}",
+            self.id, self.drive
         ))
     }
 

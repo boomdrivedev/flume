@@ -294,9 +294,10 @@ pub async fn claim_at_start(build: Build, tasks: &Tasks, say: Say) {
 pub enum LeadAsk {
     /// A `read` ask. The lead brings each store into line, then answers the
     /// stores' document as JSON, as [`stores_document`] builds it:
-    /// `{"stores": [{"store", "drive", "places", "sync"}, ...], "closed":
-    /// [{"store", "drive", "why"}, ...]}`, each open store's `sync` read at
-    /// the ask. Otherwise it answers the words that say why it gives none.
+    /// `{"stores": [{"store", "drive", "places", "controls", "sync"}, ...],
+    /// "closed": [{"store", "drive", "why"}, ...]}`, each open store's
+    /// `sync` read at the ask. Otherwise it answers the words that say why
+    /// it gives none.
     Read(oneshot::Sender<Result<String, String>>),
     /// An ask that names a drive. The lead opens the store of the drive
     /// where it is not open, or answers the words that say why it does not.
@@ -734,11 +735,12 @@ impl DriveStore for Shut {
 }
 
 /// The stores' document that flume host answers a `read` ask with, as JSON:
-/// `{"stores": [{"store", "drive", "places", "sync"}, ...], "closed":
-/// [{"store", "drive", "why"}, ...]}`. `stores` holds each store of `open`,
-/// by its drive, with its places and its sync, each read now. `closed`
-/// holds each drive of `closed` whose store is not open, with why. A store
-/// whose places or sync cannot be read refuses the document, in its words
+/// `{"stores": [{"store", "drive", "places", "controls", "sync"}, ...],
+/// "closed": [{"store", "drive", "why"}, ...]}`. `stores` holds each store
+/// of `open`, by its drive, with its places, its live controls with their
+/// answers and its sync, each read now. `closed` holds each drive of
+/// `closed` whose store is not open, with why. A store whose places,
+/// controls or sync cannot be read refuses the document, in its words
 /// (flume-store-gives-each-open-stores-sync-read-at-the-ask). Its reads are
 /// the stores', so it runs where they may block.
 pub fn stores_document(
@@ -751,6 +753,7 @@ pub fn stores_document(
             "store": store.id(),
             "drive": drive,
             "places": store.places()?,
+            "controls": store.controls()?,
             "sync": store.sync()?,
         }));
     }
@@ -2105,6 +2108,7 @@ mod tests {
                 store.places().map(drop),
                 store.place("0af7651916cd43dd8448eb211c80319c").map(drop),
                 store.unanswered().map(drop),
+                store.controls().map(drop),
                 store.commit(&[]).map(drop),
             ] {
                 let words = answer.expect_err("a shut store refuses");
