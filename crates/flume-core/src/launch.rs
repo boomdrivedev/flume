@@ -1022,6 +1022,7 @@ impl Engine {
             waits: vec![],
             chart,
             done_moves: vec![],
+            done_controls: vec![],
             take: TakeHeld::default(),
             start_holds: vec![],
         };
@@ -1310,6 +1311,7 @@ impl Engine {
             StreamFrom::HostKind => format!("the host's configuration names for {kind}"),
             StreamFrom::Intent => "the intent's affinity stands in".to_string(),
             StreamFrom::Default => "the place takes".to_string(),
+            StreamFrom::Control => "a live control moved the place to".to_string(),
         };
         Err(format!(
             "the stream {} {named} is not declared by the host's configuration (143)",

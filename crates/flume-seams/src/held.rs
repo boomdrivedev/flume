@@ -126,6 +126,13 @@ pub struct HeldState {
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done_moves: Vec<MoveDone>,
+    /// Each live control of the place that flume host did, with its words,
+    /// written by the act's own write that changed the place's priority or
+    /// stream, and let go of once flume's store holds the host's answer of
+    /// it; an empty list is not written
+    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub done_controls: Vec<crate::ControlDone>,
     /// For a base place, its caller's newest take of its base into its
     /// branch through the merge queue, and how many it asked; nothing is
     /// written for a place asked none, and a held state written before
