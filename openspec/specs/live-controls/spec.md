@@ -80,20 +80,6 @@ While a stream drains for a drive, a launch of a place of that drive into the st
 - **WHEN** the same is done while the fake drive store refuses each `PlacePriorityChanged`
 - **THEN** the control is answered not done with the store's words, and status gives the place the priority 0
 
-### Requirement: Move gives a live place a new stream
-
-`move` SHALL give a live place the stream asked, one the host runs that does not drain for the place's drive. The running agent SHALL stay in its terminal and its session, and count against the new stream's bound. The place's later agents SHALL start in the new stream's session, terminal and pool, and a stage waiting for room SHALL wait in its queue. A move to the place's own stream SHALL be done, its words saying that nothing changed.
-
-#### Scenario: A running place moved
-
-- **WHEN** the host declares `work` and `personal`, a fix runs its code stage in `work`, and a `move` of it to `personal` is committed in the fake drive store of `local`, and flume host does the controls over the fakes
-- **THEN** status gives the place's stream `personal` from `control`, the code stage's agent in the terminal and session it opened in, `work` running none and `personal` running one, and the control answered done; and once the code stage delivers, the next stage opens in `personal`'s session
-
-#### Scenario: A move flume refuses
-
-- **WHEN** a `move` of a live fix to `nightly`, which the host does not declare, and a `move` of it to `personal` while `personal` drains for `local`, are committed, and flume host does the controls over the fakes
-- **THEN** each is answered not done, the first naming `nightly` and the second naming the drain of `personal`, and the place stays in its stream
-
 ### Requirement: A place's control is done by the host that holds the place
 
 A control of a place SHALL be done only by the host that holds the place's document. A host SHALL leave unanswered a control of a place that the store holds live and of which it holds no document. A control of a place whose work is over SHALL be answered not done, saying so. A control of a place the store does not hold is the store's error, which flume host SHALL say in one line while it stands, and answer not.
@@ -124,7 +110,7 @@ flume host SHALL answer each control once with `LiveControlAnswered`: whether it
 
 ### Requirement: The act's record decides a control's answer
 
-The act SHALL record the control in the write that changes what it asks: a stream's marks in the host's document of the drive's controls, a place's priority or stream in the place's document. A control recorded SHALL be answered done with the record's words, and never done again, after a restart too. A record SHALL go once the store holds this host's answer of it. A tidy SHALL keep a document that records a control.
+The act SHALL record the control in the write that changes what it asks: a stream's marks in the host's document of the drive's controls, a place's priority in the place's document. A control recorded SHALL be answered done with the record's words, and never done again, after a restart too. A record SHALL go once the store holds this host's answer of it. A tidy SHALL keep a document that records a control.
 
 #### Scenario: A restart before the answers
 
@@ -158,3 +144,12 @@ A live control that flume's store holds SHALL reach the place it names through f
 
 - **WHEN** the end-to-end test `a_live_control_reprioritises_a_place_through_flume_host` launches a fix on a scratch host whose flume host the kit serves, and commits a `LiveControlAsked` that reprioritises it to 5 through flume host's `commit` ask
 - **THEN** one `flume store --json` read after the commit gives the control answered done, and `flume status --json` gives the place the priority 5
+
+### Requirement: A move is answered not done, since the launch fixes a place's stream
+
+The host that holds a live place SHALL answer a `move` of it not done, its words naming the stream the launch fixed and saying that the launch fixes a place's stream (`a-launch-fixes-what-its-place-runs`). It SHALL change nothing and record nothing: the running agent stays where it opened and counts against the place's stream, and the place's later agents start there.
+
+#### Scenario: A move answered not done
+
+- **WHEN** the host declares `work` and `personal`, a change runs its construct stage in `work`, a `move` of it to `personal` is committed in the fake drive store of `local`, and flume host does the controls twice over the fakes
+- **THEN** the store holds one answer of the control, not done, its words naming `work` and that the launch fixes the place's stream; status gives the change's stream `work` from `launch`, its agent where it opened, `work` running one and `personal` none; its document records no control; and once construct delivers, code opens in `work`'s session
