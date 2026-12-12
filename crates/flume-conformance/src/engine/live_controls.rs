@@ -105,6 +105,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["143"],
             run: the_stream_a_live_control_moves_the_place_to,
         },
+        Scenario {
+            name: "live controls: a reprioritise of a place the store holds live and this host holds no document of is left unanswered",
+            cites: &["70", "102"],
+            run: a_place_this_host_does_not_hold,
+        },
+        Scenario {
+            name: "live controls: a move of a place the store holds ended dropped is answered not done, its work over",
+            cites: &["143", "63"],
+            run: a_place_whose_work_is_over,
+        },
     ]
 }
 
@@ -952,6 +962,87 @@ fn the_stream_a_live_control_moves_the_place_to(_: &()) -> Outcome {
             from: StreamFrom::HostRepository,
         },
         "the stream of a place launched after"
+    );
+    Ok(())
+}
+
+/// A place that another host launched in flume's store of local, under the
+/// id `place`, which no document of this host's names.
+fn elsewhere(world: &World, place: &str, ended: bool) -> Outcome {
+    let mut facts = PlaceFacts::launched(
+        place,
+        None,
+        LaunchFacts {
+            name: "elsewhere".into(),
+            kind: "flume/fix@1".into(),
+            repository: Some("madswan/atlas".into()),
+            branch: "fix/elsewhere".into(),
+            base: "main".into(),
+            launched_at: "2026-12-11T08:00:00Z".into(),
+            stream: None,
+            priority: None,
+        },
+    );
+    let mut events = vec![facts.launched_event()];
+    if ended {
+        facts.ended = Some(EndedFacts {
+            outcome: "dropped".into(),
+            commit: None,
+            ended_at: "2026-12-11T08:30:00Z".into(),
+        });
+        events.extend(facts.ended_event());
+    }
+    world.drive.commit(&events)?;
+    Ok(())
+}
+
+fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let place = "4bf92f3577b34da6a3ce929d0e0e4736";
+    elsewhere(&world, place, false)?;
+    ask(
+        &world.drive,
+        &[&control(
+            "ctl-priority",
+            ControlActFacts::Reprioritise {
+                place: place.into(),
+                priority: 5,
+            },
+        )],
+    )?;
+    let done = answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        done.left,
+        vec!["ctl-priority".to_string()],
+        "the controls left"
+    );
+    ensure!(done.answered.is_empty(), "a control was answered: {done:?}");
+    ensure!(
+        world
+            .drive
+            .events()
+            .iter()
+            .all(|event| !matches!(event, Event::LiveControlAnswered(_))),
+        "the store holds an answer of the control"
+    );
+    Ok(())
+}
+
+fn a_place_whose_work_is_over(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let place = "4bf92f3577b34da6a3ce929d0e0e4736";
+    elsewhere(&world, place, true)?;
+    ask(&world.drive, &[&move_to("ctl-move", place, "personal")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    let answered = answer_of(&world.drive, "ctl-move", None)?;
+    ensure!(!answered.done, "the move was done: {answered:?}");
+    ensure!(
+        answered
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains("work of the place") && words.contains("is over")),
+        "the answer says not that the place's work is over: {answered:?}"
     );
     Ok(())
 }
