@@ -558,15 +558,6 @@ A `PlaceEnded` SHALL end each wait of its place that the store holds open, at th
 - **WHEN** the drive store scenario commits a place's `v3.PlaceLaunched`, `RoomWaitBegan` of two stages, `RoomWaitEnded` of the first, and the place's `PlaceEnded`
 - **THEN** the store gives the first wait ended at its own end's time and the second ended at the place's end's time
 
-### Requirement: Status and the store agree on a place's stream, priority and waits
-
-For every place whose document stands and whose launch the store holds in version 3, status and the store SHALL give the same stream, the same priority, and the same stages that wait for room now.
-
-#### Scenario: Through a waiting place's life over the fakes
-
-- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, a second fix waits for room, a caller raises its priority, and the first fix lands so the second's code stage starts, the store brought into line after each step
-- **THEN** after each step, status's places read for the store equal the fake store's places, their streams, priorities and open waits among them
-
 ### Requirement: A store that does not speak version 4 is given no delivery event
 
 flume SHALL commit an event of version 4 only to a store that speaks version 4, as the drive store seam says. For a store that does not, flume SHALL record no delivery, hand-over or confirm, and its ends SHALL read owed with no key (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`, `weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store`).
@@ -603,6 +594,24 @@ flume SHALL commit no `v4.Delivery` under a key whose delivery the store of its 
 
 - **WHEN** a write that records a fix's code end commits its delivery, finds its version moved, and is made again
 - **THEN** the fake drive store holds one `v4.Delivery` under the end's key
+
+### Requirement: A live control's answer is held against the store
+
+The store SHALL take one answer of a stream's control from each host, by the host's id or none, and one answer of a place's control, from any host. An answer the store holds SHALL commit nothing. The store SHALL refuse an answer of a control it does not hold, naming the control. A refusal SHALL take nothing of its batch.
+
+#### Scenario: Answers of a stream's control and a place's
+
+- **WHEN** the drive store scenario commits a `pause`, its answer done naming `hst-a`, its answer naming `hst-b`, and its answer not done naming `hst-a` again; then a `reprioritise`, its answer done naming `hst-a`, and its answer naming `hst-b`; then an answer of a control the store does not hold
+- **THEN** the store gives the pause with the two first answers, and the reprioritise with its first answer alone; and the last commit is refused, naming the control, over the fake and over the LiveStore profile
+
+### Requirement: Status and the store agree on a place's launch stream, priority and waits
+
+For every place whose document stands and whose launch the store holds in version 3, status and the store SHALL give the same stream, the one its launch fixed, the same priority, and the same stages that wait for room now.
+
+#### Scenario: Through a waiting place's life over the fakes
+
+- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, a second fix waits for room, a caller raises its priority, and the first fix lands so the second's code stage starts, the store brought into line after each step
+- **THEN** after each step, status's places read for the store equal the fake store's places, their streams, priorities and open waits among them
 
 ### Requirement: A store that does not speak version 5 is given no decline
 

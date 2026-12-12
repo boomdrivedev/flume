@@ -29,6 +29,7 @@ pub mod labels;
 pub mod launch_offers;
 pub mod launching;
 pub mod list;
+pub mod live_controls;
 pub mod made_things;
 pub mod messages;
 pub mod open;

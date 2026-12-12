@@ -863,6 +863,7 @@ fn host_status() -> HostStatus {
                 title: "Work Agents".into(),
                 from: TitleFrom::Stream,
             },
+            controls: vec![],
         }],
         pools: vec![PoolStatus {
             name: "work".into(),

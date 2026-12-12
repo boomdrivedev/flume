@@ -66,6 +66,7 @@ pub use offers::{
 };
 
 pub use places::{
-    unanswered_of, AnswerFacts, EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
-    MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts,
+    unanswered_of, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, PlaceFacts, Places,
+    QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts,
 };

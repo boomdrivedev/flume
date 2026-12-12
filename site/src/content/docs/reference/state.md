@@ -46,6 +46,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
   accounts/<pool>/<account>.json    an account's spent time and its reading
   intents/<digest>.json             an intent's affinity
   watch.json                        the host's watch: when a caller's newest flume settle --every began and ended, the command running it, and its bound
+  controls/<drive>.json             a drive's live controls on the host: each stream's pause and drain for the drive's places, and each control done whose answer the store does not yet hold
   terminal/herdr/                   flume's records of the herdr panes, tabs and workspaces it made
     <identity>.json                 an agent's pane: its id, server and herdr name
     tabs/<digest>.json              a place's tab
@@ -53,7 +54,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each drive an attachment or a held place names
     eventlog.db                     the store's events, kept by LiveStore's leader, each delivery, hand-over, confirm and known name among them
-    state<hash>.db                  the tables the events make: places with their launch, stream, priority and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases and controls
+    state<hash>.db                  the tables the events make: places with their launch, stream, priority and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases, controls and control_answers
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
@@ -318,9 +319,66 @@ says it once while it stands. A tidy keeps the document of a place that
 holds one, as it keeps one for its pending ends. The tables `questions`
 and `moves` hold them.
 
+A member who holds `boomdrive.hosts.manage` for the drive asks a live
+control by `LiveControlAsked`: its `id`, its act and `at`. The act is a
+`pause`, `drain` or `resume` of a `stream`, a `reprioritise` of a
+`place` to a `priority`, or a `move` of a `place` to a `stream`. flume
+host follows the controls it has not answered in each store it serves,
+and does each once, in the store's settled order: those the cloud
+confirmed where the store syncs, and every one where it does not. A
+control's id does not sort by time, and its `at` is the member's clock,
+so neither orders them. Each answer is `LiveControlAnswered`: `done`,
+`words`, the host's id for the store's drive, as the attachment of the
+account that holds the drive names it, or none, and `at`.
+
+A control of a stream holds for the places of the store's drive in that
+stream on each host that serves the drive, and for no other drive's.
+Each such host does it and answers it once, under its own id, whatever
+another host answered. A `pause` marks the stream paused for the drive:
+a stage of the drive's places due to start in it waits for room, its
+want `paused`, naming the stream, the drive and the control, and holds
+none of the host's or the stream's room, while agents running run on. A
+`drain` marks it draining: a launch of a place of the drive into it is
+refused, naming the stream and the control, with nothing made, while
+the places in it run on to their end. Each leaves the other mark as it
+stands, and `resume` ends both. A control that finds the stream as it
+asks is done, saying that nothing changed, and the mark keeps its first
+control and time. A host that runs no such stream answers the control
+not done, naming it.
+
+A control of a place is done by the host that holds the place's
+document, and answered once. A `reprioritise` sets the place's priority
+as `flume priority` does, committing `PlacePriorityChanged` first where
+the store speaks version 3. A `move` is no act: the launch fixes a
+place's stream, so the host answers it not done, naming the stream the
+launch fixed, and changes and records nothing. A host leaves a control
+of a place that the store holds live and of which it holds no document
+for the host that holds it. Any host
+answers not done a control of a place whose work is over. A control of
+a place the store does not hold is the store's error, and flume host
+says it once while it stands. Where the act refuses, the control is not
+done, with the act's words.
+
+The act records the control in the write that changes what it asks: a
+stream's marks in the host's document of the drive's controls,
+`controls/<drive>.json`, and a place's priority in the place's
+document, `done_controls`, each record with the control's `id` and the
+`words` of what flume host did. A control recorded is answered done
+with its record's words, and never done again, after a restart too. A
+record goes once the store holds this host's answer of its control. A
+tidy keeps the document of a place that holds one. A `read` ask's run
+does no control. The table `controls` holds each ask by its id, with
+its act as JSON, its stream, its place, its priority and its time;
+`control_answers` holds each answer by its control and its host, the
+host the empty text for none, with `done`, `words` and `at`, one answer
+for each host. No control changes a place's row. The store takes a
+stream control's answer once from each host, and a place control's answer
+once from any host; it refuses an answer of a control it does not hold,
+naming the control.
+
 A place's held document holds the rest of the place. Of what the store
-holds, it holds only the members' moves it claimed and whose answers the
-store does not yet hold. It holds no name, branch, base or repository, no
+holds, it holds only the members' moves it claimed and the live controls
+it did whose answers the store does not yet hold. It holds no name, branch, base or repository, no
 spelling of its kind's identity and no launch time. Nor does it say why
 its work is over, or the commit that landed. It holds no count of a
 stage's starts, and no outcome or time of an end of a run: it names
@@ -350,7 +408,7 @@ layers give a key. It is never a file a layer named.
 
 ### The host's own documents
 
-Beside the places lie three documents of the host's own. flume writes
+Beside the places lie documents of the host's own. flume writes
 each whole the same way, under a lock of its own, by compare-and-set on
 its version, readable by the host's user alone (mode `0600`). Every
 flume process on the host reads them.
@@ -359,6 +417,7 @@ flume process on the host reads them.
 |---|---|
 | `accounts/<pool>/<account>.json` | the account's spent time and its reading. While it is spent: `until`, the time it is spent until; `words`, the usage limit's words; `recorded_at`, when flume recorded it; and `unread`, `true` where flume read no reset in the words, so `until` is an hour after `recorded_at`, left out otherwise. A later time already recorded stands. Once a session flume started has reported its windows: `reading`, with `taken_at`, when flume took it; `agent`, the identity of the agent whose session reported it; `session`, that session, left out where its record named none; and `windows`, each with its `name` as the program gives it, `used`, the share of it used from 0 to 100, and `resets_at` where it names one ([an account's reading](/flume/guides/agent-settings/#an-accounts-reading)). Times are RFC 3339's with their offset, in UTC. A report taken no later than the reading kept changes nothing. Recording the account spent keeps its reading, and taking a reading keeps its spent time. A document an earlier release wrote holds the spent keys alone, and reads as spent with no reading. |
 | `intents/<digest>.json` | the intent's affinity: its `stream`; `accounts`, for each program its agents run, keyed by the program as an account's `program` names it, the `pool` and `account` the first of them on that program started on, as moved since; `last`, the program its last agent ran, which a stage whose layers name no program keeps to while that program can run it, left out where none is; each move between accounts, with `on` `intent`, `program`, the program whose account moved, `from`, `to`, `why`, `spent`, `threshold` or `full`, `at`, and, where `why` is `threshold`, `window` and `until`, the window that held the account and until when; and `gone`, when its last place went. flume removes it on a read an hour after `gone`. |
+| `controls/<drive>.json` | a drive's live controls on this host: `streams`, for each stream that holds a mark, `paused` and `draining`, each with `control`, the id of the live control that set it, and `at`, when flume host did it, by the host's clock, in seconds, each left out where none is; and `done`, each control of a stream that this host did and whose answer the store does not yet hold, with its `id` and its `words`. flume host writes it in the one write that does a control of a stream, and removes it once it holds neither a mark nor a record. The queue and status read it. |
 | `watch.json` | the host's watch: `began`, when the newest `flume settle --every` began, by the host's clock, in seconds; `bound`, the bound it stated, in seconds; `by`, the command running it, as a launch's making names its command; and `ended`, when that settle ended, left out while it runs. Each `flume settle --every` writes `began`, `bound` and `by` before it settles, and `ended` once it has, where the watch still names its own `began` and `by`. A caller keeps watch while that settle runs, and until twice `bound` has passed since `ended`; where its command died with no `ended`, or a `watch.json` written before names no `by`, until twice `bound` has passed since `began`. flume runs attended once it is not kept, or where no `watch.json` stands. flume never removes it. |
 
 `<digest>` is the SHA-256, in hex, of `name:<name>` for an intent the

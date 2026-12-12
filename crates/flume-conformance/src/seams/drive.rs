@@ -9,8 +9,10 @@
 //! after the store is opened again, a store with no backend that syncs
 //! with nothing, before a commit and after it, the versions a store speaks,
 //! a wait for room's begin and end and a change of priority committed
-//! twice, out of turn, and ended with their place, and each launch's
-//! offers, takes and declines in the store's settled order. A place's facts in the store
+//! twice, out of turn, and ended with their place, a live control and its
+//! answers read back, answered twice and answered of no control, and each
+//! launch's offers, takes and declines in the store's settled order. A
+//! place's facts in the store
 //! are its held state's, so each scenario cites the clauses of a place's
 //! held state.
 
@@ -277,6 +279,16 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a place's end ends each of its waits that stands open, at its time",
             cites: &["102", "103"],
             run: two_waits_and_an_end::<H>,
+        },
+        Scenario {
+            name: "drive store: a move of a place and its answer not done read back through the controls, and the place through places as its launch made it, in work, throughout",
+            cites: &["102", "103"],
+            run: a_control_and_its_answers::<H>,
+        },
+        Scenario {
+            name: "drive store: a stream's control takes one answer from each host and a place's control one answer, an answer again commits nothing, and an answer of no control is refused, naming it",
+            cites: &["102", "103"],
+            run: answers_of_a_streams_control_and_a_places::<H>,
         },
         Scenario {
             name: "drive store: offers_takes_and_declines_in_settled_order: planning's offer at lease 1, its renewal, the takes of lease 1 by b and then a, an offer at lease 2 and a's decline of it give the launch's newest lease 2 with its expiry and facts, lease 1's takes in that order and lease 2's decline",
@@ -937,6 +949,188 @@ fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness:
         places(&*store)?,
         vec![launched],
         "the place launched in version 3"
+    );
+    Ok(())
+}
+
+/// A live control of the id `id` with the act `act`, asked at `at`, with
+/// no answer.
+fn control(id: &str, act: ControlActFacts, at: &str) -> ControlFacts {
+    ControlFacts {
+        id: id.into(),
+        act,
+        at: at.into(),
+        answers: vec![],
+    }
+}
+
+/// A host's answer of a live control, done or not, by `host`, at `at`.
+fn control_answer(done: bool, host: Option<&str>, at: &str) -> ControlAnswerFacts {
+    ControlAnswerFacts {
+        done,
+        words: (!done).then(|| "the stream is not this host's".to_string()),
+        host: host.map(str::to_string),
+        at: at.into(),
+    }
+}
+
+fn controls(store: &dyn DriveStore) -> Result<Vec<ControlFacts>, String> {
+    store
+        .controls()
+        .map_err(|why| format!("the store's live controls could not be read: {why}"))
+}
+
+/// seam-contracts' "A control and its answers read back": a place's
+/// `v3.PlaceLaunched` in `work`, a `move` of it to `personal`, and the
+/// move's answer not done naming `hst-a`. After the move, the controls give
+/// it with no answer; after its answer, the controls give it answered not
+/// done by `hst-a`; and the places give the place as its launch made it,
+/// in `work`, throughout, since no live control changes a place
+/// (a-launch-fixes-what-its-place-runs).
+fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    let held = place_v3(PLACE, "fix/store-drives");
+    let mut moved = control(
+        "ctl-move",
+        ControlActFacts::Move {
+            place: PLACE.into(),
+            stream: "personal".into(),
+        },
+        "2026-12-11T09:00:00Z",
+    );
+    store.commit(&[held.launched_event(), moved.asked_event()])?;
+    ensure_eq!(
+        controls(&*store)?,
+        vec![moved.clone()],
+        "the controls after the move"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![held.clone()],
+        "the place in work after the move"
+    );
+    let answer = control_answer(false, Some("hst-a"), "2026-12-11T09:00:05Z");
+    ensure_eq!(
+        store.commit(&[moved.answered_event(&answer)])?,
+        1,
+        "the events the move's answer took"
+    );
+    moved.answers = vec![answer];
+    ensure_eq!(
+        controls(&*store)?,
+        vec![moved],
+        "the controls after the move's answer"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![held],
+        "the place in work after the move's answer"
+    );
+    Ok(())
+}
+
+/// drive-stores' "Answers of a stream's control and a place's": a `pause`,
+/// its answer done naming `hst-a`, its answer naming `hst-b`, and its answer
+/// not done naming `hst-a` again; then a `reprioritise`, its answer done
+/// naming `hst-a`, and its answer naming `hst-b`; then an answer of a
+/// control the store does not hold. The store gives the pause with its two
+/// first answers and the reprioritise with its first alone, and refuses the
+/// last commit, naming the control, taking nothing of it
+/// (flume-host-does-each-live-control-and-each-host-answers-it,
+/// every-act-of-flume-is-safe-to-repeat).
+fn answers_of_a_streams_control_and_a_places<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let held = place(PLACE, "fix/store-drives");
+    store.commit(&[held.launched_event()])?;
+    let mut pause = control(
+        "ctl-pause",
+        ControlActFacts::Pause {
+            stream: "work".into(),
+        },
+        "2026-12-11T09:00:00Z",
+    );
+    let mut priority = control(
+        "ctl-priority",
+        ControlActFacts::Reprioritise {
+            place: PLACE.into(),
+            priority: 5,
+        },
+        "2026-12-11T09:10:00Z",
+    );
+    let paused_a = control_answer(true, Some("hst-a"), "2026-12-11T09:00:05Z");
+    let paused_b = control_answer(true, Some("hst-b"), "2026-12-11T09:00:06Z");
+    let priority_a = control_answer(true, Some("hst-a"), "2026-12-11T09:10:05Z");
+    let commits = [
+        (pause.asked_event(), 1, "the pause"),
+        (
+            pause.answered_event(&paused_a),
+            1,
+            "the pause's answer by hst-a",
+        ),
+        (
+            pause.answered_event(&paused_b),
+            1,
+            "the pause's answer by hst-b",
+        ),
+        (
+            pause.answered_event(&control_answer(
+                false,
+                Some("hst-a"),
+                "2026-12-11T09:00:07Z",
+            )),
+            0,
+            "the pause's answer by hst-a again",
+        ),
+        (priority.asked_event(), 1, "the reprioritise"),
+        (
+            priority.answered_event(&priority_a),
+            1,
+            "the reprioritise's answer by hst-a",
+        ),
+        (
+            priority.answered_event(&control_answer(true, Some("hst-b"), "2026-12-11T09:10:06Z")),
+            0,
+            "the reprioritise's answer by hst-b",
+        ),
+    ];
+    for (event, taken, what) in commits {
+        ensure_eq!(
+            store.commit(&[event])?,
+            taken,
+            format!("the events {what} took")
+        );
+    }
+    pause.answers = vec![paused_a.clone(), paused_b];
+    priority.answers = vec![priority_a];
+    let expected = vec![pause.clone(), priority];
+    ensure_eq!(
+        controls(&*store)?,
+        expected.clone(),
+        "the controls with their answers"
+    );
+    let none = control(
+        "ctl-none",
+        ControlActFacts::Drain {
+            stream: "work".into(),
+        },
+        "2026-12-11T09:20:00Z",
+    );
+    let refused = store
+        .commit(&[
+            pause.answered_event(&control_answer(true, None, "2026-12-11T09:20:05Z")),
+            none.answered_event(&paused_a),
+        ])
+        .err()
+        .ok_or("an answer of no control was taken")?;
+    ensure!(
+        refused.contains("ctl-none"),
+        "the refusal names not the control: {refused}"
+    );
+    ensure_eq!(
+        controls(&*store)?,
+        expected,
+        "the controls once the answer of no control is refused"
     );
     Ok(())
 }

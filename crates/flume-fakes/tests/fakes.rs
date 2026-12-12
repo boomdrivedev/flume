@@ -3696,6 +3696,85 @@ fn the_fake_drive_store_gives_the_moves_with_no_answer() {
     assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
 }
 
+/// The fake drive store gives its live controls from its log in commit
+/// order, each with each host's answer, and holds each commit's answers by
+/// the guard of a repeated commit: a repeat commits nothing, and an answer
+/// of no control refuses its batch (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn the_fake_drive_store_gives_its_live_controls() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let asked = |id: &str, control: serde_json::Value| {
+        flume_seams::Event::read(
+            "v1.LiveControlAsked",
+            serde_json::json!({ "id": id, "control": control, "at": "2026-12-11T09:00:00Z" }),
+        )
+        .expect("a live control")
+    };
+    let answered = |id: &str, done: bool, host: Option<&str>| {
+        flume_seams::Event::read(
+            "v1.LiveControlAnswered",
+            serde_json::json!({
+                "id": id, "done": done, "words": null, "host": host,
+                "at": "2026-12-11T09:01:00Z"
+            }),
+        )
+        .expect("a live control's answer")
+    };
+    store.seed(&[asked(
+        "ctl-2",
+        serde_json::json!({ "act": "pause", "stream": "work" }),
+    )]);
+    assert_eq!(
+        store.commit(&[
+            asked(
+                "ctl-1",
+                serde_json::json!({ "act": "drain", "stream": "work" })
+            ),
+            answered("ctl-2", true, Some("hst-a")),
+            answered("ctl-2", false, Some("hst-a")),
+        ]),
+        Ok(2)
+    );
+    assert_eq!(store.commit(&[answered("ctl-2", true, None)]), Ok(1));
+    let controls = store.controls().expect("the controls");
+    let read: Vec<(&str, &str, Vec<Option<&str>>)> = controls
+        .iter()
+        .map(|control| {
+            (
+                control.id.as_str(),
+                control.act.word(),
+                control
+                    .answers
+                    .iter()
+                    .map(|answer| answer.host.as_deref())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("ctl-2", "pause", vec![Some("hst-a"), None]),
+            ("ctl-1", "drain", vec![]),
+        ],
+        "in commit order, whatever their ids"
+    );
+    assert!(controls[0].answers[0].done);
+
+    let refused = store
+        .commit(&[answered("ctl-1", true, None), answered("ctl-9", true, None)])
+        .expect_err("no control ctl-9");
+    assert!(refused.contains("ctl-9"), "{refused}");
+    assert!(store.controls().expect("the controls")[1]
+        .answers
+        .is_empty());
+    assert_eq!(store.log.count("controls"), 2);
+
+    store.unreadable(Some("the disk is gone"));
+    assert_eq!(store.controls(), Err("the disk is gone".to_string()));
+}
+
 /// seam-fakes' "Two drives' fakes": the fake store of `drv-a` beside that
 /// of `local`, each with its own place's launch, gives its own place
 /// alone, and its commits hold its own event alone.

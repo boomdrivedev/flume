@@ -612,6 +612,7 @@ fn held() -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
+        done_controls: vec![],
         take: TakeHeld::default(),
         start_holds: vec![],
     }

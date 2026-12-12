@@ -1,0 +1,155 @@
+# live-controls Specification
+
+## Purpose
+flume host doing each live control that a member asks in flume's store once, in the store's settled order, and answering it once: what each of the five acts does, which host does it, and the record that decides its answer.
+
+## Requirements
+
+### Requirement: flume host learns each live control through its store's wait
+
+flume host's lead SHALL do, one at a time in the store's settled order, each live control of each store it serves that the host has not answered: at its start, at each wake of weir-resident's wait on the controls of any of its stores, and at each change it hears. A control that a store brings SHALL wake the wait with no settle. Where a store's wait cannot be taken, the lead SHALL say so once, take it again at each run, and do the controls meanwhile.
+
+#### Scenario: A control the store brings
+
+- **WHEN** the unit test `a_control_the_store_holds_wakes_the_lead` starts flume host's lead in weir-resident's kit over an open store holding a live place at priority 0, and commits a `LiveControlAsked` that reprioritises it to 5 to the open store as its sync would bring it, with no settle asked
+- **THEN** the unit waits on the control's answer with weir-resident's `Watch::until` on the kit's paused clock, before the wait's minute, and the store holds the control answered done, and the place at priority 5
+
+#### Scenario: Two controls of one stream in their order
+
+- **WHEN** a `pause` of `work` and then a `resume` of `work` are committed together in the fake drive store of `local`, and flume host does the controls over the fakes
+- **THEN** each is answered done, the pause's answer before the resume's, and status gives `work` neither paused nor draining
+
+### Requirement: A stream's control holds for its drive's places on each host
+
+A control of a stream SHALL hold for the places of the store's drive in that stream, on each host that serves the drive, and for no other drive's places. Each such host SHALL do it and answer it once, under its own id for the drive, whatever another host answered. A host that runs no such stream, neither one its configuration declares nor `default`, SHALL answer it not done, naming the stream.
+
+#### Scenario: A pause of an attached drive's stream
+
+- **WHEN** the host declares `work` at one agent, a place of an attached drive whose attachment names the host `hst-a` and a place of `local` are each launched in `work` while a third place of `local` runs its code stage there, and a `pause` of `work` is committed in the attached drive's fake store, and flume host does the controls over the fakes
+- **THEN** that store holds the control answered done naming `hst-a`, and once the third place's code stage delivers, the place of `local` starts, and the attached drive's place still waits, naming the pause
+
+#### Scenario: A control another host answered
+
+- **WHEN** the attached drive's fake store holds a `pause` of `work` answered done by the host `hst-b`, and flume host does the controls over the fakes as `hst-a`
+- **THEN** the store holds a second answer of the control, done, naming `hst-a`, and `work` is paused for the drive on this host
+
+#### Scenario: A stream the host does not run
+
+- **WHEN** a `pause` of `nightly` is committed in the fake drive store of `local`, whose host declares no `nightly`, and flume host does the controls over the fakes
+- **THEN** the control is answered not done, its words naming `nightly`, and status gives no stream paused
+
+### Requirement: Pause, drain and resume set a stream's marks for the drive
+
+`pause` SHALL mark the stream paused for the store's drive, and `drain` SHALL mark it draining, each leaving the other mark as it stands. `resume` SHALL end both marks. A control that finds the stream already as it asks SHALL be done, its words saying that nothing changed.
+
+#### Scenario: Pause, drain and resume
+
+- **WHEN** a `pause` of `work`, a `drain` of `work` and a `resume` of `work` are committed in turn in the fake drive store of `local`, and flume host does the controls over the fakes after each
+- **THEN** status gives `work` paused for `local` after the first, paused and draining after the second, and neither after the third, and each control is answered done
+
+#### Scenario: A pause of a paused stream
+
+- **WHEN** a second `pause` of `work` is committed while `work` is paused for `local`, and flume host does the controls over the fakes
+- **THEN** the second control is answered done, its words saying that `work` was paused already, and status gives the first control's pause with its time
+
+### Requirement: A draining stream takes no new place of its drive
+
+While a stream drains for a drive, a launch of a place of that drive into the stream SHALL be refused, naming the stream and the control that drains it, with nothing made. The stream's places SHALL run on to their end, and a launch of another drive's place into it SHALL be taken.
+
+#### Scenario: A launch into a draining stream
+
+- **WHEN** a `drain` of `work` is done for an attached drive over the fakes, then a fix of that drive and a fix of `local` are each launched in `work`
+- **THEN** the first launch is refused, its words naming `work` and the control, and nothing of it is made; and the second is taken
+
+#### Scenario: A place already in the stream
+
+- **WHEN** a `drain` of `work` is done for `local` over the fakes while a fix of `local` runs its code stage in `work`, and its code stage delivers
+- **THEN** the fix's next stage starts in `work`
+
+### Requirement: Reprioritise sets a place's priority as flume priority does
+
+`reprioritise` SHALL set the place's priority through the act that `flume priority` runs, which commits `PlacePriorityChanged` before it writes where the place's store speaks version 3. A priority equal to the place's SHALL be done, its words saying that nothing changed. Where the act refuses, the control SHALL be answered not done with the act's words.
+
+#### Scenario: A waiting place reprioritised
+
+- **WHEN** over the fakes, the fake drive store speaking versions 1, 2 and 3, a `reprioritise` of a fix waiting for room to 7 is committed, and flume host does the controls
+- **THEN** the fake store's log holds `PlacePriorityChanged` 7 before the control's `LiveControlAnswered` done, and status and the store give the place the priority 7
+
+#### Scenario: A priority the store refuses
+
+- **WHEN** the same is done while the fake drive store refuses each `PlacePriorityChanged`
+- **THEN** the control is answered not done with the store's words, and status gives the place the priority 0
+
+### Requirement: A place's control is done by the host that holds the place
+
+A control of a place SHALL be done only by the host that holds the place's document. A host SHALL leave unanswered a control of a place that the store holds live and of which it holds no document. A control of a place whose work is over SHALL be answered not done, saying so. A control of a place the store does not hold is the store's error, which flume host SHALL say in one line while it stands, and answer not.
+
+#### Scenario: A place this host does not hold
+
+- **WHEN** a `reprioritise` names a place that the fake drive store holds launched and not ended, and the fake store holds no document of it, and flume host does the controls over the fakes
+- **THEN** it does nothing for the control, and commits no answer of it
+
+#### Scenario: A place whose work is over
+
+- **WHEN** a `move` names a place that the fake drive store holds ended `dropped`, and flume host does the controls over the fakes
+- **THEN** the control is answered not done, its words saying that the place's work is over
+
+#### Scenario: A place the store lacks
+
+- **WHEN** the unit test `a_control_of_a_place_the_store_lacks_is_said_once` has flume host's lead run three times over a store that holds a `reprioritise` of a place it holds no launch of
+- **THEN** the lead says the control and the place in one line, once
+
+### Requirement: Each control is answered once, after its act
+
+flume host SHALL answer each control once with `LiveControlAnswered`: whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. For a control of a place, it SHALL first bring that place alone into line in the store.
+
+#### Scenario: The host's id in the answer
+
+- **WHEN** a `pause` of `work` is committed in the fake store of a drive whose attachment names the host `hst-a`, and another in the fake store of `local`, and flume host does the controls over the fakes
+- **THEN** the first store's answer names `hst-a`, the second's names no host, and neither store holds an event of the other's control
+
+### Requirement: The act's record decides a control's answer
+
+The act SHALL record the control in the write that changes what it asks: a stream's marks in the host's document of the drive's controls, a place's priority in the place's document. A control recorded SHALL be answered done with the record's words, and never done again, after a restart too. A record SHALL go once the store holds this host's answer of it. A tidy SHALL keep a document that records a control.
+
+#### Scenario: A restart before the answers
+
+- **WHEN** a `pause` of `work` and then a `resume` of `work` are done over the fakes while the fake drive store refuses each `LiveControlAnswered`, and a core built afresh over the same held state does the controls again once the store takes them
+- **THEN** both are answered done, `work` is neither paused nor draining, and the host's document of the drive's controls records neither
+
+#### Scenario: A place's record outlives its tidy
+
+- **WHEN** a `reprioritise` of a fix is done over the fakes while the store refuses each `LiveControlAnswered`, then the fix is dropped, and the controls are done again once the store takes the answer
+- **THEN** the tidy keeps the fix's document while it records the control, the control is answered done once, and its record goes
+
+#### Scenario: A refused answer
+
+- **WHEN** the unit test `a_refused_control_answer_is_committed_again` has flume host's lead do a `reprioritise` while its store refuses each `LiveControlAnswered`, and then run again once the store takes it
+- **THEN** the first run says the refusal in a line, the second commits the answer done, and the store holds one `PlacePriorityChanged` of the control
+
+### Requirement: A read does no control
+
+A `read` ask's run of flume host's lead SHALL bring the stores into line and do no live control.
+
+#### Scenario: A read ask
+
+- **WHEN** the unit test `it_brings_the_store_into_line_at_start_and_after_each_settle` asks a read of the lead's store
+- **THEN** the read's run does no member's move and no live control
+
+### Requirement: A member's control reaches a place through flume host
+
+A live control that flume's store holds SHALL reach the place it names through flume host alone, with no command of flume's asked.
+
+#### Scenario: End to end
+
+- **WHEN** the end-to-end test `a_live_control_reprioritises_a_place_through_flume_host` launches a fix on a scratch host whose flume host the kit serves, and commits a `LiveControlAsked` that reprioritises it to 5 through flume host's `commit` ask
+- **THEN** one `flume store --json` read after the commit gives the control answered done, and `flume status --json` gives the place the priority 5
+
+### Requirement: A move is answered not done, since the launch fixes a place's stream
+
+The host that holds a live place SHALL answer a `move` of it not done, its words naming the stream the launch fixed and saying that the launch fixes a place's stream (`a-launch-fixes-what-its-place-runs`). It SHALL change nothing and record nothing: the running agent stays where it opened and counts against the place's stream, and the place's later agents start there.
+
+#### Scenario: A move answered not done
+
+- **WHEN** the host declares `work` and `personal`, a change runs its construct stage in `work`, a `move` of it to `personal` is committed in the fake drive store of `local`, and flume host does the controls twice over the fakes
+- **THEN** the store holds one answer of the control, not done, its words naming `work` and that the launch fixes the place's stream; status gives the change's stream `work` from `launch`, its agent where it opened, `work` running one and `personal` none; its document records no control; and once construct delivers, code opens in `work`'s session
