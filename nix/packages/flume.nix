@@ -43,7 +43,10 @@ rustPlatform.buildRustPackage {
   meta = {
     description = "Places and their agents";
     homepage = "https://github.com/boomdrivedev/flume";
-    license = lib.licenses.mit;
+    license = [
+      lib.licenses.mit
+      lib.licenses.asl20
+    ];
     mainProgram = "flume";
     inherit platforms;
   };

@@ -34,8 +34,12 @@ in
     # Lists in gitignore syntax.
     ".gitignore"
     ".worktreeinclude"
-    # The licence's text, kept as published.
-    "LICENSE"
+    # flume's two licences, each licence's text as its steward gives it,
+    # with MadSwan LLC's copyright line in LICENSE-MIT
+    # (each-tool-is-licensed-mit-or-apache-2-0;
+    # each-tools-copyright-line-names-madswan-llc).
+    "LICENSE-MIT"
+    "LICENSE-APACHE"
     # The site's components: Biome formats only an .astro file's
     # frontmatter, and only experimentally.
     "site/**/*.astro"
