@@ -70,6 +70,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["143", "70"],
             run: a_paused_stream_in_status,
         },
+        Scenario {
+            name: "live controls: with work draining for an attached drive, a launch of that drive's fix in work is refused, naming work and the drain, and nothing is made, while a launch of local's fix in work is taken",
+            cites: &["143", "4"],
+            run: a_launch_into_a_draining_stream,
+        },
+        Scenario {
+            name: "live controls: a change of local in work while work drains for local runs on, its next stage starting in work once its first delivers",
+            cites: &["143", "70"],
+            run: a_place_already_in_the_stream,
+        },
     ]
 }
 
@@ -586,5 +596,79 @@ fn a_paused_stream_in_status(_: &()) -> Outcome {
         "work's marks"
     );
     ensure_eq!(controls("personal")?, vec![], "personal's marks");
+    Ok(())
+}
+
+fn a_launch_into_a_draining_stream(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&[ATTACHED]);
+    let attached = world.drives.open(ATTACHED);
+    work_and_personal(&world, None);
+    ask(&attached, &[&drain("ctl-drain", "work")])?;
+    answer(&world, ATTACHED)?;
+    let theirs = world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        drive: Some(ATTACHED.into()),
+        ..launch("fix", "one", Some("x"))
+    });
+    let words = refused(&theirs)?;
+    ensure!(
+        words.contains("work") && words.contains("ctl-drain"),
+        "the refusal names not the stream and the drain: {words}"
+    );
+    let id = World::id("fix", "one");
+    ensure!(
+        world.held(&id).is_none(),
+        "the refused launch made its place"
+    );
+    ensure_eq!(attached.places()?, vec![], "the attached drive's places");
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        ..launch("fix", "two", Some("x"))
+    }))?;
+    ensure!(
+        world.held(&World::id("fix", "two")).is_some(),
+        "local's fix was not made"
+    );
+    Ok(())
+}
+
+/// A change `name` of local launched in `stream`, its construct stage
+/// begun.
+fn change_in(world: &World, name: &str, stream: &str) -> Result<PlaceId, String> {
+    launched(&world.engine.launch(&Launch {
+        stream: Some(stream.into()),
+        ..launch("change", name, Some("plan it"))
+    }))?;
+    let id = World::id("change", name);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "construct"),
+        Some(StageState::Begun),
+        "construct"
+    );
+    Ok(id)
+}
+
+fn a_place_already_in_the_stream(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let id = change_in(&world, "plan", "work")?;
+    ask(&world.drive, &[&drain("ctl-drain", "work")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    super::settling::write_change(&world, "plan");
+    world.settle(&id);
+    ensure!(
+        world
+            .stage_state(&id, "code")
+            .is_some_and(StageState::running),
+        "the change's code stage did not start: {:?}",
+        world.stage_state(&id, "code")
+    );
+    ensure_eq!(
+        world.status(&id)?.stream.name,
+        "work".to_string(),
+        "the change's stream"
+    );
     Ok(())
 }
