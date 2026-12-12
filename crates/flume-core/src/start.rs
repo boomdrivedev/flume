@@ -1194,6 +1194,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
@@ -1383,6 +1384,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
