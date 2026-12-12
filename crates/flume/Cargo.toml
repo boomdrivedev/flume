@@ -132,6 +132,15 @@ required-features = ["tools"]
 name = "calls"
 path = "tests/profiles/calls/main.rs"
 
+# The count of the git processes that flume's reads start over real git,
+# with no libtest harness, so its counting `git` is first on its path
+# before any thread starts; `flume:test` runs it
+# (flumes-reads-start-no-git-process).
+[[test]]
+name = "reads"
+path = "tests/profiles/reads/main.rs"
+harness = false
+
 [[test]]
 name = "tools"
 path = "tests/profiles/tools/main.rs"
