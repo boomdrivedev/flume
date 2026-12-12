@@ -114,7 +114,7 @@ after each task.
 
 ## 3. The boom profile reads boom's version from boom's package
 
-- [ ] 3.1 The boom profile's runner (`BoomRuns`) gives the version in
+- [x] 3.1 The boom profile's runner (`BoomRuns`) gives the version in
   `boom.version` beside the `boom` that a call runs, resolved on the
   call's `PATH` and through every link, through `version::beside`; its
   fakes give the one a test sets. The profile takes it where it names a
