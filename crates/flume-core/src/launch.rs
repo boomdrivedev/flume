@@ -725,8 +725,9 @@ impl Engine {
     /// The repository's default branch for a launch: the one the host's
     /// copy names, else recorded from `origin` with one call where the
     /// copy names none, so every later read finds it with no call. Only a
-    /// launch, an offer's check of one and a wake that launches read it
-    /// so; every other read takes [`History::default_branch`] alone
+    /// launch, a host's decision of an offer to launch and a wake that
+    /// launches read it so; every other read takes
+    /// [`History::default_branch`] alone
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
     /// a-host-fetches-only-for-an-act-even-under-load).
     pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {

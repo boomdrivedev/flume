@@ -14,7 +14,7 @@ that records it, `git -C <git directory> remote set-head origin
 #### Scenario: The default branch is the remote's
 
 - **WHEN** a repository made by `git init --bare`, its `HEAD` naming `master`, a branch never made, is given `origin`, whose default branch is `main`, and is fetched with no `origin/HEAD` set, and its default branch is read, then again once `origin/HEAD` names `origin/main`, then again with `origin` removed, then again with its `HEAD` naming `main`
-- **THEN** the first read gives none, its words naming `remote set-head origin`, and runs no `git ls-remote`, leaving `origin/HEAD` unset, the second gives `main`, the third gives none, and the fourth gives `main` (20, 132, C.7)
+- **THEN** the first read gives none, with words naming `refs/remotes/origin/HEAD` and the command that records it, `remote set-head origin`, and runs no `git ls-remote`, leaving `origin/HEAD` unset; the second gives `main`; the third gives none, with words saying that its `HEAD` names `master`, which holds no commit; and the fourth gives `main` (20, 132, C.7)
 
 ## ADDED Requirements
 
