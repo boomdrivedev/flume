@@ -1,34 +1,26 @@
-//! Git's history, read through `git` in the repository: `rev-parse` for a
-//! head, `merge-base --is-ancestor` for a commit since a start,
-//! `rev-list <start>..<head>` for the commits since,
-//! `log -1 --format=%H -- <path>` for the newest commit touching a path,
-//! `log <start>..<head> -- <path>` for a path in a commit since,
-//! `rev-parse --git-common-dir` for the repository's common git
-//! directory, `symbolic-ref` for its default branch,
-//! `check-ref-format --branch`, and `fetch` from `origin` for a branch
-//! as origin holds it, `ls-remote --exit-code` telling a branch origin
-//! lacks from a fetch that failed, and `config --get remote.origin.url`
-//! for origin's URL as configured, and `ls-tree -r` for a revision's
-//! files. A revision git cannot read holds nothing since and touches
-//! nothing.
+//! Git's history, read in flume's own process by the [`Reader`], with no
+//! git process (flumes-reads-start-no-git-process): a branch's head, a
+//! commit since a start, the commits since, the newest commit touching a
+//! path and a path in a commit since, each as git's default
+//! simplification of history reads it, the repository's common git
+//! directory, its default branch as the host's copy holds it, origin's
+//! URL as configured, a revision's files and a branch name's validity. A
+//! revision the reader cannot read holds nothing since and touches
+//! nothing. A branch at origin alone starts git: its `fetch`, and
+//! `ls-remote --exit-code` telling a branch origin lacks from a fetch
+//! that failed, a call to the remote that an act alone makes
+//! (a-host-fetches-only-for-an-act-even-under-load).
 
-use crate::git::{Git, REMOTE};
+use crate::git::{valid_branch, Git, Reader, REMOTE};
 use flume_seams::{History, OriginBranch, Revision, Touch};
 
-/// The core's reading of git's history, through git.
+/// The core's reading of git's history, in flume's own process.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GitHistory;
 
-/// Whether `commit` is an ancestor of `of`, or `of` itself; none where
-/// git cannot say.
-fn ancestor(git: &Git, commit: &str, of: &str) -> Option<bool> {
-    git.answer(&["merge-base", "--is-ancestor", commit, of])
-        .ok()
-}
-
 impl History for GitHistory {
     fn head(&self, repository: &str, branch: &str) -> Option<Revision> {
-        Git::at(repository)
+        Reader::at(repository)
             .commit(&format!("refs/heads/{branch}"))
             .ok()
             .map(Revision::new)
@@ -39,13 +31,16 @@ impl History for GitHistory {
     /// lacks the branch only where `ls-remote --exit-code` exits 2, and a
     /// tracking ref left by an earlier fetch is never read
     /// (a-place-is-a-worktree-on-its-own-branch-cut-from-its-bases-current-revision).
+    /// The one read of the history that starts git, since it calls the
+    /// remote, and an act alone makes it.
     fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
-        let git = Git::at(repository);
-        match git.remotes() {
+        let reader = Reader::at(repository);
+        match reader.remotes() {
             Ok(remotes) if remotes.iter().any(|remote| remote == REMOTE) => {}
             Ok(_) => return OriginBranch::NoOrigin,
             Err(reason) => return OriginBranch::Refused { reason },
         }
+        let git = Git::at(repository);
         let tracking = match git.fetch_branch(REMOTE, branch) {
             Ok(tracking) => tracking,
             Err(reason) => {
@@ -55,7 +50,7 @@ impl History for GitHistory {
                 }
             }
         };
-        match git.commit(&tracking) {
+        match reader.commit(&tracking) {
             Ok(revision) => OriginBranch::At {
                 revision: Revision::new(revision),
             },
@@ -63,14 +58,14 @@ impl History for GitHistory {
         }
     }
 
-    /// `git config --get remote.origin.url`, which reads the URL as the
-    /// configuration holds it where `remote get-url` would rewrite it by
-    /// `url.<base>.insteadOf`; none where git answers nothing
+    /// `remote.origin.url` as the configuration holds it, where `git
+    /// remote get-url` would rewrite it by `url.<base>.insteadOf`; none
+    /// where the configuration gives none
     /// (each-place-runs-in-one-stream-that-the-host-declares).
     fn origin_url(&self, repository: &str) -> Option<String> {
-        let url = Git::at(repository)
-            .text(&["config", "--get", &format!("remote.{REMOTE}.url")])
-            .ok()?;
+        let url = Reader::at(repository)
+            .config(&format!("remote.{REMOTE}.url"))
+            .ok()??;
         let url = url.trim_end_matches(['\n', '\r']);
         (!url.is_empty()).then(|| url.to_string())
     }
@@ -78,16 +73,19 @@ impl History for GitHistory {
     fn holds_since(&self, repository: &str, head: &Revision, start: &Revision) -> bool {
         // `head` holds a commit `start` lacks exactly where it is not
         // `start`'s ancestor.
-        ancestor(&Git::at(repository), &head.0, &start.0) == Some(false)
+        Reader::at(repository).ancestor(&head.0, &start.0) == Ok(false)
     }
 
     fn commits_since(&self, repository: &str, head: &Revision, start: &Revision) -> Vec<Revision> {
-        Git::at(repository)
-            .text(&["rev-list", &format!("{}..{}", start.0, head.0)])
-            .map(|commits| commits.lines().map(Revision::new).collect())
+        Reader::at(repository)
+            .between(&start.0, &head.0)
+            .map(|commits| commits.into_iter().map(Revision::new).collect())
             .unwrap_or_default()
     }
 
+    /// The newest commit at `head` touching `path`, as `git log -1 <head>
+    /// -- <path>` gives it, with git's default simplification of history,
+    /// and whether `start` lacks it.
     fn newest_touching(
         &self,
         repository: &str,
@@ -95,22 +93,17 @@ impl History for GitHistory {
         start: &Revision,
         path: &str,
     ) -> Option<Touch> {
-        let git = Git::at(repository);
-        let commit = git
-            .text(&["log", "-1", "--format=%H", &head.0, "--", path])
-            .ok()?
-            .trim()
-            .to_string();
-        if commit.is_empty() {
-            return None;
-        }
-        let since = ancestor(&git, &commit, &start.0) == Some(false);
+        let reader = Reader::at(repository);
+        let commit = reader.newest_touching(&head.0, path).ok()??;
+        let since = reader.ancestor(&commit, &start.0) == Ok(false);
         Some(Touch {
             commit: Revision::new(commit),
             since,
         })
     }
 
+    /// Whether `git log <start>..<head> -- <path>` names a commit, with
+    /// git's default simplification of history.
     fn in_commit_since(
         &self,
         repository: &str,
@@ -118,34 +111,21 @@ impl History for GitHistory {
         start: &Revision,
         path: &str,
     ) -> bool {
-        Git::at(repository)
-            .text(&[
-                "log",
-                "--format=%H",
-                &format!("{}..{}", start.0, head.0),
-                "--",
-                path,
-            ])
-            .is_ok_and(|commits| !commits.trim().is_empty())
+        Reader::at(repository)
+            .touched_since(&start.0, &head.0, path)
+            .unwrap_or(false)
     }
 
-    /// `git ls-tree -r -z --name-only <revision>`, each path as git gives
-    /// it; nothing where git cannot read the revision.
+    /// Every file of the revision, as `git ls-tree -r --name-only` lists
+    /// them; nothing where the revision cannot be read.
     fn files(&self, repository: &str, revision: &Revision) -> Vec<String> {
-        Git::at(repository)
-            .text(&["ls-tree", "-r", "-z", "--name-only", &revision.0])
-            .map(|files| {
-                files
-                    .split('\0')
-                    .filter(|path| !path.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
+        Reader::at(repository)
+            .paths(&revision.0)
             .unwrap_or_default()
     }
 
     fn common_dir(&self, repository: &str) -> Option<String> {
-        Git::at(repository).common_dir().ok()
+        Reader::at(repository).common_dir().ok()
     }
 
     /// The remote `origin`'s default branch as the host's copy holds it,
@@ -155,10 +135,10 @@ impl History for GitHistory {
     /// call to a remote (a-host-fetches-only-for-an-act-even-under-load).
     fn default_branch(&self, repository: &str) -> Option<String> {
         let common = self.common_dir(repository)?;
-        Git::at(&common).default_branch().ok()
+        Reader::at(&common).default_branch().ok()
     }
 
     fn valid_branch(&self, name: &str) -> bool {
-        !name.is_empty() && Git::at("/").holds(&["check-ref-format", "--branch", name])
+        valid_branch(name)
     }
 }
