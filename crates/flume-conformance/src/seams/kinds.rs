@@ -154,7 +154,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: what_a_stage_makes::<H>,
         },
         Scenario {
-            name: "kinds: flume's own kinds are fix@1, fix@2, chore@1, chore@2 and change@1 to change@7, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 and change@7 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
+            name: "kinds: flume's own kinds are fix@1, fix@2, chore@1, chore@2 and change@1 to change@8, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@8 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
             cites: &["22", "19", "S35", "140", "157", "162"],
             run: flumes_own::<H>,
         },
@@ -169,7 +169,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: read_named::<H>,
         },
         Scenario {
-            name: "kinds: flume's own are packages, change@1 to change@7 among them, each at flume/<name>@<version> with its content's hash, the same each time",
+            name: "kinds: flume's own are packages, change@1 to change@8 among them, each at flume/<name>@<version> with its content's hash, the same each time",
             cites: &["156", "157", "22"],
             run: flumes_own_packages::<H>,
         },
@@ -294,12 +294,12 @@ fn what_a_stage_makes<H: KindsHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// flume's own kinds by name and version, sorted: change@1 to change@7,
+/// flume's own kinds by name and version, sorted: change@1 to change@8,
 /// chore@1 and chore@2, and fix@1 and fix@2
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN: [&str; 11] = [
-    "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "change@7", "chore@1",
-    "chore@2", "fix@1", "fix@2",
+const OWN: [&str; 12] = [
+    "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "change@7", "change@8",
+    "chore@1", "chore@2", "fix@1", "fix@2",
 ];
 
 fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
@@ -335,8 +335,8 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         mode: Some(ModeSetting::Flume(Mode::Full)),
         ..Settings::default()
     };
-    // change@6 is change@5 as a statechart kind, and change@7 is change@6's
-    // statechart at version 7: one agent in `full` for each of propose,
+    // change@6 is change@5 as a statechart kind, and change@7 and change@8
+    // are change@6's statechart at versions 7 and 8: one agent in `full` for each of propose,
     // apply and verify, delivering what change@5's construct, code and
     // verify deliver, each sent back at most three times
     // (each-next-version-of-a-family-kind-is-a-statechart-kind,
@@ -349,7 +349,7 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
     charts.sort_unstable();
     ensure_eq!(
         charts,
-        ["change@6", "change@7"],
+        ["change@6", "change@7", "change@8"],
         "the statechart kinds of flume's own"
     );
     for kind in own.iter().filter(|kind| kind.statechart.is_some()) {

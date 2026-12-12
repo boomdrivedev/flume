@@ -1,0 +1,126 @@
+# flume's own change@8, one version of one kind, built into the binary and
+# read through weir-kinds like any other declaration. It is change@7's
+# statechart at version 8: its propose prompt is change@7's, and its apply and
+# verify prompts are change@7's with a question only the caller can settle
+# given as a stop-short that needs an answer, and found work kept for what the
+# stage it goes back to settles itself
+# (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
+# an-agent-that-needs-an-answer-is-kept-open-for-a-time). change@7 keeps the
+# prompts it was released with, since a version's content never changes
+# (a-kinds-content-matches-its-locks-hash-at-each-launch). As change@7's, verify
+# runs the place's merge queue's checks, `{{checks}}`, once and no wider suite
+# or layer, and apply and the tasks propose writes never run them
+# (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
+# an-agent-checks-its-places-changes-with-the-merge-queues-own-command). Its
+# stages propose, apply and verify are change@5's construct, code and verify
+# (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
+# each-next-version-of-a-family-kind-is-a-statechart-kind). Each stage runs the
+# stage template with one agent in `full`, and each prompt says that stopping
+# short is its agent's one way to ask
+# (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask). The kind names
+# only the template `stage` and the atoms `place.submission` and
+# `place.submissions`
+# (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds). Each
+# prompt is a path beside this file, in this version's own directory. A kind a
+# repository or a launch declares by the same name stands over flume's own.
+
+[kinds.change]
+version = 8
+title = "Change"
+branch = "change"
+lands = true
+
+[kinds.change.regions.main]
+initial = "propose"
+
+# propose writes the change and commits it only once it archives cleanly into a
+# scratch copy of the specs, which its agent checks with OpenSpec's own
+# commands and flume runs none of (open-changes-archive-cleanly,
+# a-change-place-checks-its-specs-as-they-would-archive-before-it-commits-them).
+# A finding at propose, which has no stage before it, runs propose again. That
+# transition bumps a counter so that weir's engine takes it: a transition to the
+# state its region holds, with no effect, bump or answer, is nothing to do and
+# never enters the state again.
+[kinds.change.regions.main.states.propose]
+machine = "stage"
+params = { agents = [
+  { mode = "full" },
+], max_send_backs = 3, deliverables = [
+  "change",
+], prompt = "prompts/propose.md" }
+transitions = [
+  { when = { final = "passed" }, to = "apply" },
+  { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
+  { when = { final = "stopped" }, to = "waiting-to-propose" },
+]
+
+# One agent for the whole change, each task checked by its own check alone and
+# never by the merge queue's checks
+# (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify,
+# a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once). A finding
+# at apply is work for propose.
+[kinds.change.regions.main.states.apply]
+machine = "stage"
+params = { agents = [
+  { mode = "full" },
+], max_send_backs = 3, deliverables = [
+  "tasks",
+], prompt = "prompts/apply.md" }
+transitions = [
+  { when = { final = "passed" }, to = "verify" },
+  { when = { final = "sent-back" }, to = "propose" },
+  { when = { final = "stopped" }, to = "waiting" },
+]
+
+# The merge queue's checks run once, here, and a finding goes back to apply.
+[kinds.change.regions.main.states.verify]
+machine = "stage"
+params = { agents = [
+  { mode = "full" },
+], max_send_backs = 3, deliverables = [
+  "archived",
+], prompt = "prompts/verify.md" }
+transitions = [
+  { when = { final = "passed" }, to = "landing" },
+  { when = { final = "sent-back" }, to = "apply" },
+  { when = { final = "stopped" }, to = "waiting" },
+]
+
+# The place is submitted once the region reaches here. A failed or conflicting
+# submission goes back to apply with the merge queue's words, within the same
+# bound of three as each stage's sends-back, and past it waits on its caller
+# (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+# A submission refused or withdrawn matches no transition, and the place waits
+# on its caller with the merge queue's words.
+[kinds.change.regions.main.states.landing]
+final = true
+transitions = [
+  { when = { all = [
+    { ev = "place.submission", in = [
+      "failed",
+      "conflict",
+    ] },
+    { ev = "place.submissions", lte = 3 },
+  ] }, to = "apply" },
+  { when = { all = [
+    { ev = "place.submission", in = [
+      "failed",
+      "conflict",
+    ] },
+    { ev = "place.submissions", gt = 3 },
+  ] }, to = "waiting" },
+]
+
+# Past the bound the place waits in one decision, which its caller answers
+# `retry` or drops the place with its own act, never by an answer that would
+# reach a final state and submit it (a-drop-or-a-done-makes-the-work-over).
+# `retry` runs apply again for apply, verify and the landing.
+[kinds.change.regions.main.states.waiting]
+decision = { kind = "past the bound", answers = ["retry"] }
+transitions = [{ when = { response = "retry" }, to = "apply" }]
+
+# A propose stopped has no change for apply to code, so its `retry` runs
+# propose again.
+[kinds.change.regions.main.states.waiting-to-propose]
+decision = { kind = "past the bound", answers = ["retry"] }
+transitions = [{ when = { response = "retry" }, to = "propose" }]

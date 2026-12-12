@@ -5,14 +5,15 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@7, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 and change@7 statechart kinds, what their
+//! version with change@1 to change@8, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, change@6 to change@8 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
 //! specs (open-changes-archive-cleanly), and change@7's run of the merge
 //! queue's checks once, at verify
-//! (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once); a host's source's listing, its packages
+//! (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once), and
+//! change@8's stop that needs an answer; a host's source's listing, its packages
 //! and their hashes wherever they lie, the repository's lock at a
 //! revision, a lock written and read back, and the packages refused at
 //! another identity, naming a part outside them, an environment or a
@@ -1118,15 +1119,15 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@7, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@8, chore@1 and chore@2, and fix@1 and fix@2, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 and change@7 the statechart kinds of propose, apply
+    // `code`; change@6 to change@8 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@7, chore@2 and fix@2 gives one agent
+    // stage of change@4 to change@8, chore@2 and fix@2 gives one agent
     // `full` and nothing else, and every earlier version's one agent no
     // setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1187,6 +1188,7 @@ fn flumes_own_kinds_are_built_in() {
             change(5, false),
             ("change".into(), 6, "change".into(), false, true, vec![]),
             ("change".into(), 7, "change".into(), false, true, vec![]),
+            ("change".into(), 8, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
             one_stage("fix", 1),
@@ -1204,7 +1206,7 @@ fn flumes_own_kinds_are_built_in() {
         .collect();
     assert_eq!(
         charts,
-        ["change@6", "change@7"],
+        ["change@6", "change@7", "change@8"],
         "the statechart kinds of flume's own"
     );
     for kind in own.iter().filter(|kind| kind.is_statechart()) {
@@ -1280,7 +1282,8 @@ fn each_versions_prompts_are_its_own() {
     // change@3's three are none of theirs, each of change@4's is change@3's
     // with the one way to ask after the line holding its way to stop short,
     // change@5's three, change@6's three and change@7's three are none of an
-    // earlier version's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot
+    // earlier version's, change@8's propose is change@7's and its apply and
+    // verify add to change@7's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot
     // deliver past, " taken out of its last line and the one way to ask
     // after it (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
@@ -1299,7 +1302,7 @@ fn each_versions_prompts_are_its_own() {
         versions,
         [
             "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "change@7",
-            "chore@1", "chore@2", "fix@1", "fix@2"
+            "change@8", "chore@1", "chore@2", "fix@1", "fix@2"
         ]
     );
     let mut read = vec![];
@@ -1414,6 +1417,34 @@ fn each_versions_prompts_are_its_own() {
                 Some(prompt),
                 at.prompt.as_deref(),
                 "change@7's {path} is change@6's {earlier}"
+            );
+        }
+    }
+    // change@8's propose is change@7's, and its apply and verify are
+    // change@7's with the stop that needs an answer added, so none is the
+    // same as change@7's (a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let eight = own("change", 8);
+    let eight = eight.statechart.expect("change@8's statechart");
+    assert_eq!(
+        eight.stages.keys().collect::<Vec<_>>(),
+        seven.stages.keys().collect::<Vec<_>>(),
+        "change@8's stages"
+    );
+    for (path, stage) in &eight.stages {
+        let prompt = stage.prompt.as_deref();
+        let seventh = seven.stages[path].prompt.as_deref();
+        if path == "main.propose" {
+            assert_eq!(prompt, seventh, "change@8's propose is change@7's");
+        } else {
+            let (prompt, seventh) = (prompt.expect("a prompt"), seventh.expect("a prompt"));
+            let added = prompt
+                .find("A question only your caller can settle")
+                .unwrap_or_else(|| panic!("change@8's {path} asks its caller: {prompt}"));
+            let end = added + prompt[added..].find("\n\n").expect("the paragraph's end") + 2;
+            assert_eq!(
+                format!("{}{}", &prompt[..added], &prompt[end..]),
+                seventh,
+                "change@8's {path} is change@7's with the one paragraph added"
             );
         }
     }
@@ -1669,7 +1700,7 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@7's propose, apply and
+    // The newest versions a bare name runs, change@8's propose, apply and
     // verify and fix@2's and chore@2's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
@@ -1683,9 +1714,9 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         [
             "fix@2's code",
             "chore@2's code",
-            "change@7's propose",
-            "change@7's apply",
-            "change@7's verify"
+            "change@8's propose",
+            "change@8's apply",
+            "change@8's verify"
         ],
         "the versions a bare name runs"
     );
@@ -1753,17 +1784,17 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
     // bare fix runs flume/fix@2, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@7, each
+    // status `full` from `kind`; a bare change runs flume/change@8, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 7);
+    let id = chart_change_at_verify(&world, "plan", "change", 8);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@7"),
+        Some("flume/change@8"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
@@ -2945,13 +2976,25 @@ fn change_6s_verify_prompt_archives_or_stops_short() {
     );
 }
 
-/// A change place launched by its bare name, run at change@7, and carried
-/// to its verify by a flume holding every version of flume's own, its
+/// A change place launched at change@7 by its identity, and carried to
+/// its verify by a flume holding every version of flume's own, its
 /// repository binding the fake merge queue, and the prompts its propose,
 /// apply and verify were opened with, each part filled.
 fn change_7_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change@7", 7)
+}
+
+/// A change place launched by its bare name, run at change@8, flume's
+/// newest, as `change_7_rendered` carries change@7's.
+fn change_8_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change", 8)
+}
+
+/// A change place launched as `kind`, run at `version`, carried to its
+/// verify as `change_7_rendered` says.
+fn change_rendered(kind: &str, version: u32) -> (World, PlaceId, [String; 3]) {
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 7);
+    let id = chart_change_at_verify(&world, "plan", kind, version);
     let prompts = ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"]
         .map(|session| chart_opened(&world, "plan", session));
     for prompt in &prompts {
@@ -3179,7 +3222,7 @@ fn change_7s_apply_prompt_sent_back_merges_and_undoes_an_archive() {
     assert!(undo < fix, "the fix before the archive's undoing: {words}");
 }
 
-/// That `prompt`, the prompt of change@7's `stage`, says after its way to
+/// That `prompt`, the prompt of change@8's `stage`, says after its way to
 /// stop short that a question only its caller can settle is a stop that
 /// needs an answer, and keeps found work for what `before`, the stage its
 /// found work goes back to, settles itself
@@ -3196,32 +3239,44 @@ fn asks_its_caller_by_a_stop_that_needs_an_answer(stage: &str, prompt: &str, bef
         &format!("Found work goes back to the {before} stage with no answer"),
         &found,
     ];
-    names_each(&format!("change@7's {stage}"), prompt, &said);
+    names_each(&format!("change@8's {stage}"), prompt, &said);
     let way = prompt.find("flume needs").expect("the way to stop short");
     let question = prompt.find(said[0]).expect("the question");
     assert!(
         way < question,
-        "change@7's {stage} says which stop asks before its way to stop short: {prompt}"
+        "change@8's {stage} says which stop asks before its way to stop short: {prompt}"
     );
 }
 
 #[test]
-fn change_7s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
-    // change@7's apply prompt gives a question only its caller can settle
+fn change_8s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
+    // change@8's apply prompt gives a question only its caller can settle
     // as a stop that needs an answer, the place waiting with its agent kept
     // open, and keeps found work, which goes back to propose with no
-    // answer, for what propose settles itself.
-    let (_, _, [_, apply, _]) = change_7_rendered();
+    // answer, for what propose settles itself; change@7's, as released,
+    // says none of it.
+    let (_, _, [_, apply, _]) = change_8_rendered();
     asks_its_caller_by_a_stop_that_needs_an_answer("apply", &apply, "propose");
+    let (_, _, [_, released, _]) = change_7_rendered();
+    assert!(
+        !released.contains("A question only your caller can settle"),
+        "change@7's apply as released: {released}"
+    );
 }
 
 #[test]
-fn change_7s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
-    // change@7's verify prompt gives a question only its caller can settle
+fn change_8s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
+    // change@8's verify prompt gives a question only its caller can settle
     // as a stop that needs an answer, and keeps found work, which goes back
-    // to apply with no answer, for what apply settles itself.
-    let (_, _, [_, _, verify]) = change_7_rendered();
+    // to apply with no answer, for what apply settles itself; change@7's,
+    // as released, says none of it.
+    let (_, _, [_, _, verify]) = change_8_rendered();
     asks_its_caller_by_a_stop_that_needs_an_answer("verify", &verify, "apply");
+    let (_, _, [_, _, released]) = change_7_rendered();
+    assert!(
+        !released.contains("A question only your caller can settle"),
+        "change@7's verify as released: {released}"
+    );
 }
 
 /// The change place `name` launched at the change flume holds, written as
@@ -3851,6 +3906,7 @@ fn flumes_own_as_packages() {
             ("flume/change@5".to_string(), length),
             ("flume/change@6".to_string(), length),
             ("flume/change@7".to_string(), length),
+            ("flume/change@8".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
             ("flume/fix@1".to_string(), length),
