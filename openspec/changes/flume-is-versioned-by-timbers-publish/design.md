@@ -59,6 +59,10 @@ The claims this design rests on:
   `weir-names-no-version-in-its-tree-and-takes-no-release-commit@09658014d532`,
   whose reading of `Cargo.lock` and `cliff.toml` this design takes.
 
+This design's decisions are proposed to Boom as
+`flume-reads-its-version-beside-its-executable-and-names-none-in-its-tree@18e8c3ce0a6a`,
+which waits for the person's accept.
+
 ## Goals / Non-Goals
 
 **Goals:**
