@@ -106,6 +106,7 @@ pool = "work"
 priority = 10
 session = "work"
 terminal_app = "printed"
+threshold = 60
 title = "Work"
 view = "app"
 

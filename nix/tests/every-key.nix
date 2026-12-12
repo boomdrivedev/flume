@@ -24,6 +24,7 @@
       agents = 5;
       priority = 10;
       pool = "work";
+      threshold = 60;
       session = "work";
       multiplexer = "printed";
       terminal_app = "printed";
