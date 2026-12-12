@@ -88,7 +88,44 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             cites: &["178"],
             run: a_revisions_files::<H>,
         },
+        Scenario {
+            name: "history: a branch at origin as the host's copy holds it: none with no origin, the revision the fetch left, and lacking where the copy holds none of it",
+            cites: &["9", "126"],
+            run: a_branch_at_origin_held::<H>,
+        },
     ]
+}
+
+/// The branch at origin as the host's copy holds it, as an offer's
+/// decision reads it: none with no origin; once a fetch read origin's
+/// head, that head; and a branch the copy holds none of lacking
+/// (a-host-fetches-only-for-an-act-even-under-load).
+fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, _) = harness.branch();
+    ensure_eq!(
+        harness.seam().origin_branch_held(&repository, &branch),
+        OriginBranch::NoOrigin,
+        "a repository with no origin"
+    );
+    let ahead = harness.origin_ahead(&repository, &branch);
+    ensure_eq!(
+        harness.seam().origin_branch(&repository, &branch),
+        OriginBranch::At {
+            revision: ahead.clone()
+        },
+        "the fetch of the branch at origin"
+    );
+    ensure_eq!(
+        harness.seam().origin_branch_held(&repository, &branch),
+        OriginBranch::At { revision: ahead },
+        "the branch as the fetch left it"
+    );
+    ensure_eq!(
+        harness.seam().origin_branch_held(&repository, "trial"),
+        OriginBranch::Lacks,
+        "a branch the copy holds none of"
+    );
+    Ok(())
 }
 
 /// The files of two revisions, the second adding one to the first's, read

@@ -363,6 +363,15 @@ impl History for FakeHistory {
         self.git.origin_branch(repository, branch)
     }
 
+    /// Origin's branch as [`FakeGit::origin_branch`] scripts it: the fake
+    /// keeps no copy apart from the remote, so the held branch is the
+    /// remote's, logged apart from `origin_branch`, the call to a remote.
+    fn origin_branch_held(&self, repository: &str, branch: &str) -> OriginBranch {
+        self.log
+            .push(format!("origin_branch_held {repository} {branch}"));
+        self.git.origin_branch(repository, branch)
+    }
+
     /// The URL [`FakeGit::set_origin_url`] left; unlogged, since every
     /// launch reads it.
     fn origin_url(&self, repository: &str) -> Option<String> {

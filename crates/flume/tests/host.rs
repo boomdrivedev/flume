@@ -109,6 +109,37 @@ fn the_history_scenarios_pass_against_git() {
     });
 }
 
+/// The branch at origin as the host's copy holds it makes no call: a
+/// branch origin holds that no fetch brought lacks, and once fetched it
+/// is the fetch's revision, read still with origin out of reach
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn the_branch_at_origin_held_is_the_copys() {
+    let harness = Harness {
+        repository: Repository::new("held"),
+        seam: GitHistory,
+    };
+    let (name, branch, _) = harness.branch();
+    let ahead = harness.origin_ahead(&name, &branch);
+    assert_eq!(
+        GitHistory.origin_branch_held(&name, &branch),
+        OriginBranch::Lacks,
+        "origin's branch that no fetch brought"
+    );
+    assert_eq!(
+        GitHistory.origin_branch(&name, &branch),
+        OriginBranch::At {
+            revision: ahead.clone()
+        }
+    );
+    harness.origin_gone(&name);
+    assert_eq!(
+        GitHistory.origin_branch_held(&name, &branch),
+        OriginBranch::At { revision: ahead },
+        "the copy, with origin out of reach"
+    );
+}
+
 /// origin's URL as the configuration holds it, where a host's
 /// `url.<base>.insteadOf` rewrites it to a bare remote on the host, so a
 /// repository's address turns on the origin its clone names and not on
