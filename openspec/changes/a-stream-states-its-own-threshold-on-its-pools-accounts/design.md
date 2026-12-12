@@ -69,7 +69,9 @@ The path not taken: a `why` of its own for the stream's threshold. It changes th
 
 ### 6. Status
 
-`StreamStatus` in `crates/flume-core/src/answer.rs` gains `threshold`, left out where the stream states none, and `past`, each account of its pool past the stream's threshold with `account`, `window` and `until`, left out where none is. `past` is read at the stream's threshold alone, so an account past the pool's threshold and not the stream's is given under its pool only. The pools' part of status does not change.
+`StreamStatus` in `crates/flume-core/src/answer.rs` gains `pool`, the pool its agents take their accounts from, its own or the host's as `Queue::pool_of` names it, left out where neither names one; `threshold`, left out where the stream states none; and `past`, each account of its pool past the stream's threshold with `account`, `window` and `until`, left out where none is. `past` is read at the stream's threshold alone, so an account past the pool's threshold and not the stream's is given under its pool only. The pools' part of status does not change.
+
+The path not taken for `pool`: the person's form reading the stream's pool from the configuration's values. It would resolve a stream's pool a second time, outside the core, and the next change to how a stream's pool is named would leave it behind.
 
 The person's form, in `crates/flume/src/commands/print.rs`, gives under the stream's lines, after its display and before its labels:
 

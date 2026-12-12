@@ -863,6 +863,7 @@ fn host_status() -> HostStatus {
                 title: "Work Agents".into(),
                 from: TitleFrom::Stream,
             },
+            pool: Some("work".into()),
             threshold: Some(60),
             past: vec![AccountPast {
                 account: "work-1".into(),
@@ -1680,6 +1681,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.streams[].past[].account",
             "status.host.streams[].past[].until",
             "status.host.streams[].past[].window",
+            "status.host.streams[].pool",
             "status.host.streams[].priority",
             "status.host.streams[].queue",
             "status.host.streams[].queue[].label",

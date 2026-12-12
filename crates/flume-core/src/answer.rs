@@ -1543,9 +1543,11 @@ impl RoomWanted {
 /// not carry, or, for a terminal view, its terminal app naming a window
 /// profile flume does not carry, that last also given alone, since it
 /// refuses the stream's open and none of its stages, none where none
-/// holds; who stands behind it; and the threshold it states on its
-/// pool's accounts, none where it states none, with each account of its
-/// pool that the stream's threshold alone holds past, none where none is
+/// holds; who stands behind it; the pool its agents take their accounts
+/// from, its own or the host's, none where neither names one; and the
+/// threshold it states on that pool's accounts, none where it states
+/// none, with each account of the pool that the stream's threshold alone
+/// holds past, none where none is
 /// (a-stream-may-hold-its-own-threshold-below-its-pools).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamStatus {
@@ -1579,6 +1581,8 @@ pub struct StreamStatus {
     /// where no role does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answerer: Option<StreamAnswerer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

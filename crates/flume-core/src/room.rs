@@ -1325,6 +1325,7 @@ impl Engine {
                     (false, None) => Reserves::PassedOver,
                     (false, Some(_)) => Reserves::Held,
                 },
+                pool: queue.pool_of(name).map(str::to_string),
                 threshold: stream.threshold,
                 past: queue.past_for(name),
             })
