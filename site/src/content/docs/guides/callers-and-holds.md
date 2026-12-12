@@ -648,6 +648,7 @@ waiting place the inbox gives and status give:
 | a submission's | `submission/<n>/<outcome>`, as `submission/1/landed` |
 | a base place's take that didn't land | `take/<n>`, as `take/1` |
 | an agent flume could not read past its stage's working limit, reported once for its start | `unread/<stage>/<start>`, as `unread/code/1` |
+| an agent waiting on its own work past its stage's working limit, counted from the wait, reported once for its start | `own-work/<stage>/<start>`, as `own-work/code/1` |
 | a stall's | `stall/<since>`, as `stall/1793288141` |
 
 A stop-short's key names its start, so a fresh agent that asks again

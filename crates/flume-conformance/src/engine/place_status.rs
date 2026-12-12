@@ -17,18 +17,24 @@ use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_g
 use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended, train_on};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
+use super::settling::deliver_fix;
 use super::statecharts::persona;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
-    DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, PlaceStatus, PoolStatus,
-    ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus, PlaceStatus,
+    PoolStatus, ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
+        Scenario {
+            name: "status: An agent waiting on a background task: status of a fix whose code agent delivered and waits on its own work, the task b1 described run the suite since 16 hours and 8 minutes before, gives the agent's own_tasks b1 with its description, its since and running 58 080; once its own work ends, own_tasks is empty",
+            cites: &["56", "31"],
+            run: an_agent_waiting_on_a_background_task,
+        },
         Scenario {
             name: "status: A hibernating conversation: status of a place whose talk hibernated idle under the host's hibernate_after 30m gives talk hibernating since then, why idle, its hibernate_after from host and no live agent",
             cites: &["56", "212", "S124"],
@@ -1714,6 +1720,64 @@ fn a_change_ticked_between_asks(_: &()) -> Outcome {
         acting_calls(&world),
         before,
         "calls that start, message or write"
+    );
+    Ok(())
+}
+
+/// Status names each task of an agent's own work that its profile names,
+/// with how long it had run when status read the place, and none once
+/// its own work ends
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn an_agent_waiting_on_a_background_task(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("mend it"))))?;
+    world.settle(&id);
+    let code = World::identity("fix", "one", "code", 1);
+    let since = world.host.now();
+    world.agent.set_own_work(&code, Reading::Yes);
+    world.agent.set_own_tasks(
+        &code,
+        vec![OwnTask {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(since),
+        }],
+    );
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(16 * 3600 + 8 * 60);
+    let status = world.status(&id)?;
+    let agent = status.agent.clone().ok_or("status gives no agent")?;
+    ensure_eq!(
+        (agent.state, agent.own_work),
+        (AgentState::Waiting, Reading::Yes),
+        "the agent's state and own work"
+    );
+    ensure_eq!(
+        agent.own_tasks,
+        vec![OwnTaskStatus {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(since),
+            running: Some(58_080),
+        }],
+        "the agent's own tasks"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, its agent not quiet"
+    );
+    world.agent.set_own_work(&code, Reading::No);
+    world.agent.set_own_tasks(&code, vec![]);
+    let status = world.status(&id)?;
+    let agent = status.agent.clone().ok_or("status gives no agent")?;
+    ensure_eq!(
+        agent.own_tasks,
+        Vec::<OwnTaskStatus>::new(),
+        "the agent's own tasks once its own work ends"
     );
     Ok(())
 }

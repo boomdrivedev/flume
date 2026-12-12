@@ -859,6 +859,7 @@ pub(crate) mod tests {
             asking_since: None,
             waiting_read: None,
             unread_since: None,
+            own_work_since: None,
         }
     }
 
