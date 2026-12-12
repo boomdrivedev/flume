@@ -21,7 +21,10 @@ pub const DEFAULT_STREAM: &str = "default";
 /// its bound on agents running, none when it states none and the host's
 /// bound alone holds it; its priority among streams, zero when it gives
 /// none; the pool its agents' accounts come from, none when the host's
-/// own pool stands; the terminal session its agents open in, none when it
+/// own pool stands; the whole percentage of a window past which an
+/// account of that pool takes no new start of its agents, none when it
+/// states none and its pool's alone holds
+/// (a-stream-may-hold-its-own-threshold-below-its-pools); the terminal session its agents open in, none when it
 /// names none and its name, or the terminal's own for the default stream,
 /// stands; the sessions it names for kinds and their stages, by the
 /// kind's name, none when it names none; its labels' shares of its
@@ -38,6 +41,8 @@ pub struct Stream {
     pub priority: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

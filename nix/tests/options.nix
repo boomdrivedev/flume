@@ -103,6 +103,11 @@ let
       words = [ "from 0" ];
     }
     {
+      name = "a stream's threshold";
+      option = streamKeys.threshold;
+      words = [ "1 to 100" ];
+    }
+    {
       name = "a pool's threshold";
       option = poolKeys.threshold;
       words = [ "1 to 100" ];
@@ -215,6 +220,19 @@ in
     ++ t.expect (
       !(builtins.tryEval (text [ { streams.work.agents = 0; } ])).success
     ) "settings.streams.work.agents = 0 evaluates";
+
+  "A stream's threshold out of range" =
+    t.expect (
+      !(builtins.tryEval (text [ { streams.vpp.threshold = 0; } ])).success
+    ) "settings.streams.vpp.threshold = 0 evaluates"
+    ++ t.expect (
+      !(builtins.tryEval (text [ { streams.vpp.threshold = 101; } ])).success
+    ) "settings.streams.vpp.threshold = 101 evaluates"
+    ++
+      t.expect (lib.hasInfix "[streams.vpp]\nthreshold = 60\n" (text [ { streams.vpp.threshold = 60; } ]))
+        "settings.streams.vpp.threshold = 60 renders ${
+          builtins.toJSON (text [ { streams.vpp.threshold = 60; } ])
+        }";
 
   "Each number says its unit, range and default" = lib.concatMap says numbers;
 

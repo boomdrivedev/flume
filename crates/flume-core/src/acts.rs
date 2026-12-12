@@ -115,8 +115,8 @@ impl Engine {
         }
         let queue = self.queue();
         let pool = queue
-            .pool_of(&place.stream.name)
-            .and_then(|pool| queue.pools.get(pool))?;
+            .stream_pool(&place.stream.name)
+            .and_then(|(_, room)| room)?;
         let runs = self.runs_on(
             place,
             stage,

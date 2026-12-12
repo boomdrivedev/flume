@@ -1762,6 +1762,28 @@ fn session_from(from: SessionFrom) -> &'static str {
     }
 }
 
+/// A stream's threshold on its pool's accounts and, under it, each
+/// account of the pool it holds past, with the window and until when;
+/// where the stream has no pool, that its agents run under no account;
+/// nothing where it states no threshold
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
+fn threshold_lines(stream: &StreamStatus) -> Vec<String> {
+    let Some(threshold) = stream.threshold else {
+        return vec![];
+    };
+    let mut lines = vec![match &stream.pool {
+        Some(pool) => format!("    threshold {threshold}% on the pool {pool}"),
+        None => format!("    threshold {threshold}%, its agents under no account"),
+    }];
+    for past in &stream.past {
+        lines.push(format!(
+            "      {} past it in {} until {}",
+            past.account, past.window, past.until
+        ));
+    }
+    lines
+}
+
 /// A pool's lines: its strategy and threshold, then each account's
 /// program, agents running, bound and spent time, under it its
 /// configuration home, or why it cannot be read, the words in which no
@@ -2116,6 +2138,7 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
         lines.extend(named_lines(stream));
         lines.push(display_line(stream));
         lines.extend(stream.answerer.as_ref().map(answerer_line));
+        lines.extend(threshold_lines(stream));
         lines.extend(label_lines(stream));
         for queued in &stream.queue {
             lines.push(format!("    {}", queued_line(queued)));
@@ -2831,6 +2854,9 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
             answerer: None,
+            pool: None,
+            threshold: None,
+            past: vec![],
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -2893,6 +2919,9 @@ mod tests {
             refused: None,
             view_refused: None,
             answerer: None,
+            pool: None,
+            threshold: None,
+            past: vec![],
         };
         let two = stream(
             vec![
@@ -6465,6 +6494,9 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    pool: None,
+                    threshold: None,
+                    past: vec![],
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -6500,6 +6532,9 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    pool: None,
+                    threshold: None,
+                    past: vec![],
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -6535,6 +6570,9 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    pool: None,
+                    threshold: None,
+                    past: vec![],
                 },
             ],
             ..HostStatus::default()
@@ -6697,6 +6735,9 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: None,
             answerer: None,
+            pool: None,
+            threshold: None,
+            past: vec![],
         };
         let host = HostStatus {
             streams: vec![
@@ -6734,6 +6775,110 @@ mod tests {
                 "    multiplexer printed (the host's), view terminal (the default), terminal app printed (the default), title \"nightly\" (the stream's name)".to_string(),
                 operation.to_string(),
                 "    it starts no stage: the label operation of the stream nightly holds 2 reserved of the 1 it is owed, and a label holds reserved no more than it is owed".to_string(),
+            ]
+        );
+    }
+
+    /// A stream's threshold in the person's form: under vpp, after its
+    /// display and before its labels, its threshold on its pool and each
+    /// account past it; a stream with no pool, that its agents run under
+    /// no account; and nothing for a stream stating none
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold_in_the_persons_form() {
+        let stream = |name: &str, pool: Option<&str>, threshold, past| StreamStatus {
+            name: name.into(),
+            multiplexer: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Host,
+            },
+            view: ViewHeld {
+                view: View::Terminal,
+                from: NamedBy::Neither,
+            },
+            terminal_app: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Neither,
+            },
+            title: TitleHeld {
+                title: name.into(),
+                from: TitleFrom::StreamName,
+            },
+            session: SessionHeld {
+                name: Some(name.into()),
+                from: SessionFrom::StreamName,
+            },
+            sessions: vec![],
+            faults: vec![],
+            priority: 0,
+            running: 0,
+            bound: None,
+            room: None,
+            queue: vec![],
+            labels: vec![flume_core::LabelStatus {
+                name: "operation".into(),
+                owed: 0,
+                reserved: 0,
+                reserve: 0,
+                keep_free: 0,
+                running: 0,
+                waiting: 0,
+            }],
+            reserves: Reserves::None,
+            refused: None,
+            view_refused: None,
+            answerer: None,
+            pool: pool.map(str::to_string),
+            threshold,
+            past,
+        };
+        let host = HostStatus {
+            streams: vec![
+                stream(
+                    "vpp",
+                    Some("willdan"),
+                    Some(60),
+                    vec![flume_core::AccountPast {
+                        account: "work-1".into(),
+                        window: "five_hour".into(),
+                        until: 61_200,
+                    }],
+                ),
+                stream("willdan", Some("willdan"), None, vec![]),
+                stream("nightly", None, Some(60), vec![]),
+            ],
+            ..HostStatus::default()
+        };
+        let display = |name: &str| {
+            format!("    multiplexer printed (the host's), view terminal (the default), terminal app printed (the default), title \"{name}\" (the stream's name)")
+        };
+        let label = "    label operation: owed 0, reserved 0, 0 agents running, 0 waiting";
+        let lines = host_lines(&host);
+        let at = |line: &str| {
+            lines
+                .iter()
+                .position(|held| held == line)
+                .unwrap_or_else(|| panic!("no line {line:?} in {lines:#?}"))
+        };
+        let vpp = at(&display("vpp"));
+        assert_eq!(
+            lines[vpp..vpp + 4],
+            [
+                display("vpp"),
+                "    threshold 60% on the pool willdan".to_string(),
+                "      work-1 past it in five_hour until 61200".to_string(),
+                label.to_string(),
+            ]
+        );
+        let willdan = at(&display("willdan"));
+        assert_eq!(lines[willdan + 1], label, "willdan states no threshold");
+        let nightly = at(&display("nightly"));
+        assert_eq!(
+            lines[nightly..nightly + 3],
+            [
+                display("nightly"),
+                "    threshold 60%, its agents under no account".to_string(),
+                label.to_string(),
             ]
         );
     }

@@ -558,8 +558,8 @@ impl Engine {
         // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
         let stage = read.state.declared(index);
         let pool_room = queue
-            .pool_of(&place.stream.name)
-            .and_then(|pool| queue.pools.get(pool));
+            .stream_pool(&place.stream.name)
+            .and_then(|(_, room)| room);
         let reading = match (
             queue.stream(&place.stream.name).fault,
             self.stream_terminal(&place.stream.name),

@@ -1574,6 +1574,7 @@ fn the_modules_files_read_whole() {
     assert_eq!(work.agents, Some(5));
     assert_eq!(work.priority, 10);
     assert_eq!(work.pool.as_deref(), Some("work"));
+    assert_eq!(work.threshold, Some(60));
     assert_eq!(work.session.as_deref(), Some("work"));
     assert_eq!(work.multiplexer.as_deref(), Some("printed"));
     assert_eq!(work.view, Some(View::App));
