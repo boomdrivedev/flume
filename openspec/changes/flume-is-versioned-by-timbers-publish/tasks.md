@@ -105,7 +105,7 @@ after each task.
   acks give the revision. True when
   `devenv shell -- moon run flume:test-files -- --test profiles agent_claude`
   passes.
-- [ ] 2.7 `flume::VERSION` is gone from `lib.rs`, and no code or test of
+- [x] 2.7 `flume::VERSION` is gone from `lib.rs`, and no code or test of
   the workspace names it or `CARGO_PKG_VERSION` for flume's version.
   `release.rs`'s doc calls `0.0.0` the version an older build of a
   tool's main names. True when
