@@ -1,0 +1,167 @@
+# launch-offers Specification
+
+## Purpose
+What flume host does with each launch that the cloud's planning offers in a drive's store: which offers are open, the take and its settled order, the place it launches, the decline and its lack, the lease's renewal, its expiry by the host's clock, and its replacement.
+
+## Requirements
+
+### Requirement: An offer is open while its lease is the launch's newest and live
+
+flume host SHALL read each launch's offers, takes and declines in its store's settled order. An offer SHALL be open where its lease's number is the launch's newest, the newest expiry offered at that number is after the host's clock, and no settled take names that lease. flume host SHALL take or decline only an open offer (`an-expired-offer-is-neither-launched-nor-acted-on`).
+
+#### Scenario: An offer past its expiry
+
+- **WHEN** the engine scenario `an_offer_past_its_expiry_is_left` brings an offer whose expiry is before the fake clock, of a repository the fake host has no clone of, and flume host decides the store's offers
+- **THEN** the store holds no take and no decline of it
+
+#### Scenario: An offer a settled take holds
+
+- **WHEN** the engine scenario `an_offer_another_host_took_is_left` brings an offer and another host's take of its lease, and flume host decides the store's offers
+- **THEN** the store holds no take and no decline of this host's
+
+#### Scenario: An offer at an older number
+
+- **WHEN** the engine scenario `only_the_newest_lease_is_open` brings offers of one launch at leases 1 and 2, each live, and flume host decides the store's offers
+- **THEN** the host's one take names lease 2
+
+### Requirement: flume host decides each attached drive's offers at each run of its lead
+
+flume host SHALL decide the open offers of each store whose drive a `host.toml` names, with the host's id that the first such file gives, at each run of its lead and whenever the store's offers, takes or declines change. It SHALL decide no offer of a store that no `host.toml` names.
+
+#### Scenario: An offer in an attached drive's store wakes the lead
+
+- **WHEN** the unit test `an_offer_in_an_attached_drives_store_wakes_the_lead` leads flume host's stores with a `host.toml` naming a drive and the host `hst-` and 32 hexadecimal digits, and brings an offer into that drive's store as its sync would
+- **THEN** the lead runs, and the store holds a decline or a take of the offer that names that host
+
+### Requirement: A host takes an offer it lacks nothing for by its take
+
+flume host SHALL take an open offer that it lacks nothing for by committing `v1.LeaseTaken` with the launch, the lease's number, a new place's id, the host's id and the time by the host's clock. A take of a lease that the host's copy already holds a take of by the host SHALL commit nothing (`flume-takes-a-launch-only-under-a-lease-while-its-stream-has-room`, `every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: A take, and the same offer decided again
+
+- **WHEN** the engine scenario `a_host_takes_an_offer_it_can_run` holds the fake drive store's commits unsettled, brings an offer of a repository the fake host has a clone of, and flume host decides the store's offers twice
+- **THEN** the store's copy holds one take of the lease, naming the host and a place's id of 32 hexadecimal digits, and no place is launched
+
+### Requirement: A place launches only from the first settled take of its lease
+
+flume host SHALL launch a place from its take only once the take is settled, is the first take of its lease in the store's settled order, and the lease's newest expiry is after the host's clock. A host whose take is not the first SHALL launch nothing and commit nothing more for that lease (`one-host-at-a-time-holds-a-launchs-numbered-lease`, `a-lease-goes-to-the-first-take-in-the-stores-order`).
+
+#### Scenario: The first settled take
+
+- **WHEN** the engine scenario `the_first_settled_take_launches_its_place` settles the host's take of an offer and flume host decides the store's offers again
+- **THEN** the store holds one `PlaceLaunched` whose place is the take's and whose lease is the take's, and status gives the place
+
+#### Scenario: The first of two settled takes
+
+- **WHEN** the engine scenario `the_first_of_two_settled_takes_launches_its_place` settles the host's take of an offer, brings another host's take of the same lease after it, and flume host decides the store's offers again
+- **THEN** the store's settled order holds the host's take first, and the store holds one `PlaceLaunched`, whose place is the host's take's
+
+#### Scenario: Another host's take settled first
+
+- **WHEN** the engine scenario `a_take_settled_second_launches_nothing` holds the host's take unsettled, brings another host's take of the same lease, then settles the host's take and decides the offers again
+- **THEN** the store's settled order holds the other host's take first, no place is launched, and the host commits nothing more for that lease
+
+#### Scenario: A take settled after its lease's expiry
+
+- **WHEN** the engine scenario `a_take_settled_late_waits_for_its_renewal` settles the host's take once the fake clock is past the lease's expiry, decides the offers, then brings an offer at the same number with a later expiry and decides them again
+- **THEN** no place is launched at the first decision, and one place is launched at the second
+
+#### Scenario: A restart between the take and the launch
+
+- **WHEN** the engine scenario `a_take_launches_once_across_a_restart` settles the host's take, decides the offers, restarts the engine over the same fakes and decides them again
+- **THEN** the store holds one `PlaceLaunched` for the take's place
+
+### Requirement: A place from an offer runs the offer's launch under its lease
+
+A place launched from a take SHALL have the take's place id and run in the host's clone of the offer's repository, in the offer's drive, with the offer's kind, name, brief, base, stream, priority, intent and held submission, where the offer gives each. Its `PlaceLaunched` and each later event of the place SHALL name the lease (`each-leased-event-names-its-lease-and-each-act-runs-once`, `a-places-drive-is-the-one-its-launch-names`).
+
+#### Scenario: The offer's launch
+
+- **WHEN** the engine scenario `a_place_runs_the_offers_launch_under_its_lease` launches a place from a settled take of an offer of `acme/atlas`, the kind `flume/fix@2`, the name `store-drives` and a brief, and the place's code stage starts
+- **THEN** status gives the place in the fake host's clone of `acme/atlas`, of that kind, name and brief, in the store's drive, and its `PlaceLaunched` and its `StageStarted` each name the launch and the lease's number
+
+### Requirement: A launch from a won take that flume refuses ends refused
+
+A launch from a host's first settled take that flume refuses SHALL end its place `refused` under the lease. Where flume refuses it before its `PlaceLaunched`, flume host SHALL commit the place's `PlaceLaunched`, with the offer's name, kind and repository, the base offered or the clone's default branch and no branch, and its `PlaceEnded` `refused` in one commit, so no lease stays held by no place.
+
+#### Scenario: A kind gone between the take and the launch
+
+- **WHEN** the engine scenario `a_launch_refused_after_its_take_ends_refused` takes an offer whose kind a host source gives, removes that source before the take settles, settles the take and decides the offers again
+- **THEN** the store holds the take's place launched and ended `refused`, each under the lease, and no place stands on the host
+
+### Requirement: A place from an offer names no recipient
+
+A place launched from an offer SHALL name no recipient, and SHALL NOT be refused for naming none: the drive's members answer its questions by moves in its store, and its end reaches planning as its `PlaceEnded` (`a-members-move-on-a-places-question-is-an-event-in-flumes-store`, `a-places-end-reaches-the-cloud-as-an-event-in-flumes-store`).
+
+#### Scenario: No recipient
+
+- **WHEN** the engine scenario `a_place_from_an_offer_names_no_recipient` launches a place from a settled take with `FLUME_RECIPIENT` unset, no session and no role behind its stream
+- **THEN** the place is launched, and status gives it no recipient
+
+### Requirement: An offer's repository is the host's clone of it
+
+flume host SHALL find an offer's repository only at the host's one clone of it, the bare repository `<root>/<owner>/<name>/<name>.git` under the root of clones that the host's configuration names, by the offer's `owner/name`, and SHALL launch in the folder `<root>/<owner>/<name>`. With no root named, the host SHALL have no clone. It SHALL make no folder of its own and clone nothing (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
+
+#### Scenario: The clone under the root the configuration names
+
+- **WHEN** the unit test `the_hosts_clone_of_a_repository_is_under_its_clone_root` names a scratch root of clones holding a bare repository at `acme/atlas/atlas.git` and a plain folder at `acme/other/other.git`, and asks the host for `acme/atlas`, `acme/other` and `acme/gone`, and then names no root and asks for `acme/atlas`
+- **THEN** the host gives the folder `<root>/acme/atlas` for the first, none for the second and the third, and none once no root is named
+
+### Requirement: A host declines an offer naming the first thing it lacks
+
+flume host SHALL decline an open offer it cannot take by committing `v5.LaunchDeclined` with the launch, the lease's number, the host's id, the first lack the launch's own resolution finds, words that say why, and the time: `repository`, no clone it can launch in; `kind`, a kind flume cannot run there or whose input the offer lacks; `stream`, no stream it can run; `room`, no room (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: Each lack
+
+- **WHEN** the engine scenario `a_host_declines_naming_the_first_thing_it_lacks` brings an offer of a repository the fake host has no clone of, one of a kind that no lock records, one naming a stream the host does not declare, one whose stream has no room, and one of no clone naming no declared stream
+- **THEN** the store holds one decline of each, naming `repository`, `kind`, `stream`, `room` and `repository` in turn, the kind's naming the lock
+
+### Requirement: A stream has room for an offer while a stage would start in it now
+
+A stream SHALL have room for an offer where no stage waits for room in it, and the agents running on the host and in the stream are under the host's bound and the stream's less what its other labels hold reserved, as a stage's start counts them. A host with no bound and a stream with none SHALL have room.
+
+#### Scenario: A stream with a stage waiting
+
+- **WHEN** the engine scenario `a_stream_with_a_stage_waiting_has_no_room` gives the stream `work` a bound of one agent, launches two places there so one stage waits for room, and brings an offer naming `work`
+- **THEN** the host declines it naming `room`
+
+### Requirement: A host declines a lease again only where its lack changes
+
+flume host SHALL commit a decline of a lease only where its newest decline of that lease names another lack, or it holds none. Once it lacks nothing, it SHALL take the offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: The same lack, then room
+
+- **WHEN** the engine scenario `a_declined_offer_is_taken_once_it_can_be` declines an offer for `room`, decides the offers again with the stream still full, then ends the stream's running agent and decides them again
+- **THEN** the store holds one decline of the lease and then the host's take of it
+
+### Requirement: A lease's expiry is the newest offered at its number
+
+flume host SHALL read a lease's expiry as the newest expiry that the store offers its launch at the lease's number, so each renewal that planning makes moves it. flume host SHALL commit no renewal of its own (`planning-renews-a-taken-lease-while-its-host-is-alive`).
+
+#### Scenario: A renewal
+
+- **WHEN** the engine scenario `a_renewal_moves_the_leases_expiry` launches a place from an offer, brings an offer at the same number with a later expiry, and moves the fake clock past the first expiry
+- **THEN** the place's waiting stage starts, and the store holds no event of the host's that renews the lease
+
+### Requirement: A place past its lease's expiry starts and submits nothing
+
+While its lease's expiry is at or before the host's clock, a place SHALL start no stage run and submit nothing to its merge queue, and its running agent SHALL go on. A renewal at its lease's number SHALL let it go on (`an-expired-offer-is-neither-launched-nor-acted-on`, `the-drive-gives-its-leases-a-grace-after-an-outage`).
+
+#### Scenario: A stage waiting past the expiry
+
+- **WHEN** the engine scenario `a_place_past_its_leases_expiry_starts_nothing` moves the fake clock past the lease's expiry of a place whose next stage may start, settles, then brings a renewal at its number and settles again
+- **THEN** the stage does not start at the first settle and starts at the second, and the place is not ended
+
+#### Scenario: A submission past the expiry
+
+- **WHEN** the engine scenario `a_place_past_its_leases_expiry_submits_nothing` moves the fake clock past the lease's expiry of a place whose last stage delivered and whose kind lands, settles, then brings a renewal at its number and settles again
+- **THEN** the fake merge queue takes no submission at the first settle and takes one at the second
+
+### Requirement: A replaced lease drops its place
+
+Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: An offer at the next number
+
+- **WHEN** the engine scenario `a_replaced_lease_drops_its_place` launches a place from a take of lease 1, then brings an offer of the same launch at lease 2 and settles
+- **THEN** the store holds the place ended `dropped` under lease 1, before any take of lease 2, and its agent is ended and its place removed as a drop removes them

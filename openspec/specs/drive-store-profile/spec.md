@@ -154,7 +154,7 @@ The profile SHALL open a drive's store speaking flume-events' spoken versions, a
 #### Scenario: A store as the cloud speaks it and a store of every version
 
 - **WHEN** the test `the_drive_store_profile_passes_the_drive_store_scenarios` opens a store of `local` through `profiles::drive_store`, and the harness opens one speaking every version of the schema
-- **THEN** the first speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3 and 4 and takes it
+- **THEN** the first speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3, 4 and 5 and takes it
 
 ### Requirement: The profile reads its delivery events in its settled order
 
@@ -214,3 +214,40 @@ The profile SHALL hold each `LiveControlAnswered` of a commit against the contro
 
 - **WHEN** the test `a_repeated_answer_of_a_control_commits_nothing` commits a `pause` through the profile, then its answer done naming `hst-a`, then its answer not done naming `hst-a`, then a `reprioritise` with its answer done and an answer of it naming `hst-b`
 - **THEN** the store's event log holds one answer of the pause and one of the reprioritise, and the profile gives the pause answered done by `hst-a`
+
+### Requirement: The profile reads each launch's offers, takes and declines in its settled order
+
+The profile SHALL give each launch's offers, takes and declines from LiveStore's stream of the store's events, of every writer: those the cloud confirmed where the store has a backend, in their order there, and every event of its log where it has none. It SHALL give no event of the host's that waits for the cloud to confirm it (`one-host-at-a-time-holds-a-launchs-numbered-lease`).
+
+#### Scenario: Offers, takes and declines of a store of local
+
+- **WHEN** the test `the_profile_reads_offers_takes_and_declines_in_settled_order` opens a store of `local` speaking every version, brings planning's offer at lease 1, another host's take of it and an offer at lease 2 as its sync would, commits the host's own decline of lease 2, and reads the offers
+- **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the other host's take, and lease 2 holds the host's decline with its lack and words
+
+#### Scenario: Read again after an opening
+
+- **WHEN** the same store is shut, opened again and its offers read
+- **THEN** they are the same
+
+### Requirement: The profile takes version 5's event into no table
+
+The profile SHALL take `v5.LaunchDeclined` into its event log and into no table, so the places that its tables give are the fold's whatever declines the store holds (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: A place beside a decline
+
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits a place's events and the examples of `v5.LaunchDeclined` through the profile opened speaking every version and through the fold
+- **THEN** the profile's `places` equals the fold's
+
+### Requirement: The leases table keeps the first take of each lease
+
+The profile's `leases` table SHALL hold, for each launch's numbered lease, the first take of it in the order the store materializes its log, and a later take of the same lease SHALL change no row, so the table names the holder that the fold's first take and the cloud's broker name (`a-lease-goes-to-the-first-take-in-the-stores-order`, `one-host-at-a-time-holds-a-launchs-numbered-lease`).
+
+#### Scenario: Two takes of one lease in a store of local
+
+- **WHEN** the test `the_leases_table_keeps_the_first_take_of_each_lease` opens a store of `local` speaking every version, brings planning's offer at lease 1 and another host's take of it as its sync would, commits the host's own take of lease 1, and reads the rows that the wait on the store's offers follows
+- **THEN** the lease's one row names the other host's place and host
+
+#### Scenario: Two takes read again after an opening
+
+- **WHEN** the same store is shut, opened again and the wait's rows read
+- **THEN** they are the same

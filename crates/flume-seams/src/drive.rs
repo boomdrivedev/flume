@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::Seconds;
 
 pub use flume_events::{
-    unanswered_of, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
-    EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, PlaceFacts,
-    Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, DELIVERIES, SPOKEN,
-    VERSIONS,
+    launch_declined_event, lease_taken_event, unanswered_of, AnswerFacts, ControlActFacts,
+    ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event, HoldFacts,
+    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts,
+    Offers, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts,
+    TakeFacts, DECLINES, DELIVERIES, SPOKEN, VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -57,6 +58,29 @@ pub trait DriveStore: Send + Sync {
     /// read. A store that wraps another forwards it, and the socket's
     /// client asks flume host for it (each-command-of-flume-asks-flume-host).
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
+
+    /// Each launch that the store's settled events offer, as
+    /// [`Offers`] folds `v1.LaunchOffered`, `v1.LeaseTaken` and
+    /// `v5.LaunchDeclined` in the store's settled order: its newest
+    /// offer's facts, its newest lease's number and the newest expiry
+    /// offered at each number, each take of each lease in that order with
+    /// its place, host and time, and each decline with its host, lack,
+    /// words and time. The events are of every writer that the store's
+    /// sync brought, planning's and each host's as well as the host's own,
+    /// and none of the host's that waits for the cloud to confirm it, so
+    /// every host of the drive reads one order of takes
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it,
+    /// one-host-at-a-time-holds-a-launchs-numbered-lease,
+    /// a-reader-keeps-its-own-position). It answers why when the store
+    /// cannot be read. A store that wraps another forwards it. flume host
+    /// alone decides offers, so by default, and for the socket's client,
+    /// it refuses, naming the store.
+    fn offers(&self) -> Result<Vec<OfferFacts>, String> {
+        Err(format!(
+            "the store {} gives no offers: flume host alone reads a drive's offers",
+            self.id()
+        ))
+    }
 
     /// Commits `events` in order, all or none. The guards against a
     /// repeated commit ([`Places::admit`] and, for the answers of live
@@ -176,6 +200,45 @@ pub struct SyncFailure {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A store that gives only what every store must.
+    struct Bare;
+
+    impl DriveStore for Bare {
+        fn id(&self) -> &str {
+            "flume_drv-a"
+        }
+        fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+            Ok(vec![])
+        }
+        fn place(&self, _id: &str) -> Result<Option<PlaceFacts>, String> {
+            Ok(None)
+        }
+        fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
+            Ok(vec![])
+        }
+        fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+            Ok(vec![])
+        }
+        fn deliveries(&self, _after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+            Ok(vec![])
+        }
+        fn commit(&self, _events: &[Event]) -> Result<u64, String> {
+            Ok(0)
+        }
+        fn sync(&self) -> Result<StoreSync, String> {
+            Ok(StoreSync::NoBackend)
+        }
+    }
+
+    /// A store that gives no offers of its own refuses them, naming the
+    /// store and that flume host alone reads them.
+    #[test]
+    fn a_store_gives_no_offers_by_default() {
+        let refused = Bare.offers().expect_err("no offers by default");
+        assert!(refused.contains("flume_drv-a"), "{refused}");
+        assert!(refused.contains("flume host alone"), "{refused}");
+    }
 
     /// Each form of a store's sync, written to its JSON and read back.
     #[test]

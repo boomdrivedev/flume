@@ -19,6 +19,11 @@
 //! the managed layer's alone, names each recipient that keeps its own
 //! position in a store of its own, none where it is left out
 //! (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+//! Its `[host] clones`, the managed layer's alone, is the root of the
+//! host's one clone of each repository, `<clones>/<owner>/<name>/<name>.git`,
+//! an absolute path or a leading `~` the home, none where it is left out
+//! (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+//! flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
 //! Its `[telemetry]`, the managed layer's alone, says whether flume sends
 //! telemetry and to which collector on the host's loopback
 //! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -208,6 +213,12 @@ pub struct HostConfig {
     /// where it gives none
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     pub readers_with_storage: Vec<String>,
+    /// The root of the host's one clone of each repository, `[host]
+    /// clones`, the managed layer's alone, a leading `~` read as the home;
+    /// none where it gives none, and then the host keeps no clone flume
+    /// finds by an address
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    pub clones: Option<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
     /// then flume sends nothing
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -288,6 +299,7 @@ impl Default for HostConfig {
             terminal_app: None,
             ends_expire: ENDS_EXPIRE,
             readers_with_storage: vec![],
+            clones: None,
             telemetry: None,
             kinds: BTreeMap::new(),
             repos: BTreeMap::new(),
@@ -539,6 +551,7 @@ impl HostConfig {
             config.pool = text_of(host, "pool", "host")?;
             config.ends_expire = ends_expire_of(host)?;
             config.readers_with_storage = readers_with_storage_of(host)?;
+            config.clones = clones_of(host)?;
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
@@ -1792,6 +1805,29 @@ fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
     }
 }
 
+/// `[host] clones`, the root of the host's one clone of each repository:
+/// an absolute path, or one whose leading `~` is the home, read as the
+/// home; none where the table gives none; any other form refused naming
+/// the key (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+fn clones_of(host: &Table) -> Result<Option<String>, String> {
+    let refused = |why: &str| format!("host.clones: {why}");
+    match host.get("clones") {
+        None => Ok(None),
+        Some(Value::String(root)) => {
+            let homed = root == "~" || root.starts_with("~/");
+            if !homed && !Path::new(root).is_absolute() {
+                return Err(refused(
+                    "is no absolute path and does not begin with ~: it names the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
+                ));
+            }
+            Ok(Some(home(root)))
+        }
+        Some(_) => Err(refused(
+            "is not a path: it names the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
+        )),
+    }
+}
+
 /// The keys `[telemetry]` reads.
 const TELEMETRY_KEYS: [&str; 7] = [
     "send",
@@ -2345,6 +2381,58 @@ mod tests {
             }
         );
         assert!(config.readers_with_storage.is_empty());
+    }
+
+    /// host-configuration's "The managed layer names the root of the
+    /// host's clones": a root named under the home, from the managed
+    /// layer; none named; a root refused; and a root in the local layer
+    /// not taken (C.7; flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    #[test]
+    fn the_hosts_clone_root_is_the_managed_layers() {
+        let home = std::env::var("HOME").expect("a home");
+        let written = "~/.local/share/boomdrive/repositories";
+        let config =
+            HostConfig::layers(&format!("[host]\nclones = \"{written}\"\n"), None).unwrap();
+        assert_eq!(
+            config.clones,
+            Some(format!("{home}/.local/share/boomdrive/repositories"))
+        );
+        assert_eq!(
+            value_at(&config, "host.clones"),
+            Some((format!("\"{written}\""), ConfigLayer::Managed))
+        );
+        let absolute = HostConfig::parse("[host]\nclones = \"/srv/repositories\"\n").unwrap();
+        assert_eq!(absolute.clones.as_deref(), Some("/srv/repositories"));
+
+        // No root named: none, and no value in status.
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.clones, None);
+        assert_eq!(HostConfig::default().clones, None);
+        assert_eq!(value_at(&none, "host.clones"), None);
+
+        // A relative path, a home of another user and a number each refuse
+        // the configuration naming `host.clones`.
+        for written in ["\"repositories\"", "\"~other/repositories\"", "3"] {
+            let refused = HostConfig::parse(&format!("[host]\nclones = {written}\n")).unwrap_err();
+            assert!(refused.contains("host.clones"), "{written}: {refused}");
+        }
+
+        // A root in the local layer over a managed layer that gives none:
+        // the local layer is not taken, status naming the key, and the host
+        // names no root.
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some("[host]\nclones = \"/elsewhere\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.clones".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.clones, None);
     }
 
     #[test]

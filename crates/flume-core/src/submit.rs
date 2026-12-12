@@ -352,6 +352,12 @@ impl Engine {
         if held.phase != Phase::Live || !(retried || held.submission.due) {
             return false;
         }
+        // A place past its lease's expiry submits nothing, its submission
+        // left due until a renewal moves the expiry
+        // (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+        if self.lease_lapsed(&held).is_some() {
+            return false;
+        }
         let Some(queue) = self
             .bound(&held.place)
             .ok()
