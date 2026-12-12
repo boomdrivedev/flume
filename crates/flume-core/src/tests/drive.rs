@@ -1069,3 +1069,97 @@ fn a_wait_that_moved_on_takes_no_move() {
     assert_eq!(changed_of(&moved), vec![(id, vec![])]);
     assert_eq!(bring_into_line(&store, &document), vec![]);
 }
+
+/// The lease that each event in `events` names, as its arguments hold it.
+fn leases_of(events: &[Event]) -> Vec<serde_json::Value> {
+    events
+        .iter()
+        .map(|event| event.args()["lease"].clone())
+        .collect()
+}
+
+/// launch-offers' "A place from an offer runs the offer's launch under its
+/// lease": every event that the core makes of a place takes its lease from
+/// the store's `PlaceLaunched` of the place, in place of none; a place the
+/// store launched under no lease, and a place of `local`, whose store is
+/// not read for it, name none
+/// (each-leased-event-names-its-lease-and-each-act-runs-once).
+#[test]
+fn a_leased_places_events_name_its_lease() {
+    use flume_fakes::*;
+    use std::sync::Arc;
+    let git = FakeGit::new();
+    let host = Arc::new(FakeHost::default());
+    let drives = Arc::new(FakeDriveStores::default());
+    let store = drives.open("drv-a");
+    store.speak(VERSIONS);
+    let engine = crate::Engine::new(
+        Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+        Arc::new(FakeTerminal::new(host.clone())),
+        Arc::new(FakeStore::default()),
+        drives.clone(),
+        Arc::new(FakeHistory::new(git)),
+        host,
+        crate::Defaults::default(),
+    );
+    let mut document = held();
+    document.place.drive = "drv-a".into();
+    document.trace = Some(a_trace("0af7651916cd43dd8448eb211c80319c"));
+    let mut launched = facts_of_held(&document).expect("a place with a trace");
+    let lease = LeaseFacts {
+        launch: "c0ffee00-1234-4abc-9def-0123456789ab".into(),
+        number: 3,
+    };
+    launched.lease = Some(lease.clone());
+    store.seed(&[launched.launched_event()]);
+    let named = serde_json::json!({ "launch": lease.launch, "number": 3 });
+
+    let at = 1_764_494_400;
+    let run_id = run_id_of("a secret", at);
+    let made: Vec<Event> = [
+        started_of(&document, "code", 1, &run_id, at),
+        stage_ended_of(&document, &run_id, 1, StageState::Delivered, at),
+        priority_changed_of(&document, 4, at),
+        wait_began_of(&document, "code", at),
+        wait_ended_of(&document, "code", at),
+    ]
+    .into_iter()
+    .map(|event| event.expect("an event of a place with a trace"))
+    .collect();
+    assert!(leases_of(&made).iter().all(serde_json::Value::is_null));
+    let leased = engine.leased(&document, made.clone());
+    assert_eq!(leases_of(&leased), vec![named.clone(); made.len()]);
+    for (was, now) in made.iter().zip(&leased) {
+        assert_eq!(was.name(), now.name());
+        let (mut was, mut now) = (was.args(), now.args());
+        was["lease"] = serde_json::Value::Null;
+        now["lease"] = serde_json::Value::Null;
+        assert_eq!(was, now, "each other fact stays");
+    }
+
+    // The place's end, committed by its act, names the lease too.
+    engine
+        .commit_end(&document, "dropped", None)
+        .expect("the end taken");
+    let ended = store
+        .events()
+        .into_iter()
+        .filter(|event| event.name() == "v1.PlaceEnded")
+        .collect::<Vec<_>>();
+    assert_eq!(leases_of(&ended), [named]);
+
+    // A place the store launched under no lease names none.
+    let mut unleased = document.clone();
+    unleased.trace = Some(a_trace("4bf92f3577b34da6a3ce929d0e0e4736"));
+    store.seed(&[facts_of_held(&unleased).expect("a place").launched_event()]);
+    let events = engine.leased(&unleased, made.clone());
+    assert!(leases_of(&events).iter().all(serde_json::Value::is_null));
+
+    // A place of local names none, and its store is not read for it.
+    let mut local = document.clone();
+    local.place.drive = LOCAL_DRIVE.into();
+    let reads = drives.local().log.calls().len();
+    let events = engine.leased(&local, made);
+    assert!(leases_of(&events).iter().all(serde_json::Value::is_null));
+    assert_eq!(drives.local().log.calls().len(), reads);
+}

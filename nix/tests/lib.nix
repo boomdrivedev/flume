@@ -88,6 +88,19 @@ in
       " ${name} ${(pkgs.writeText "flume-source-${name}.toml" (builtins.readFile ./files/sources/${name}.toml)).outPath}"
     );
 
+  # A `settings` naming the root of the host's clones alone, under the
+  # home, and the file the module renders from it, which each platform's
+  # activation links.
+  rooted = {
+    settings.host.clones = "~/.local/share/boomdrive/repositories";
+    text = ''
+      # Written by flume's module from services.flume.settings; a change goes there.
+
+      [host]
+      clones = "~/.local/share/boomdrive/repositories"
+    '';
+  };
+
   # The messages of the assertions a system fails.
   failures =
     evaluated: map (a: a.message) (builtins.filter (a: !a.assertion) evaluated.config.assertions);

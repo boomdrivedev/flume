@@ -17,6 +17,7 @@
     terminal_app = "printed";
     view = "terminal";
     pin = [ "streams.work.agents" ];
+    clones = "~/.local/share/boomdrive/repositories";
   };
 
   streams = {

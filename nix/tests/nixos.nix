@@ -2,13 +2,15 @@
 # whose normal users are alice, the module's, and bob, its system profile
 # and its user activation read, and the module imported twice. The user
 # activation runs the sources step after the link, with each source of
-# nix/tests/sources.nix and its file, or with none.
+# nix/tests/sources.nix and its file, or with none, and links the file
+# rendered from `settings`, the root of the host's clones in it where set.
 t:
 let
   inherit (t) lib;
   set = t.outputs.packages.x86_64-linux;
 
   base = t.nixosSystem { };
+  cloned = t.nixosSystem { services.flume.settings = t.rooted.settings; };
   sourced = t.nixosSystem { services.flume.sources = import ./sources.nix; };
   none = t.nixosSystem { services.flume.package = null; };
   noUser = t.nixosSystem { services.flume.user = lib.mkForce "carol"; };
@@ -22,20 +24,25 @@ let
   # Compared as text: a regular expression may not hold a store path.
   activationOf =
     evaluated: builtins.unsafeDiscardStringContext evaluated.config.system.userActivationScripts.script;
-  # alice's alone: the link with the file rendered from the default
-  # settings, then the sources step with `sources`, each source's name and
-  # its file rendered from it, and nothing for any other user.
+  # alice's alone: the link with the file rendered as `text`, then the
+  # sources step with `sources`, each source's name and its file rendered
+  # from it, and nothing for any other user.
   link =
-    sources: evaluated:
+    text: sources: evaluated:
     builtins.unsafeDiscardStringContext ''
       if [ "$(id -un)" = alice ]; then
-        ${evaluated.pkgs.runtimeShell} ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" (builtins.readFile ./files/empty.toml)).outPath} || true
+        ${evaluated.pkgs.runtimeShell} ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" text).outPath} || true
         ${evaluated.pkgs.runtimeShell} ${../modules/activate.sh} sources${t.sourcesGiven evaluated.pkgs sources} || true
       fi
     '';
-  runs =
-    sources: evaluated:
-    t.expect (lib.hasInfix (link sources evaluated) (activationOf evaluated)) "the user activation runs no ${builtins.toJSON (link sources evaluated)}: ${builtins.toJSON (activationOf evaluated)}";
+  runsWith =
+    text: sources: evaluated:
+    t.expect (lib.hasInfix (link text sources evaluated) (activationOf evaluated))
+      "the user activation runs no ${
+        builtins.toJSON (link text sources evaluated)
+      }: ${builtins.toJSON (activationOf evaluated)}";
+  # The file rendered from the default settings.
+  runs = runsWith (builtins.readFile ./files/empty.toml);
   links = runs [ ];
 
   # Every systemd unit NixOS declares, the system's and the users', by its
@@ -90,6 +97,10 @@ in
       "acme"
       "tools"
     ] sourced;
+
+  "The root of the host's clones on NixOS" =
+    t.expect (t.failures cloned == [ ]) "the system fails: ${toString (t.failures cloned)}"
+    ++ runsWith t.rooted.text [ ] cloned;
 
   "No package on NixOS" =
     t.expect (t.failures none == [ ]) "the system fails: ${toString (t.failures none)}"

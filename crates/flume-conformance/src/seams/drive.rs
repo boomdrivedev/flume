@@ -8,8 +8,9 @@
 //! another place's ids, the places read back
 //! after the store is opened again, a store with no backend that syncs
 //! with nothing, before a commit and after it, the versions a store speaks,
-//! and a wait for room's begin and end and a change of priority committed
-//! twice, out of turn, and ended with their place. A place's facts in the store
+//! a wait for room's begin and end and a change of priority committed
+//! twice, out of turn, and ended with their place, and each launch's
+//! offers, takes and declines in the store's settled order. A place's facts in the store
 //! are its held state's, so each scenario cites the clauses of a place's
 //! held state.
 
@@ -277,7 +278,128 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             cites: &["102", "103"],
             run: two_waits_and_an_end::<H>,
         },
+        Scenario {
+            name: "drive store: offers_takes_and_declines_in_settled_order: planning's offer at lease 1, its renewal, the takes of lease 1 by b and then a, an offer at lease 2 and a's decline of it give the launch's newest lease 2 with its expiry and facts, lease 1's takes in that order and lease 2's decline",
+            cites: &["102", "103"],
+            run: offers_takes_and_declines_in_settled_order::<H>,
+        },
     ]
+}
+
+const LAUNCH: &str = "c0ffee00-1234-4abc-9def-0123456789ab";
+
+/// Planning's offer of `LAUNCH` at the lease `lease`, expiring at
+/// `expires_at`, of the place named `name`.
+fn offered(lease: i64, expires_at: &str, name: &str) -> Result<Event, String> {
+    Event::read(
+        "v1.LaunchOffered",
+        serde_json::json!({
+            "launch": LAUNCH,
+            "lease": lease,
+            "expires_at": expires_at,
+            "repository": "acme/atlas",
+            "kind": "flume/fix@2",
+            "name": name,
+            "brief": "Give each drive its store.",
+            "base": "main",
+            "stream": null,
+            "priority": 0,
+            "intent": null,
+            "hold_submission": false,
+        }),
+    )
+    .map_err(|refused| refused.to_string())
+}
+
+/// seam-contracts' "Offers, takes and declines over the fake and the
+/// profile": the store gives each launch's newest lease and its expiry,
+/// each lease's takes in the store's order and each decline, and the
+/// newest offer's facts
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it,
+/// one-host-at-a-time-holds-a-launchs-numbered-lease).
+fn offers_takes_and_declines_in_settled_order<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    let at = "2026-12-11T09:30:00Z";
+    let batches = [
+        vec![offered(1, "2026-12-11T10:00:00Z", "store-drives")?],
+        vec![offered(1, "2026-12-11T10:15:00Z", "store-drives")?],
+        vec![lease_taken_event(LAUNCH, 1, OTHER, Some("b"), at)],
+        vec![lease_taken_event(LAUNCH, 1, PLACE, Some("a"), at)],
+        vec![offered(2, "2026-12-11T11:00:00Z", "store-drives-again")?],
+        vec![launch_declined_event(
+            LAUNCH,
+            2,
+            "a",
+            "room",
+            "a stage waits for room in the stream work",
+            at,
+        )],
+    ];
+    for batch in &batches {
+        ensure_eq!(
+            store.commit(batch)?,
+            1,
+            format!("the events {} took", batch[0].name())
+        );
+    }
+    let offers = store.offers()?;
+    ensure_eq!(offers.len(), 1, "the launches offered");
+    let offer = &offers[0];
+    ensure_eq!(offer.launch.as_str(), LAUNCH, "the launch");
+    ensure_eq!(offer.lease, 2, "the newest lease");
+    ensure_eq!(
+        offer.expires_at(2),
+        Some("2026-12-11T11:00:00Z"),
+        "the newest lease's expiry"
+    );
+    ensure_eq!(
+        offer.expires_at(1),
+        Some("2026-12-11T10:15:00Z"),
+        "lease 1's newest expiry"
+    );
+    ensure_eq!(offer.offer.lease, 2, "the offer's lease");
+    ensure_eq!(
+        offer.offer.name.as_str(),
+        "store-drives-again",
+        "the offer's facts"
+    );
+    let first = offer.number(1).ok_or("the store gives no lease 1")?;
+    let takes: Vec<(&str, Option<&str>)> = first
+        .takes
+        .iter()
+        .map(|take| (take.place.as_str(), take.host.as_deref()))
+        .collect();
+    ensure_eq!(
+        takes,
+        vec![(OTHER, Some("b")), (PLACE, Some("a"))],
+        "lease 1's takes"
+    );
+    ensure!(first.declines.is_empty(), "lease 1 holds a decline");
+    let second = offer.number(2).ok_or("the store gives no lease 2")?;
+    ensure!(second.takes.is_empty(), "lease 2 holds a take");
+    let declines: Vec<(&str, &str, &str)> = second
+        .declines
+        .iter()
+        .map(|decline| {
+            (
+                decline.host.as_str(),
+                decline.lack.as_str(),
+                decline.words.as_str(),
+            )
+        })
+        .collect();
+    ensure_eq!(
+        declines,
+        vec![("a", "room", "a stage waits for room in the stream work")],
+        "lease 2's declines"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        Vec::<PlaceFacts>::new(),
+        "the places of offers, takes and declines"
+    );
+    Ok(())
 }
 
 fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
@@ -736,16 +858,17 @@ fn place_v3(id: &str, branch: &str) -> PlaceFacts {
 
 /// seam-contracts' "A store as the cloud speaks it": the store as the
 /// harness opens it speaks versions 1, 2 and 4, as the cloud does, and not
-/// version 3; it takes a lone `v4.Delivery`, gives it among its delivery
-/// events after 0 and holds no place for it, and refuses a launch of
-/// version 3, naming it. Opened speaking every version of the schema, it
-/// speaks each and takes that launch
+/// versions 3 and 5; it takes a lone `v4.Delivery`, gives it among its
+/// delivery events after 0 and holds no place for it, and refuses a launch
+/// of version 3, naming it. Opened speaking every version of the schema,
+/// 1 to 5, it speaks each and takes that launch
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let launched = place_v3(PLACE, "fix/store-drives");
     let event = launched.launched_event();
     ensure_eq!(event.version(), 3, "the version of the launch");
     let store = harness.seam();
+    ensure_eq!(VERSIONS, &[1, 2, 3, 4, 5], "the schema's versions");
     let spoken: Vec<u32> = VERSIONS
         .iter()
         .copied()

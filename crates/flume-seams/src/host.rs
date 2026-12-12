@@ -1155,6 +1155,20 @@ pub trait Host: Send + Sync {
         Vec::new()
     }
 
+    /// The folder of the host's one clone of the repository whose address
+    /// is `repository`, `<owner>/<name>`: the folder that holds the clone's
+    /// bare repository under the root of clones that the host's
+    /// configuration names, as it stands now. None where no bare
+    /// repository stands there, where the configuration names no root, and
+    /// by default, a host that keeps no clone. flume finds an offer's
+    /// repository by its address here alone, makes no folder of its own
+    /// and clones nothing
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+    /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    fn clone_of(&self, _repository: &str) -> Option<String> {
+        None
+    }
+
     /// The hold of the start whose secret is `secret`: the words its
     /// terminal starts its program after and the scope they make. None of
     /// either by default, a host that builds no hold

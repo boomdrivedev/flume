@@ -288,7 +288,7 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Err(format!("the terminal did not open the agent: {reason}"))
             }
-            Start::Unrecorded(reason) => Err(reason),
+            Start::Unrecorded(reason) | Start::Lapsed(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
             Start::NoPlace => Err(format!("no place {place} stands on this host")),
         }

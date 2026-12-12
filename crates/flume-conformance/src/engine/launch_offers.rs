@@ -1,0 +1,936 @@
+//! What flume host does with each launch that the cloud's planning offers
+//! in a drive's store (a-launch-is-offered-only-to-hosts-that-can-take-it,
+//! flume-takes-a-launch-only-under-a-lease-while-its-stream-has-room,
+//! one-host-at-a-time-holds-a-launchs-numbered-lease): which offers are
+//! open, the take of an offer the host can run, the decline of one it
+//! cannot, naming the first thing it lacks, the place launched from the
+//! first settled take of a lease, a launch from a won take refused, and a
+//! place past its lease's expiry, which starts and submits nothing until
+//! a renewal moves it, and a place whose lease is replaced, dropped.
+
+use super::kind_sources::{holds, host_locks};
+use super::labels::{labelled_kinds, placed, running, shared, waiting};
+use super::settling::deliver_fix;
+use super::world::*;
+use crate::seams::kinds::{entry, hash_of};
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_fakes::Plan;
+use flume_seams::*;
+
+pub fn scenarios() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "launch offers: an_offer_past_its_expiry_is_left: an offer whose expiry is before the host's clock, of a repository the host keeps no clone of, is neither taken nor declined",
+            cites: &["102"],
+            run: an_offer_past_its_expiry_is_left,
+        },
+        Scenario {
+            name: "launch offers: an_offer_another_host_took_is_left: an offer whose lease another host's settled take holds is neither taken nor declined",
+            cites: &["102"],
+            run: an_offer_another_host_took_is_left,
+        },
+        Scenario {
+            name: "launch offers: only_the_newest_lease_is_open: of offers of one launch at leases 1 and 2, each live, the host takes lease 2 alone",
+            cites: &["102"],
+            run: only_the_newest_lease_is_open,
+        },
+        Scenario {
+            name: "launch offers: a_host_takes_an_offer_it_can_run: an offer the host can run, decided twice while its commits wait to settle, is taken once under a new place's id, and no place is launched",
+            cites: &["2", "102"],
+            run: a_host_takes_an_offer_it_can_run,
+        },
+        Scenario {
+            name: "launch offers: a_host_declines_naming_the_first_thing_it_lacks: offers of no clone, of a kind no lock records, naming an undeclared stream, into a full stream, and of no clone naming an undeclared stream are declined for their repository, kind, stream, room and repository",
+            cites: &["4", "102"],
+            run: a_host_declines_naming_the_first_thing_it_lacks,
+        },
+        Scenario {
+            name: "launch offers: a_stream_with_a_stage_waiting_has_no_room: an offer into a stream where a stage waits for room is declined for room",
+            cites: &["4", "102"],
+            run: a_stream_with_a_stage_waiting_has_no_room,
+        },
+        Scenario {
+            name: "launch offers: a_declined_offer_is_taken_once_it_can_be: an offer declined for room is declined once while the stream stays full, and taken once its running agent ends",
+            cites: &["4", "102"],
+            run: a_declined_offer_is_taken_once_it_can_be,
+        },
+        Scenario {
+            name: "launch offers: a_store_of_no_version_five_is_given_no_decline: a store speaking versions 1, 2 and 4 is given no decline, and the host takes the offer it can run there",
+            cites: &["102"],
+            run: a_store_of_no_version_five_is_given_no_decline,
+        },
+        Scenario {
+            name: "launch offers: the_first_settled_take_launches_its_place: the host's take, once settled, launches one place under the take's id and lease, which status gives",
+            cites: &["2", "102"],
+            run: the_first_settled_take_launches_its_place,
+        },
+        Scenario {
+            name: "launch offers: the_first_of_two_settled_takes_launches_its_place: the host's take, settled before another host's take of the same lease, launches one place under the host's take's id",
+            cites: &["2", "102"],
+            run: the_first_of_two_settled_takes_launches_its_place,
+        },
+        Scenario {
+            name: "launch offers: a_take_settled_second_launches_nothing: a take settled after another host's take of the same lease launches nothing, and the host commits nothing more for it",
+            cites: &["2", "102"],
+            run: a_take_settled_second_launches_nothing,
+        },
+        Scenario {
+            name: "launch offers: a_take_settled_late_waits_for_its_renewal: a take settled past its lease's expiry launches nothing until a renewal at its number moves the expiry",
+            cites: &["2", "102"],
+            run: a_take_settled_late_waits_for_its_renewal,
+        },
+        Scenario {
+            name: "launch offers: a_take_launches_once_across_a_restart: a settled take decided again after a restart launches its place once",
+            cites: &["2", "102"],
+            run: a_take_launches_once_across_a_restart,
+        },
+        Scenario {
+            name: "launch offers: a_place_runs_the_offers_launch_under_its_lease: a place from a take of an offer of flume/fix@2 runs in the host's clone of acme/atlas, in the offer's drive, of its kind, name and brief, its launch and its code stage's start naming the lease",
+            cites: &["2", "102"],
+            run: a_place_runs_the_offers_launch_under_its_lease,
+        },
+        Scenario {
+            name: "launch offers: a_place_from_an_offer_names_no_recipient: a place from a take is launched with no recipient where the environment, the terminal and the sources name none",
+            cites: &["2", "4", "102"],
+            run: a_place_from_an_offer_names_no_recipient,
+        },
+        Scenario {
+            name: "launch offers: the_store_gives_every_writers_takes: planning's offer, another host's take and the host's own take settled after it are given in that order",
+            cites: &["102"],
+            run: the_store_gives_every_writers_takes,
+        },
+        Scenario {
+            name: "launch offers: a_launch_refused_after_its_take_ends_refused: a take of an offer whose kind's source is gone before the take settles commits its place launched and ended refused under the lease, and no place stands on the host",
+            cites: &["2", "4", "102"],
+            run: a_launch_refused_after_its_take_ends_refused,
+        },
+        Scenario {
+            name: "launch offers: a_renewal_moves_the_leases_expiry: an offer at the place's lease's number with a later expiry lets its next stage start once the first expiry is past, and the host commits no renewal of its own",
+            cites: &["102"],
+            run: a_renewal_moves_the_leases_expiry,
+        },
+        Scenario {
+            name: "launch offers: a_place_past_its_leases_expiry_starts_nothing: a place past its lease's expiry starts no next stage, and starts it once a renewal reaches the store, never ended",
+            cites: &["102"],
+            run: a_place_past_its_leases_expiry_starts_nothing,
+        },
+        Scenario {
+            name: "launch offers: a_place_past_its_leases_expiry_submits_nothing: a place past its lease's expiry whose last stage delivered submits nothing, and submits once a renewal reaches the store",
+            cites: &["102"],
+            run: a_place_past_its_leases_expiry_submits_nothing,
+        },
+        Scenario {
+            name: "launch offers: a_replaced_lease_drops_its_place: an offer of a place's launch at the next lease drops the place as a drop does, its end committed under its own lease before any take of the next",
+            cites: &["102"],
+            run: a_replaced_lease_drops_its_place,
+        },
+    ]
+}
+
+/// The fake host's clock half an hour on: a lease planning offers now.
+fn half_an_hour(world: &World) -> Seconds {
+    world.host.now() + 30 * 60
+}
+
+/// Whether `place` is a place's id in flume's store: 32 hexadecimal
+/// digits.
+fn a_places_id(place: &str) -> bool {
+    place.len() == 32 && place.chars().all(|digit| digit.is_ascii_hexdigit())
+}
+
+/// launch-offers' "An offer past its expiry".
+fn an_offer_past_its_expiry_is_left(_: &()) -> Outcome {
+    let world = World::new();
+    world.offers_drive().speak(VERSIONS);
+    let past = world.host.now() - 60;
+    world.bring_offer(&Offer::new("launch-a", 1, past));
+    world.decide_offers()?;
+    ensure_eq!(world.takes(), vec![], "the takes");
+    ensure_eq!(world.declines(), vec![], "the declines");
+    Ok(())
+}
+
+/// launch-offers' "An offer a settled take holds".
+fn an_offer_another_host_took_is_left(_: &()) -> Outcome {
+    let world = World::new();
+    world.offers_drive().speak(VERSIONS);
+    world.keep_clone();
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
+    world.bring_take("launch-a", 1, theirs, OTHER_HOST);
+    world.decide_offers()?;
+    ensure_eq!(
+        world.takes(),
+        vec![(
+            "launch-a".to_string(),
+            1,
+            theirs.to_string(),
+            Some(OTHER_HOST.to_string())
+        )],
+        "the takes"
+    );
+    ensure_eq!(world.declines(), vec![], "the declines");
+    Ok(())
+}
+
+/// launch-offers' "An offer at an older number".
+fn only_the_newest_lease_is_open(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let live = half_an_hour(&world);
+    world.bring_offer(&Offer::new("launch-a", 1, live));
+    world.bring_offer(&Offer::new("launch-a", 2, live));
+    world.decide_offers()?;
+    let takes = world.takes();
+    ensure_eq!(takes.len(), 1, format!("the takes: {takes:?}"));
+    ensure_eq!(takes[0].1, 2, "the lease taken");
+    ensure_eq!(
+        takes[0].3.as_deref(),
+        Some(HOST_ID),
+        "the host that took it"
+    );
+    Ok(())
+}
+
+/// launch-offers' "A take, and the same offer decided again".
+fn a_host_takes_an_offer_it_can_run(_: &()) -> Outcome {
+    let world = World::new();
+    let store = world.offers_drive();
+    world.keep_clone();
+    store.hold_settling();
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    let first = world.decide_offers()?;
+    ensure_eq!(
+        first.taken.len(),
+        1,
+        format!("the first decision: {first:?}")
+    );
+    let second = world.decide_offers()?;
+    ensure!(
+        second.taken.is_empty(),
+        "the second decision took again: {second:?}"
+    );
+    let takes = world.takes();
+    ensure_eq!(takes.len(), 1, format!("the copy's takes: {takes:?}"));
+    let (launch, lease, place, host) = &takes[0];
+    ensure_eq!(
+        (launch.as_str(), *lease, host.as_deref()),
+        ("launch-a", 1, Some(HOST_ID)),
+        "the take"
+    );
+    ensure!(
+        a_places_id(place),
+        "the take's place is no place's id: {place}"
+    );
+    ensure_eq!(store.unsettled().len(), 1, "the takes unsettled");
+    ensure_eq!(store.places()?, vec![], "the places of the store");
+    ensure!(
+        world.store.read_every().is_empty(),
+        "a place was launched from an unsettled take"
+    );
+    Ok(())
+}
+
+/// The offer of `launch` at lease 1, live for half an hour, `change`d.
+fn offer(world: &World, launch: &str, change: impl FnOnce(&mut Offer)) -> Offer {
+    let mut offer = Offer::new(launch, 1, half_an_hour(world));
+    change(&mut offer);
+    offer
+}
+
+/// The world of the room's scenarios: the offered drive's store speaking
+/// every version, the clone of `acme/atlas` kept, the repository's kinds
+/// `build`, `deploy` and `research`, and the stream `work` bounded at one
+/// agent.
+fn with_work(world: &World) {
+    world.offers_drive().speak(VERSIONS);
+    world.keep_clone();
+    labelled_kinds(world);
+    shared(world, "work", Some(1), &[]);
+}
+
+/// An offer of the kind `research` into the stream `work`.
+fn into_work(world: &World, launch: &str) -> Offer {
+    offer(world, launch, |offer| {
+        offer.kind = "research".into();
+        offer.stream = Some("work".into());
+    })
+}
+
+/// launch-offers' "Each lack".
+fn a_host_declines_naming_the_first_thing_it_lacks(_: &()) -> Outcome {
+    let world = World::new();
+    with_work(&world);
+    holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+    let busy = placed(&world, "work", "research", "busy", 0)?;
+    ensure!(running(&world, &busy), "the stream's one agent runs not");
+    let offers = [
+        offer(&world, "launch-repository", |offer| {
+            offer.repository = "acme/gone".into();
+        }),
+        offer(&world, "launch-kind", |offer| {
+            offer.kind = "acme/review@1".into();
+        }),
+        offer(&world, "launch-stream", |offer| {
+            offer.kind = "research".into();
+            offer.stream = Some("nowhere".into());
+        }),
+        into_work(&world, "launch-room"),
+        offer(&world, "launch-both", |offer| {
+            offer.repository = "acme/gone".into();
+            offer.stream = Some("nowhere".into());
+        }),
+    ];
+    for offer in &offers {
+        world.bring_offer(offer);
+    }
+    world.decide_offers()?;
+    let declines = world.declines();
+    let lacks: Vec<(&str, &str, &str)> = declines
+        .iter()
+        .map(|(launch, _, host, lack, _)| (launch.as_str(), host.as_str(), lack.as_str()))
+        .collect();
+    ensure_eq!(
+        lacks,
+        vec![
+            ("launch-repository", HOST_ID, "repository"),
+            ("launch-kind", HOST_ID, "kind"),
+            ("launch-stream", HOST_ID, "stream"),
+            ("launch-room", HOST_ID, "room"),
+            ("launch-both", HOST_ID, "repository"),
+        ],
+        "the declines"
+    );
+    let kind = &declines[1].4;
+    ensure!(
+        kind.contains("acme/review@1") && kind.contains("lock"),
+        "the kind's decline names not the lock: {kind}"
+    );
+    ensure!(
+        declines[0].4.contains("acme/gone"),
+        "the repository's decline names not the repository: {}",
+        declines[0].4
+    );
+    ensure!(
+        declines[2].4.contains("nowhere"),
+        "the stream's decline names not the stream: {}",
+        declines[2].4
+    );
+    ensure_eq!(world.takes(), vec![], "the takes");
+    Ok(())
+}
+
+/// launch-offers' "A stream with a stage waiting".
+fn a_stream_with_a_stage_waiting_has_no_room(_: &()) -> Outcome {
+    let world = World::new();
+    with_work(&world);
+    let first = placed(&world, "work", "research", "first", 0)?;
+    let second = placed(&world, "work", "research", "second", 0)?;
+    ensure!(running(&world, &first), "the first place runs not");
+    ensure!(waiting(&world, &second), "the second place waits not");
+    world.bring_offer(&into_work(&world, "launch-a"));
+    world.decide_offers()?;
+    let lacks: Vec<String> = world
+        .declines()
+        .into_iter()
+        .map(|(_, _, _, lack, _)| lack)
+        .collect();
+    ensure_eq!(lacks, vec!["room".to_string()], "the declines' lacks");
+    Ok(())
+}
+
+/// launch-offers' "The same lack, then room".
+fn a_declined_offer_is_taken_once_it_can_be(_: &()) -> Outcome {
+    let world = World::new();
+    with_work(&world);
+    placed(&world, "work", "research", "busy", 0)?;
+    world.bring_offer(&into_work(&world, "launch-a"));
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let lacks: Vec<String> = world
+        .declines()
+        .into_iter()
+        .map(|(_, _, _, lack, _)| lack)
+        .collect();
+    ensure_eq!(lacks, vec!["room".to_string()], "the declines' lacks");
+    ensure_eq!(world.takes(), vec![], "the takes while the stream is full");
+    world
+        .terminal
+        .kill(&World::identity("research", "busy", "work", 1));
+    world.engine().settle(None);
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.taken.len(), 1, format!("the decision: {decided:?}"));
+    ensure_eq!(world.declines().len(), 1, "the declines");
+    let takes = world.takes();
+    ensure_eq!(takes.len(), 1, "the takes");
+    ensure_eq!(takes[0].3.as_deref(), Some(HOST_ID), "the take's host");
+    Ok(())
+}
+
+/// drive-stores' "A store of versions 1, 2 and 4".
+fn a_store_of_no_version_five_is_given_no_decline(_: &()) -> Outcome {
+    let world = World::new();
+    world.offers_drive().speak(&[1, 2, 4]);
+    world.keep_clone();
+    world.bring_offer(&offer(&world, "launch-gone", |offer| {
+        offer.repository = "acme/gone".into();
+    }));
+    world.bring_offer(&offer(&world, "launch-kept", |_| {}));
+    let decided = world.decide_offers()?;
+    ensure_eq!(world.declines(), vec![], "the declines");
+    ensure!(decided.declined.is_empty(), "declined: {decided:?}");
+    let takes: Vec<(String, Option<String>)> = world
+        .takes()
+        .into_iter()
+        .map(|(launch, _, _, host)| (launch, host))
+        .collect();
+    ensure_eq!(
+        takes,
+        vec![("launch-kept".to_string(), Some(HOST_ID.to_string()))],
+        "the takes"
+    );
+    Ok(())
+}
+
+/// The `v1.PlaceLaunched` and `v3.PlaceLaunched` that the offered drive's
+/// store holds.
+fn launches(world: &World) -> Vec<Event> {
+    world
+        .offers_drive()
+        .events()
+        .into_iter()
+        .filter(|event| event.name().ends_with(".PlaceLaunched"))
+        .collect()
+}
+
+/// The lease an event names, as its arguments hold it.
+fn lease_of(event: &Event) -> serde_json::Value {
+    event.args()["lease"].clone()
+}
+
+/// The lease `number` of `launch` as an event names it.
+fn named_lease(launch: &str, number: i64) -> serde_json::Value {
+    serde_json::json!({ "launch": launch, "number": number })
+}
+
+/// The host's take of the offer of `launch-a` at lease 1, live for half an
+/// hour, settled once taken: the take's place.
+fn settled_take(world: &World) -> Result<String, String> {
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(world)));
+    world.decide_offers()?;
+    store.settle();
+    let takes = world.takes();
+    ensure_eq!(takes.len(), 1, format!("the takes: {takes:?}"));
+    Ok(takes[0].2.clone())
+}
+
+/// launch-offers' "The first settled take".
+fn the_first_settled_take_launches_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let place = settled_take(&world)?;
+    ensure!(
+        launches(&world).is_empty(),
+        "a place launched before its take settled"
+    );
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.launched, vec![place.clone()], "the places launched");
+    let launched = launches(&world);
+    ensure_eq!(launched.len(), 1, "the launches");
+    ensure_eq!(
+        launched[0].place(),
+        Some(place.as_str()),
+        "the launch's place"
+    );
+    ensure_eq!(
+        lease_of(&launched[0]),
+        named_lease("launch-a", 1),
+        "the launch's lease"
+    );
+    let status = world.status(&World::id("fix", "store-drives"))?;
+    ensure_eq!(
+        status.store_id.as_deref(),
+        Some(place.as_str()),
+        "status's place"
+    );
+    ensure_eq!(status.drive.as_str(), OFFERED_DRIVE, "status's drive");
+    Ok(())
+}
+
+/// launch-offers' "The first of two settled takes": the host starts a
+/// place on the take its copy reads first, though another host's take of
+/// the same lease follows it
+/// (a-lease-goes-to-the-first-take-in-the-stores-order).
+fn the_first_of_two_settled_takes_launches_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let place = settled_take(&world)?;
+    let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
+    world.bring_take("launch-a", 1, theirs, OTHER_HOST);
+    let store = world.offers_drive();
+    let offers = store.offers()?;
+    let takes: Vec<Option<String>> = offers[0]
+        .number(1)
+        .map(|lease| lease.takes.iter().map(|take| take.host.clone()).collect())
+        .unwrap_or_default();
+    ensure_eq!(
+        takes,
+        vec![Some(HOST_ID.to_string()), Some(OTHER_HOST.to_string())],
+        "the settled order's takes"
+    );
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.launched, vec![place.clone()], "the places launched");
+    let launched = launches(&world);
+    ensure_eq!(launched.len(), 1, "the launches");
+    ensure_eq!(
+        launched[0].place(),
+        Some(place.as_str()),
+        "the launch's place"
+    );
+    Ok(())
+}
+
+/// launch-offers' "Another host's take settled first".
+fn a_take_settled_second_launches_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    world.decide_offers()?;
+    let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
+    world.bring_take("launch-a", 1, theirs, OTHER_HOST);
+    store.settle();
+    let held = store.events().len();
+    let decided = world.decide_offers()?;
+    let offers = store.offers()?;
+    let hosts: Vec<Option<String>> = offers[0]
+        .number(1)
+        .map(|lease| lease.takes.iter().map(|take| take.host.clone()).collect())
+        .unwrap_or_default();
+    ensure_eq!(
+        hosts,
+        vec![Some(OTHER_HOST.to_string()), Some(HOST_ID.to_string())],
+        "the settled order's takes"
+    );
+    ensure!(decided.launched.is_empty(), "launched: {decided:?}");
+    ensure!(launches(&world).is_empty(), "a place was launched");
+    ensure!(
+        world.store.read_every().is_empty(),
+        "a place stands on the host"
+    );
+    ensure_eq!(store.events().len(), held, "the events of the store");
+    Ok(())
+}
+
+/// launch-offers' "A take settled after its lease's expiry".
+fn a_take_settled_late_waits_for_its_renewal(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let store = world.offers_drive();
+    store.hold_settling();
+    let soon = world.host.now() + 60;
+    world.bring_offer(&Offer::new("launch-a", 1, soon));
+    world.decide_offers()?;
+    world.host.advance(120);
+    store.settle();
+    let late = world.decide_offers()?;
+    ensure!(
+        late.launched.is_empty(),
+        "launched past the expiry: {late:?}"
+    );
+    ensure!(
+        launches(&world).is_empty(),
+        "a place was launched past the expiry"
+    );
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    let renewed = world.decide_offers()?;
+    ensure_eq!(
+        renewed.launched.len(),
+        1,
+        format!("the renewed decision: {renewed:?}")
+    );
+    ensure_eq!(launches(&world).len(), 1, "the launches");
+    Ok(())
+}
+
+/// launch-offers' "A restart between the take and the launch".
+fn a_take_launches_once_across_a_restart(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let place = settled_take(&world)?;
+    world.decide_offers()?;
+    world.restart();
+    let again = world.decide_offers()?;
+    ensure!(again.launched.is_empty(), "launched again: {again:?}");
+    let launched = launches(&world);
+    ensure_eq!(launched.len(), 1, "the launches");
+    ensure_eq!(
+        launched[0].place(),
+        Some(place.as_str()),
+        "the launch's place"
+    );
+    Ok(())
+}
+
+/// launch-offers' "The offer's launch", and launching's "An offer's
+/// repository".
+fn a_place_runs_the_offers_launch_under_its_lease(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    world.keep_clone();
+    let store = world.offers_drive();
+    store.hold_settling();
+    let brief = "Give each drive its store.";
+    world.bring_offer(&Offer {
+        kind: "flume/fix@2".into(),
+        brief: brief.into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    });
+    world.decide_offers()?;
+    store.settle();
+    world.decide_offers()?;
+    let id = World::id("fix", "store-drives");
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.repository.as_str(),
+        REPOSITORY,
+        "the place's repository"
+    );
+    ensure_eq!(
+        status.identity.as_deref(),
+        Some("flume/fix@2"),
+        "the place's kind"
+    );
+    ensure_eq!(status.name.as_str(), "store-drives", "the place's name");
+    ensure_eq!(status.drive.as_str(), OFFERED_DRIVE, "the place's drive");
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        held.place.brief.as_deref(),
+        Some(brief),
+        "the place's brief"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code").map(StageState::running),
+        Some(true),
+        "the code stage runs"
+    );
+    let named = named_lease("launch-a", 1);
+    let events = store.events();
+    for name in ["v1.PlaceLaunched", "v1.StageStarted"] {
+        let event = events
+            .iter()
+            .find(|event| event.name() == name)
+            .ok_or(format!("the store holds no {name}"))?;
+        ensure_eq!(lease_of(event), named, format!("{name}'s lease"));
+    }
+    Ok(())
+}
+
+/// launch-offers' "No recipient", and launching's "A launch from an
+/// offer".
+fn a_place_from_an_offer_names_no_recipient(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_recipient(None);
+    world.keep_clone();
+    settled_take(&world)?;
+    let decided = world.decide_offers()?;
+    ensure_eq!(
+        decided.launched.len(),
+        1,
+        format!("the decision: {decided:?}")
+    );
+    let status = world.status(&World::id("fix", "store-drives"))?;
+    ensure_eq!(
+        status.recipients,
+        Vec::<String>::new(),
+        "the place's recipients"
+    );
+    ensure_eq!(
+        status.recipients_from,
+        None,
+        "where its recipients came from"
+    );
+    Ok(())
+}
+
+/// drive-stores' "Another host's take beside the host's own".
+fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    world.decide_offers()?;
+    let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
+    world.bring_take("launch-a", 1, theirs, OTHER_HOST);
+    store.settle();
+    let offers = store.offers()?;
+    ensure_eq!(offers.len(), 1, "the launches offered");
+    let takes: Vec<Option<String>> = offers[0]
+        .number(1)
+        .map(|lease| lease.takes.iter().map(|take| take.host.clone()).collect())
+        .unwrap_or_default();
+    ensure_eq!(
+        takes,
+        vec![Some(OTHER_HOST.to_string()), Some(HOST_ID.to_string())],
+        "the lease's takes"
+    );
+    Ok(())
+}
+
+/// launch-offers' "A kind gone between the take and the launch".
+fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+    host_locks(&world, vec![entry("acme", "review", 1, &hash_of('1'))]);
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(&Offer {
+        kind: "acme/review@1".into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    });
+    let taken = world.decide_offers()?;
+    ensure_eq!(taken.taken.len(), 1, format!("the decision: {taken:?}"));
+    let place = taken.taken[0].2.clone();
+    world.host.remove_source("acme");
+    store.settle();
+    let decided = world.decide_offers()?;
+    ensure_eq!(
+        decided.refused.len(),
+        1,
+        format!("the decision: {decided:?}")
+    );
+    ensure!(
+        !decided.refused[0].1.contains('\n'),
+        "the refusal's words are not one line: {}",
+        decided.refused[0].1
+    );
+    let named = named_lease("launch-a", 1);
+    let events: Vec<Event> = store
+        .events()
+        .into_iter()
+        .filter(|event| event.place() == Some(place.as_str()))
+        .collect();
+    let names: Vec<&str> = events.iter().map(Event::name).collect();
+    ensure_eq!(
+        names,
+        vec!["v1.PlaceLaunched", "v1.PlaceEnded"],
+        "the place's events"
+    );
+    for event in &events {
+        ensure_eq!(lease_of(event), named, format!("{}'s lease", event.name()));
+    }
+    ensure_eq!(
+        events[1].args()["outcome"],
+        serde_json::json!("refused"),
+        "the place's end"
+    );
+    ensure_eq!(
+        store.taken().last().map(Vec::len),
+        Some(2),
+        "the events of the last commit"
+    );
+    ensure!(
+        world.store.read_every().is_empty(),
+        "a place stands on the host"
+    );
+    let again = world.decide_offers()?;
+    ensure!(again.refused.is_empty(), "refused again: {again:?}");
+    Ok(())
+}
+
+/// The repository's kind `pair`, two stages, `first` then `second`, each
+/// delivering commits, landing nothing.
+fn pairs(world: &World) {
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "pair",
+            false,
+            vec![
+                stage("first", Some(Deliverable::Commits), "{{brief}}"),
+                stage("second", Some(Deliverable::Commits), "go on"),
+            ],
+        )],
+    );
+}
+
+/// The place launched from the host's settled take of `offer`, its first
+/// stage begun.
+fn launched_from(world: &World, offer: &Offer) -> Result<PlaceId, String> {
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(offer);
+    world.decide_offers()?;
+    store.settle();
+    let decided = world.decide_offers()?;
+    ensure_eq!(
+        decided.launched.len(),
+        1,
+        format!("the decision: {decided:?}")
+    );
+    let id = World::id(&offer.kind, &offer.name);
+    world.settle(&id);
+    Ok(id)
+}
+
+/// Whether the stage `stage` of the place has started.
+fn started(world: &World, id: &PlaceId, stage: &str) -> bool {
+    world
+        .stage_state(id, stage)
+        .is_some_and(|state| state != StageState::NotReached)
+}
+
+/// launch-offers' "A renewal".
+fn a_renewal_moves_the_leases_expiry(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    pairs(&world);
+    let first = half_an_hour(&world);
+    let offer = Offer {
+        kind: "pair".into(),
+        ..Offer::new("launch-a", 1, first)
+    };
+    let id = launched_from(&world, &offer)?;
+    world.commit("pair/store-drives", &["first.rs"]);
+    world.bring_offer(&Offer {
+        expires_at: first + 30 * 60,
+        ..offer.clone()
+    });
+    world.host.advance(31 * 60);
+    world.settle(&id);
+    ensure!(
+        started(&world, &id, "second"),
+        "the next stage did not start under the renewed lease: {:?}",
+        world.stage_state(&id, "second")
+    );
+    let renewals = world
+        .offers_drive()
+        .taken()
+        .into_iter()
+        .flatten()
+        .filter(|event| event.name() == "v1.LaunchOffered")
+        .count();
+    ensure_eq!(renewals, 0, "the host's own offers");
+    Ok(())
+}
+
+/// launch-offers' "A stage waiting past the expiry".
+fn a_place_past_its_leases_expiry_starts_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    pairs(&world);
+    let offer = Offer {
+        kind: "pair".into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    };
+    let id = launched_from(&world, &offer)?;
+    world.commit("pair/store-drives", &["first.rs"]);
+    world.host.advance(31 * 60);
+    world.settle(&id);
+    ensure!(
+        !started(&world, &id, "second"),
+        "the next stage started past the lease's expiry: {:?}",
+        world.stage_state(&id, "second")
+    );
+    world.bring_offer(&Offer {
+        expires_at: world.host.now() + 30 * 60,
+        ..offer
+    });
+    world.settle(&id);
+    ensure!(
+        started(&world, &id, "second"),
+        "the next stage did not start once the lease was renewed: {:?}",
+        world.stage_state(&id, "second")
+    );
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the place's phase"
+    );
+    Ok(())
+}
+
+/// launch-offers' "A submission past the expiry".
+fn a_place_past_its_leases_expiry_submits_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+    let id = launched_from(&world, &offer)?;
+    deliver_fix(&world, &id);
+    world.host.advance(31 * 60);
+    world.queue.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        0,
+        "the submissions past the expiry"
+    );
+    world.bring_offer(&Offer {
+        expires_at: world.host.now() + 30 * 60,
+        ..offer
+    });
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "the submissions once renewed"
+    );
+    Ok(())
+}
+
+/// launch-offers' "An offer at the next number".
+fn a_replaced_lease_drops_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+    let id = launched_from(&world, &offer)?;
+    let place = world
+        .status(&id)?
+        .store_id
+        .ok_or("status names the place's id in the store not")?;
+    let closes = world.terminal.log.count("close");
+    world.bring_offer(&Offer {
+        lease: 2,
+        expires_at: world.host.now() + 30 * 60,
+        ..offer
+    });
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.dropped, vec![place.clone()], "the places dropped");
+    let events = world.offers_drive().events();
+    let ended = events
+        .iter()
+        .position(|event| event.name() == "v1.PlaceEnded" && event.place() == Some(place.as_str()))
+        .ok_or("the store holds no end of the place")?;
+    ensure_eq!(
+        events[ended].args()["outcome"],
+        serde_json::json!("dropped"),
+        "the place's end"
+    );
+    ensure_eq!(
+        lease_of(&events[ended]),
+        named_lease("launch-a", 1),
+        "the end's lease"
+    );
+    let taken = events.iter().position(|event| match event {
+        Event::LeaseTaken(take) => take.lease == 2,
+        _ => false,
+    });
+    ensure!(
+        taken.is_none_or(|taken| ended < taken),
+        "a take of lease 2 came before the place's end"
+    );
+    ensure!(
+        world.terminal.log.count("close") > closes,
+        "the place's agent was not ended"
+    );
+    ensure!(
+        world.place.log.count("remove") > 0,
+        "the place was not removed"
+    );
+    Ok(())
+}
