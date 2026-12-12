@@ -170,7 +170,7 @@ after each task.
   inputs. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run root:marketplace`
   passes.
-- [ ] 5.4 `plugins/herdr/herdr-plugin.toml` gives `version =
+- [x] 5.4 `plugins/herdr/herdr-plugin.toml` gives `version =
   "unversioned"` (design decision 9). `plugins/herdr/tests/manifest.sh`
   keeps `version` among the keys herdr requires and no longer compares
   it with the workspace's, and `plugin-herdr:manifest` takes no
