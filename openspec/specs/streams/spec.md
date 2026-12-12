@@ -33,7 +33,8 @@ every stream's agents together (70, 143, C.7).
 A place's stream SHALL be the launch's, else its intent's affinity's,
 else the one the host names for its repository and kind, for its
 repository, or for its kind, in that order, else `default`; it SHALL
-be fixed at the launch and kept with where it came from. A launch
+be fixed at the launch and kept with where it came from, and only a
+live control's move SHALL change it after. A launch
 naming a stream the host does not declare SHALL be refused naming it,
 leaving nothing made (4, 8, 143, 147).
 
@@ -61,6 +62,11 @@ leaving nothing made (4, 8, 143, 147).
 
 - **WHEN** an intent's affinity stands in `personal` and a launch of the intent in `/r`, whose host's word is `work`, names no stream
 - **THEN** the place runs in `personal`, from `intent` (143, 147)
+
+#### Scenario: The stream a live control moves the place to
+
+- **WHEN** a live control's move gives a place of `/r` that runs in `work` the stream `personal` over the fakes
+- **THEN** the place's later stages run in `personal`, from `control`, and a place of `/r` launched after runs in `work` (143)
 
 ### Requirement: Status gives each place's stream and each stream's queue
 
@@ -145,3 +151,12 @@ key (70, 143, C.7).
 
 - **WHEN** the managed layer gives `[host] agents = 0`
 - **THEN** reading the configuration is refused naming `[host] agents` and that it is a whole number from 1 (70, C.7)
+
+### Requirement: Status gives each stream's pauses and drains
+
+Status SHALL give, for each stream, each drive for which a live control paused it or drains it, with the control's id and since when, in the JSON form and the person's. A stream that no control paused or drains SHALL give none.
+
+#### Scenario: A paused stream in status
+
+- **WHEN** a live control pauses `work` for `local` over the fakes, and status is asked
+- **THEN** the host's `streams` give `work` paused for `local` by the control's id, with the time flume host did it, and `personal` gives none
