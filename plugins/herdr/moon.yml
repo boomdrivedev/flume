@@ -9,13 +9,13 @@ layer: 'application'
 
 tasks:
   # herdr-plugin.toml as herdr reads it, every script it names present and
-  # parsing under sh, its version the cargo workspace's, its places action
-  # describing the key's entry. No task reads the README, which its
+  # parsing under sh, its version among the keys herdr requires, its places
+  # action describing the key's entry. No task reads the README, which its
   # writers keep
   # (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
   manifest:
     command: 'sh tests/manifest.sh'
-    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/manifest.sh', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools']
+    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/manifest.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
     tags: [check-fast]
   # shellcheck over every script, the stand-ins among them, by the pinned
   # shellcheck.
@@ -30,7 +30,7 @@ tasks:
   # (.moon/workspace.yml).
   test:
     script: 'sh tests/test.sh'
-    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools']
+    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
     tags: [check-fast]
   # The plugin linked into the pinned herdr under a scratch configuration,
   # herdr's list of plugins naming it; the popup's entry lib/common.sh

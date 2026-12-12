@@ -58,27 +58,39 @@ fn left_on(env: &[(String, String)]) -> Sends {
 
 /// What a command sends, chosen once as it begins: the signals both the
 /// table and OpenTelemetry's variables leave on, none where the table is
-/// absent or does not send; the table's collector; and the resource it
-/// sends as.
+/// absent or does not send; the table's collector; the resource it sends
+/// as; and flume's version, which its instrumentation scope names, none
+/// where its package names none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
     sends: Sends,
     collector: Option<String>,
     resource: Vec<(String, String)>,
+    version: Option<String>,
 }
 
 impl Chosen {
     /// What `table`, the managed layer's `[telemetry]`, and `env`, this
-    /// process's environment, leave a command on the host named `host` to
-    /// send: `service.name`, `service.version` and `host.name`, unless the
-    /// table's attributes name one, then those attributes; no variable of
-    /// the caller's read into the resource.
-    pub fn choose(table: Option<&TelemetryTable>, host: &str, env: &[(String, String)]) -> Chosen {
+    /// process's environment, leave a command of flume `version` on the
+    /// host named `host` to send: `service.name`; `service.version` only
+    /// where flume has a version, which its package names
+    /// (`a-tool-reads-its-version-from-the-package-that-installed-it`);
+    /// `flume.revision` and `flume.build` always; and `host.name`, unless
+    /// the table's attributes name one, then those attributes; no variable
+    /// of the caller's read into the resource.
+    pub fn choose(
+        table: Option<&TelemetryTable>,
+        host: &str,
+        version: Option<&str>,
+        env: &[(String, String)],
+    ) -> Chosen {
+        let version = version.map(str::to_string);
         let Some(table) = table.filter(|table| table.send && table.collector.is_some()) else {
             return Chosen {
                 sends: Sends::default(),
                 collector: None,
                 resource: vec![],
+                version,
             };
         };
         let left = left_on(env);
@@ -90,10 +102,17 @@ impl Chosen {
         let service = Some(table.service.clone())
             .filter(|service| !service.is_empty())
             .unwrap_or_else(|| TELEMETRY_SERVICE.into());
-        let mut resource = vec![
-            ("service.name".to_string(), service),
-            ("service.version".to_string(), crate::VERSION.to_string()),
-        ];
+        let mut resource = vec![("service.name".to_string(), service)];
+        if let Some(version) = &version {
+            resource.push(("service.version".to_string(), version.clone()));
+        }
+        resource.extend([
+            (
+                "flume.revision".to_string(),
+                crate::version::REVISION.to_string(),
+            ),
+            ("flume.build".to_string(), crate::version::BUILD.to_string()),
+        ]);
         if !table.attributes.contains_key("host.name") {
             resource.push(("host.name".to_string(), host.to_string()));
         }
@@ -107,6 +126,7 @@ impl Chosen {
             sends,
             collector: table.collector.clone(),
             resource,
+            version,
         }
     }
 
@@ -193,6 +213,7 @@ pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
         Arc::new(Held::new(Chosen::choose(
             table,
             &crate::host::machine_name(),
+            crate::version::own(),
             &env,
         )))
     })
@@ -333,9 +354,11 @@ pub fn export<S, L, M>(
     M: PushMetricExporter,
 {
     let resource = chosen.sdk_resource();
-    let scope = InstrumentationScope::builder("flume")
-        .with_version(crate::VERSION)
-        .build();
+    let scope = match &chosen.version {
+        Some(version) => InstrumentationScope::builder("flume").with_version(version.clone()),
+        None => InstrumentationScope::builder("flume"),
+    }
+    .build();
     let open = || Instant::now() < deadline;
     if let (Some(mut exporter), true) = (exporters.spans, chosen.sends.traces) {
         let batch: Vec<SpanData> = signals
@@ -655,7 +678,7 @@ mod tests {
     }
 
     fn sends(table: Option<&TelemetryTable>, pairs: &[(&str, &str)]) -> Sends {
-        Chosen::choose(table, "host-a", &env(pairs)).sends()
+        Chosen::choose(table, "host-a", None, &env(pairs)).sends()
     }
 
     #[test]
@@ -726,6 +749,7 @@ mod tests {
         let chosen = Chosen::choose(
             Some(&sending()),
             "host-a",
+            None,
             &env(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:9999")]),
         );
         assert_eq!(chosen.collector(), Some("http://localhost:4318"));
@@ -739,12 +763,56 @@ mod tests {
         assert!(client(BOUND).is_some(), "no client for the exporters");
     }
 
+    /// flume's revision and build, as the resource names them.
+    fn built() -> [(String, String); 2] {
+        [
+            (
+                "flume.revision".to_string(),
+                crate::version::REVISION.to_string(),
+            ),
+            ("flume.build".to_string(), crate::version::BUILD.to_string()),
+        ]
+    }
+
+    #[test]
+    fn the_resource_names_a_version_only_where_one_is() {
+        // A flume of 9.8.7 sends `service.version` 9.8.7 and names it in its
+        // scope; a flume of no version sends none and its scope names none;
+        // each sends its revision and its build
+        // (a-tool-reads-its-version-from-the-package-that-installed-it).
+        for (version, sent) in [(Some("9.8.7"), true), (None, false)] {
+            let chosen = Chosen::choose(Some(&sending()), "host-a", version, &[]);
+            let mut resource = vec![("service.name".to_string(), "flume".to_string())];
+            if let Some(version) = version {
+                resource.push(("service.version".to_string(), version.to_string()));
+            }
+            resource.extend(built());
+            resource.push(("host.name".to_string(), "host-a".to_string()));
+            assert_eq!(chosen.resource(), resource, "{version:?}");
+            assert_eq!(
+                chosen
+                    .resource()
+                    .iter()
+                    .any(|(key, _)| key == "service.version"),
+                sent,
+                "{version:?}"
+            );
+
+            let (spans, _, _) = exported_as(&signals(), &chosen);
+            let spans = spans.get_finished_spans().expect("the spans");
+            assert!(!spans.is_empty());
+            for span in &spans {
+                assert_eq!(span.instrumentation_scope.version(), version, "{version:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_resource_reads_no_variable_of_the_callers() {
-        // The resource is flume's service, its version and the host's name,
-        // unless the table's attributes name one, then those attributes; the
-        // caller's OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME are not
-        // read.
+        // The resource is flume's service, its version, its revision, its
+        // build and the host's name, unless the table's attributes name one,
+        // then those attributes; the caller's OTEL_RESOURCE_ATTRIBUTES and
+        // OTEL_SERVICE_NAME are not read.
         let caller = env(&[
             ("OTEL_RESOURCE_ATTRIBUTES", "team=ops,host.name=elsewhere"),
             ("OTEL_SERVICE_NAME", "someone-else"),
@@ -753,12 +821,15 @@ mod tests {
             attributes: BTreeMap::from([("deployment.environment".into(), "lab".into())]),
             ..sending()
         };
-        let chosen = Chosen::choose(Some(&table), "host-a", &caller);
+        let chosen = Chosen::choose(Some(&table), "host-a", Some("9.8.7"), &caller);
+        let [revision, build] = built();
         assert_eq!(
             chosen.resource(),
             [
                 ("service.name".to_string(), "flume".to_string()),
-                ("service.version".to_string(), crate::VERSION.to_string()),
+                ("service.version".to_string(), "9.8.7".to_string()),
+                revision.clone(),
+                build.clone(),
                 ("host.name".to_string(), "host-a".to_string()),
                 ("deployment.environment".to_string(), "lab".to_string()),
             ]
@@ -768,16 +839,18 @@ mod tests {
             attributes: BTreeMap::from([("host.name".into(), "bench".into())]),
             ..sending()
         };
-        let chosen = Chosen::choose(Some(&named), "host-a", &caller);
+        let chosen = Chosen::choose(Some(&named), "host-a", Some("9.8.7"), &caller);
         assert_eq!(
             chosen.resource(),
             [
                 ("service.name".to_string(), "flume-lab".to_string()),
-                ("service.version".to_string(), crate::VERSION.to_string()),
+                ("service.version".to_string(), "9.8.7".to_string()),
+                revision,
+                build,
                 ("host.name".to_string(), "bench".to_string()),
             ]
         );
-        assert!(Chosen::choose(None, "host-a", &caller)
+        assert!(Chosen::choose(None, "host-a", Some("9.8.7"), &caller)
             .resource()
             .is_empty());
     }
@@ -881,9 +954,25 @@ mod tests {
     }
 
     /// `signals` exported through in-memory exporters under a table that
-    /// sends every signal.
+    /// sends every signal, from a flume of no version.
     fn exported(
         signals: &[Signal],
+    ) -> (
+        InMemorySpanExporter,
+        InMemoryLogExporter,
+        Vec<ResourceMetrics>,
+    ) {
+        exported_as(
+            signals,
+            &Chosen::choose(Some(&sending()), "host-a", None, &[]),
+        )
+    }
+
+    /// `signals` exported through in-memory exporters as `chosen` sends
+    /// them.
+    fn exported_as(
+        signals: &[Signal],
+        chosen: &Chosen,
     ) -> (
         InMemorySpanExporter,
         InMemoryLogExporter,
@@ -894,10 +983,9 @@ mod tests {
         let metrics = InMemoryMetricExporterBuilder::new()
             .with_temporality(Temporality::Delta)
             .build();
-        let chosen = Chosen::choose(Some(&sending()), "host-a", &[]);
         export(
             signals,
-            &chosen,
+            chosen,
             Exporters {
                 spans: Some(spans.clone()),
                 logs: Some(logs.clone()),

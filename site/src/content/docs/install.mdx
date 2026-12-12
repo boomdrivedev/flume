@@ -13,7 +13,7 @@ stage's command for you to run.
 Each release on
 [GitHub](https://github.com/boomdrivedev/flume/releases) is tagged
 `v<version>` and carries one archive per platform, each holding the
-`flume` binary:
+`flume` binary as it was built:
 
 | Platform | Archive |
 |---|---|
@@ -22,17 +22,34 @@ Each release on
 | macOS, Apple silicon | `flume-aarch64-darwin.tar.gz` |
 
 The Linux builds are static, so they run on any distribution. Unpack
-the archive into a folder on your `PATH`:
+the archive into a folder on your `PATH`, and write the release's
+version beside the binary as `flume.version`:
 
 ```sh
-version=v0.1.0
-curl -fsSL "https://github.com/boomdrivedev/flume/releases/download/$version/flume-aarch64-darwin.tar.gz" |
+version=0.1.0
+curl -fsSL "https://github.com/boomdrivedev/flume/releases/download/v$version/flume-aarch64-darwin.tar.gz" |
   tar -xz -C ~/.local/bin flume
+printf '%s\n' "$version" > ~/.local/bin/flume.version
 flume --version
 ```
 
-A release comes out of every landing on `main` whose commits call for a
-new version, and its notes list those commits.
+The binary carries no version. `flume --version` names the revision it
+was built from and the build that made it:
+
+```text
+flume revision 8d41b7c2e5a09f3b6c1d4e7f8a2b5c9d0e3f6a1b, built by rustc 1.99.1 (<commit> <date>) for aarch64-apple-darwin
+```
+
+A running flume reads its version from `flume.version` beside its
+binary, found through every link to it: one line of three release
+numbers. Its MCP server, its hellos and its telemetry name that
+version. A flume with no `flume.version` beside it has no version, and
+counts older than every release: its MCP server refuses each call while
+the host's `flume host` names a release.
+
+Each landing on `main` whose commits call for a new version is a
+release: timber's publish names its version from those commits, tags the
+commit `main` landed, and lists them in its notes.
 
 ## Install with Nix
 
@@ -79,6 +96,18 @@ Import `flume.darwinModules.default` on nix-darwin, or
       };
     };
   };
+}
+```
+
+The package names no version: its binary names the flake's revision. To
+install it at the release's version, give the module the package's
+`withVersion` with the version of the tag you took, which gives the same
+binary with `flume.version` beside it and builds nothing again:
+
+```nix
+{
+  services.flume.package =
+    flume.packages.${pkgs.stdenv.hostPlatform.system}.flume.withVersion "<version>";
 }
 ```
 
@@ -186,11 +215,14 @@ key.
 ## The herdr plugin
 
 Install it at the tag of the flume you run, so the plugin and the binary
-are one version:
+are of one tree:
 
 ```sh
 herdr plugin install boomdrivedev/flume/plugins/herdr --ref v<version>
 ```
+
+Its manifest names no version of flume's: herdr lists it as
+`unversioned`.
 
 It needs `flume` and `jq` on the `PATH` herdr's server runs with, and
 `terminal = "herdr"` under `[host]`. It keeps no process and runs no
@@ -248,17 +280,18 @@ For `/launch` and status in your own sessions, add flume's marketplace
 and install the plugin from it:
 
 ```text
-/plugin marketplace add boomdrivedev/flume#release
+/plugin marketplace add boomdrivedev/flume#v<version>
 /plugin install flume@flume
 ```
 
-The marketplace is read at the `release` branch, which each release
-moves to the commit its tag names, so the plugin there carries the
-release's version, as the herdr plugin does at the tag. To take a new
-release, update the marketplace, then the plugin:
+Add the marketplace at the tag of the flume you run, as the herdr
+plugin is installed at it, so the plugin and the binary are of one tree.
+To take a new release, remove the marketplace and add it at the new
+tag, then update the plugin:
 
 ```text
-/plugin marketplace update flume
+/plugin marketplace remove flume
+/plugin marketplace add boomdrivedev/flume#v<version>
 /plugin update flume@flume
 ```
 

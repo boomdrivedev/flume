@@ -46,7 +46,8 @@ its identity, secret, the plugin's version and the session, and
 received from the start's received ack, carrying the submitted prompt's
 digest; only where no ack can come SHALL it read received from the
 transcript's user turn or queued `enqueue` record (38, 77, 89, 135;
-record 0016).
+record 0016). The plugin's version SHALL be the revision of the binary
+that wrote the plugin.
 
 #### Scenario: A bare resume
 
@@ -60,8 +61,8 @@ record 0016).
 
 #### Scenario: A plugin of another version
 
-- **WHEN** the started ack names a plugin version other than the binary's
-- **THEN** status reports the difference with the agent
+- **WHEN** the started ack names a plugin version other than the binary's revision
+- **THEN** status reports the difference with the agent, naming the plugin's revision and the binary's
 
 ### Requirement: The stop check, the guard and on-quiet through hooks
 

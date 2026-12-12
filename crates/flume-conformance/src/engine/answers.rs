@@ -309,7 +309,7 @@ fn place_status() -> PlaceStatus {
             dialog: Some("Bypass Permissions mode".into()),
             printed: Some("cd /r/places/fix--one && agent 'fix it'".into()),
             last_words: Some("I hit my usage limit".into()),
-            notes: vec!["the agent's plugin is another version".into()],
+            notes: vec!["the agent's plugin is of another revision".into()],
             mode: Some(ModeStatus {
                 passed: "careful".into(),
                 entry: Some("agent".into()),

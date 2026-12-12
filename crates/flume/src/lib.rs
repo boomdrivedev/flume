@@ -20,8 +20,4 @@ pub mod resident;
 pub mod served;
 pub mod shell;
 pub mod telemetry;
-
-/// flume's version: the cargo workspace's, 0.0.0 on main and a release's
-/// in the release commit its tag names, which each plugin's manifest
-/// carries too (`set-version.sh`).
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub mod version;

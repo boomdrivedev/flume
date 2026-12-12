@@ -16,9 +16,10 @@ hooks do nothing there.
 
 ## The plugin flume hands its agents
 
-flume writes the plugin itself, once per version of flume and binary,
-under `$XDG_DATA_HOME/flume/plugins/claude/<version>-<digest>`, and
-starts each agent with it:
+flume writes the plugin itself, once per revision of flume and binary,
+under `$XDG_DATA_HOME/flume/plugins/claude/<revision>-<digest>`, its
+manifest naming the binary's revision as its version, and starts each
+agent with it:
 
 ```sh
 claude --plugin-dir <plugin> [--settings <file>] [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] [--append-system-prompt-file <file>] '<prompt>'
@@ -456,13 +457,13 @@ For `/launch` and status in your own Claude Code sessions, add flume's
 marketplace and install the plugin from it:
 
 ```text
-/plugin marketplace add boomdrivedev/flume#release
+/plugin marketplace add boomdrivedev/flume#v<version>
 /plugin install flume@flume
 ```
 
-The `release` branch holds each release's commit, so the plugin carries
-the release's version: `/plugin marketplace update flume`, then
-`/plugin update flume@flume`, takes a new one.
+Add it at the tag of the flume you run. To take a new release, remove
+the marketplace, add it at the new tag, then
+`/plugin update flume@flume`.
 
 - **`/launch <brief>`** chooses a kind and a name with you, runs
   `flume launch --kind <kind> --name <name> --brief "<brief>" --json`
