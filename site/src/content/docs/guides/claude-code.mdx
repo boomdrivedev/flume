@@ -273,7 +273,8 @@ beside the start's record and has flume take it as the reading of the
 account the start runs under ([an account's
 reading](/flume/guides/agent-settings/#an-accounts-reading)). A
 `most-left` pool chooses by those readings, and a pool's threshold
-holds an account near its limit.
+holds an account at its limit, or near it where the pool states less,
+for an hour at most before one start tries it again.
 
 **What it passes.** The module passes a report only where the windows
 moved and it holds one. A session off a subscription, or before its
