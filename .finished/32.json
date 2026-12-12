@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 32,
+  "branch": "bolt/a-step-knows-its-piece",
+  "head": "d09e907377e02e56d75cd11fbbca88cbb64fb73f",
+  "from": {
+    "agent": "change/a-command-stage-is-given-its-places-id",
+    "worktree": "change/a-command-stage-is-given-its-places-id",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-command-stage-is-given-its-places-id",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T19:22:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a666330418ef382010230ceee72c4af843b79e12",
+    "on": "c7d7a0ebe832c562f2eba04bcd403ae3bc4abd48",
+    "submissions": [
+      32
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e890e9a230cdc9ad9b3c2a474dccf534644e597c",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 307000,
+  "span": "00-896e47cae66195f340c3c48665f25341-10aacf21042b8917-01"
+}

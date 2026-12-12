@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-step-knows-its-piece",
+  "log": "sluice/log@1",
+  "base": "e890e9a230cdc9ad9b3c2a474dccf534644e597c",
+  "verified": true,
+  "covered_by": {
+    "at": "e890e9a230cdc9ad9b3c2a474dccf534644e597c",
+    "result": "passed",
+    "ran": 8,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "e890e9a230cdc9ad9b3c2a474dccf534644e597c",
+  "kept": "2026-12-12T19:27:56Z"
+}
