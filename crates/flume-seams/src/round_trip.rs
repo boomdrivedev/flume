@@ -4453,6 +4453,7 @@ fn streams_and_pools_as_the_configuration_names_them() {
         agents: Some(5),
         priority: 10,
         pool: Some("work".into()),
+        threshold: Some(60),
         session: Some("office".into()),
         labels: BTreeMap::from([
             (
