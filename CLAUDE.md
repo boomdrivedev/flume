@@ -59,8 +59,8 @@ branch requires:
 
 | tag | what | who runs it |
 |---|---|---|
-| `check-static` | each project's format and lint, the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, and `events:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, which runs no test and writes nothing): each task named `format`, `lint`, `typecheck` or `schema-generated`, which keeps its layer's tag beside it (`root:layers`) | every branch's gate |
-| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), toolchain, specs, open changes and their check's cases, commit hooks, layers, target folders and versions, every file that carries flume's version giving the workspace's | by hand, and CI on Linux and macOS |
+| `check-static` | each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, and `events:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, which runs no test and writes nothing): each task named `format`, `lint`, `typecheck` or `schema-generated`, which keeps its layer's tag beside it (`root:layers`) | every branch's gate |
+| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses) and its cases, toolchain, specs, open changes and their check's cases, commit hooks, layers, target folders and versions, every file that carries flume's version giving the workspace's | by hand, and CI on Linux and macOS |
 | `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`) | by hand |
 | `check-live` | the walkthroughs with the pinned Claude Code under herdr (`crates/flume/tests/profiles/live/`) | by hand in the devenv shell, outside sluice, `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN=<token> devenv shell -- moon run flume:live`, the token a test account's from `claude setup-token` |
 
@@ -88,6 +88,19 @@ and takes no argument after `--`; some of a crate's tests run by its
 `test-files`, which is never cached, as
 `moon run flume:test-files -- --test host <test>`. The site's own notes
 are `site/README.md`.
+
+## License
+
+**License.** flume is licensed MIT OR Apache-2.0, of which each user
+takes one, `LICENSE-MIT` and `LICENSE-APACHE`, and its copyright line
+names MadSwan LLC; a contribution comes in under the same licenses with
+a Developer Certificate of Origin sign-off on each commit, as
+`CONTRIBUTING.md` says (`each-tool-is-licensed-mit-or-apache-2-0`,
+`each-tools-copyright-line-names-madswan-llc`,
+`a-contribution-comes-in-with-a-dco-sign-off`). `root:lint` reads the
+license of each crate of the workspace's build with cargo-deny against
+`deny.toml`, and fails a crate with none or with one off its list
+(`a-tools-dependencies-leave-its-license-free`).
 
 ## Claude Code
 
