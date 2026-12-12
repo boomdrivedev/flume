@@ -422,6 +422,14 @@ pub trait MergeQueue: Send + Sync {
     /// no entry and moves nothing, and is never read as a verdict.
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast;
 
+    /// The command, one line, that runs in the place's worktree the
+    /// checks the merge queue names for what its head touched against
+    /// `place.base`, with nothing after it. Forming it creates no entry,
+    /// asks the merge queue nothing and runs nothing, and flume runs none
+    /// of it and reads nothing it reports
+    /// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    fn checks(&self, place: &crate::PlaceRef) -> String;
+
     /// Whether the merge queue lands `base` in `repository`, as the
     /// repository holds it, fetching nothing and moving nothing. A
     /// profile that cannot say refuses.

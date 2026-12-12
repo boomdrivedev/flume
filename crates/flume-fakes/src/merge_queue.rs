@@ -84,6 +84,11 @@ struct Requested {
 /// revision, logged as `forecast <branch> onto <base>`, adding no
 /// submission.
 ///
+/// It gives a place's checks as `queue-checks <base>`, naming no tool,
+/// and logs no call for them, since forming a command is no act of the
+/// merge queue
+/// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+///
 /// A landing it holds, as the forge refused it, stays held through every
 /// round: `push_again` lands it as the same landing, `drop_held` puts it
 /// back in the queue, and a later submit of its branch withdraws it
@@ -1147,6 +1152,10 @@ impl MergeQueue for FakeMergeQueue {
         }
         queue.worktree_claims.remove(&place.location);
         WorktreeReleased::Released
+    }
+
+    fn checks(&self, place: &PlaceRef) -> String {
+        format!("queue-checks {}", place.base)
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
