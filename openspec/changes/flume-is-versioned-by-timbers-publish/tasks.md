@@ -93,7 +93,7 @@ after each task.
   version where it has one, and its revision. True when
   `devenv shell -- moon run flume:test-files -- --lib telemetry::tests`
   passes.
-- [ ] 2.6 The Claude Code profile writes the binary's revision as the
+- [x] 2.6 The Claude Code profile writes the binary's revision as the
   manifest's `version` of the plugin it writes, names the plugin's
   folder `<revision>-<digest>`, and notes an agent whose started ack
   names another: "the agent runs flume's plugin of revision <a>, and this

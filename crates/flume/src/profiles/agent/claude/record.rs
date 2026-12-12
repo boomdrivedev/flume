@@ -29,7 +29,9 @@ pub struct Started {
     /// Claude Code's word for how the session began: startup, resume,
     /// clear, compact or fork.
     pub source: String,
-    /// The version of the plugin whose hook acked.
+    /// The version the manifest of the plugin whose hook acked gives: the
+    /// revision of the binary that wrote it. The field keeps its name, so
+    /// a record an older binary wrote still reads.
     pub plugin_version: String,
     /// The transcript's length in bytes when the start's first started ack
     /// came, 0 where none was written then or in an ack written before.

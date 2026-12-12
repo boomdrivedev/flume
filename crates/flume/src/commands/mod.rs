@@ -515,7 +515,8 @@ enum Ack {
         /// How the session began.
         #[arg(long, default_value = "startup")]
         source: String,
-        /// The version of flume's plugin the agent loaded.
+        /// The version the manifest of flume's plugin the agent loaded
+        /// gives: the revision of the binary that wrote it.
         #[arg(long)]
         plugin_version: String,
     },

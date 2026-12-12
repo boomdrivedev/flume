@@ -178,8 +178,8 @@ impl Start {
         )
     }
 
-    /// The plugin's version, as its manifest gives it; none where it
-    /// cannot be read.
+    /// The plugin's version, as its manifest gives it, the revision of the
+    /// binary that wrote it; none where it cannot be read.
     pub fn plugin_version(&self) -> String {
         self.plugin_root
             .as_ref()
