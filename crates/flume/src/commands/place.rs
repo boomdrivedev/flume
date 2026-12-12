@@ -105,11 +105,9 @@ fn held(place: &PlaceId) -> bool {
 /// no call; refused naming git's words and the command that records it
 /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
 pub fn default_base(repository: &str) -> Result<String, String> {
-    if let Some(branch) = GitHistory.default_branch(repository) {
-        return Ok(branch);
-    }
     GitHistory
-        .record_default_branch(repository)
+        .default_branch(repository)
+        .or_else(|_| GitHistory.record_default_branch(repository))
         .map_err(|reason| {
             format!("the launch names no base, and {repository} names no default branch: {reason}")
         })

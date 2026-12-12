@@ -59,7 +59,7 @@ fn a_copy_that_names_no_default_branch(_: &()) -> Outcome {
         .set_base(REPOSITORY, "main", BaseRevision::Unlanded);
     world.git.default_unrecorded(REPOSITORY);
     ensure_eq!(
-        world.history.default_branch(REPOSITORY),
+        world.history.default_branch(REPOSITORY).ok(),
         None,
         "the copy's default branch before the launch"
     );
@@ -90,7 +90,7 @@ fn a_copy_that_names_no_default_branch(_: &()) -> Outcome {
     ensure_eq!(records(&world), 1, "the records after the second launch");
     ensure_eq!(
         world.history.default_branch(REPOSITORY),
-        Some("main".to_string()),
+        Ok("main".to_string()),
         "git's history after the launches"
     );
     ensure_eq!(records(&world), 1, "the records after the read");

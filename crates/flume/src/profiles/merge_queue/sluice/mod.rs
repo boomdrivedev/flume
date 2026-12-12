@@ -109,7 +109,9 @@
 //! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 //! An act reads it after one fetch; status and a settle read it as the
 //! host's copy holds it, with no call to a remote, and read the age of
-//! each copy from the `copies` of sluice host's overview
+//! each copy from the `copies` of sluice host's overview, which status
+//! reads from the one ask of the overview that its submissions are read
+//! from, so it asks the overview once for each repository
 //! (sluice-host-alone-fetches-and-only-when-an-act-asks). A
 //! place is made ready by sluice's equipping of it, `sluice equip <base>
 //! --at <revision> --json` run in the place, the revision the place's
@@ -172,9 +174,9 @@ use crate::git::Git;
 use crate::shell;
 use flume_seams::{
     BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
-    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy, Revision, Stepped,
-    Submission, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted,
-    WorktreeClaimed, WorktreeReleased,
+    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy, RepositoryRead,
+    Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
+    Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -387,14 +389,17 @@ impl Sluice {
                     Some(base) => base,
                     None => match self.base_held(&place.repository, &place.base) {
                         BaseRevision::At { revision } => revision,
-                        BaseRevision::Refused { reason } => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
-                                format!("{words}, and the base's revision is unread: {reason}")
-                            })?,
-                        BaseRevision::Unlanded => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
-                                format!("{words}, and the policy lands no base {}", place.base)
-                            })?,
+                        BaseRevision::Refused { reason } => {
+                            return Err(format!(
+                                "{words}, and the base's revision is unread: {reason}"
+                            ))
+                        }
+                        BaseRevision::Unlanded => {
+                            return Err(format!(
+                                "{words}, and the policy lands no base {}",
+                                place.base
+                            ))
+                        }
                     },
                 };
                 Ok(SubmissionOutcome::Conflict { files, base, words })
@@ -449,20 +454,114 @@ impl Sluice {
             .and_then(|host| host.answered(&ask))
     }
 
-    /// Each branch sluice keeps a queue for in the repository, with the
-    /// version of its records, as sluice host's overview gives them.
-    fn bases(&self, folder: &str) -> Result<Vec<(String, Value)>, String> {
-        let overview = self.host_json(&ask::overview(folder))?;
-        Ok(overview
-            .get("branches")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|branch| {
-                let name = branch.get("branch").and_then(Value::as_str)?;
-                Some((name.to_string(), branch["version"].clone()))
+    /// sluice host's overview of the repository in `folder`, the one ask
+    /// that gives both its bases and its copies.
+    fn overview(&self, folder: &str) -> Result<Value, String> {
+        self.host_json(&ask::overview(folder))
+    }
+
+    /// The newest submission of each of `branches`, from the records of
+    /// each base that `overview`, sluice host's overview of the repository
+    /// in `folder`, names: each base's records kept at the version the
+    /// overview gives them, else asked by `status <base> --all`; a base
+    /// whose status sluice refuses passed over with its words.
+    fn submissions_in(&self, folder: &str, overview: &Value, branches: &[&str]) -> Vec<ReadAcross> {
+        let bases = bases_of(overview);
+        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
+        let mut newest: Vec<Option<(u64, Value)>> = vec![None; branches.len()];
+        let mut passed_over = vec![];
+        for (base, version) in bases {
+            let status = match ask::kept_at(folder, &base, &version) {
+                Some(kept) => kept,
+                None => match self.host_json(&ask::status(folder, &base)) {
+                    Ok(status) => {
+                        ask::keep(folder, &names, &base, &version, &status);
+                        status
+                    }
+                    Err(words) => {
+                        passed_over.push(PassedOver {
+                            branch: base,
+                            words,
+                        });
+                        continue;
+                    }
+                },
+            };
+            for record in status
+                .get("submissions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
+                for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
+                    if submitted_from(record, branch)
+                        && newest.as_ref().is_none_or(|(id, _)| number > *id)
+                    {
+                        *newest = Some((number, record.clone()));
+                    }
+                }
+            }
+        }
+        branches
+            .iter()
+            .zip(newest)
+            .map(|(branch, newest)| ReadAcross {
+                read: newest_read(branch, newest.map(|(_, record)| record)),
+                passed_over: passed_over.clone(),
             })
-            .collect())
+            .collect()
+    }
+}
+
+/// The folder the profile names a repository by in its asks of sluice
+/// host: git's own repository there, or the bare repository it holds.
+fn folder_of(repository: &str) -> String {
+    Git::at(repository).path().to_string_lossy().into_owned()
+}
+
+/// Each of `branches` read as could not be read, in `reason`, as where
+/// sluice host gave no overview.
+fn none_read(branches: &[&str], reason: &str) -> Vec<ReadAcross> {
+    branches
+        .iter()
+        .map(|_| {
+            SubmissionRead::CouldNotRead {
+                reason: reason.to_string(),
+            }
+            .into()
+        })
+        .collect()
+}
+
+/// Each branch sluice keeps a queue for in the repository, with the
+/// version of its records, as sluice host's `overview` gives them.
+fn bases_of(overview: &Value) -> Vec<(String, Value)> {
+    overview
+        .get("branches")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| {
+            let name = branch.get("branch").and_then(Value::as_str)?;
+            Some((name.to_string(), branch["version"].clone()))
+        })
+        .collect()
+}
+
+/// The `copies` of sluice host's `overview` of a repository: each remote
+/// with when its last answered fetch began and ended and the words of a
+/// refusal that stands, which sluice host keeps; could not read where the
+/// overview has no `copies`, as a sluice host older than its keeping of
+/// them gives (sluice-host-alone-fetches-and-only-when-an-act-asks).
+fn copies_in(overview: &Value) -> CopiesRead {
+    match overview.get("copies").and_then(Value::as_array) {
+        Some(copies) => CopiesRead::Read {
+            copies: copies.iter().filter_map(remote_copy).collect(),
+        },
+        None => CopiesRead::CouldNotRead {
+            reason: "sluice host's overview gives no copies".into(),
+        },
     }
 }
 
@@ -934,17 +1033,6 @@ pub fn equipped(passed: bool, printed: &str, errors: &str) -> Vec<ReadyStep> {
     }
 }
 
-/// The base's revision where its tracking copy or the local branch holds
-/// it, with no fetch.
-fn base_at(repository: &str, base: &str) -> Option<Revision> {
-    let git = Git::at(repository);
-    let at = match base_remote(repository, base).ok()? {
-        Some(remote) => format!("refs/remotes/{remote}/{base}"),
-        None => format!("refs/heads/{base}"),
-    };
-    git.commit(&at).ok().map(Revision::new)
-}
-
 impl Sluice {
     /// A submit of `branch` to `target`, `ask` asked of sluice host on its
     /// socket, answered: refused where the sluice host there is too old to
@@ -1116,9 +1204,9 @@ impl MergeQueue for Sluice {
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
-        let bases = match self.bases(&folder) {
-            Ok(bases) => bases,
+        let folder = folder_of(repository);
+        let bases = match self.overview(&folder) {
+            Ok(overview) => bases_of(&overview),
             Err(reason) => return SubmissionRead::CouldNotRead { reason }.into(),
         };
         let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
@@ -1249,65 +1337,11 @@ impl MergeQueue for Sluice {
     }
 
     fn read_submissions(&self, repository: &str, branches: &[&str]) -> Vec<ReadAcross> {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
-        let bases = match self.bases(&folder) {
-            Ok(bases) => bases,
-            Err(reason) => {
-                return branches
-                    .iter()
-                    .map(|_| {
-                        SubmissionRead::CouldNotRead {
-                            reason: reason.clone(),
-                        }
-                        .into()
-                    })
-                    .collect()
-            }
-        };
-        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
-        let mut newest: Vec<Option<(u64, Value)>> = vec![None; branches.len()];
-        let mut passed_over = vec![];
-        for (base, version) in bases {
-            let status = match ask::kept_at(&folder, &base, &version) {
-                Some(kept) => kept,
-                None => match self.host_json(&ask::status(&folder, &base)) {
-                    Ok(status) => {
-                        ask::keep(&folder, &names, &base, &version, &status);
-                        status
-                    }
-                    Err(words) => {
-                        passed_over.push(PassedOver {
-                            branch: base,
-                            words,
-                        });
-                        continue;
-                    }
-                },
-            };
-            for record in status
-                .get("submissions")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
-                for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
-                    if submitted_from(record, branch)
-                        && newest.as_ref().is_none_or(|(id, _)| number > *id)
-                    {
-                        *newest = Some((number, record.clone()));
-                    }
-                }
-            }
+        let folder = folder_of(repository);
+        match self.overview(&folder) {
+            Ok(overview) => self.submissions_in(&folder, &overview, branches),
+            Err(reason) => none_read(branches, &reason),
         }
-        branches
-            .iter()
-            .zip(newest)
-            .map(|(branch, newest)| ReadAcross {
-                read: newest_read(branch, newest.map(|(_, record)| record)),
-                passed_over: passed_over.clone(),
-            })
-            .collect()
     }
 
     /// Nothing: sluice's queue moves on its own once submitted, whichever
@@ -1366,23 +1400,33 @@ impl MergeQueue for Sluice {
         }
     }
 
-    /// The `copies` of sluice host's overview of the repository: each
-    /// remote with when its last answered fetch began and ended and the
-    /// words of a refusal that stands, which sluice host keeps; could not
-    /// read where sluice host does not answer, or its overview has no
-    /// `copies`, as a sluice host older than its keeping of them gives
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// The `copies` of sluice host's overview of the repository, as
+    /// [`copies_in`] reads them; could not read where sluice host does not
+    /// answer (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn copies(&self, repository: &str) -> CopiesRead {
-        let overview = match self.host_json(&ask::overview(repository)) {
-            Ok(overview) => overview,
-            Err(reason) => return CopiesRead::CouldNotRead { reason },
-        };
-        match overview.get("copies").and_then(Value::as_array) {
-            Some(copies) => CopiesRead::Read {
-                copies: copies.iter().filter_map(remote_copy).collect(),
+        match self.overview(&folder_of(repository)) {
+            Ok(overview) => copies_in(&overview),
+            Err(reason) => CopiesRead::CouldNotRead { reason },
+        }
+    }
+
+    /// The submissions and the copies from one ask of sluice host's
+    /// overview of the repository, so a status asks it once for each
+    /// repository; with no branch, no base's records are asked. Where
+    /// sluice host does not answer, each could not be read, in its words.
+    fn read_repository(&self, repository: &str, branches: &[&str]) -> RepositoryRead {
+        let folder = folder_of(repository);
+        match self.overview(&folder) {
+            Ok(overview) => RepositoryRead {
+                submissions: match branches {
+                    [] => vec![],
+                    branches => self.submissions_in(&folder, &overview, branches),
+                },
+                copies: copies_in(&overview),
             },
-            None => CopiesRead::CouldNotRead {
-                reason: "sluice host's overview gives no copies".into(),
+            Err(reason) => RepositoryRead {
+                submissions: none_read(branches, &reason),
+                copies: CopiesRead::CouldNotRead { reason },
             },
         }
     }

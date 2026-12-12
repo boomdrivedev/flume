@@ -940,16 +940,16 @@ JSON form SHALL give the role as the stop-short's `addressee` beside its
 
 Status SHALL give `copies` beside each place's base and head, each
 checkout of a standing role and each repository's binding: each copy
-of the repository that its merge queue keeps, with its remote, when its
-last answered fetch began and ended, a refusal that stands, and its
-`age` in seconds at the ask; or why they could not be read. It SHALL
-ask each repository's merge queue once for every place of it
+its merge queue keeps, with its remote, when its last answered fetch
+began and ended, a refusal that stands, and its `age` in seconds at
+the ask; or why they could not be read. It SHALL read each
+repository's merge queue once, its submissions and copies together
 (`sluice-host-alone-fetches-and-only-when-an-act-asks`).
 
 #### Scenario: A bolt's copy and its age
 
 - **WHEN** the fake merge queue keeps `origin`'s copy of the repository begun at 1,000 seconds and ended at 1,002, two bolts of it are live, and status of every place is asked at 1,060 seconds
-- **THEN** each bolt gives one copy of `origin` begun at 1,000, ended at 1,002, with no refusal and an `age` of 60, and the fake merge queue was asked for its copies once
+- **THEN** each bolt gives one copy of `origin` begun at 1,000, ended at 1,002, with no refusal and an `age` of 60, and the fake merge queue was asked for its copies once and for its submissions once
 
 #### Scenario: Copies that could not be read
 
