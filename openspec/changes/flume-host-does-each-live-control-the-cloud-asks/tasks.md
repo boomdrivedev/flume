@@ -34,4 +34,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 4. The site
 
-- [ ] 4.1 The site's `reference/state.md` says how flume host does and answers each live control, the tables `controls` and `control_answers`, a place's `stream_now`, the host's document `controls/<drive>.json` and a place's `done_controls`; and `reference/commands.md` says that `flume store` gives each store's controls and that status gives each stream's pauses and drains. Check: `devenv shell -- prose`.
+- [x] 4.1 The site's `reference/state.md` says how flume host does and answers each live control, the tables `controls` and `control_answers`, a place's `stream_now`, the host's document `controls/<drive>.json` and a place's `done_controls`; and `reference/commands.md` says that `flume store` gives each store's controls and that status gives each stream's pauses and drains. Check: `devenv shell -- prose`.
