@@ -37,7 +37,7 @@ after each task.
 
 ## 2. A running flume reads its version from its package and names it
 
-- [ ] 2.1 `version.rs` gives `own()`, the version in `flume.version`
+- [x] 2.1 `version.rs` gives `own()`, the version in `flume.version`
   beside the executable resolved through every link, read once per
   process; `beside(executable, tool)`, the read for one executable and
   tool, three release numbers or none; and `word()`, the version or the

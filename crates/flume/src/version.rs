@@ -1,8 +1,13 @@
 //! What a flume says of itself: the revision its binary was built from
 //! and the build that made it, in place of any version
 //! (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`,
-//! `timbers-binary-names-its-revision-and-its-build`). `build.rs` gives
-//! both.
+//! `timbers-binary-names-its-revision-and-its-build`), which `build.rs`
+//! gives; and its version, which the package that installed it writes
+//! beside its executable and a running flume reads
+//! (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+
+use std::path::Path;
+use std::sync::OnceLock;
 
 /// The revision this binary was built from: the build's `FLUME_REVISION`
 /// where it was given one, else the commit its checkout was at, else
@@ -21,6 +26,46 @@ pub const LINE: &str = concat!(
     ", built by ",
     env!("FLUME_BUILD")
 );
+
+/// This flume's version: the one `flume.version` gives beside its
+/// executable, resolved through every link, read once per process; none
+/// where its package names none
+/// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+pub fn own() -> Option<&'static str> {
+    static OWN: OnceLock<Option<String>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|executable| beside(&executable, "flume"))
+    })
+    .as_deref()
+}
+
+/// The version that `<tool>.version` gives in the folder of `executable`,
+/// the path resolved through every link: one line of three release
+/// numbers, a trailing newline allowed. Anything else, or no file, is no
+/// version (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+pub fn beside(executable: &Path, tool: &str) -> Option<String> {
+    let resolved = std::fs::canonicalize(executable).ok()?;
+    let text = std::fs::read_to_string(resolved.parent()?.join(format!("{tool}.version"))).ok()?;
+    let line = text.strip_suffix('\n').unwrap_or(&text);
+    let mut parts = line.split('.');
+    let numbers = (parts.next(), parts.next(), parts.next(), parts.next());
+    let (Some(major), Some(minor), Some(patch), None) = numbers else {
+        return None;
+    };
+    [major, minor, patch]
+        .iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| line.to_string())
+}
+
+/// This flume's version as a word, empty where it has none, for each
+/// place that writes a version as text
+/// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+pub fn word() -> &'static str {
+    own().unwrap_or("")
+}
 
 /// The build script's reading of a checkout's revision, which the tests
 /// run: included at the file's level, as a `#[path]` inside `tests`
@@ -178,5 +223,50 @@ mod tests {
             target.starts_with(std::env::consts::ARCH) && target.contains(os),
             "the build's target {target} is this build's"
         );
+    }
+
+    /// A version is the one line of three release numbers in
+    /// `<tool>.version` beside the executable, read through a link from
+    /// another folder; anything else, or no file, is none.
+    #[test]
+    fn a_version_is_read_beside_an_executable() {
+        let dir = scratch("beside");
+        let package = dir.join("package");
+        std::fs::create_dir_all(&package).unwrap();
+        let executable = package.join("flume");
+        std::fs::write(&executable, "").unwrap();
+
+        assert_eq!(super::beside(&executable, "flume"), None, "no file");
+
+        std::fs::write(package.join("flume.version"), "9.8.7\n").unwrap();
+        assert_eq!(
+            super::beside(&executable, "flume").as_deref(),
+            Some("9.8.7")
+        );
+        assert_eq!(super::beside(&executable, "boom"), None, "another tool's");
+
+        let elsewhere = dir.join("bin");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let link = elsewhere.join("flume");
+        std::os::unix::fs::symlink(&executable, &link).unwrap();
+        assert_eq!(
+            super::beside(&link, "flume").as_deref(),
+            Some("9.8.7"),
+            "through a link"
+        );
+
+        for none in [
+            "9.8",
+            "9.8\n",
+            "9.8.7.6",
+            "v9.8.7",
+            "9.8.7-pre.1",
+            " 9.8.7",
+            "",
+        ] {
+            std::fs::write(package.join("flume.version"), none).unwrap();
+            assert_eq!(super::beside(&executable, "flume"), None, "{none:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
