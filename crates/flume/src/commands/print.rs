@@ -6,19 +6,19 @@
 
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, CopiesStatus,
-    DriveNotesStatus, Found, HostStatus, OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus,
-    RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
-    StandingFound, StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied,
-    TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    DriveNotesStatus, Found, HostStatus, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued,
+    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
+    SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls, StreamOpened,
+    StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
-    AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
-    ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold,
-    HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess,
-    LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE,
-    OWN_SOURCE, REPO_SOURCE,
+    AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
+    ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
+    HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
+    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
+    Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
+    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1402,6 +1402,7 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     for (setting, given) in &agent.settings.from {
         lines.push(setting_line(setting, given));
     }
+    lines.extend(agent.own_tasks.iter().map(own_task_line));
     if let Some(own) = &agent.own {
         lines.extend(own_lines(own));
     }
@@ -1428,6 +1429,21 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// A task of the agent's own work: `own work: the task <id>
+/// (<description>), running <age>`, the description and the age each left
+/// out where there is none
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn own_task_line(task: &OwnTaskStatus) -> String {
+    let mut line = format!("    own work: the task {}", task.id);
+    if let Some(description) = &task.description {
+        line.push_str(&format!(" ({description})"));
+    }
+    if let Some(running) = task.running {
+        line.push_str(&format!(", running {}", age(running)));
+    }
+    line
 }
 
 /// The widest line an own setting's value is printed whole on in the
@@ -1522,6 +1538,9 @@ fn agent_line(agent: &AgentStatus) -> String {
         ));
     }
     line.push_str(&format!(": {}", word(json!(agent.state))));
+    if agent.state == AgentState::Waiting && agent.own_work == Reading::Yes {
+        line.push_str(", its own work running");
+    }
     if agent.past_limit {
         line.push_str(", past its limit");
     }
@@ -2644,7 +2663,7 @@ mod tests {
         RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
     };
     use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
-    use flume_core::{DegradedPart, ModelStatus, OwnTaskStatus};
+    use flume_core::{DegradedPart, ModelStatus};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
