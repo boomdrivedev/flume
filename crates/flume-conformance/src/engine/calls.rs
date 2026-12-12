@@ -3,8 +3,7 @@
 //! host's copy of a repository, so they make no call to a remote and no
 //! head ask; an act alone, a launch, a move of a checkout, a submit or a
 //! take, reads its base where the remote holds it
-//! (sluice-host-alone-fetches-and-only-when-an-act-asks,
-//! a-host-fetches-only-for-an-act-even-under-load).
+//! (a-host-fetches-only-for-an-act-even-under-load).
 //!
 //! A call to a remote is a call of one of the two reads of the seams that
 //! ask the remote for its state: the history's branch at origin,

@@ -1,7 +1,11 @@
 //! Status of one place or every place. Every fact of a deliverable, a
 //! change or a submission is read where it lives when asked, at one head
 //! per place, and nothing is written, sent or started
-//! (status-reads-each-fact-where-it-lives-and-changes-nothing). The
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing). A
+//! repository is read as the host's copy holds it, with no call to a
+//! remote, and each place gives the age of each copy of its repository
+//! that its merge queue keeps
+//! (a-host-fetches-only-for-an-act-even-under-load). The
 //! places are read side by side: each repository's merge queue once for
 //! all its places asked, and each live agent once for its place and its
 //! base's count. A place's kind is named by its identity and where it
@@ -18,10 +22,10 @@ use crate::settings::program_name;
 use crate::start::Starts;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
-    ChartStatus, CheckoutStatus, DegradedPart, EffortStatus, EndStatus, Engine, ExpiredEnd,
-    GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus, PlaceStatus,
-    RegionStatus, SessionAnswer, SessionWait, SourceStatus, StageStatus, SubmissionStatus,
-    WaitingOn, Waits,
+    ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
+    ExpiredEnd, GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus,
+    PlaceStatus, RegionStatus, SessionAnswer, SessionWait, SourceStatus, StageStatus,
+    SubmissionStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -116,13 +120,14 @@ impl Engine {
         };
         let owing = self.owing();
         let mut submissions = self.submissions(&held);
-        let read: Vec<(&HeldState, Option<ReadAcross>)> = held
+        let mut copies = self.copies_of(&held);
+        let read: Vec<(&HeldState, Option<ReadAcross>, Option<CopiesStatus>)> = held
             .iter()
             .enumerate()
-            .map(|(at, held)| (held, submissions.remove(&at)))
+            .map(|(at, held)| (held, submissions.remove(&at), copies.remove(&at)))
             .collect();
-        let places = side_by_side(&read, |(held, submission)| {
-            self.place_status_read(held, submission.clone(), &owing)
+        let places = side_by_side(&read, |(held, submission, copies)| {
+            self.place_status_read(held, submission.clone(), copies.clone(), &owing)
         });
         let agents: BTreeMap<PlaceId, AgentState> = places
             .iter()
@@ -214,19 +219,72 @@ impl Engine {
         .collect()
     }
 
+    /// The copies of each of `held`'s repositories that status gives, by
+    /// its index: one whose facts are read and whose binding names a merge
+    /// queue; each repository's merge queue asked once for all its places,
+    /// the repositories side by side, at the host's clock now
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    fn copies_of(&self, held: &[HeldState]) -> BTreeMap<usize, CopiesStatus> {
+        let mut asks: Vec<Ask> = vec![];
+        for (at, held) in held.iter().enumerate() {
+            let place = &held.place;
+            let Some(profile) = place.binding.merge_queue.as_ref() else {
+                continue;
+            };
+            if !reads_facts(held) {
+                continue;
+            }
+            let Ok(Bound {
+                merge_queue: Some(queue),
+                ..
+            }) = self.bound(place)
+            else {
+                continue;
+            };
+            let branch = (at, place.branch.clone());
+            match asks
+                .iter_mut()
+                .find(|ask| ask.repository == place.repository && &ask.profile == profile)
+            {
+                Some(ask) => ask.places.push(branch),
+                None => asks.push(Ask {
+                    repository: place.repository.clone(),
+                    profile: profile.clone(),
+                    queue,
+                    places: vec![branch],
+                }),
+            }
+        }
+        let now = self.host.now();
+        side_by_side(&asks, |ask| {
+            let copies = CopiesStatus::of(ask.queue.copies(&ask.repository), now);
+            ask.places
+                .iter()
+                .map(|(at, _)| (*at, copies.clone()))
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     /// Every fact of one place, as it stands when asked.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
-        let submission = self.submissions(std::slice::from_ref(held)).remove(&0);
-        self.place_status_read(held, submission, &self.owing())
+        let one = std::slice::from_ref(held);
+        let submission = self.submissions(one).remove(&0);
+        let copies = self.copies_of(one).remove(&0);
+        self.place_status_read(held, submission, copies, &self.owing())
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// as `submission` read it where its repository's merge queue was
-    /// read for it, and its ends' deliveries as `owing` read them.
+    /// read for it, the copies of its repository as `copies` read them,
+    /// and its ends' deliveries as `owing` read them.
     fn place_status_read(
         &self,
         held: &HeldState,
         submission: Option<ReadAcross>,
+        copies: Option<CopiesStatus>,
         owing: &Owing,
     ) -> PlaceStatus {
         let place = &held.place;
@@ -250,10 +308,11 @@ impl Engine {
             .filter(|_| read_facts && !base)
             .map(|bound| self.facts(held, bound, with_start));
         // A base place's head is read where the merge queue says its
-        // branch lives, and nothing at its location.
+        // branch lives, as the host's copy holds it, and nothing at its
+        // location (a-host-fetches-only-for-an-act-even-under-load).
         let base_head = match bound.as_ref().and_then(|bound| bound.merge_queue.as_ref()) {
             Some(queue) if read_facts && base => {
-                match self.base_place_head(place, queue.as_ref()) {
+                match self.base_place_held(place, queue.as_ref()) {
                     Ok(head) => Some(head),
                     Err(reason) => {
                         cannot_read.push(format!("the head of {}: {reason}", place.branch));
@@ -542,7 +601,22 @@ impl Engine {
             agents,
             checkouts: self.checkouts_status(place, bound.as_ref()),
             take: base.then(|| crate::TakeStatus::of(&held.take)).flatten(),
+            copies,
         }
+    }
+
+    /// The copies of `checkout`'s repository that the merge queue its
+    /// binding names keeps, with their age at the ask; none where it names
+    /// none that binds.
+    fn checkout_copies(&self, checkout: &CheckoutHeld) -> Option<CopiesStatus> {
+        let queue = self
+            .bind(&checkout.repository, &checkout.binding)
+            .ok()?
+            .merge_queue?;
+        Some(CopiesStatus::of(
+            queue.copies(&checkout.repository),
+            self.host.now(),
+        ))
     }
 
     /// Each checkout of a standing role's place as its held state keeps
@@ -561,6 +635,7 @@ impl Engine {
                 moved_at: checkout.moved_at,
                 base_from: checkout.base_from,
                 unmoved: checkout.unmoved.clone(),
+                copies: self.checkout_copies(checkout),
                 read: match bound {
                     Some(bound) => bound.place.read(&checkout.place_ref(&place.location)),
                     None => PlaceRead::CouldNotRead {

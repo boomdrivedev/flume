@@ -6217,6 +6217,25 @@ fn where_the_base_lives() {
         reason: "fetch failed".into(),
     });
     round_trips(BaseRevision::Unlanded);
+    round_trips(CopiesRead::Read {
+        copies: vec![
+            RemoteCopy {
+                remote: "origin".into(),
+                began: Some("2026-12-12T10:00:00Z".into()),
+                ended: Some("2026-12-12T10:00:02Z".into()),
+                refused: None,
+            },
+            RemoteCopy {
+                remote: "mirror".into(),
+                began: None,
+                ended: None,
+                refused: Some("could not read from the remote".into()),
+            },
+        ],
+    });
+    round_trips(CopiesRead::CouldNotRead {
+        reason: "the merge queue's host is down".into(),
+    });
     for branch in [
         OriginBranch::At {
             revision: Revision::new("c2"),

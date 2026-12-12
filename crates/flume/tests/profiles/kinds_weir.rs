@@ -876,8 +876,12 @@ makes = ["preview"]
     assert_eq!(kind.stages[0].prompt, "{{brief}}\n\n{{needs}}");
 }
 
+/// The kinds-profile spec's "Origin moved after the copy's last fetch":
+/// the binding is read at the copy's `origin/main`, with no call to the
+/// remote, reachable or not
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
 #[test]
-fn the_binding_is_read_at_origin_head_after_one_fetch() {
+fn the_binding_is_read_at_origin_as_the_copy_holds_it() {
     let origin = Repository::new("origin");
     origin.write(DECLARATION, "[profiles]\nplace = \"git-worktree\"\n");
     origin.commit("a binding");
@@ -889,25 +893,29 @@ fn the_binding_is_read_at_origin_head_after_one_fetch() {
     );
     origin.commit("the merge queue bound");
     origin.git(&["push", "--quiet", &remote.to_string_lossy(), "main"]);
+    let fetched = clone.git(&["rev-parse", "origin/main"]);
+    let copy = BindingRead::Read {
+        binding: Binding {
+            place: Some("git-worktree".into()),
+            ..Binding::default()
+        },
+    };
     assert_eq!(
         Weir.read_binding(&clone.name()),
-        BindingRead::Read {
-            binding: Binding {
-                place: Some("git-worktree".into()),
-                change: None,
-                merge_queue: Some("sluice".into()),
-                claims: None,
-            }
-        },
-        "the binding at origin/HEAD, which the clone's own main lacks"
+        copy,
+        "the binding at the copy's origin/main, which origin moved past"
     );
     clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
-    match Weir.read_binding(&clone.name()) {
-        BindingRead::CouldNotRead { reason } => {
-            assert!(reason.contains("fetch"), "{reason}")
-        }
-        other => panic!("a failed fetch read as {other:?}"),
-    }
+    assert_eq!(
+        Weir.read_binding(&clone.name()),
+        copy,
+        "the same with origin out of reach"
+    );
+    assert_eq!(
+        clone.git(&["rev-parse", "origin/main"]),
+        fetched,
+        "the tracking ref moved"
+    );
 }
 
 #[test]
@@ -1003,10 +1011,12 @@ fn the_binding_is_read_beside_a_bare_repository() {
     );
 }
 
-/// The binding is read at the remote's default branch, though the bare
-/// repository's own `HEAD` names a branch never made and no
-/// `origin/HEAD` was set; with no remote, that `HEAD` names no default
-/// branch, and the binding is not read as empty
+/// The kinds-profile spec's "A bare repository's HEAD on a branch never
+/// made": with no `origin/HEAD` in the copy, the binding could not be
+/// read, naming it, and no call is made to the remote; once a fetch set
+/// it, the binding at the remote's default branch, though the bare
+/// repository's own `HEAD` names a branch never made; with no remote, that
+/// `HEAD` names no default branch, and the binding is not read as empty
 /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
 #[test]
 fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() {
@@ -1015,6 +1025,18 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
     origin.commit("the merge queue bound");
     let remote = origin.bare_remote();
     let container = Container::of(&remote, Scratch::new("container"));
+    match Weir.read_binding(&container.name()) {
+        BindingRead::CouldNotRead { reason } => {
+            assert!(reason.contains("origin/HEAD"), "{reason}")
+        }
+        other => panic!("a binding read with no origin/HEAD in the copy: {other:?}"),
+    }
+    assert_eq!(container.origin_head(), "", "origin/HEAD set");
+    container.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
     assert_eq!(
         Weir.read_binding(&container.name()),
         BindingRead::Read {

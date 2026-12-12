@@ -5,9 +5,9 @@
 //! spells it.
 
 use flume_core::{
-    group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, DriveNotesStatus, Found,
-    HostStatus, OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded,
-    RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
+    group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, CopiesStatus,
+    DriveNotesStatus, Found, HostStatus, OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus,
+    RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
     StandingFound, StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied,
     TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
@@ -478,6 +478,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if !facts.is_empty() {
         lines.push(format!("  {}", facts.join(", ")));
     }
+    lines.extend(copies_lines(place.copies.as_ref(), "  "));
     // The origin its stages that propose name each claim with
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     if let Some(origin) = &place.claims_origin {
@@ -1315,6 +1316,7 @@ fn checkout_lines(checkout: &flume_core::CheckoutStatus) -> Vec<String> {
         checkout.revision,
         base_words(&checkout.base, checkout.base_from)
     )];
+    lines.extend(copies_lines(checkout.copies.as_ref(), "    "));
     if let Some(unmoved) = &checkout.unmoved {
         let tip = unmoved
             .tip
@@ -2060,6 +2062,7 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
             lines.push(format!("  binding: could not be read: {reason}"));
         }
     }
+    lines.extend(copies_lines(status.copies.as_ref(), "  "));
     let queue = &status.merge_queue;
     lines.push(match (&queue.profile, queue.ready, &queue.words) {
         (Some(profile), true, _) => format!("  merge queue: {profile}, ready"),
@@ -2322,6 +2325,48 @@ fn watch_line(host: &HostStatus) -> String {
     }
 }
 
+/// The copies of a repository beside a base, a head or a binding, a line
+/// each at `indent`: its remote, how long ago its last answered fetch
+/// began, or that none was, and a refusal that stands; or why they could
+/// not be read; nothing where no merge queue keeps them
+/// (a-host-fetches-only-for-an-act-even-under-load).
+fn copies_lines(copies: Option<&CopiesStatus>, indent: &str) -> Vec<String> {
+    match copies {
+        None => vec![],
+        Some(CopiesStatus::CouldNotRead(words)) => {
+            vec![format!("{indent}copies: could not be read: {words}")]
+        }
+        Some(CopiesStatus::Read(copies)) => copies
+            .iter()
+            .map(|copy| {
+                let fetched = match (&copy.began, copy.age) {
+                    (Some(began), Some(age)) => {
+                        format!("fetched {} ago, at {began}", age_words(age))
+                    }
+                    (Some(began), None) => format!("fetched at {began}"),
+                    (None, _) => "never fetched".to_string(),
+                };
+                let refused = copy
+                    .refused
+                    .as_ref()
+                    .map(|words| format!("; refused since: {words}"))
+                    .unwrap_or_default();
+                format!("{indent}copy of {}: {fetched}{refused}", copy.remote)
+            })
+            .collect(),
+    }
+}
+
+/// An age in a whole unit a reader takes in at a glance: seconds under
+/// two minutes, minutes under two hours, and hours after.
+fn age_words(seconds: Seconds) -> String {
+    match seconds {
+        0..120 => format!("{seconds}s"),
+        120..7200 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
+    }
+}
+
 /// A duration in its largest whole unit, as `flume wait --timeout` and
 /// `flume settle --every` take one: `2m`, `1h`, `90s`.
 fn duration(seconds: Seconds) -> String {
@@ -2568,8 +2613,8 @@ mod tests {
         Listed, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, Past, PendingEnd, PlaceLine,
         RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
     };
+    use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
     use flume_core::{DegradedPart, ModelStatus};
-    use flume_core::{KindLands, MergeQueueBound, TakeStatus};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
@@ -4426,6 +4471,7 @@ mod tests {
             moved_at: Some(3600),
             base_from: Some(BaseFrom::Origin),
             unmoved: None,
+            copies: None,
             read: PlaceRead::Live {
                 branch: "(detached)".into(),
                 head: flume_seams::Revision::new("c1"),
@@ -4868,6 +4914,33 @@ mod tests {
     }
 
     #[test]
+    fn copies_are_printed_with_their_age() {
+        let copy = |remote: &str, began: Option<&str>, age, refused: Option<&str>| CopyStatus {
+            remote: remote.into(),
+            began: began.map(str::to_string),
+            ended: None,
+            refused: refused.map(str::to_string),
+            age,
+        };
+        let copies = CopiesStatus::Read(vec![
+            copy("origin", Some("2026-12-12T10:00:00Z"), Some(185), None),
+            copy("mirror", None, None, Some("could not read from the remote")),
+        ]);
+        assert_eq!(
+            copies_lines(Some(&copies), "  "),
+            vec![
+                "  copy of origin: fetched 3m ago, at 2026-12-12T10:00:00Z",
+                "  copy of mirror: never fetched; refused since: could not read from the remote",
+            ]
+        );
+        assert_eq!(
+            copies_lines(Some(&CopiesStatus::CouldNotRead("down".into())), "    "),
+            vec!["    copies: could not be read: down"]
+        );
+        assert!(copies_lines(None, "  ").is_empty());
+    }
+
+    #[test]
     fn a_repositorys_binding_its_merge_queue_and_its_kinds() {
         let lines = repository_lines(&RepositoryStatus {
             repository: "/r".into(),
@@ -4895,6 +4968,7 @@ mod tests {
                     refused: None,
                 },
             ],
+            copies: None,
         });
         assert_eq!(
             lines,
@@ -5246,6 +5320,7 @@ mod tests {
             agents: vec![],
             checkouts: vec![],
             take: None,
+            copies: None,
         }
     }
 

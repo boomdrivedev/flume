@@ -8,6 +8,7 @@
 //! make no call (sluice-host-alone-fetches-and-only-when-an-act-asks,
 //! a-host-fetches-only-for-an-act-even-under-load).
 
+#[path = "../../common/mod.rs"]
 mod common;
 
 use common::*;
@@ -175,7 +176,7 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
             sluice.lands_on(repository, "main");
         }
         for bolt in BOLTS {
-            sluice.base_revision(&held, &format!("train/{bolt}"));
+            sluice.base_held(&held, &format!("train/{bolt}"));
         }
     }
     assert_eq!(
@@ -183,4 +184,59 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
         0,
         "the calls to a remote of 100 rounds of reads"
     );
+    for bolt in BOLTS {
+        let branch = format!("train/{bolt}");
+        assert_eq!(
+            sluice.base_held(&held, &branch),
+            BaseRevision::At {
+                revision: Revision::new(git(&remote, &["rev-parse", &branch])),
+            },
+            "{branch} as the clone's fetch left it"
+        );
+    }
+    assert_eq!(
+        Weir.read_binding(&held),
+        BindingRead::Read {
+            binding: Binding {
+                merge_queue: Some("sluice".into()),
+                ..Binding::default()
+            }
+        },
+        "the binding at the copy's origin/main"
+    );
+    assert_eq!(GitHistory.default_branch(&held), Some("main".into()));
+    assert_eq!(
+        GitHistory.default_branch(&headless),
+        None,
+        "a copy with no origin/HEAD names no default branch"
+    );
+    match Weir.read_binding(&headless) {
+        BindingRead::CouldNotRead { reason } => {
+            assert!(reason.contains("origin/HEAD"), "{reason}")
+        }
+        other => panic!("a binding read with no origin/HEAD: {other:?}"),
+    }
+    assert_eq!(counted.count(), 0, "the calls to a remote of the reads");
+}
+
+/// A bolt that origin gained after the clone's last fetch is unlanded as
+/// the copy holds it, since the copy holds no policy at its revision, with
+/// no call to a remote: the merge-queue-profile spec's "A bolt the copy
+/// lacks".
+#[test]
+fn a_bolt_the_copy_lacks_is_unlanded_with_no_call() {
+    let counted = Counted::new();
+    let remote = remote(&counted);
+    let held = counted.clone_of(&remote, "held", true);
+    let work = Repository::clone_of(&remote, Scratch::new("calls-later"));
+    work.git(&["checkout", "--quiet", "-b", "train/later"]);
+    work.commit("a later bolt");
+    work.git(&["push", "--quiet", "origin", "train/later"]);
+    counted.reset();
+    assert_eq!(
+        Sluice::new().base_held(&held, "train/later"),
+        BaseRevision::Unlanded,
+        "a bolt the copy holds no policy for"
+    );
+    assert_eq!(counted.count(), 0, "the calls to a remote");
 }

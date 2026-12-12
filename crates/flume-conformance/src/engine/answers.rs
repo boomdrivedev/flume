@@ -123,6 +123,7 @@ fn repository_status() -> RepositoryStatus {
             lands: Some(true),
             refused: Some("the kind flume/fix@1 lands, and no merge queue lands it".into()),
         }],
+        copies: Some(copies()),
     }
 }
 
@@ -756,7 +757,20 @@ fn place_status() -> PlaceStatus {
                 commit: Revision::new("e1e1"),
             },
         }),
+        copies: Some(copies()),
     }
+}
+
+/// The copies a status gives beside a base, a head or a binding, every
+/// field present.
+fn copies() -> CopiesStatus {
+    CopiesStatus::Read(vec![CopyStatus {
+        remote: "origin".into(),
+        began: Some("2026-12-12T10:00:00Z".into()),
+        ended: Some("2026-12-12T10:00:02Z".into()),
+        refused: Some("could not read from the remote".into()),
+        age: Some(60),
+    }])
 }
 
 /// A place's line, every part present.

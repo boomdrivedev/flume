@@ -224,6 +224,15 @@ impl MergeQueue for StandInQueue {
             Err(reason) => BaseRevision::Refused { reason },
         }
     }
+    /// The base as the stand-in reads it at each ask: it keeps no copy
+    /// apart from the repository.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        self.base_revision(repository, base)
+    }
+    /// No copy of a remote: the stand-in's branches live on none.
+    fn copies(&self, _repository: &str) -> CopiesRead {
+        CopiesRead::Read { copies: vec![] }
+    }
     fn open(&self, _repository: &str, _branch: &str, _base: &str) -> BranchOpened {
         BranchOpened::Refused {
             reason: "the stand-in queue opens nothing".into(),
@@ -314,6 +323,12 @@ impl MergeQueue for HoldingQueue {
     }
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
         StandInQueue.base_revision(repository, base)
+    }
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        StandInQueue.base_held(repository, base)
+    }
+    fn copies(&self, repository: &str) -> CopiesRead {
+        StandInQueue.copies(repository)
     }
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         StandInQueue.open(repository, branch, base)

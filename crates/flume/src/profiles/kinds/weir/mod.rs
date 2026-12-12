@@ -87,9 +87,11 @@
 //! or a launch's.
 //!
 //! The repository's binding is the declaration's `[profiles]` table at the
-//! default branch: the remote's, after one fetch, where the repository has
-//! a remote, and the local default branch otherwise
-//! (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+//! default branch as the host's copy holds it: the remote's as the copy
+//! last fetched it, where the repository has a remote, and the local
+//! default branch otherwise, with no call to a remote
+//! (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
+//! sluice-host-alone-fetches-and-only-when-an-act-asks).
 //! No other tool's file is read to choose a profile
 //! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). Beside
 //! `[profiles]`, the repository's `[agents]` is flume's own table of its
@@ -372,10 +374,16 @@ impl Kinds for Weir {
             .collect()
     }
 
+    /// `.config/flume.toml`'s `[profiles]` at the default branch as the
+    /// host's copy holds it, as [`Kinds::read_binding_held`] reads it,
+    /// with no call to a remote
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn read_binding(&self, repository: &str) -> BindingRead {
-        match default_revision(repository) {
-            Ok(revision) => binding_at(repository, &revision),
-            Err(reason) => BindingRead::CouldNotRead { reason },
+        match binding_held(repository) {
+            Ok(BindingHeld::Read { binding, .. }) => BindingRead::Read { binding },
+            Ok(BindingHeld::CouldNotRead { reason }) | Err(reason) => {
+                BindingRead::CouldNotRead { reason }
+            }
         }
     }
 
@@ -728,24 +736,10 @@ fn map_identity(identity: &weir_kinds::Identity, problems: &mut Vec<String>) -> 
     }
 }
 
-/// The revision of the repository's default branch: the remote's after
-/// one fetch of it where the repository has the remote, and the local
-/// branch's otherwise; why there is none where git names no default
-/// branch.
-pub fn default_revision(repository: &str) -> Result<Revision, String> {
-    let git = Git::at(repository);
-    let branch = git
-        .default_branch()
-        .map_err(|reason| format!("{repository} names no default branch: {reason}"))?;
-    if !git.remotes()?.iter().any(|remote| remote == REMOTE) {
-        return git.commit(&format!("refs/heads/{branch}")).map(Revision);
-    }
-    let tracking = git.fetch_branch(REMOTE, &branch)?;
-    git.commit(&tracking).map(Revision)
-}
-
 /// The binding at the default branch as the repository holds it, with
-/// the declaration's path where that revision holds one.
+/// the declaration's path where that revision holds one: `origin`'s as
+/// the copy last fetched it, else the repository's own branch, with no
+/// call to a remote.
 fn binding_held(repository: &str) -> Result<BindingHeld, String> {
     let git = Git::at(repository);
     let branch = git
@@ -775,28 +769,6 @@ fn binding_held(repository: &str) -> Result<BindingHeld, String> {
         declaration: text.map(|_| DECLARATION.to_string()),
         binding,
     })
-}
-
-/// The `[profiles]` table of the repository's declaration at `revision`:
-/// each seam it names, none where it names none or there is no
-/// declaration (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
-pub fn binding_at(repository: &str, revision: &Revision) -> BindingRead {
-    let git = Git::at(repository);
-    let text = match git.file(&revision.0, DECLARATION) {
-        Ok(Some(text)) => text,
-        Ok(None) => {
-            return BindingRead::Read {
-                binding: Binding::default(),
-            }
-        }
-        Err(reason) => return BindingRead::CouldNotRead { reason },
-    };
-    match profiles(&text) {
-        Ok(binding) => BindingRead::Read { binding },
-        Err(reason) => BindingRead::CouldNotRead {
-            reason: format!("{DECLARATION} at {revision}: {reason}"),
-        },
-    }
 }
 
 /// The binding a declaration's `[profiles]` table names. The table is

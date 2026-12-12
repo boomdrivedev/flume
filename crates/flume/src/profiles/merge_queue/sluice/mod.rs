@@ -104,9 +104,13 @@
 //! way; a submit starts sluice's host process as it takes the entry in, and
 //! the inbox starts it again where work waits and none runs, so the profile
 //! runs no `sluice step`, `run`, `daemon` or `wait`. The base lives at
-//! `<remote>/<base>` after one fetch where `.config/sluice.toml` lands it
-//! on a remote, and at the local base otherwise
-//! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin). A
+//! `<remote>/<base>` where `.config/sluice.toml` lands it on a remote, and
+//! at the local base otherwise
+//! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+//! An act reads it after one fetch; status and a settle read it as the
+//! host's copy holds it, with no call to a remote, and read the age of
+//! each copy from the `copies` of sluice host's overview
+//! (sluice-host-alone-fetches-and-only-when-an-act-asks). A
 //! place is made ready by sluice's equipping of it, `sluice equip <base>
 //! --at <revision> --json` run in the place, the revision the place's
 //! launch read, so a retry equips it as its launch did: sluice reads
@@ -167,10 +171,10 @@ pub mod subscription;
 use crate::git::Git;
 use crate::shell;
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
-    Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, Revision, Stepped, Submission,
-    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
-    WorktreeReleased,
+    BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
+    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy, Revision, Stepped,
+    Submission, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted,
+    WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -367,8 +371,9 @@ impl Sluice {
     /// A decided record's outcome: landed with its commit, failed with
     /// its words, or in conflict with the files contested, its words and
     /// the base's revision it was tested on, or where it was found in
-    /// conflict before any test, the base's current revision where it
-    /// lives, else its tracking copy's.
+    /// conflict before any test, the base where it lives as the host's
+    /// copy holds it, with no call to a remote
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn outcome(&self, record: &Value, place: &PlaceRef) -> Result<SubmissionOutcome, String> {
         match state(record)? {
             SubmissionState::Landed { commit } => Ok(SubmissionOutcome::Landed { commit }),
@@ -380,7 +385,7 @@ impl Sluice {
             } => {
                 let base = match tested {
                     Some(base) => base,
-                    None => match self.base_revision(&place.repository, &place.base) {
+                    None => match self.base_held(&place.repository, &place.base) {
                         BaseRevision::At { revision } => revision,
                         BaseRevision::Refused { reason } => base_at(&place.repository, &place.base)
                             .ok_or_else(|| {
@@ -1316,6 +1321,8 @@ impl MergeQueue for Sluice {
     /// local base where its table names none; a base the policy names no
     /// table for is one sluice lands not, which the core reads at origin
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+    /// An act's read alone: a launch's base, a submit of a base place and
+    /// a take (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
         let git = Git::at(repository);
         let at = match lands(repository, base) {
@@ -1332,6 +1339,51 @@ impl MergeQueue for Sluice {
                 revision: Revision::new(revision),
             },
             Err(reason) => BaseRevision::Refused { reason },
+        }
+    }
+
+    /// The base where its table lands it, as the host's copy holds it,
+    /// with no call to a remote: `refs/remotes/<remote>/<base>` where the
+    /// table names a remote, refused naming that ref where the copy lacks
+    /// it; the local base where it names none; and none where the policy
+    /// names no table for the base
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        let git = Git::at(repository);
+        let at = match lands(repository, base) {
+            Ok(Lands::On(remote)) => format!("refs/remotes/{remote}/{base}"),
+            Ok(Lands::Locally) => format!("refs/heads/{base}"),
+            Ok(Lands::Not) => return BaseRevision::Unlanded,
+            Err(reason) => return BaseRevision::Refused { reason },
+        };
+        match git.commit(&at) {
+            Ok(revision) => BaseRevision::At {
+                revision: Revision::new(revision),
+            },
+            Err(_) => BaseRevision::Refused {
+                reason: format!("the host's copy of {repository} holds no {at}"),
+            },
+        }
+    }
+
+    /// The `copies` of sluice host's overview of the repository: each
+    /// remote with when its last answered fetch began and ended and the
+    /// words of a refusal that stands, which sluice host keeps; could not
+    /// read where sluice host does not answer, or its overview has no
+    /// `copies`, as a sluice host older than its keeping of them gives
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    fn copies(&self, repository: &str) -> CopiesRead {
+        let overview = match self.host_json(&ask::overview(repository)) {
+            Ok(overview) => overview,
+            Err(reason) => return CopiesRead::CouldNotRead { reason },
+        };
+        match overview.get("copies").and_then(Value::as_array) {
+            Some(copies) => CopiesRead::Read {
+                copies: copies.iter().filter_map(remote_copy).collect(),
+            },
+            None => CopiesRead::CouldNotRead {
+                reason: "sluice host's overview gives no copies".into(),
+            },
         }
     }
 
@@ -1407,6 +1459,19 @@ impl MergeQueue for Sluice {
             Err(reason) => Forecast::CouldNotRead { reason },
         }
     }
+}
+
+/// One copy of sluice host's overview's `copies`: its `remote`, `began`,
+/// `ended` and `refused`, each but the remote none where it is null or
+/// missing; none for an entry that names no remote.
+fn remote_copy(copy: &Value) -> Option<RemoteCopy> {
+    let field = |name: &str| copy.get(name).and_then(Value::as_str).map(str::to_string);
+    Some(RemoteCopy {
+        remote: field("remote")?,
+        began: field("began"),
+        ended: field("ended"),
+        refused: field("refused"),
+    })
 }
 
 /// sluice's words for a refusal of `sluice branch <command>`.
