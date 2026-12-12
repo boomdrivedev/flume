@@ -155,7 +155,7 @@ after each task.
   `0.0.0` for each crate (design decision 10). True when
   `devenv shell -- cargo check --locked --workspace` passes and
   `git diff --exit-code Cargo.lock` shows no change.
-- [ ] 5.2 `plugins/validate.sh <folder>` validates a copy of the plugin,
+- [x] 5.2 `plugins/validate.sh <folder>` validates a copy of the plugin,
   or of the marketplace with each plugin folder it lists, whose
   manifests and entries that name no version name `0.1.0`, by
   `plugins/claude.sh plugin validate --strict` (design decision 12).

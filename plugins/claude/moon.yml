@@ -24,10 +24,12 @@ tasks:
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The manifest, the hooks, the module, the command and the skill, by the pinned
-  # Claude Code's strict validation, which fails a warning as an error.
+  # Claude Code's strict validation, which fails a warning as an error,
+  # over a copy whose manifest names the version a package writes, since
+  # the tree's names none (../validate.sh).
   validate:
-    command: '../claude.sh plugin validate --strict .'
-    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'commands/**/*', 'skills/**/*', '.mcp.json', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    command: 'bash ../validate.sh .'
+    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'commands/**/*', 'skills/**/*', '.mcp.json', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
   # The engine types are the ones the pinned Claude Code writes, byte for
   # byte (tests/engine-types.sh).
