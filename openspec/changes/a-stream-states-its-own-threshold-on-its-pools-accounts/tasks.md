@@ -5,7 +5,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 ## 1. The key
 
 - [x] 1.1 `Stream` in `crates/flume-seams/src/host.rs` gains `threshold: Option<u32>`, serialized only where it is set, and `HostConfig`'s stream reader in `crates/flume/src/host/config.rs` takes `threshold` among a stream's keys and reads it with `threshold_of`, as a pool's (design 1). The tests `a_streams_threshold` and `a_streams_threshold_that_refuses` in `config.rs` hold the `streams` scenarios "The values a threshold takes", 1, 60 and 100 read and none where it gives none, and "A threshold refused", 0, 101, `"60%"` and 60.5 each refused naming `[streams.vpp] threshold` and that it is not a whole percentage from 1 to 100. Check: `devenv shell -- cargo test -p flume --lib a_streams_threshold`.
-- [ ] 1.2 `LOCAL_KEYS` stays as it is, and the test `a_streams_threshold_set_locally` in `config.rs` holds the `streams` scenario "A threshold set locally": a local layer giving `[streams.vpp] threshold = 80` over the managed layer's 60 is not taken, `vpp` reads 60 from the managed layer, and the keys not taken name `streams.vpp.threshold` (design 1). Check: `devenv shell -- cargo test -p flume --lib a_streams_threshold_set_locally`.
+- [x] 1.2 `LOCAL_KEYS` stays as it is, and the test `a_streams_threshold_set_locally` in `config.rs` holds the `streams` scenario "A threshold set locally": a local layer giving `[streams.vpp] threshold = 80` over the managed layer's 60 is not taken, `vpp` reads 60 from the managed layer, and the keys not taken name `streams.vpp.threshold` (design 1). Check: `devenv shell -- cargo test -p flume --lib a_streams_threshold_set_locally`.
 
 ## 2. The queue reads a stream's pool through the stream
 
