@@ -431,16 +431,19 @@ pub fn tree_path(base: &str, path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// The unit tests of git's calls, and what the unit tests of the commands
+/// and of flume host take from them: a scratch folder, a remote whose
+/// `upload-pack` waits on the test, and the records of a state folder.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
     /// A scratch folder of the test's own, removed when dropped.
-    struct Scratch(PathBuf);
+    pub(crate) struct Scratch(PathBuf);
 
     impl Scratch {
-        fn new(label: &str) -> Scratch {
+        pub(crate) fn new(label: &str) -> Scratch {
             let dir =
                 std::env::temp_dir().join(format!("flume-git-unit-{label}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -448,7 +451,7 @@ mod tests {
             Scratch(dir.canonicalize().expect("the scratch's path"))
         }
 
-        fn path(&self, relative: &str) -> PathBuf {
+        pub(crate) fn path(&self, relative: &str) -> PathBuf {
             self.0.join(relative)
         }
     }
@@ -485,7 +488,7 @@ mod tests {
     /// with `origin/HEAD` set, whose `origin` runs `before` in a shell and
     /// then git's own `upload-pack`: the clone's folder and the remote's
     /// head.
-    fn cloned(scratch: &Scratch, before: &str) -> (String, String) {
+    pub(crate) fn cloned(scratch: &Scratch, before: &str) -> (String, String) {
         let work = scratch.path("work");
         std::fs::create_dir_all(&work).expect("the work's folder");
         git(&work, &["init", "--quiet", "--initial-branch=main"]);
@@ -532,7 +535,7 @@ mod tests {
 
     /// The records in the folder `records`, each by its file's name and
     /// what it holds.
-    fn records(records: &Path) -> Vec<(String, String)> {
+    pub(crate) fn records(records: &Path) -> Vec<(String, String)> {
         let Ok(entries) = std::fs::read_dir(records) else {
             return vec![];
         };
@@ -547,10 +550,10 @@ mod tests {
 
     /// The file whose writing lets the remote's `upload-pack` go, written
     /// when dropped, so that a test that fails leaves nothing that waits.
-    struct Release(PathBuf);
+    pub(crate) struct Release(pub(crate) PathBuf);
 
     impl Release {
-        fn go(&self) {
+        pub(crate) fn go(&self) {
             std::fs::write(&self.0, "").expect("the upload-pack let go");
         }
     }
@@ -558,6 +561,31 @@ mod tests {
     impl Drop for Release {
         fn drop(&mut self) {
             let _ = std::fs::write(&self.0, "");
+        }
+    }
+
+    /// The script a remote's `upload-pack` runs first that waits until
+    /// `release` lets it go.
+    pub(crate) fn waits_on(release: &Release) -> String {
+        format!(
+            "while [ ! -e '{}' ]; do sleep 0.05; done",
+            release.0.display()
+        )
+    }
+
+    /// Waits until the folder `folder` holds a record of git, or `done`
+    /// says the call ended, and gives the records it holds then.
+    pub(crate) fn while_it_waits(folder: &Path, done: impl Fn() -> bool) -> Vec<(String, String)> {
+        loop {
+            let held = records(folder);
+            if held
+                .iter()
+                .any(|(_, record)| record.contains("what: git\n"))
+                || done()
+            {
+                return held;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -570,13 +598,7 @@ mod tests {
     fn a_git_call_runs_in_its_own_group_with_its_record() {
         let scratch = Scratch::new("group");
         let release = Release(scratch.path("go"));
-        let (clone, head) = cloned(
-            &scratch,
-            &format!(
-                "while [ ! -e '{}' ]; do sleep 0.05; done",
-                release.0.display()
-            ),
-        );
+        let (clone, head) = cloned(&scratch, &waits_on(&release));
         let state = scratch.path("state");
         let folder = state.join("children");
         let git = Git::at(&clone, &direct(&state));
@@ -584,17 +606,7 @@ mod tests {
             let tracking = git.fetch_branch(REMOTE, "main")?;
             git.commit(&tracking)
         });
-        let waiting = loop {
-            let held = records(&folder);
-            if held
-                .iter()
-                .any(|(_, record)| record.contains("what: git\n"))
-                || read.is_finished()
-            {
-                break held;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        };
+        let waiting = while_it_waits(&folder, || read.is_finished());
         assert_eq!(waiting.len(), 1, "the records while it waits: {waiting:?}");
         let (leader, record) = &waiting[0];
         assert!(

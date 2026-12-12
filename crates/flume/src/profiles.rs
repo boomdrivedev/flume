@@ -628,10 +628,11 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
     }
 }
 
-/// The core over the profiles built in, for one command on this host.
+/// The core over the profiles built in, for one command on this host, each
+/// of its git processes started through `calls`, the child call of the
+/// process that builds it.
 ///
-/// - flume's state is in `$XDG_STATE_HOME/flume`, made where it does not
-///   stand, and each git process starts through a `Direct` on it.
+/// - flume's state is in `$XDG_STATE_HOME/flume`.
 /// - The host's configuration is `$XDG_CONFIG_HOME/flume/config.toml`,
 ///   with `config.local.toml` read over it.
 /// - The recipient is the one that `$FLUME_RECIPIENT` names.
@@ -641,15 +642,14 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 /// The core hands its signals to the command's telemetry. The managed
 /// layer's `[telemetry]` chose that telemetry when the command built its
 /// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
-pub fn core() -> Result<Engine, String> {
+pub fn core(calls: ChildCall) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
-    let state = config::flume_state()?;
     Ok(core_over(
-        &state,
+        &config::flume_state()?,
         config,
         host::recipient(),
-        BuiltIn::new(direct(&state)?),
+        BuiltIn::new(calls),
     )?
     .with_telemetry(telemetry))
 }

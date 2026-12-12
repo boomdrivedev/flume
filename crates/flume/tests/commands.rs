@@ -456,10 +456,9 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::Build = std::sync::Arc::new(|| {
+    let build: commands::BuildOver = std::sync::Arc::new(|calls| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
-        let calls = flume::profiles::direct(&state)?;
         core_with(
             &state,
             HostConfig::of_host()?,

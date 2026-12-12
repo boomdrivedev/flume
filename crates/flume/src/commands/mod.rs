@@ -692,6 +692,11 @@ pub fn process_env(name: &str) -> Option<String> {
 /// resident's tasks, which build it afresh for each settle and each read.
 pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
 
+/// The binary's build of the core over a child call: flume host binds it
+/// to its children, and every other command to its own `Direct`
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub type BuildOver = std::sync::Arc<dyn Fn(ChildCall) -> Result<Engine, String> + Send + Sync>;
+
 /// How a command reaches its child call, once a read of a repository or a
 /// build needs it: the same child call at each ask.
 pub type Calls<'a> = dyn Fn() -> Result<ChildCall, String> + 'a;
@@ -721,6 +726,16 @@ impl<'a> OwnCalls<'a> {
         self.made
             .get_or_init(|| crate::profiles::direct(&(self.state)()?))
             .clone()
+    }
+
+    /// The build of the command's core: `over` given the command's child
+    /// call, which the first build makes; refused, naming the folder, where
+    /// it cannot be made.
+    pub(crate) fn build<'b>(
+        &'b self,
+        over: &'b BuildOver,
+    ) -> impl Fn() -> Result<Engine, String> + 'b {
+        move || over(self.calls()?)
     }
 }
 
@@ -764,17 +779,21 @@ where
 /// `flume host` reaches the host's `flume host` on its socket before it
 /// builds the core, once it needs it, and is refused before it acts where
 /// none answers; `flume host` takes `build` as it is, since it is flume
-/// host (each-command-of-flume-asks-flume-host).
-pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &Build) -> Outcome
+/// host (each-command-of-flume-asks-flume-host). Every other command
+/// builds each core over its own child call, a `Direct` on flume's state
+/// folder, which its first build or read of a repository makes with the
+/// folder.
+pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &BuildOver) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let own = OwnCalls::over(&crate::host::config::flume_state);
+    let built = own.build(build);
     run_in(
         args,
         env,
-        &**build,
+        &built,
         &|| own.calls(),
         Some(build.clone()),
         &crate::served::reach,
@@ -789,7 +808,7 @@ fn run_in<I, T>(
     env: &Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     calls: &Calls<'_>,
-    hosted: Option<Build>,
+    hosted: Option<BuildOver>,
     reach: &dyn Fn() -> Result<(), String>,
 ) -> Outcome
 where
@@ -852,11 +871,11 @@ where
                 bound => Ok(bound),
             })
             .and_then(|bound| {
-                crate::resident::host(
-                    hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core)),
-                    crate::profiles::merge_queue_subscription(),
-                    bound,
-                )
+                let over: BuildOver =
+                    hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core));
+                let calls = calls()?;
+                let build: Build = std::sync::Arc::new(move || over(calls.clone()));
+                crate::resident::host(build, crate::profiles::merge_queue_subscription(), bound)
             });
         return match hosted {
             Ok(()) => Outcome {
@@ -1590,6 +1609,7 @@ pub fn quiet(core: &Engine, place: &PlaceId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::tests::{cloned, records, waits_on, while_it_waits, Release, Scratch};
 
     /// The agent-launcher spec's scenario "A program found past the
     /// launcher itself": a link of `amp` to the launcher's own binary first
@@ -1655,6 +1675,68 @@ mod tests {
         assert_eq!((named.kind.as_str(), named.name.as_str()), ("fix", "one"));
         let none = launched(&["flume", "launch", "--kind", "fix", "--name", "one"]);
         assert_eq!(none.drive, None);
+    }
+
+    /// command-line's "A command's git": a command's core, built with a
+    /// scratch state folder that does not stand, runs its git through the
+    /// command's own child call, which the build makes with the folder:
+    /// one record naming the test's process while a read of a branch at
+    /// origin waits on the remote, and none once it is let go.
+    #[test]
+    fn a_commands_core_runs_git_through_its_child_call() {
+        use flume_seams::History as _;
+        let scratch = Scratch::new("command");
+        let release = Release(scratch.path("go"));
+        let (clone, head) = cloned(&scratch, &waits_on(&release));
+        let state = scratch.path("state");
+        let given = std::sync::Arc::new(std::sync::Mutex::new(None::<ChildCall>));
+        let over: BuildOver = {
+            let (given, state) = (given.clone(), state.clone());
+            std::sync::Arc::new(move |calls: ChildCall| {
+                *given.lock().expect("the child call given") = Some(calls.clone());
+                crate::profiles::core_over(
+                    &state,
+                    crate::host::config::HostConfig::default(),
+                    None,
+                    crate::profiles::BuiltIn::new(calls),
+                )
+            })
+        };
+        let state_of = {
+            let state = state.clone();
+            move || Ok(state.clone())
+        };
+        let own = OwnCalls::over(&state_of);
+        assert!(!state.exists(), "the state folder stands before the build");
+        own.build(&over)().expect("the command's core");
+        assert!(state.is_dir(), "the state folder made by the build");
+        let calls = given
+            .lock()
+            .expect("the child call given")
+            .clone()
+            .expect("the build was given a child call");
+        let history = crate::host::history::GitHistory::new(calls);
+        let read = {
+            let clone = clone.clone();
+            std::thread::spawn(move || history.origin_branch(&clone, "main"))
+        };
+        let folder = state.join("children");
+        let waiting = while_it_waits(&folder, || read.is_finished());
+        assert_eq!(waiting.len(), 1, "the records while it waits: {waiting:?}");
+        assert!(
+            waiting[0]
+                .1
+                .contains(&format!("owner: {}\n", std::process::id())),
+            "the record names the test's process: {waiting:?}"
+        );
+        release.go();
+        assert_eq!(
+            read.join().expect("the read ran to its end"),
+            flume_seams::OriginBranch::At {
+                revision: flume_seams::Revision::new(head),
+            }
+        );
+        assert_eq!(records(&folder), vec![], "the records once it is let go");
     }
 
     #[test]
