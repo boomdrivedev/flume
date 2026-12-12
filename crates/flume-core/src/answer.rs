@@ -654,6 +654,12 @@ pub struct PlaceStatus {
     /// place asked none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take: Option<TakeStatus>,
+    /// The copies of the place's repository that its merge queue keeps,
+    /// beside its base and its head, each with its age at the ask; none
+    /// where its binding names no merge queue or status reads none of its
+    /// facts (a-host-fetches-only-for-an-act-even-under-load).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies: Option<CopiesStatus>,
 }
 
 /// A base place's newest take of its base as status gives it: its number
@@ -801,6 +807,60 @@ pub struct CheckoutStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unmoved: Option<Unmoved>,
     pub read: PlaceRead,
+    /// The copies of the checkout's repository that its merge queue
+    /// keeps, beside its base, each with its age at the ask; none where
+    /// its binding names no merge queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies: Option<CopiesStatus>,
+}
+
+/// One remote's copy of a repository as its merge queue keeps it: when
+/// the last fetch the remote answered began and ended, the words of a
+/// refusal that stands, and its age, the seconds from `began` to the
+/// host's clock at the ask, none where no fetch was answered
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyStatus {
+    pub remote: String,
+    pub began: Option<String>,
+    pub ended: Option<String>,
+    pub refused: Option<String>,
+    pub age: Option<Seconds>,
+}
+
+/// The copies of a repository that status gives beside a base, a head or
+/// a binding, `{"read": [...]}`, or why its merge queue could not give
+/// them, `{"could_not_read": <words>}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopiesStatus {
+    Read(Vec<CopyStatus>),
+    CouldNotRead(String),
+}
+
+impl CopiesStatus {
+    /// `read` as status gives it at the host's clock `now`.
+    pub fn of(read: CopiesRead, now: Seconds) -> CopiesStatus {
+        match read {
+            CopiesRead::Read { copies } => CopiesStatus::Read(
+                copies
+                    .into_iter()
+                    .map(|copy| CopyStatus {
+                        age: copy
+                            .began
+                            .as_deref()
+                            .and_then(rfc3339_read)
+                            .map(|began| now.saturating_sub(began)),
+                        remote: copy.remote,
+                        began: copy.began,
+                        ended: copy.ended,
+                        refused: copy.refused,
+                    })
+                    .collect(),
+            ),
+            CopiesRead::CouldNotRead { reason } => CopiesStatus::CouldNotRead(reason),
+        }
+    }
 }
 
 /// A stage waiting for room while a process runs the conversation its

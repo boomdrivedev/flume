@@ -144,29 +144,36 @@ fn a_head_reads_none_for_a_branch_that_does_not_exist() {
     assert!(!GitHistory.holds_since(&repository.name(), &Revision::new("0".repeat(40)), &start));
 }
 
-/// The default branch is the remote's, `origin/HEAD` set from the
-/// remote's own `HEAD` where the repository lacks it, so a second read
-/// answers as the first; the repository's own only where it has no
-/// remote; and a bare repository's `HEAD` naming a branch never made
-/// decides nothing
-/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+/// The default branch is the remote's as the host's copy holds it,
+/// `origin/HEAD`, with no call to the remote: none while the copy lacks
+/// it, so the bare repository's `HEAD` naming `master`, a branch never
+/// made, decides nothing; `main` once a fetch set it; and the
+/// repository's own only where it has no remote
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
+/// a-host-fetches-only-for-an-act-even-under-load).
 #[test]
 fn the_default_branch_is_the_remotes() {
     let origin = Repository::new("default-origin");
     let remote = origin.bare_remote();
     let container = Container::of(&remote, Scratch::new("default"));
     let name = container.name();
+    container.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    assert_eq!(
+        GitHistory.default_branch(&name),
+        None,
+        "no origin/HEAD in the copy, and the remote, out of reach, is not asked"
+    );
+    assert_eq!(container.origin_head(), "", "origin/HEAD set");
+    container.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
     assert_eq!(
         GitHistory.default_branch(&name),
         Some("main".into()),
         "the remote's, not the master the bare repository's HEAD names"
     );
-    assert_eq!(
-        container.origin_head(),
-        "refs/remotes/origin/main",
-        "origin/HEAD set from the remote's own"
-    );
-    assert_eq!(GitHistory.default_branch(&name), Some("main".into()));
     container.git(&["remote", "remove", "origin"]);
     assert_eq!(
         GitHistory.default_branch(&name),

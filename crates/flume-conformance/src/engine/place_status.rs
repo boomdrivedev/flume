@@ -14,16 +14,16 @@ use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
-use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended};
+use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended, train_on};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
 use super::statecharts::persona;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
-    AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, DegradedPart, EffortStatus,
-    ModeStatus, ModelStatus, MoveStatus, PlaceStatus, PoolStatus, ReadingStatus, Retry,
-    SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
+    DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, PlaceStatus, PoolStatus,
+    ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 
@@ -464,7 +464,131 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "173"],
             run: a_review_on_the_accounts_program,
         },
+        Scenario {
+            name: "status: A bolt's copy and its age: with origin's copy begun at 1,000 seconds and ended at 1,002, status of every place at 1,060 gives each of two bolts that copy with an age of 60, asking the merge queue for its copies once",
+            cites: &["56", "203"],
+            run: a_bolts_copy_and_its_age,
+        },
+        Scenario {
+            name: "status: Copies that could not be read: each place of a repository whose merge queue cannot give its copies gives them as could not read, with its words, and its head as before",
+            cites: &["56", "203"],
+            run: copies_that_could_not_be_read,
+        },
+        Scenario {
+            name: "status: A repository's copy: a repository status names gives the copy its merge queue keeps beside its binding, with its age",
+            cites: &["56", "20"],
+            run: a_repositorys_copy,
+        },
     ]
+}
+
+/// The copy of `origin` the fake merge queue keeps, begun at `began` and
+/// ended two seconds on, by the clock's seconds since the epoch.
+fn origin_copy(began: Seconds) -> RemoteCopy {
+    RemoteCopy {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began + 2)),
+        refused: None,
+    }
+}
+
+/// place-status' "A bolt's copy and its age".
+fn a_bolts_copy_and_its_age(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let one = train_on(&world, "one", "main")?;
+    let two = train_on(&world, "two", "main")?;
+    let began = world.host.now();
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    world.host.advance(60);
+    world.queue.log.clear();
+    let places = match world.engine().status(None) {
+        Answer::Status { places, .. } => places,
+        other => return Err(format!("status answered {other:?}")),
+    };
+    let copy = CopiesStatus::Read(vec![CopyStatus {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began + 2)),
+        refused: None,
+        age: Some(60),
+    }]);
+    for bolt in [&one, &two] {
+        let status = places
+            .iter()
+            .find(|place| &place.place == bolt)
+            .ok_or(format!("no status of {bolt}"))?;
+        ensure_eq!(status.copies, Some(copy.clone()), "{bolt}'s copies");
+    }
+    ensure_eq!(
+        world.queue.log.count("copies"),
+        1,
+        "the asks of the merge queue's copies"
+    );
+    Ok(())
+}
+
+/// place-status' "Copies that could not be read".
+fn copies_that_could_not_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let one = train_on(&world, "one", "main")?;
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::CouldNotRead {
+            reason: "the merge queue's host is down".into(),
+        },
+    );
+    let status = world.status(&one)?;
+    ensure_eq!(
+        status.copies,
+        Some(CopiesStatus::CouldNotRead(
+            "the merge queue's host is down".into()
+        )),
+        "the copies"
+    );
+    ensure_eq!(
+        status.head,
+        world.git.branch_head(REPOSITORY, "train/one"),
+        "the head"
+    );
+    Ok(())
+}
+
+/// place-status' "A repository's copy".
+fn a_repositorys_copy(_: &()) -> Outcome {
+    let world = World::new();
+    let began = world.host.now();
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    world.host.advance(90);
+    let repositories = match world.engine().status_of(None, &[REPOSITORY.to_string()]) {
+        Answer::Status { repositories, .. } => repositories,
+        other => return Err(format!("status answered {other:?}")),
+    };
+    let repository = repositories.first().ok_or("no repository")?;
+    ensure_eq!(
+        repository.copies,
+        Some(CopiesStatus::Read(vec![CopyStatus {
+            remote: "origin".into(),
+            began: Some(rfc3339_of(began)),
+            ended: Some(rfc3339_of(began + 2)),
+            refused: None,
+            age: Some(90),
+        }])),
+        "the repository's copies"
+    );
+    Ok(())
 }
 
 /// place-status' "A launched place's id".

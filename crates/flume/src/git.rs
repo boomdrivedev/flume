@@ -242,11 +242,13 @@ impl Git {
     }
 
     /// The repository's default branch: where it has the remote, the
-    /// remote's, the branch `refs/remotes/origin/HEAD` names, set from the
-    /// remote's own `HEAD` where the repository lacks it or it names no
-    /// commit; where it has none, the branch its own `HEAD` names. A
-    /// branch that names no commit is never the default, so a bare
-    /// repository's `HEAD` left on a branch never made decides nothing.
+    /// remote's as the host's copy holds it, the branch
+    /// `refs/remotes/origin/HEAD` names, with no call to the remote; where
+    /// it has none, the branch its own `HEAD` names. A branch that names no
+    /// commit is never the default, so a bare repository's `HEAD` left on a
+    /// branch never made decides nothing, and an `origin/HEAD` the copy
+    /// lacks gives none until a fetch sets it
+    /// (a-host-fetches-only-for-an-act-even-under-load).
     pub fn default_branch(&self) -> Result<String, String> {
         if !self.remotes()?.iter().any(|remote| remote == REMOTE) {
             let branch = self
@@ -258,24 +260,11 @@ impl Git {
             })?;
             return Ok(branch.to_string());
         }
-        if let Some(branch) = self.remote_head() {
-            return Ok(branch);
-        }
-        let listed = self
-            .text(&["ls-remote", "--symref", REMOTE, "HEAD"])
-            .map_err(|words| format!("{REMOTE}'s HEAD could not be read: {words}"))?;
-        let branch = listed
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("ref: refs/heads/")?
-                    .strip_suffix("\tHEAD")
-            })
-            .ok_or_else(|| format!("{REMOTE}'s HEAD names no branch"))?;
-        self.fetch_branch(REMOTE, branch)?;
-        self.bytes(&["remote", "set-head", REMOTE, branch])
-            .map_err(|words| format!("{REMOTE}'s HEAD could not be set to {branch}: {words}"))?;
-        self.remote_head()
-            .ok_or_else(|| format!("{REMOTE}'s HEAD names {branch}, which holds no commit"))
+        self.remote_head().ok_or_else(|| {
+            format!(
+                "the copy's refs/remotes/{REMOTE}/HEAD names no branch it holds, and flume asks {REMOTE} for none: a fetch sets it"
+            )
+        })
     }
 
     /// The branch `refs/remotes/origin/HEAD` names, where it is set and

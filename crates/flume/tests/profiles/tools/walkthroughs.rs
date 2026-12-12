@@ -8,7 +8,7 @@
 //! flume's own submission; a failed submission goes back to code with
 //! sluice's words and lands on the second; a `change@5` named runs through
 //! construct, code and verify, and a bare `change` runs flume's newest,
-//! change@7, through propose, apply and verify; a standing agent under herdr
+//! change@8, through propose, apply and verify; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
 //! under herdr through `flume relay`; a brief that quotes the paste tag is
@@ -189,7 +189,7 @@ fn a_change_runs_construct_code_and_verify() {
     // A `change@5` launched by name runs change@5, the newest simple
     // version, each stage's agent started in `full` from the kind
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask); a bare
-    // `change` runs change@7. Construct writes the change. Code's one agent
+    // `change` runs change@8. Construct writes the change. Code's one agent
     // ticks its tasks, status read after a settle showing them ticked along
     // the way. Verify commits its report and archives the change, the code
     // stage started once. The place lands with the report in the archive.
@@ -286,7 +286,7 @@ fn a_change_runs_construct_code_and_verify() {
 
 #[test]
 fn a_bare_change_runs_propose_apply_and_verify() {
-    // A bare `change` runs flume's newest, change@7, a statechart kind,
+    // A bare `change` runs flume's newest, change@8, a statechart kind,
     // each stage's agent started in `full` from the kind
     // (each-next-version-of-a-family-kind-is-a-statechart-kind,
     // flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -298,7 +298,7 @@ fn a_bare_change_runs_propose_apply_and_verify() {
     let status = walk.until(&place, "its propose's agent", |status| {
         status["current"] == "main.propose#1/1" && !status["agent"].is_null()
     });
-    assert_eq!(status["identity"], "flume/change@7", "{status}");
+    assert_eq!(status["identity"], "flume/change@8", "{status}");
     assert_eq!(status["version"], 7, "{status}");
     in_full_from_the_kind(&status);
     walk.agent(&place, construct("add-parser"));
