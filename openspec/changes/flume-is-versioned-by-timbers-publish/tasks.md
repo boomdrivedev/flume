@@ -12,7 +12,7 @@ after each task.
 
 ## 1. flume names its revision and its build
 
-- [ ] 1.1 `crates/flume/build.rs` and `crates/flume/build/revision.rs`
+- [x] 1.1 `crates/flume/build.rs` and `crates/flume/build/revision.rs`
   are timber's, renamed for flume (design decision 1): the build gives
   the crate `FLUME_REVISION`, the variable of that name where it is not
   empty, else the checkout's HEAD, else `unknown`, and `FLUME_BUILD`,

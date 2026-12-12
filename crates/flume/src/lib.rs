@@ -20,6 +20,7 @@ pub mod resident;
 pub mod served;
 pub mod shell;
 pub mod telemetry;
+pub mod version;
 
 /// flume's version: the cargo workspace's, 0.0.0 on main and a release's
 /// in the release commit its tag names, which each plugin's manifest
