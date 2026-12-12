@@ -103,6 +103,11 @@ pub fn every() -> Vec<Cited> {
             .iter()
             .map(Scenario::cited),
     );
+    every.extend(
+        crate::engine::live_controls::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
     every.extend(scenarios().iter().map(Scenario::cited));
     every
 }
