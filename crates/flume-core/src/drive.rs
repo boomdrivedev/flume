@@ -456,8 +456,7 @@ pub fn held_questions(held: &HeldState) -> Vec<HeldQuestion> {
 
 /// What the store holds of a place, as its held state gives it
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state). It
-/// gives the place's id, its launch, its stream now, and its end when its
-/// work is over. It
+/// gives the place's id, its launch, and its end when its work is over. It
 /// gives each question by its key, with its id, its time, the moves that it
 /// takes now and the answer that flume took. It is none for a document that
 /// names no trace.
@@ -480,7 +479,6 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     };
     let mut facts = PlaceFacts::launched(&trace.trace, None, launch);
     facts.ended = ended_of_phase(&held.phase);
-    facts.stream = Some(place.stream.name.clone());
     let questions = held_questions(held)
         .into_iter()
         .map(|question| question.facts)
