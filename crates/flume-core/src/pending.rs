@@ -19,7 +19,7 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, submission_in_flight, submission_open};
 use crate::held::read_stall;
 use crate::start::Starts;
 use crate::status::waiting_on;
@@ -41,8 +41,9 @@ pub(crate) enum Pending {
     /// its limit or spent its account; or an agent kept open for its
     /// answer whose letting go is not yet recorded whole.
     Runs,
-    /// Its submission is in flight: made with no outcome held, or due
-    /// with no hold on it and no live start.
+    /// Its submission is in flight: made with no outcome held, refused
+    /// while it waits on its caller, so the base's records may still
+    /// decide it, or due with no hold on it and no live start.
     Submission,
     /// It is a base place, forecast at each settle.
     Base,
@@ -86,7 +87,7 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
         return Some(Pending::Runs);
     }
     let submission = &held.submission;
-    if submission_open(held)
+    if submission_in_flight(held)
         || (submission.due && held.submission_hold().is_none() && held.live_start().is_none())
     {
         return Some(Pending::Submission);
