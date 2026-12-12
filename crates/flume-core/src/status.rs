@@ -425,6 +425,7 @@ impl Engine {
                     started: reading.started,
                     asking: reading.asking,
                     own_work: reading.own_work,
+                    own_tasks: vec![],
                     past_limit: start.past_limit,
                     screen: starting.then(|| self.agent_on(start).screen()).flatten(),
                     dialog: start.dialog.as_ref().map(|dialog| dialog.words.clone()),

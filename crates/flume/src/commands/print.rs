@@ -2644,7 +2644,7 @@ mod tests {
         RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
     };
     use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
-    use flume_core::{DegradedPart, ModelStatus};
+    use flume_core::{DegradedPart, ModelStatus, OwnTaskStatus};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
@@ -2781,6 +2781,7 @@ mod tests {
             started: Reading::Yes,
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             past_limit: false,
             screen: None,
             dialog: None,
@@ -2820,6 +2821,80 @@ mod tests {
         assert_eq!(
             agent_line(&none),
             "  agent flume:r:fix--one:code:2 (agent): working"
+        );
+    }
+
+    /// place-status's scenarios "An agent waiting on a background task"
+    /// and "An agent with no own work", in the person's form.
+    #[test]
+    fn an_agent_waiting_on_its_own_work_in_the_persons_form() {
+        let agent = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:1".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: None,
+            state: AgentState::Waiting,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::Yes,
+            own_tasks: vec![
+                OwnTaskStatus {
+                    id: "b1".into(),
+                    description: Some("run the suite".into()),
+                    since: Some(1_000),
+                    running: Some(16 * 3600 + 8 * 60),
+                },
+                OwnTaskStatus {
+                    id: "b2".into(),
+                    description: None,
+                    since: None,
+                    running: None,
+                },
+            ],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+        };
+        let lines = agent_lines(&agent, "work", "fix");
+        assert_eq!(
+            lines[0],
+            "  agent flume:r:fix--one:code:1 (agent): waiting, its own work running"
+        );
+        let own: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.starts_with("    own work:"))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                "    own work: the task b1 (run the suite), running 16h 8m",
+                "    own work: the task b2",
+            ],
+            "{lines:#?}"
+        );
+        let none = AgentStatus {
+            own_work: Reading::No,
+            own_tasks: vec![],
+            ..agent
+        };
+        let lines = agent_lines(&none, "work", "fix");
+        assert_eq!(lines[0], "  agent flume:r:fix--one:code:1 (agent): waiting");
+        assert!(
+            !lines.iter().any(|line| line.contains("own work")),
+            "{lines:#?}"
         );
     }
 
@@ -3449,6 +3524,7 @@ mod tests {
             started: Reading::Yes,
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             past_limit: false,
             screen: None,
             dialog: None,
