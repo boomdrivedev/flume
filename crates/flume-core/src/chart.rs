@@ -50,9 +50,10 @@ impl Engine {
             .is_some_and(|session| !session.command.is_empty())
         {
             return match held.stages[index].state {
-                StageState::NotReached if held.stages[index].start.is_none() => {
-                    !matches!(self.start_stage(id, index, None), Start::NoPlace)
-                }
+                StageState::NotReached if held.stages[index].start.is_none() => !matches!(
+                    self.start_stage(id, index, None),
+                    Start::NoPlace | Start::Lapsed(_)
+                ),
                 StageState::Starting | StageState::Started | StageState::Begun => {
                     self.read_run(id, index)
                 }
@@ -61,9 +62,10 @@ impl Engine {
         }
         match held.stages[index].state {
             // A session waiting on readiness a retry has since passed starts.
-            StageState::WaitingOnReadiness if held.readiness.failed().is_none() => {
-                !matches!(self.start_stage(id, index, None), Start::NoPlace)
-            }
+            StageState::WaitingOnReadiness if held.readiness.failed().is_none() => !matches!(
+                self.start_stage(id, index, None),
+                Start::NoPlace | Start::Lapsed(_)
+            ),
             StageState::Starting | StageState::Started => self.deliver(id, at),
             StageState::NeverBegun => self.begun_after(id, at),
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),

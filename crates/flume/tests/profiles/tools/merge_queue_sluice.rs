@@ -564,12 +564,23 @@ impl MergeQueueHarness for Harness {
         "trial".into()
     }
 
+    /// Each folder the pinned sluice host lists to answer the profile's
+    /// reads, locked: the stores of the drives it serves,
+    /// `$XDG_STATE_HOME/sluice/host/stores/`, whose listing the inbox
+    /// reads to collect what is owed, and the repository's records,
+    /// `<common>/sluice/`, whose listing the overview reads to name each
+    /// branch read-submission asks the status of. Each listing that is
+    /// refused fails its read whole, so the inbox and read-submission each
+    /// say they could not read.
     fn unreadable(&self) {
+        let stores = self.home.join("state/sluice/host/stores");
         let records = self.repository.dir.join(".git/sluice");
-        fs::create_dir_all(&records).expect("sluice's records");
-        fs::set_permissions(&records, fs::Permissions::from_mode(0o000))
-            .expect("the records locked");
-        self.locked.borrow_mut().push(records);
+        for folder in [stores, records] {
+            fs::create_dir_all(&folder).expect("sluice's folder");
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o000))
+                .expect("sluice's folder locked");
+            self.locked.borrow_mut().push(folder);
+        }
     }
 
     /// `bolt/x`, its policy naming it, given a submission from `unit/x`,

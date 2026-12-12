@@ -514,6 +514,7 @@ fn held() -> HeldState {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             }),
             since: Some(120),
             session: None,
@@ -612,6 +613,7 @@ fn held() -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
+        done_controls: vec![],
         take: TakeHeld::default(),
         start_holds: vec![],
     }
@@ -3868,6 +3870,15 @@ fn every_ends_key_round_trips() {
             "unread/construct/1",
         ),
         (
+            EndOf::OwnWork {
+                stage: "construct".into(),
+                start: 1,
+                since: 3600,
+                tasks: vec![],
+            },
+            "own-work/construct/1",
+        ),
+        (
             EndOf::Over {
                 over: Over::Dropped,
                 words: None,
@@ -3972,6 +3983,11 @@ fn a_key_in_another_form_is_refused() {
         "unread//1",
         "unread/construct/one",
         "unread/construct/01",
+        "own-work/construct",
+        "own-work//1",
+        "own-work/construct/one",
+        "own-work/construct/01",
+        "own_work/construct/1",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -6222,6 +6238,25 @@ fn where_the_base_lives() {
         reason: "fetch failed".into(),
     });
     round_trips(BaseRevision::Unlanded);
+    round_trips(CopiesRead::Read {
+        copies: vec![
+            RemoteCopy {
+                remote: "origin".into(),
+                began: Some("2026-12-12T10:00:00Z".into()),
+                ended: Some("2026-12-12T10:00:02Z".into()),
+                refused: None,
+            },
+            RemoteCopy {
+                remote: "mirror".into(),
+                began: None,
+                ended: None,
+                refused: Some("could not read from the remote".into()),
+            },
+        ],
+    });
+    round_trips(CopiesRead::CouldNotRead {
+        reason: "the merge queue's host is down".into(),
+    });
     for branch in [
         OriginBranch::At {
             revision: Revision::new("c2"),
@@ -7464,6 +7499,124 @@ fn an_unread_report_reads_back() {
         claim: None,
     });
     round_trips(held);
+}
+
+/// The seam-contracts spec's scenario "A task of own work".
+#[test]
+fn an_own_task_reads_back() {
+    let described = OwnTask {
+        id: "b1".into(),
+        description: Some("run the suite".into()),
+        since: Some(1_000),
+    };
+    round_trips(described.clone());
+    assert_eq!(
+        serde_json::to_value(&described).expect("as JSON"),
+        serde_json::json!({"id": "b1", "description": "run the suite", "since": 1_000})
+    );
+    assert_eq!(described.words(), "the task b1 (run the suite)");
+    let bare = OwnTask {
+        id: "b2".into(),
+        description: None,
+        since: None,
+    };
+    round_trips(bare.clone());
+    assert_eq!(
+        serde_json::to_value(&bare).expect("as JSON"),
+        serde_json::json!({"id": "b2"})
+    );
+    assert_eq!(bare.words(), "the task b2");
+}
+
+/// The seam-contracts spec's scenario "An own-work report".
+#[test]
+fn an_own_work_report_reads_back() {
+    let end = EndOf::OwnWork {
+        stage: "code".into(),
+        start: 2,
+        since: 1_800,
+        tasks: vec![OwnTask {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(1_700),
+        }],
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "own_work",
+            "stage": "code",
+            "start": 2,
+            "since": 1_800,
+            "tasks": [{"id": "b1", "description": "run the suite", "since": 1_700}]
+        })
+    );
+    assert_eq!(end.key(), "own work code 2");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "own-work/code/2");
+    assert_eq!("own-work/code/2".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    // A statechart session's stage name holds `/`.
+    let session: EndKey = "own-work/talk/east/3"
+        .parse()
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        session,
+        EndKey::OwnWork {
+            stage: "talk/east".into(),
+            start: 3
+        }
+    );
+    let mut held = held();
+    held.ends.push(EndHeld {
+        of: end,
+        read_at: 1_900,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(held.clone());
+    let end = held.ends.last().expect("the report");
+    assert_eq!(
+        end.recipients(&held.place.recipients),
+        held.place.recipients,
+        "the report is owed to the place's recipients"
+    );
+}
+
+/// The seam-contracts spec's scenario "A start whose agent waits on its
+/// own work".
+#[test]
+fn a_start_on_its_own_work_reads_back() {
+    let mut held = held();
+    let start = held.stages[0].start.as_mut().expect("a start");
+    start.own_work_since = Some(100);
+    round_trips(held.clone());
+    let json = serde_json::to_value(&held).expect("as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["own_work_since"],
+        serde_json::json!(100)
+    );
+    let before = serde_json::to_value(self::held()).expect("held state as JSON");
+    assert!(
+        before["stages"][0]["start"].get("own_work_since").is_none(),
+        "own_work_since written"
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(
+        read.stages[0]
+            .start
+            .as_ref()
+            .expect("a start")
+            .own_work_since,
+        None
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "no own_work_since written where none is held"
+    );
 }
 
 #[test]

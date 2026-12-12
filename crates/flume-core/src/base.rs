@@ -214,7 +214,8 @@ impl Engine {
 
     /// The head of a base place's branch where the merge queue says it
     /// lives, where work lands on it; as git gives the branch where the
-    /// merge queue lands no such branch. Nothing is read at its location.
+    /// merge queue lands no such branch: a submit's read. Nothing is read
+    /// at its location.
     pub(crate) fn base_place_head(
         &self,
         place: &PlaceRecord,
@@ -223,10 +224,29 @@ impl Engine {
         self.revision_of(&place.repository, &place.branch, queue)
     }
 
+    /// The head of a base place's branch where the merge queue says it
+    /// lives, as the host's copy holds it, with no call to a remote; as git
+    /// gives the branch where the merge queue lands no such branch: what
+    /// status reads (a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn base_place_held(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+    ) -> Result<Revision, String> {
+        match queue.base_held(&place.repository, &place.branch) {
+            BaseRevision::At { revision } => Ok(revision),
+            BaseRevision::Refused { reason } => Err(reason),
+            BaseRevision::Unlanded => self
+                .history
+                .head(&place.repository, &place.branch)
+                .ok_or_else(|| format!("{} has no branch {}", place.repository, place.branch)),
+        }
+    }
+
     /// The revision `branch` of `repository` stands at where the merge
     /// queue says it lives, where work lands on it; as git gives the branch
     /// where the merge queue lands no such branch: a base place's head, or
-    /// the base a take takes in
+    /// the base a take takes in, each an act's read
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     pub(crate) fn revision_of(
         &self,

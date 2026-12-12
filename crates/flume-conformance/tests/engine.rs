@@ -31,6 +31,14 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
     );
 }
 
+/// flume host doing each live control its stores ask, run alone as a stage
+/// that proposes is
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn flume_host_does_each_live_control() {
+    pass_all("live controls", &engine::live_controls::scenarios(), || ());
+}
+
 /// Each agent's processes end with the agent, run alone as the drive
 /// store's scenarios are
 /// (every-process-of-a-stages-agent-ends-with-the-agent).
@@ -49,6 +57,15 @@ fn each_agents_processes_end_with_the_agent() {
 #[test]
 fn a_send_of_notes_launches_the_kind_again() {
     pass_all("sent notes", &engine::sent_notes::scenarios(), || ());
+}
+
+/// What flume host does with each launch that planning offers in a
+/// drive's store, run alone as the drive store's scenarios are
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it,
+/// one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn flume_host_takes_the_launches_the_cloud_offers() {
+    pass_all("launch offers", &engine::launch_offers::scenarios(), || ());
 }
 
 /// seam-fakes' "A world's stores": a world that opens no store holds the
