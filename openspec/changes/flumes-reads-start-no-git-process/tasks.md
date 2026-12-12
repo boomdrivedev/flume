@@ -19,8 +19,8 @@
 
 ## 4. The change, kinds and merge queue profiles, and the command
 
-- [ ] 4.1 The change profile reads a change's files, its tasks, whether it stands and whether it is archived, and its inputs' listing through the reader; `devenv shell -- cargo test -p flume --test profiles the_file_reading_agrees_with_openspec_at_five_revisions` passes.
-- [ ] 4.2 The change profile writes OpenSpec's checkout from the reader's blobs, a link as a link and an executable as an executable, with no `git archive` and no `tar`, and the key of a kept reading stays its listing; `devenv shell -- cargo test -p flume --test profiles a_change_is_read_through_openspec_once_for_the_files_its_status_reads` passes.
+- [x] 4.1 The change profile reads a change's files, its tasks, whether it stands and whether it is archived, and its inputs' listing through the reader; `devenv shell -- cargo test -p flume --test profiles the_file_reading_agrees_with_openspec_at_five_revisions` passes.
+- [x] 4.2 The change profile writes OpenSpec's checkout from the reader's blobs, a link as a link and an executable as an executable, with no `git archive` and no `tar`, and the key of a kept reading stays its listing; `devenv shell -- cargo test -p flume --test profiles a_change_is_read_through_openspec_once_for_the_files_its_status_reads` passes.
 - [ ] 4.3 The kinds profile's `read_kinds` and `read_lock_at` read each file at the revision through the reader; `devenv shell -- cargo test -p flume --test profiles the_kinds_profile_passes_the_kinds_scenarios` passes.
 - [ ] 4.4 The kinds profile's `read_binding` and `read_binding_held` read the default branch, its commit as the copy holds it and the declaration through the reader; `devenv shell -- cargo test -p flume --test profiles the_binding_held_is_read_at_origin_as_last_fetched_and_fetches_nothing` passes.
 - [ ] 4.5 The merge queue profile reads its policy, a base as the copy holds it and a base's commit through the reader, and `base_revision` alone keeps its fetch through `Git`; `devenv shell -- env CARGO_TARGET_DIR=target/calls cargo test -p flume --test calls reads_of_status_settles_and_wakes_call_no_remote` passes.
