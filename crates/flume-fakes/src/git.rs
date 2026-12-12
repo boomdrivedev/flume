@@ -418,9 +418,11 @@ impl History for FakeHistory {
         Some(format!("{repository}/.git"))
     }
 
-    fn default_branch(&self, repository: &str) -> Option<String> {
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
         self.log.push(format!("default_branch {repository}"));
-        self.git.default_branch(repository)
+        self.git
+            .default_branch(repository)
+            .ok_or_else(|| format!("no default branch of {repository} was made"))
     }
 
     fn valid_branch(&self, name: &str) -> bool {

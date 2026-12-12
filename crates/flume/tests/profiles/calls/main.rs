@@ -170,7 +170,7 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
     counted.reset();
     for _ in 0..100 {
         for repository in [&held, &headless, &unreached] {
-            GitHistory.default_branch(repository);
+            let _ = GitHistory.default_branch(repository);
             Weir.read_binding(repository);
             Weir.read_binding_held(repository);
             sluice.lands_on(repository, "main");
@@ -204,12 +204,11 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
         },
         "the binding at the copy's origin/main"
     );
-    assert_eq!(GitHistory.default_branch(&held), Some("main".into()));
-    assert_eq!(
-        GitHistory.default_branch(&headless),
-        None,
-        "a copy with no origin/HEAD names no default branch"
-    );
+    assert_eq!(GitHistory.default_branch(&held), Ok("main".into()));
+    match GitHistory.default_branch(&headless) {
+        Err(why) => assert!(why.contains("origin/HEAD"), "{why}"),
+        Ok(branch) => panic!("a copy with no origin/HEAD names {branch} its default branch"),
+    }
     match Weir.read_binding(&headless) {
         BindingRead::CouldNotRead { reason } => {
             assert!(reason.contains("origin/HEAD"), "{reason}")

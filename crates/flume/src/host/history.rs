@@ -153,9 +153,10 @@ impl History for GitHistory {
     /// common git directory's `HEAD` names, as a bare repository beside its
     /// worktrees holds it, and never a branch that names no commit; with no
     /// call to a remote (a-host-fetches-only-for-an-act-even-under-load).
-    fn default_branch(&self, repository: &str) -> Option<String> {
-        let common = self.common_dir(repository)?;
-        Git::at(&common).default_branch().ok()
+    /// Where git names none, its words say why.
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
+        let common = Git::at(repository).common_dir()?;
+        Git::at(&common).default_branch()
     }
 
     fn valid_branch(&self, name: &str) -> bool {

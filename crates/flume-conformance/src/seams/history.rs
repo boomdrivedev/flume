@@ -190,7 +190,7 @@ fn the_default_branch<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, _, _) = harness.branch();
     ensure_eq!(
         harness.seam().default_branch(&repository),
-        Some(harness.made_default()),
+        Ok(harness.made_default()),
         "the default branch"
     );
     Ok(())

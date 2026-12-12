@@ -339,7 +339,7 @@ impl Engine {
             .or_else(|| {
                 self.host
                     .clone_of(&offered.repository)
-                    .and_then(|folder| self.history.default_branch(&folder))
+                    .and_then(|folder| self.history.default_branch(&folder).ok())
             })
             .unwrap_or_else(|| "HEAD".to_string());
         let mut facts = PlaceFacts::launched(
@@ -421,9 +421,9 @@ impl Engine {
         })?;
         let base = match &offered.base {
             Some(base) => base.clone(),
-            None => self.history.default_branch(&folder).ok_or_else(|| {
+            None => self.history.default_branch(&folder).map_err(|why| {
                 Lack::Repository.of(format!(
-                    "the clone of {} at {folder} names no default branch, and the offer names no base",
+                    "the clone of {} at {folder} names no default branch, and the offer names no base: {why}",
                     offered.repository
                 ))
             })?,

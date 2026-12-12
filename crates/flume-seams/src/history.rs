@@ -84,9 +84,10 @@ pub trait History: Send + Sync {
     fn common_dir(&self, repository: &str) -> Option<String>;
 
     /// The repository's default branch, as the host's copy holds it, with
-    /// no call to a remote; none when git cannot say
+    /// no call to a remote; where git names none, the words saying why, as
+    /// a copy whose `origin/HEAD` is unset gives them
     /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn default_branch(&self, repository: &str) -> Option<String>;
+    fn default_branch(&self, repository: &str) -> Result<String, String>;
 
     /// Whether `name` is a valid branch name.
     fn valid_branch(&self, name: &str) -> bool;
