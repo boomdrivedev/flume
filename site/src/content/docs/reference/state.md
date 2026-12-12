@@ -54,7 +54,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each drive an attachment or a held place names
     eventlog.db                     the store's events, kept by LiveStore's leader, each delivery, hand-over, confirm and known name among them
-    state<hash>.db                  the tables the events make: places with their launch, stream, priority, stream now and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases, controls and control_answers
+    state<hash>.db                  the tables the events make: places with their launch, stream, priority and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases, controls and control_answers
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
@@ -286,12 +286,11 @@ not done, naming it.
 A control of a place is done by the host that holds the place's
 document, and answered once. A `reprioritise` sets the place's priority
 as `flume priority` does, committing `PlacePriorityChanged` first where
-the store speaks version 3. A `move` gives the live place a stream the
-host runs that does not drain for the place's drive, from `control`:
-its running agent stays in the terminal and session it opened in and
-counts against the new stream, and its later agents start in the new
-stream. A host leaves a control of a place that the store holds live and
-of which it holds no document for the host that holds it. Any host
+the store speaks version 3. A `move` is no act: the launch fixes a
+place's stream, so the host answers it not done, naming the stream the
+launch fixed, and changes and records nothing. A host leaves a control
+of a place that the store holds live and of which it holds no document
+for the host that holds it. Any host
 answers not done a control of a place whose work is over. A control of
 a place the store does not hold is the store's error, and flume host
 says it once while it stands. Where the act refuses, the control is not
@@ -299,7 +298,7 @@ done, with the act's words.
 
 The act records the control in the write that changes what it asks: a
 stream's marks in the host's document of the drive's controls,
-`controls/<drive>.json`, and a place's priority or stream in the place's
+`controls/<drive>.json`, and a place's priority in the place's
 document, `done_controls`, each record with the control's `id` and the
 `words` of what flume host did. A control recorded is answered done
 with its record's words, and never done again, after a restart too. A
@@ -309,9 +308,8 @@ does no control. The table `controls` holds each ask by its id, with
 its act as JSON, its stream, its place, its priority and its time;
 `control_answers` holds each answer by its control and its host, the
 host the empty text for none, with `done`, `words` and `at`, one answer
-for each host. A place's row holds `stream_now`, the stream of its
-newest move answered done, else its launch's. The store takes a stream
-control's answer once from each host, and a place control's answer
+for each host. No control changes a place's row. The store takes a
+stream control's answer once from each host, and a place control's answer
 once from any host; it refuses an answer of a control it does not hold,
 naming the control.
 

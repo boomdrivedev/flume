@@ -20,4 +20,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 4. The site
 
-- [ ] 4.1 The site's `reference/state.md` says that a move is answered not done since the launch fixes a place's stream, that a place's document records only a priority's control, and that a place's row holds no stream now; and `reference/commands.md`'s `flume store` document gives no place's `stream`. Check: `devenv shell -- prose`.
+- [x] 4.1 The site's `reference/state.md` says that a move is answered not done since the launch fixes a place's stream, that a place's document records only a priority's control, and that a place's row holds no stream now; and `reference/commands.md`'s `flume store` document gives no place's `stream`. Check: `devenv shell -- prose`.
