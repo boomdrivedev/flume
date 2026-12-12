@@ -240,3 +240,127 @@ fn a_bolt_the_copy_lacks_is_unlanded_with_no_call() {
     );
     assert_eq!(counted.count(), 0, "the calls to a remote");
 }
+
+/// A repository made by `git init`, its `main`, which binds sluice,
+/// pushed to a new bare remote that it names as `origin`, running the
+/// counting `upload-pack`: `refs/remotes/origin/main` stands and
+/// `origin/HEAD` does not, as a push leaves them.
+fn pushed(counted: &Counted, label: &str) -> Repository {
+    let remote = counted.scratch.path(&format!("{label}.git"));
+    git(
+        &counted.scratch.root,
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch=main",
+            &remote.to_string_lossy(),
+        ],
+    );
+    let repository = Repository::new(label);
+    repository.write(DECLARATION, "[profiles]\nmerge_queue = \"sluice\"\n");
+    repository.commit("the merge queue bound");
+    repository.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+    repository.git(&[
+        "config",
+        "remote.origin.uploadpack",
+        &counted.program.to_string_lossy(),
+    ]);
+    repository.git(&["push", "--quiet", "origin", "main"]);
+    assert_eq!(origin_head(&repository), "", "origin/HEAD set by the push");
+    repository
+}
+
+/// The ref `origin/HEAD` names in the repository, empty where it is not
+/// set.
+fn origin_head(repository: &Repository) -> String {
+    repository.git(&[
+        "for-each-ref",
+        "--format=%(symref)",
+        "refs/remotes/origin/HEAD",
+    ])
+}
+
+/// A launch's record of the default branch over real git: a repository
+/// made by `git init` and a push names none, and its record makes one
+/// call to `origin` and leaves `origin/HEAD` naming `origin/main`, after
+/// which 100 reads of its default branch and its binding make none; with
+/// `origin` out of reach the record is refused naming the command that
+/// records it with no call, and `origin/HEAD` stays unset: the
+/// history-and-host spec's "A repository made by git init and a push" and
+/// "Origin out of reach"
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks,
+/// a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn a_launchs_record_of_the_default_branch_calls_once() {
+    let counted = Counted::new();
+    let repository = pushed(&counted, "calls-pushed");
+    let name = repository.name();
+    counted.reset();
+    assert_eq!(
+        GitHistory.default_branch(&name),
+        None,
+        "a copy with no origin/HEAD names no default branch"
+    );
+    assert_eq!(
+        GitHistory.record_default_branch(&name),
+        Ok("main".into()),
+        "the record"
+    );
+    assert_eq!(counted.count(), 1, "the calls to a remote of the record");
+    assert_eq!(
+        origin_head(&repository),
+        "refs/remotes/origin/main",
+        "origin/HEAD as the record left it"
+    );
+    counted.reset();
+    for _ in 0..100 {
+        GitHistory.default_branch(&name);
+        Weir.read_binding(&name);
+        Weir.read_binding_held(&name);
+    }
+    assert_eq!(
+        counted.count(),
+        0,
+        "the calls to a remote of 100 reads after the record"
+    );
+    assert_eq!(GitHistory.default_branch(&name), Some("main".into()));
+    match Weir.read_binding_held(&name) {
+        BindingHeld::Read {
+            branch,
+            from,
+            binding,
+            ..
+        } => {
+            assert_eq!(branch, "main");
+            assert_eq!(from, HeldFrom::Origin, "the binding at origin/main");
+            assert_eq!(binding.merge_queue.as_deref(), Some("sluice"));
+        }
+        other => panic!("the binding after the record: {other:?}"),
+    }
+
+    let unreached = pushed(&counted, "calls-unreached");
+    let nothing = counted.scratch.path("nothing");
+    std::fs::create_dir_all(&nothing).expect("the unreachable origin");
+    unreached.git(&["remote", "set-url", "origin", &nothing.to_string_lossy()]);
+    let common = GitHistory
+        .common_dir(&unreached.name())
+        .expect("the common git directory");
+    let words = GitHistory
+        .record_default_branch(&unreached.name())
+        .expect_err("a record with origin out of reach");
+    assert!(
+        words.contains(&format!("git -C {common} remote set-head origin <branch>")),
+        "the refusal names no command that records it: {words}"
+    );
+    assert!(
+        words.contains("fatal"),
+        "the refusal gives no git words: {words}"
+    );
+    assert_eq!(
+        origin_head(&unreached),
+        "",
+        "origin/HEAD set by a refused record"
+    );
+    assert_eq!(GitHistory.default_branch(&unreached.name()), None);
+}
