@@ -1317,3 +1317,94 @@ fn a_done_move_gives_the_place_its_stream_now() {
     ]);
     assert_eq!(the_place(&places).stream.as_deref(), Some("work"));
 }
+
+/// The guard drops an answer of a stream's control by a host that answered
+/// it, and an answer of a place's control that any host answered; it takes
+/// a batch's own ask with its answer
+/// (every-act-of-flume-is-safe-to-repeat,
+/// flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn a_repeated_answer_of_a_control_is_dropped() {
+    use flume_events::Controls;
+    let pause = control_asked(
+        CONTROL,
+        json!({ "act": "pause", "stream": "work" }),
+        "2026-12-11T09:00:00Z",
+    );
+    let done_a = control_answered(CONTROL, true, Some("hst-a"), "2026-12-11T09:01:00Z");
+    let held = Controls::of([&pause], [&done_a]).controls();
+
+    // The same host again, with another outcome, is a repeat; another host,
+    // and none, each answer once.
+    let again = [
+        control_answered(CONTROL, false, Some("hst-a"), "2026-12-11T09:02:00Z"),
+        control_answered(CONTROL, true, Some("hst-b"), "2026-12-11T09:03:00Z"),
+        control_answered(CONTROL, true, None, "2026-12-11T09:04:00Z"),
+        control_answered(CONTROL, false, Some("hst-b"), "2026-12-11T09:05:00Z"),
+    ];
+    assert_eq!(
+        Controls::admit(&again, &held).map(|taken| taken.len()),
+        Ok(2)
+    );
+    let taken = Controls::admit(&again, &held).expect("taken");
+    assert_eq!(taken[0].name(), "v1.LiveControlAnswered");
+    let folded = Controls::of([&pause], [&done_a].into_iter().chain(&taken)).controls();
+    assert_eq!(
+        answers_of(&folded[0]),
+        [(true, Some("hst-a")), (true, Some("hst-b")), (true, None)]
+    );
+
+    // A place's control takes one answer, whatever host gives it, and a
+    // batch's own ask takes its answer.
+    let priority = control_asked(
+        SECOND_CONTROL,
+        json!({ "act": "reprioritise", "place": PLACE, "priority": 5 }),
+        "2026-12-11T09:10:00Z",
+    );
+    let first = control_answered(SECOND_CONTROL, true, Some("hst-a"), "2026-12-11T09:11:00Z");
+    let batch = [
+        priority.clone(),
+        first.clone(),
+        control_answered(SECOND_CONTROL, true, Some("hst-b"), "2026-12-11T09:12:00Z"),
+        control_answered(SECOND_CONTROL, false, None, "2026-12-11T09:13:00Z"),
+    ];
+    let taken = Controls::admit(&batch, &held).expect("taken");
+    let names: Vec<&str> = taken.iter().map(Event::name).collect();
+    assert_eq!(names, ["v1.LiveControlAsked", "v1.LiveControlAnswered"]);
+    let folded = Controls::of(&taken, &taken).controls();
+    assert_eq!(answers_of(&folded[0]), [(true, Some("hst-a"))]);
+}
+
+/// The guard refuses an answer of a control that the store does not hold,
+/// naming the control, and takes nothing of its batch.
+#[test]
+fn an_answer_of_no_control_is_refused() {
+    use flume_events::Controls;
+    let pause = control_asked(
+        CONTROL,
+        json!({ "act": "pause", "stream": "work" }),
+        "2026-12-11T09:00:00Z",
+    );
+    let held = Controls::of([&pause], []).controls();
+    let refused = Controls::admit(
+        &[
+            control_answered(CONTROL, true, None, "2026-12-11T09:01:00Z"),
+            control_answered(SECOND_CONTROL, true, None, "2026-12-11T09:02:00Z"),
+        ],
+        &held,
+    )
+    .expect_err("the guard refuses the batch");
+    assert!(refused.contains(SECOND_CONTROL), "{refused}");
+    // Nor is it taken where the store holds no control at all.
+    let refused = Controls::admit(
+        &[control_answered(
+            CONTROL,
+            true,
+            None,
+            "2026-12-11T09:01:00Z",
+        )],
+        &[],
+    )
+    .unwrap_err();
+    assert!(refused.contains(CONTROL), "{refused}");
+}
