@@ -5,9 +5,11 @@
 //! of that repository, at the location the one place profile makes it at
 //! (a-place-is-a-git-worktree-under-flumes-own-data-directory). git is no
 //! tool a profile chooses, so nothing here names one
-//! (code-outside-a-profile-names-no-tool).
+//! (code-outside-a-profile-names-no-tool). Each read runs its git through
+//! the command's child call
+//! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
-use crate::git::Git;
+use crate::git::{self, ChildCall, Git};
 use crate::host::config;
 use crate::profiles::place::git_worktree;
 use crate::profiles::store::state_dir::StateDir;
@@ -18,7 +20,7 @@ use std::path::{Path, PathBuf};
 /// directory's. From inside any of its worktrees, a place's included, it
 /// is the main worktree, or the directory beside the bare repository
 /// they share.
-pub fn repository(given: Option<&Path>) -> Result<String, String> {
+pub fn repository(given: Option<&Path>, calls: &ChildCall) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
         None => std::env::current_dir()
@@ -27,12 +29,11 @@ pub fn repository(given: Option<&Path>) -> Result<String, String> {
     let directory = directory
         .canonicalize()
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let git = Git::at(&directory.to_string_lossy());
-    if git.path() != directory {
+    if git::path(&directory.to_string_lossy()) != directory {
         // The directory holds the bare repository its worktrees share.
         return Ok(directory.to_string_lossy().into_owned());
     }
-    let common = git
+    let common = Git::at(&directory.to_string_lossy(), calls)
         .text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .map_err(|_| {
             format!(
@@ -53,13 +54,13 @@ pub fn repository(given: Option<&Path>) -> Result<String, String> {
 /// The working copy the command runs in, `given` or the working
 /// directory, by the directory at its top: the one whose
 /// `.config/flume.lock` `flume kinds lock` writes.
-pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
+pub fn working_copy(given: Option<&Path>, calls: &ChildCall) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
         None => std::env::current_dir()
             .map_err(|error| format!("the working directory cannot be read: {error}"))?,
     };
-    Git::at(&directory.to_string_lossy())
+    Git::at(&directory.to_string_lossy(), calls)
         .text(&["rev-parse", "--show-toplevel"])
         .map(|top| top.trim().to_string())
         .map_err(|reason| {
@@ -77,14 +78,23 @@ pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
 /// place made inside a clone's main worktree or beside a bare repository's
 /// worktrees, before places were made under flume's own data directory,
 /// which is read and tidied where it stands.
-pub fn place(named: &str, repository_given: Option<&Path>) -> Result<PlaceId, String> {
+pub fn place(
+    named: &str,
+    repository_given: Option<&Path>,
+    calls: &ChildCall,
+) -> Result<PlaceId, String> {
     if named.contains('/') {
         let path = absolute(Path::new(named))?;
         return Ok(PlaceId::new(settled(&path).to_string_lossy().into_owned()));
     }
-    let repository = repository(repository_given)?;
+    let repository = repository(repository_given, calls)?;
     let own = config::flume_data().ok();
-    let place = PlaceId::new(git_worktree::location(&repository, named, own.as_deref())?);
+    let place = PlaceId::new(git_worktree::location(
+        &repository,
+        named,
+        own.as_deref(),
+        calls,
+    )?);
     let inside = PlaceId::new(format!("{repository}/places/{named}"));
     if place != inside && !held(&place) && held(&inside) {
         return Ok(inside);
@@ -100,10 +110,12 @@ fn held(place: &PlaceId) -> bool {
 /// The base a launch naming none is cut from: the repository's default
 /// branch, the remote's where it has one and its own only where it has
 /// none.
-pub fn default_base(repository: &str) -> Result<String, String> {
-    Git::at(repository).default_branch().map_err(|reason| {
-        format!("the launch names no base, and {repository} names no default branch: {reason}")
-    })
+pub fn default_base(repository: &str, calls: &ChildCall) -> Result<String, String> {
+    Git::at(repository, calls)
+        .default_branch()
+        .map_err(|reason| {
+            format!("the launch names no base, and {repository} names no default branch: {reason}")
+        })
 }
 
 /// `path` from the working directory where it is relative.

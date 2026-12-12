@@ -168,7 +168,7 @@
 pub mod ask;
 pub mod subscription;
 
-use crate::git::Git;
+use crate::git::{self, ChildCall, Git};
 use crate::shell;
 use flume_seams::{
     BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
@@ -298,7 +298,7 @@ impl SluiceRuns for Process {
 }
 
 /// The merge queue through sluice.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Sluice {
     program: PathBuf,
     env: Vec<(String, Option<String>)>,
@@ -308,23 +308,37 @@ pub struct Sluice {
     /// (a-worktree-names-its-one-submitter); none where the profile was
     /// built with none, and claims nothing.
     submitter: Option<PathBuf>,
+    /// The child call each git process of the profile starts through.
+    calls: ChildCall,
 }
 
-impl Default for Sluice {
-    fn default() -> Self {
-        Sluice::new()
+impl std::fmt::Debug for Sluice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sluice")
+            .field("program", &self.program)
+            .field("env", &self.env)
+            .field("runs", &self.runs)
+            .field("submitter", &self.submitter)
+            .finish_non_exhaustive()
     }
 }
 
 impl Sluice {
-    /// sluice as `PATH` finds it.
-    pub fn new() -> Sluice {
+    /// sluice as `PATH` finds it, the profile's git run through `calls`.
+    pub fn new(calls: &ChildCall) -> Sluice {
         Sluice {
             program: "sluice".into(),
             env: vec![],
             runs: std::sync::Arc::new(Process),
             submitter: None,
+            calls: calls.clone(),
         }
+    }
+
+    /// The repository `repository` names, its git run through the
+    /// profile's child call.
+    fn git(&self, repository: &str) -> Git {
+        Git::at(repository, &self.calls)
     }
 
     /// The profile claiming each place's worktree for the submitter that
@@ -387,14 +401,16 @@ impl Sluice {
                     Some(base) => base,
                     None => match self.base_held(&place.repository, &place.base) {
                         BaseRevision::At { revision } => revision,
-                        BaseRevision::Refused { reason } => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
+                        BaseRevision::Refused { reason } => {
+                            base_at(&self.git(&place.repository), &place.base).ok_or_else(|| {
                                 format!("{words}, and the base's revision is unread: {reason}")
-                            })?,
-                        BaseRevision::Unlanded => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
+                            })?
+                        }
+                        BaseRevision::Unlanded => {
+                            base_at(&self.git(&place.repository), &place.base).ok_or_else(|| {
                                 format!("{words}, and the policy lands no base {}", place.base)
-                            })?,
+                            })?
+                        }
                     },
                 };
                 Ok(SubmissionOutcome::Conflict { files, base, words })
@@ -797,8 +813,7 @@ fn branch_table<'a>(policy: &'a toml::Table, base: &str) -> Option<&'a toml::Tab
 
 /// The policy at the base's revision: the local base's, else a remote's
 /// tracking copy's; none where neither holds one.
-fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
-    let git = Git::at(repository);
+fn policy(git: &Git, base: &str) -> Result<Option<toml::Table>, String> {
     let mut revisions = vec![format!("refs/heads/{base}")];
     revisions.extend(
         git.remotes()?
@@ -833,8 +848,8 @@ enum Lands {
 }
 
 /// Where the policy at the base's revision lands `base`.
-fn lands(repository: &str, base: &str) -> Result<Lands, String> {
-    let policy = policy(repository, base)?;
+fn lands(git: &Git, base: &str) -> Result<Lands, String> {
+    let policy = policy(git, base)?;
     let Some(table) = policy
         .as_ref()
         .and_then(|policy| branch_table(policy, base))
@@ -848,9 +863,13 @@ fn lands(repository: &str, base: &str) -> Result<Lands, String> {
 }
 
 /// The remote the policy lands `base` on, none where it lands it locally
-/// or not at all.
-pub fn base_remote(repository: &str, base: &str) -> Result<Option<String>, String> {
-    Ok(match lands(repository, base)? {
+/// or not at all, read with the repository's git run through `calls`.
+pub fn base_remote(
+    repository: &str,
+    base: &str,
+    calls: &ChildCall,
+) -> Result<Option<String>, String> {
+    Ok(match lands(&Git::at(repository, calls), base)? {
         Lands::On(remote) => Some(remote),
         Lands::Locally | Lands::Not => None,
     })
@@ -878,18 +897,20 @@ pub struct ForPlace {
 
 /// What sluice says of a place on `base` in `repository`, its readiness
 /// asked at `revision`, the revision its launch read, where one is given.
-/// Only where the base lives is read of the policy here: what equips the
-/// place is sluice's to read, at that revision.
+/// Only where the base lives is read of the policy here, with the
+/// repository's git run through `calls`: what equips the place is
+/// sluice's to read, at that revision.
 pub fn for_place(
     repository: &str,
     base: &str,
     revision: Option<&Revision>,
+    calls: &ChildCall,
 ) -> Result<ForPlace, String> {
     Ok(ForPlace {
         equip: revision
             .map(|revision| shell::words(["sluice", "equip", base, "--at", &revision.0, "--json"])),
         teardown: "sluice release".into(),
-        base_remote: base_remote(repository, base)?,
+        base_remote: base_remote(repository, base, calls)?,
     })
 }
 
@@ -936,11 +957,10 @@ pub fn equipped(passed: bool, printed: &str, errors: &str) -> Vec<ReadyStep> {
 
 /// The base's revision where its tracking copy or the local branch holds
 /// it, with no fetch.
-fn base_at(repository: &str, base: &str) -> Option<Revision> {
-    let git = Git::at(repository);
-    let at = match base_remote(repository, base).ok()? {
-        Some(remote) => format!("refs/remotes/{remote}/{base}"),
-        None => format!("refs/heads/{base}"),
+fn base_at(git: &Git, base: &str) -> Option<Revision> {
+    let at = match lands(git, base).ok()? {
+        Lands::On(remote) => format!("refs/remotes/{remote}/{base}"),
+        Lands::Locally | Lands::Not => format!("refs/heads/{base}"),
     };
     git.commit(&at).ok().map(Revision::new)
 }
@@ -1069,7 +1089,7 @@ impl MergeQueue for Sluice {
         // so sluice names the worktree as its submitter and no session.
         let ask = match head {
             SubmitHead::Branch { branch, .. } => ask::submit(
-                &Git::at(&place.repository).path().to_string_lossy(),
+                &git::path(&place.repository).to_string_lossy(),
                 &place.base,
                 Some(branch),
                 &place.drive,
@@ -1090,7 +1110,7 @@ impl MergeQueue for Sluice {
         // repository, which holds no worktree of either; sluice takes the
         // base's head as it stands, which flume read as the revision.
         let ask = ask::submit(
-            &Git::at(&place.repository).path().to_string_lossy(),
+            &git::path(&place.repository).to_string_lossy(),
             &place.branch,
             Some(&place.base),
             &place.drive,
@@ -1116,7 +1136,7 @@ impl MergeQueue for Sluice {
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
+        let folder = git::path(repository).to_string_lossy().into_owned();
         let bases = match self.bases(&folder) {
             Ok(bases) => bases,
             Err(reason) => return SubmissionRead::CouldNotRead { reason }.into(),
@@ -1249,7 +1269,7 @@ impl MergeQueue for Sluice {
     }
 
     fn read_submissions(&self, repository: &str, branches: &[&str]) -> Vec<ReadAcross> {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
+        let folder = git::path(repository).to_string_lossy().into_owned();
         let bases = match self.bases(&folder) {
             Ok(bases) => bases,
             Err(reason) => {
@@ -1324,8 +1344,8 @@ impl MergeQueue for Sluice {
     /// An act's read alone: a launch's base, a submit of a base place and
     /// a take (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = Git::at(repository);
-        let at = match lands(repository, base) {
+        let git = self.git(repository);
+        let at = match lands(&git, base) {
             Ok(Lands::On(remote)) => match git.fetch_branch(&remote, base) {
                 Ok(tracking) => tracking,
                 Err(reason) => return BaseRevision::Refused { reason },
@@ -1349,8 +1369,8 @@ impl MergeQueue for Sluice {
     /// names no table for the base
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = Git::at(repository);
-        let at = match lands(repository, base) {
+        let git = self.git(repository);
+        let at = match lands(&git, base) {
             Ok(Lands::On(remote)) => format!("refs/remotes/{remote}/{base}"),
             Ok(Lands::Locally) => format!("refs/heads/{base}"),
             Ok(Lands::Not) => return BaseRevision::Unlanded,
@@ -1391,7 +1411,7 @@ impl MergeQueue for Sluice {
     /// remote's copy of it, names a table for `base`: read with no fetch
     /// and nothing run, so it moves nothing.
     fn lands_on(&self, repository: &str, base: &str) -> LandsOn {
-        match policy(repository, base) {
+        match policy(&self.git(repository), base) {
             Ok(None) => LandsOn::Not {
                 reason: format!("no {POLICY} at {base} or a remote's {base}"),
             },
@@ -1411,7 +1431,7 @@ impl MergeQueue for Sluice {
     /// (sluice-makes-a-branch-only-from-a-branch-it-lands-on).
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         let args = ["branch", "create", branch, "--from", base, "--json"];
-        let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
+        let (code, stdout, stderr) = match self.exited(&git::path(repository), &args) {
             Ok(output) => output,
             Err(reason) => return BranchOpened::Refused { reason },
         };
@@ -1438,7 +1458,7 @@ impl MergeQueue for Sluice {
     /// (sluice-removes-a-branch-only-once-its-work-landed-elsewhere).
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed {
         let args = ["branch", "delete", branch, "--into", into, "--json"];
-        let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
+        let (code, stdout, stderr) = match self.exited(&git::path(repository), &args) {
             Ok(output) => output,
             Err(reason) => return BranchClosed::Kept { reason },
         };
@@ -1452,9 +1472,8 @@ impl MergeQueue for Sluice {
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
-        let git = Git::at(repository);
         let args = ["submit", base, "--check", "--head", branch, "--json"];
-        match self.exited(git.path(), &args) {
+        match self.exited(&git::path(repository), &args) {
             Ok((code, stdout, stderr)) => forecast_of(code, &stdout, &stderr, &args, base),
             Err(reason) => Forecast::CouldNotRead { reason },
         }
@@ -1555,7 +1574,8 @@ mod tests {
             code,
             ..Answers::default()
         });
-        let seam = Sluice::new().with_runs(answers.clone());
+        let no_git: ChildCall = std::sync::Arc::new(weir_resident::kit::Scripted::default());
+        let seam = Sluice::new(&no_git).with_runs(answers.clone());
         (seam, answers)
     }
 
@@ -1672,7 +1692,7 @@ mod tests {
             let ran = std::sync::Arc::new(Answers::default());
             let seam = Sluice {
                 program: dir.join("no-sluice"),
-                ..Sluice::new()
+                ..Sluice::new(&crate::git::direct(&dir.join("child-call")))
             }
             .with_runs(ran.clone())
             .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
@@ -2190,7 +2210,7 @@ mod tests {
         });
         let seam = Sluice {
             program: dir.join("no-sluice"),
-            ..Sluice::new()
+            ..Sluice::new(&crate::git::direct(&dir.join("child-call")))
         }
         .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
         .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()))
@@ -2243,7 +2263,7 @@ mod tests {
         std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
         let seam = Sluice {
             program: dir.join("no-sluice"),
-            ..Sluice::new()
+            ..Sluice::new(&crate::git::direct(&dir.join("child-call")))
         }
         .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
         .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()));

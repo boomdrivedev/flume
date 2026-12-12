@@ -62,6 +62,12 @@ impl Counted {
             .unwrap_or(0)
     }
 
+    /// The child call of the count's reads: a `Direct` on the scratch's
+    /// own state folder.
+    fn calls(&self) -> flume::git::ChildCall {
+        flume::profiles::direct(&self.scratch.path("state")).expect("the count's child call")
+    }
+
     /// The count begun again.
     fn reset(&self) {
         let _ = std::fs::remove_file(&self.calls);
@@ -166,13 +172,16 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
         Path::new(&format!("{unreached}/unreached.git")),
         &["remote", "set-url", "origin", &nothing.to_string_lossy()],
     );
-    let sluice = Sluice::new();
+    let calls = counted.calls();
+    let history = GitHistory::new(calls.clone());
+    let weir = Weir::new(&calls);
+    let sluice = Sluice::new(&calls);
     counted.reset();
     for _ in 0..100 {
         for repository in [&held, &headless, &unreached] {
-            GitHistory.default_branch(repository);
-            Weir.read_binding(repository);
-            Weir.read_binding_held(repository);
+            history.default_branch(repository);
+            weir.read_binding(repository);
+            weir.read_binding_held(repository);
             sluice.lands_on(repository, "main");
         }
         for bolt in BOLTS {
@@ -195,7 +204,7 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
         );
     }
     assert_eq!(
-        Weir.read_binding(&held),
+        weir.read_binding(&held),
         BindingRead::Read {
             binding: Binding {
                 merge_queue: Some("sluice".into()),
@@ -204,13 +213,13 @@ fn reads_of_status_settles_and_wakes_call_no_remote() {
         },
         "the binding at the copy's origin/main"
     );
-    assert_eq!(GitHistory.default_branch(&held), Some("main".into()));
+    assert_eq!(history.default_branch(&held), Some("main".into()));
     assert_eq!(
-        GitHistory.default_branch(&headless),
+        history.default_branch(&headless),
         None,
         "a copy with no origin/HEAD names no default branch"
     );
-    match Weir.read_binding(&headless) {
+    match weir.read_binding(&headless) {
         BindingRead::CouldNotRead { reason } => {
             assert!(reason.contains("origin/HEAD"), "{reason}")
         }
@@ -234,7 +243,7 @@ fn a_bolt_the_copy_lacks_is_unlanded_with_no_call() {
     work.git(&["push", "--quiet", "origin", "train/later"]);
     counted.reset();
     assert_eq!(
-        Sluice::new().base_held(&held, "train/later"),
+        Sluice::new(&counted.calls()).base_held(&held, "train/later"),
         BaseRevision::Unlanded,
         "a bolt the copy holds no policy for"
     );

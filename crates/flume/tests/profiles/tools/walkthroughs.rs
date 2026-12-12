@@ -706,6 +706,7 @@ fn location(host: &UnderHerdr, place: &str) -> String {
         &host.walk.repository.name(),
         place,
         Some(&host.home().join("data/flume")),
+        &crate::common::calls(),
     )
     .expect("the place's location")
 }

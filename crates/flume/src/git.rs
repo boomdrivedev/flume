@@ -5,21 +5,54 @@
 //! repository, so git is no tool that a profile chooses, and naming it
 //! here names no tool (code-outside-a-profile-names-no-tool). Every call
 //! asks nothing of a person: git never prompts.
+//!
+//! Each git process starts through the child call of the flume process
+//! that starts it, weir-resident's [`Run`]: in a process group of its own,
+//! with its record in flume's state folder while it runs, ended whole with
+//! its owner. A call to a remote, `git fetch` and `git ls-remote`, runs
+//! for weir-bounded's [`TRY_FOR`] at most, and every other call has no
+//! limit (each-process-a-tool-starts-goes-through-weir-residents-child-call,
+//! weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote).
 
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, ExitStatus};
+use std::sync::Arc;
+use std::time::Duration;
+use weir_bounded::TRY_FOR;
+use weir_resident::children::{Call, Run, Stopped};
 
 /// The remote a repository's default branch, and a base no merge queue
 /// lands, are read from where it has one
 /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 pub const REMOTE: &str = "origin";
 
-/// A repository git is run in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The child call that each git process starts through: flume host's
+/// children in flume host, a `Direct` on flume's state folder in every
+/// other process, and a test's own in a test. It is carried to each
+/// reader of a repository, never kept in a static.
+pub type ChildCall = Arc<dyn Run>;
+
+/// A repository git is run in, and the child call each of its processes
+/// starts through.
+#[derive(Clone)]
 pub struct Git {
     /// `-C <dir>` where git finds the repository from a directory, or
     /// `--git-dir <dir>` for the bare repository beside the worktrees.
     at: At,
+    calls: ChildCall,
+    /// The limit of a call to a remote: weir-bounded's [`TRY_FOR`], which
+    /// only this file's unit tests set shorter.
+    remote_for: Duration,
+}
+
+impl fmt::Debug for Git {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Git")
+            .field("at", &self.at)
+            .field("remote_for", &self.remote_for)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,36 +61,65 @@ enum At {
     GitDir(PathBuf),
 }
 
+/// How a git process ended by itself: its exit, its output and its
+/// errors.
+struct Exited {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+impl Exited {
+    /// git's own words on its errors.
+    fn words(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).trim().to_string()
+    }
+}
+
+/// Where git is run for the repository `repository` names, found with no
+/// git: git's own repository there, or the bare repository it holds,
+/// `<name>.git` first.
+fn found(repository: &str) -> At {
+    let path = Path::new(repository);
+    if path.join(".git").exists() || is_git_dir(path) {
+        return At::Directory(path.into());
+    }
+    let named = path
+        .file_name()
+        .map(|name| path.join(format!("{}.git", name.to_string_lossy())));
+    if let Some(bare) = named.filter(|bare| is_git_dir(bare)) {
+        return At::GitDir(bare);
+    }
+    let held = std::fs::read_dir(path).ok().and_then(|entries| {
+        let mut bare: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|child| child.extension().is_some_and(|ext| ext == "git"))
+            .filter(|child| is_git_dir(child))
+            .collect();
+        bare.sort();
+        bare.into_iter().next()
+    });
+    held.map_or_else(|| At::Directory(path.into()), At::GitDir)
+}
+
+/// Where git is run for the repository `repository` names, found with no
+/// git and no child call: the directory it finds the repository from, or
+/// the bare repository beside the worktrees.
+pub fn path(repository: &str) -> PathBuf {
+    match found(repository) {
+        At::Directory(dir) | At::GitDir(dir) => dir,
+    }
+}
+
 impl Git {
-    /// The repository `repository` names: git's own repository there, or
-    /// the bare repository it holds, `<name>.git` first.
-    pub fn at(repository: &str) -> Git {
-        let path = Path::new(repository);
-        if path.join(".git").exists() || is_git_dir(path) {
-            return Git {
-                at: At::Directory(path.into()),
-            };
-        }
-        let named = path
-            .file_name()
-            .map(|name| path.join(format!("{}.git", name.to_string_lossy())));
-        if let Some(bare) = named.filter(|bare| is_git_dir(bare)) {
-            return Git {
-                at: At::GitDir(bare),
-            };
-        }
-        let held = std::fs::read_dir(path).ok().and_then(|entries| {
-            let mut bare: Vec<PathBuf> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|child| child.extension().is_some_and(|ext| ext == "git"))
-                .filter(|child| is_git_dir(child))
-                .collect();
-            bare.sort();
-            bare.into_iter().next()
-        });
+    /// The repository `repository` names, as [`path`] finds it, each of its
+    /// git processes started through `calls`.
+    pub fn at(repository: &str, calls: &ChildCall) -> Git {
         Git {
-            at: held.map_or_else(|| At::Directory(path.into()), At::GitDir),
+            at: found(repository),
+            calls: calls.clone(),
+            remote_for: TRY_FOR,
         }
     }
 
@@ -78,20 +140,70 @@ impl Git {
         Ok(common.to_string_lossy().into_owned())
     }
 
-    fn command(&self, args: &[&str]) -> Command {
+    /// The call of git with `args`, the word for its child `git`.
+    fn call(&self, args: &[&str]) -> Call {
         let mut command = Command::new("git");
         match &self.at {
             At::Directory(dir) => command.arg("-C").arg(dir),
             At::GitDir(dir) => command.arg("--git-dir").arg(dir),
         };
         command.args(args).env("GIT_TERMINAL_PROMPT", "0");
-        command
+        Call::new("git", command)
     }
 
-    fn output(&self, args: &[&str]) -> Result<Output, String> {
-        self.command(args)
-            .output()
-            .map_err(|error| format!("git {} could not run: {error}", args.join(" ")))
+    /// git run with `args` to its end through the child call, with no
+    /// limit: its exit, output and errors once its group has ended, or why
+    /// it gave none.
+    fn output(&self, args: &[&str]) -> Result<Exited, String> {
+        self.ended(self.call(args), args, None)
+    }
+
+    /// git run with `args`, a call to `remote` that weir-bounded calls
+    /// `call`, through the child call to the limit of a call to a remote:
+    /// past it, refused with weir-bounded's words, which name the call,
+    /// the remote and the limit, and its output never read as its answer.
+    fn reach(&self, args: &[&str], call: &str, remote: &str) -> Result<Exited, String> {
+        let limited = self.call(args).with_limit(self.remote_for);
+        self.ended(limited, args, Some((call, remote)))
+    }
+
+    /// `call` run to its end through the child call: its exit, output and
+    /// errors where git ran and ended by itself; else why it gave none,
+    /// with `reached`'s words where it was a call to a remote.
+    fn ended(
+        &self,
+        call: Call,
+        args: &[&str],
+        reached: Option<(&str, &str)>,
+    ) -> Result<Exited, String> {
+        let named = || format!("git {}", args.join(" "));
+        let ended = self
+            .calls
+            .output(call)
+            .map_err(|error| format!("{} could not run: {error}", named()))?;
+        match (ended.stopped, reached) {
+            (None, _) => {}
+            (Some(Stopped::AtLimit), Some((call, remote))) => {
+                return Err(weir_bounded::stopped(call, remote, self.remote_for))
+            }
+            (Some(Stopped::Halted), Some((call, remote))) => {
+                return Err(weir_bounded::halted(call, remote))
+            }
+            (Some(_), None) => {
+                return Err(format!(
+                    "{} was stopped before it ended, as its owner stopped",
+                    named()
+                ))
+            }
+        }
+        let status = ended
+            .status
+            .ok_or_else(|| format!("{} ran no process", named()))?;
+        Ok(Exited {
+            status,
+            stdout: ended.stdout,
+            stderr: ended.stderr,
+        })
     }
 
     /// git's output, or its own words where it refused.
@@ -100,8 +212,7 @@ impl Git {
         if output.status.success() {
             Ok(output.stdout)
         } else {
-            let words = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(format!("git {}: {words}", args.join(" ")))
+            Err(format!("git {}: {}", args.join(" "), output.words()))
         }
     }
 
@@ -126,10 +237,7 @@ impl Git {
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
-            _ => {
-                let words = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                Err(format!("git {}: {words}", args.join(" ")))
-            }
+            _ => Err(format!("git {}: {}", args.join(" "), output.words())),
         }
     }
 
@@ -198,22 +306,32 @@ impl Git {
     /// `branch` fetched from `remote` to its tracking ref, `git fetch
     /// <remote> +refs/heads/<branch>:refs/remotes/<remote>/<branch>`, the
     /// one fetch of a branch every reader of a remote makes: the tracking
-    /// ref, or why the fetch failed.
+    /// ref, or why the fetch failed, weir-bounded's words where its limit
+    /// stopped it.
     pub fn fetch_branch(&self, remote: &str, branch: &str) -> Result<String, String> {
         let tracking = format!("refs/remotes/{remote}/{branch}");
-        self.bytes(&[
+        let args = [
             "fetch",
             "--quiet",
             remote,
             &format!("+refs/heads/{branch}:{tracking}"),
-        ])
-        .map_err(|words| format!("the fetch of {branch} from {remote} failed: {words}"))?;
+        ];
+        let failed = |words: String| format!("the fetch of {branch} from {remote} failed: {words}");
+        let output = self.reach(&args, "git fetch", remote).map_err(failed)?;
+        if !output.status.success() {
+            return Err(failed(format!(
+                "git {}: {}",
+                args.join(" "),
+                output.words()
+            )));
+        }
         Ok(tracking)
     }
 
     /// Whether `remote` holds the branch `branch`, by `ls-remote
     /// --exit-code`, which exits 2 where it holds no such ref; git's words
-    /// where it could not say.
+    /// where it could not say, and weir-bounded's where its limit stopped
+    /// it.
     pub fn remote_holds(&self, remote: &str, branch: &str) -> Result<bool, String> {
         let args = [
             "ls-remote",
@@ -221,14 +339,11 @@ impl Git {
             remote,
             &format!("refs/heads/{branch}"),
         ];
-        let output = self.output(&args)?;
+        let output = self.reach(&args, "git ls-remote", remote)?;
         match output.status.code() {
             Some(0) => Ok(true),
             Some(2) => Ok(false),
-            _ => {
-                let words = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                Err(format!("git {}: {words}", args.join(" ")))
-            }
+            _ => Err(format!("git {}: {}", args.join(" "), output.words())),
         }
     }
 
@@ -286,6 +401,14 @@ impl Git {
     }
 }
 
+/// The child call of a unit test: a `Direct` on its scratch state folder
+/// `state`, made where it does not stand.
+#[cfg(test)]
+pub(crate) fn direct(state: &Path) -> ChildCall {
+    std::fs::create_dir_all(state).expect("the test's state folder");
+    Arc::new(weir_resident::children::Direct::new(state).expect("the test's child call"))
+}
+
 /// Whether `path` is a git directory itself, as a bare repository is.
 fn is_git_dir(path: &Path) -> bool {
     path.join("HEAD").is_file() && path.join("objects").is_dir() && path.join("refs").is_dir()
@@ -311,6 +434,186 @@ pub fn tree_path(base: &str, path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A scratch folder of the test's own, removed when dropped.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Scratch {
+            let dir =
+                std::env::temp_dir().join(format!("flume-git-unit-{label}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("the test's scratch");
+            Scratch(dir.canonicalize().expect("the scratch's path"))
+        }
+
+        fn path(&self, relative: &str) -> PathBuf {
+            self.0.join(relative)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The test's own git in `dir`, with no system or global
+    /// configuration, its output trimmed.
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=flume tests"])
+            .args(["-c", "user.email=tests@flume.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// A remote with one commit on `main`, and a clone of it, fetched once
+    /// with `origin/HEAD` set, whose `origin` runs `before` in a shell and
+    /// then git's own `upload-pack`: the clone's folder and the remote's
+    /// head.
+    fn cloned(scratch: &Scratch, before: &str) -> (String, String) {
+        let work = scratch.path("work");
+        std::fs::create_dir_all(&work).expect("the work's folder");
+        git(&work, &["init", "--quiet", "--initial-branch=main"]);
+        git(&work, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let remote = scratch.path("remote.git");
+        git(
+            &scratch.0,
+            &[
+                "clone",
+                "--quiet",
+                "--bare",
+                &work.to_string_lossy(),
+                &remote.to_string_lossy(),
+            ],
+        );
+        let clone = scratch.path("clone");
+        std::fs::create_dir_all(&clone).expect("the clone's folder");
+        git(&clone, &["init", "--quiet", "--initial-branch=main"]);
+        git(
+            &clone,
+            &["remote", "add", REMOTE, &remote.to_string_lossy()],
+        );
+        git(&clone, &["fetch", "--quiet", REMOTE]);
+        git(&clone, &["remote", "set-head", REMOTE, "main"]);
+        let program = scratch.path("upload-pack");
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\n{before}\nexec git upload-pack \"$@\"\n"),
+        )
+        .expect("the remote's upload-pack");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("it runs");
+        git(
+            &clone,
+            &[
+                "config",
+                "remote.origin.uploadpack",
+                &program.to_string_lossy(),
+            ],
+        );
+        let head = git(&remote, &["rev-parse", "main"]);
+        (clone.to_string_lossy().into_owned(), head)
+    }
+
+    /// The records in the folder `records`, each by its file's name and
+    /// what it holds.
+    fn records(records: &Path) -> Vec<(String, String)> {
+        let Ok(entries) = std::fs::read_dir(records) else {
+            return vec![];
+        };
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| {
+                let held = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                (entry.file_name().to_string_lossy().into_owned(), held)
+            })
+            .collect()
+    }
+
+    /// The file whose writing lets the remote's `upload-pack` go, written
+    /// when dropped, so that a test that fails leaves nothing that waits.
+    struct Release(PathBuf);
+
+    impl Release {
+        fn go(&self) {
+            std::fs::write(&self.0, "").expect("the upload-pack let go");
+        }
+    }
+
+    impl Drop for Release {
+        fn drop(&mut self) {
+            let _ = std::fs::write(&self.0, "");
+        }
+    }
+
+    /// history-and-host's "A git call's group and record": a read of a
+    /// branch at origin through a `Direct` on a scratch state folder, from
+    /// a remote whose `upload-pack` waits on the test, runs git in a group
+    /// of its own, with one record naming the test's process and `git`
+    /// while it waits, and none once it has read the remote's head.
+    #[test]
+    fn a_git_call_runs_in_its_own_group_with_its_record() {
+        let scratch = Scratch::new("group");
+        let release = Release(scratch.path("go"));
+        let (clone, head) = cloned(
+            &scratch,
+            &format!(
+                "while [ ! -e '{}' ]; do sleep 0.05; done",
+                release.0.display()
+            ),
+        );
+        let state = scratch.path("state");
+        let folder = state.join("children");
+        let git = Git::at(&clone, &direct(&state));
+        let read = std::thread::spawn(move || {
+            let tracking = git.fetch_branch(REMOTE, "main")?;
+            git.commit(&tracking)
+        });
+        let waiting = loop {
+            let held = records(&folder);
+            if held
+                .iter()
+                .any(|(_, record)| record.contains("what: git\n"))
+                || read.is_finished()
+            {
+                break held;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(waiting.len(), 1, "the records while it waits: {waiting:?}");
+        let (leader, record) = &waiting[0];
+        assert!(
+            record.contains(&format!("owner: {}\n", std::process::id())),
+            "the record names the test's process: {record}"
+        );
+        assert!(
+            record.contains("what: git\n"),
+            "the record names git: {record}"
+        );
+        let leader: libc::pid_t = leader.parse().expect("the record is named by its pid");
+        // SAFETY: getpgid reads its one integer argument.
+        let group = unsafe { libc::getpgid(leader) };
+        assert_eq!(group, leader, "git leads a group of its own");
+        release.go();
+        let read = read.join().expect("the read ran to its end");
+        assert_eq!(read, Ok(head), "the remote's head");
+        assert_eq!(records(&folder), vec![], "the records once it has read");
+    }
 
     #[test]
     fn a_path_in_a_tree_is_resolved_against_its_directory() {

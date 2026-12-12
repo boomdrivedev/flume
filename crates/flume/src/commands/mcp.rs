@@ -223,6 +223,7 @@ fn act(
     arguments: &Value,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
+    calls: &super::Calls<'_>,
     repository: Option<&Path>,
 ) -> Option<Value> {
     let mut argv = vec!["flume".to_string(), "--json".to_string()];
@@ -235,7 +236,7 @@ fn act(
     argv.extend(words(name, arguments)?);
     // `build` is the one the server was handed, which reaches flume host
     // before each build, so the act reaches it once.
-    let outcome = super::run(argv, env, build, &|| Ok(()));
+    let outcome = super::run_with(argv, env, build, calls, &|| Ok(()));
     Some(json!({
         "content": [{ "type": "text", "text": outcome.text.trim() }],
         "isError": outcome.code != 0,
@@ -245,15 +246,15 @@ fn act(
 /// The status tool's answer to `arguments`: the status's JSON, as the
 /// host's flume host gives it, a refusal marked an error
 /// (flume-host-serves-status-and-its-subscription-on-its-socket).
-fn status(arguments: &Value, repository: Option<&Path>) -> Value {
+fn status(arguments: &Value, calls: &super::Calls<'_>, repository: Option<&Path>) -> Value {
     let answer = (|| -> Result<Answer, String> {
         let named = arguments["place"]
             .as_str()
             .filter(|place| !place.is_empty())
-            .map(|place| place::place(place, repository))
+            .map(|place| place::place(place, repository, &calls()?))
             .transpose()?;
         let repositories = if arguments["binding"].as_bool() == Some(true) {
-            vec![place::repository(repository)?]
+            vec![place::repository(repository, &calls()?)?]
         } else {
             vec![]
         };
@@ -313,6 +314,7 @@ fn answer(
     request: &Value,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
+    calls: &super::Calls<'_>,
     repository: Option<&Path>,
     own: &str,
     host: &HostRelease<'_>,
@@ -336,8 +338,8 @@ fn answer(
             let arguments = &request["params"]["arguments"];
             match older(own, host) {
                 Some(refused) => refused,
-                None if name == "status" => status(arguments, repository),
-                None => act(name, arguments, env, build, repository)?,
+                None if name == "status" => status(arguments, calls, repository),
+                None => act(name, arguments, env, build, calls, repository)?,
             }
         }
         "tools/call" => {
@@ -360,12 +362,15 @@ fn answer(
 
 /// Serves requests read from `input`, one a line, answering each on
 /// `output`, until `input` ends: a server of release `own`, which reads
-/// the host's release through `host` at each tool call.
+/// the host's release through `host` at each tool call, each act's core
+/// built by `build` and its reads of a repository run through `calls`.
+#[allow(clippy::too_many_arguments)]
 pub fn serve(
     input: impl BufRead,
     mut output: impl Write,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
+    calls: &super::Calls<'_>,
     repository: Option<&Path>,
     own: &str,
     host: &HostRelease<'_>,
@@ -378,7 +383,7 @@ pub fn serve(
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => answer(&request, env, build, repository, own, host),
+            Ok(request) => answer(&request, env, build, calls, repository, own, host),
             Err(error) => Some(json!({
                 "jsonrpc": "2.0",
                 "id": null,
@@ -420,6 +425,7 @@ mod tests {
             &mut output,
             &|_: &str| None,
             build,
+            &|| Err("this test reads no repository".into()),
             None,
             own,
             host,

@@ -11,6 +11,7 @@ pub mod place;
 pub(crate) mod print;
 pub mod relay;
 
+use crate::git::ChildCall;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
 use flume_seams::{read_span, AgentState, EndKey, HoldOn, Launch, PlaceId, Reading, StopKind};
@@ -691,9 +692,43 @@ pub fn process_env(name: &str) -> Option<String> {
 /// resident's tasks, which build it afresh for each settle and each read.
 pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
 
+/// How a command reaches its child call, once a read of a repository or a
+/// build needs it: the same child call at each ask.
+pub type Calls<'a> = dyn Fn() -> Result<ChildCall, String> + 'a;
+
+/// A command's own child call: weir-resident's `Direct` on flume's state
+/// folder, which `state` gives. The folder, where it does not stand, and
+/// the `Direct` are made once, at the first ask, and each later ask gives
+/// the same one, or the same refusal naming the folder
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub(crate) struct OwnCalls<'a> {
+    state: &'a dyn Fn() -> Result<PathBuf, String>,
+    made: std::cell::OnceCell<Result<ChildCall, String>>,
+}
+
+impl<'a> OwnCalls<'a> {
+    /// The command's child call on the state folder `state` gives, made at
+    /// its first ask.
+    pub(crate) fn over(state: &'a dyn Fn() -> Result<PathBuf, String>) -> OwnCalls<'a> {
+        OwnCalls {
+            state,
+            made: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// The command's child call, made at the first ask.
+    pub(crate) fn calls(&self) -> Result<ChildCall, String> {
+        self.made
+            .get_or_init(|| crate::profiles::direct(&(self.state)()?))
+            .clone()
+    }
+}
+
 /// Runs the command `args` give, the core built by `build` once it is
 /// needed, each build after `reach` answers, as [`run_built`] runs it
-/// over flume host's socket, `flume host` building the profiles' own.
+/// over flume host's socket, `flume host` building the profiles' own. Its
+/// reads of a repository run their git through the command's own child
+/// call on flume's state folder.
 pub fn run<I, T>(
     args: I,
     env: &Env<'_>,
@@ -704,7 +739,25 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    run_in(args, env, build, None, reach)
+    let own = OwnCalls::over(&crate::host::config::flume_state);
+    run_in(args, env, build, &|| own.calls(), None, reach)
+}
+
+/// Runs the command `args` give as [`run`] runs it, its reads of a
+/// repository through `calls`, the child call of the command that asks
+/// it, as `flume mcp` asks each act.
+pub(crate) fn run_with<I, T>(
+    args: I,
+    env: &Env<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
+    reach: &dyn Fn() -> Result<(), String>,
+) -> Outcome
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    run_in(args, env, build, calls, None, reach)
 }
 
 /// Runs the command `args` give, the binary's entry: every command but
@@ -717,10 +770,12 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    let own = OwnCalls::over(&crate::host::config::flume_state);
     run_in(
         args,
         env,
         &**build,
+        &|| own.calls(),
         Some(build.clone()),
         &crate::served::reach,
     )
@@ -728,11 +783,12 @@ where
 
 /// Runs the command `args` give: `flume host` over `hosted`, else the
 /// profiles' core, and every other command over `build`, `reach` run
-/// before each build.
+/// before each build, and its reads of a repository through `calls`.
 fn run_in<I, T>(
     args: I,
     env: &Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
     hosted: Option<Build>,
     reach: &dyn Fn() -> Result<(), String>,
 ) -> Outcome
@@ -869,6 +925,7 @@ where
                 std::io::stdin(),
                 std::io::stdout().lock(),
                 build,
+                calls,
                 cli.repository.as_deref(),
             );
             return Outcome {
@@ -914,6 +971,7 @@ where
                 stdout.lock(),
                 env,
                 build,
+                calls,
                 cli.repository.as_deref(),
                 crate::VERSION,
                 &crate::served::version,
@@ -926,7 +984,7 @@ where
         }
         _ => {}
     }
-    let answer = act(&cli, env, build).unwrap_or_else(Answer::refused);
+    let answer = act(&cli, env, build, calls).unwrap_or_else(Answer::refused);
     answered(&answer, cli.json)
 }
 
@@ -973,9 +1031,10 @@ fn act(
     cli: &Cli,
     env: &Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
 ) -> Result<Answer, String> {
     let given = cli.repository.as_deref();
-    let named = |place: &str| place::place(place, given);
+    let named = |place: &str| place::place(place, given, &calls()?);
     let maybe = |place: &Option<String>| place.as_deref().map(named).transpose();
     Ok(match &cli.command {
         Command::Needs { found, to, words } => {
@@ -989,7 +1048,7 @@ fn act(
             build()?.needs_to(&identity, &secret, words, kind, to.as_deref())
         }
         Command::Launch(args) => {
-            let launch = launch_of(args, env, given)?;
+            let launch = launch_of(args, env, given, &calls()?)?;
             build()?.launch(&launch)
         }
         Command::Status {
@@ -999,7 +1058,7 @@ fn act(
         } => {
             let place = maybe(place)?;
             let repositories = if *binding {
-                vec![place::repository(given)?]
+                vec![place::repository(given, &calls()?)?]
             } else {
                 vec![]
             };
@@ -1204,7 +1263,7 @@ fn act(
                 LockOf::Host
             } else {
                 LockOf::WorkingCopy {
-                    dir: place::working_copy(given)?,
+                    dir: place::working_copy(given, &calls()?)?,
                 }
             };
             // Held until the lock is written, so two writers on the host
@@ -1405,11 +1464,16 @@ fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
 }
 
 /// The launch the words give, in the repository the command runs in.
-fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<Launch, String> {
-    let repository = place::repository(given)?;
+fn launch_of(
+    args: &LaunchArgs,
+    env: &Env<'_>,
+    given: Option<&Path>,
+    calls: &ChildCall,
+) -> Result<Launch, String> {
+    let repository = place::repository(given, calls)?;
     let base = match &args.base {
         Some(base) => base.clone(),
-        None => place::default_base(&repository)?,
+        None => place::default_base(&repository, calls)?,
     };
     launch_at(args, env, repository, base)
 }
