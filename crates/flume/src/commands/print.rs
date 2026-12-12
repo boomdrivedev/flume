@@ -6613,6 +6613,25 @@ mod tests {
         );
     }
 
+    /// streams' "A place of an attached drive", the person's form: the
+    /// place's stream from its drive.
+    #[test]
+    fn a_drives_stream_line() {
+        let stream = StreamHeld {
+            name: "vpp".into(),
+            from: StreamFrom::Drive,
+        };
+        let intent = IntentKey::Base {
+            repository: "/r".into(),
+            base: "main".into(),
+            digest: "d1".into(),
+        };
+        assert_eq!(
+            stream_line(&stream, None, &intent),
+            "  stream vpp (from drive), intent of /r on main"
+        );
+    }
+
     #[test]
     fn a_streams_labels() {
         let research = Queued {

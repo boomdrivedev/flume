@@ -4514,6 +4514,7 @@ fn streams_and_pools_as_the_configuration_names_them() {
         StreamFrom::HostRepositoryKind,
         StreamFrom::HostRepository,
         StreamFrom::HostKind,
+        StreamFrom::Drive,
         StreamFrom::Default,
     ] {
         round_trips(StreamHeld {
@@ -4524,6 +4525,10 @@ fn streams_and_pools_as_the_configuration_names_them() {
     assert_eq!(
         serde_json::to_string(&StreamFrom::HostRepositoryKind).unwrap(),
         "\"host-repository-kind\""
+    );
+    assert_eq!(
+        serde_json::to_string(&StreamFrom::Drive).unwrap(),
+        "\"drive\""
     );
     for from in [PoolFrom::Stream, PoolFrom::Host] {
         round_trips(PoolNamed {

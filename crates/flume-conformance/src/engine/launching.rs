@@ -305,11 +305,19 @@ fn drive_and_stores(world: &World, name: &str) -> Result<(String, Vec<String>), 
 /// launching's "A drive that an attachment names".
 fn a_drive_an_attachment_names(_: &()) -> Outcome {
     let world = attached_to(&["drv-a", "drv-b"]);
-    launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
+    let place = launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     ensure_eq!(
         drive_and_stores(&world, "one")?,
         ("drv-a".to_string(), vec!["drv-a".to_string()]),
         "the place's drive, and the stores that hold its launch"
+    );
+    ensure_eq!(
+        place.stream,
+        StreamHeld {
+            name: "drv-a".into(),
+            from: StreamFrom::Drive,
+        },
+        "the place's stream, its drive's"
     );
     Ok(())
 }
@@ -330,11 +338,19 @@ fn a_drive_no_attachment_names(_: &()) -> Outcome {
 /// launching's "No drive".
 fn no_drive_named(_: &()) -> Outcome {
     let world = attached_to(&["drv-a"]);
-    launched(&world.engine.launch(&naming("one", None)))?;
+    let place = launched(&world.engine.launch(&naming("one", None)))?;
     ensure_eq!(
         drive_and_stores(&world, "one")?,
         ("local".to_string(), vec!["local".to_string()]),
         "the place's drive, and the stores that hold its launch"
+    );
+    ensure_eq!(
+        place.stream,
+        StreamHeld {
+            name: DEFAULT_STREAM.into(),
+            from: StreamFrom::Default,
+        },
+        "the place's stream, local's"
     );
     Ok(())
 }
