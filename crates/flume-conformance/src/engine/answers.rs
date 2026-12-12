@@ -123,6 +123,7 @@ fn repository_status() -> RepositoryStatus {
             lands: Some(true),
             refused: Some("the kind flume/fix@1 lands, and no merge queue lands it".into()),
         }],
+        copies: Some(copies()),
     }
 }
 
@@ -302,7 +303,13 @@ fn place_status() -> PlaceStatus {
             state: AgentState::Working,
             started: Reading::Yes,
             asking: Reading::No,
-            own_work: Reading::Unknown,
+            own_work: Reading::Yes,
+            own_tasks: vec![OwnTaskStatus {
+                id: "b1".into(),
+                description: Some("run the suite".into()),
+                since: Some(1_000),
+                running: Some(600),
+            }],
             past_limit: true,
             screen: Some("Bypass Permissions mode".into()),
             dialog: Some("Bypass Permissions mode".into()),
@@ -756,7 +763,20 @@ fn place_status() -> PlaceStatus {
                 commit: Revision::new("e1e1"),
             },
         }),
+        copies: Some(copies()),
     }
+}
+
+/// The copies a status gives beside a base, a head or a binding, every
+/// field present.
+fn copies() -> CopiesStatus {
+    CopiesStatus::Read(vec![CopyStatus {
+        remote: "origin".into(),
+        began: Some("2026-12-12T10:00:00Z".into()),
+        ended: Some("2026-12-12T10:00:02Z".into()),
+        refused: Some("could not read from the remote".into()),
+        age: Some(60),
+    }])
 }
 
 /// A place's line, every part present.
@@ -863,6 +883,7 @@ fn host_status() -> HostStatus {
                 title: "Work Agents".into(),
                 from: TitleFrom::Stream,
             },
+            controls: vec![],
         }],
         pools: vec![PoolStatus {
             name: "work".into(),
@@ -875,11 +896,13 @@ fn host_status() -> HostStatus {
                     running: 0,
                     bound: None,
                     spent_until: None,
+                    spent_due: None,
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
                     past: None,
+                    tried_at: None,
                     home: Some("/home/op/.agent-work-1".into()),
                     home_unread: None,
                 },
@@ -889,9 +912,11 @@ fn host_status() -> HostStatus {
                     running: 2,
                     bound: Some(4),
                     spent_until: Some(54_000),
+                    spent_due: Some(52_200),
                     spent_unread: Some("You've hit your limit".into()),
                     reading: Some(ReadingStatus::Read {
                         read_at: 53_880,
+                        age: 120,
                         agent: "flume:r:fix--one:code:1".into(),
                         session: Some("s-1".into()),
                         fresh: true,
@@ -906,7 +931,9 @@ fn host_status() -> HostStatus {
                     past: Some(Past {
                         window: "5-hour".into(),
                         until: 61_200,
+                        due: Some(57_480),
                     }),
+                    tried_at: Some(52_200),
                     home: None,
                     home_unread: Some(
                         "env.FAKE_HOME names $WORK_HOMES, which the host user's login environment lacks"
@@ -1708,11 +1735,14 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.pools[].accounts[].program",
             "status.host.pools[].accounts[].running",
             "status.host.pools[].accounts[].spent_until",
+            "status.host.pools[].accounts[].spent_due",
+            "status.host.pools[].accounts[].tried_at",
             "status.host.pools[].accounts[].spent_unread",
             "status.host.pools[].accounts[].home",
             "status.host.pools[].accounts[].home_unread",
             "status.host.pools[].accounts[].reading",
             "status.host.pools[].accounts[].reading.read_at",
+            "status.host.pools[].accounts[].reading.age",
             "status.host.pools[].accounts[].reading.agent",
             "status.host.pools[].accounts[].reading.session",
             "status.host.pools[].accounts[].reading.fresh",
@@ -1725,6 +1755,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.pools[].accounts[].past",
             "status.host.pools[].accounts[].past.window",
             "status.host.pools[].accounts[].past.until",
+            "status.host.pools[].accounts[].past.due",
             "status.host.pools[].name",
             "status.host.pools[].strategy",
             "status.host.pools[].threshold",
@@ -1761,6 +1792,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].agent.mode.entry",
             "status.places[].agent.mode.passed",
             "status.places[].agent.mode.read_back",
+            "status.places[].agent.own_tasks",
+            "status.places[].agent.own_tasks[].description",
+            "status.places[].agent.own_tasks[].id",
+            "status.places[].agent.own_tasks[].running",
+            "status.places[].agent.own_tasks[].since",
             "status.places[].agent.own_work",
             "status.places[].agent.past_limit",
             "status.places[].agent.program",
@@ -2143,6 +2179,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "launched.place.agent.mode.entry",
             "launched.place.agent.mode.passed",
             "launched.place.agent.mode.read_back",
+            "launched.place.agent.own_tasks",
+            "launched.place.agent.own_tasks[].description",
+            "launched.place.agent.own_tasks[].id",
+            "launched.place.agent.own_tasks[].running",
+            "launched.place.agent.own_tasks[].since",
             "launched.place.agent.own_work",
             "launched.place.agent.past_limit",
             "launched.place.agent.program",
@@ -2459,6 +2500,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "acted.status.agent.mode.entry",
             "acted.status.agent.mode.passed",
             "acted.status.agent.mode.read_back",
+            "acted.status.agent.own_tasks",
+            "acted.status.agent.own_tasks[].description",
+            "acted.status.agent.own_tasks[].id",
+            "acted.status.agent.own_tasks[].running",
+            "acted.status.agent.own_tasks[].since",
             "acted.status.agent.own_work",
             "acted.status.agent.past_limit",
             "acted.status.agent.program",
@@ -3002,6 +3048,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "woken.place.agent.mode.entry",
             "woken.place.agent.mode.passed",
             "woken.place.agent.mode.read_back",
+            "woken.place.agent.own_tasks",
+            "woken.place.agent.own_tasks[].description",
+            "woken.place.agent.own_tasks[].id",
+            "woken.place.agent.own_tasks[].running",
+            "woken.place.agent.own_tasks[].since",
             "woken.place.agent.own_work",
             "woken.place.agent.past_limit",
             "woken.place.agent.program",

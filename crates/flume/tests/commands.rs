@@ -224,6 +224,15 @@ impl MergeQueue for StandInQueue {
             Err(reason) => BaseRevision::Refused { reason },
         }
     }
+    /// The base as the stand-in reads it at each ask: it keeps no copy
+    /// apart from the repository.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        self.base_revision(repository, base)
+    }
+    /// No copy of a remote: the stand-in's branches live on none.
+    fn copies(&self, _repository: &str) -> CopiesRead {
+        CopiesRead::Read { copies: vec![] }
+    }
     fn open(&self, _repository: &str, _branch: &str, _base: &str) -> BranchOpened {
         BranchOpened::Refused {
             reason: "the stand-in queue opens nothing".into(),
@@ -314,6 +323,12 @@ impl MergeQueue for HoldingQueue {
     }
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
         StandInQueue.base_revision(repository, base)
+    }
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        StandInQueue.base_held(repository, base)
+    }
+    fn copies(&self, repository: &str) -> CopiesRead {
+        StandInQueue.copies(repository)
     }
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         StandInQueue.open(repository, branch, base)
@@ -2776,6 +2791,68 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
     assert!(
         waiting.is_null() || waiting["why"] != "answer",
         "the place still waits on an answer: {waiting}"
+    );
+}
+
+#[test]
+fn a_live_control_reprioritises_a_place_through_flume_host() {
+    // End to end, a live control that flume's store holds reaches the place
+    // it names through flume host alone, with no command of flume's asked
+    // (flume-host-does-each-live-control-and-each-host-answers-it,
+    // a-live-control-is-the-clouds-on-every-host).
+    let host = Host::new("live-controls");
+    let repository = repository("live-controls", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let stored = host.flume(dir, &["store", "--json"], &[]);
+    assert_eq!(stored.code, 0, "{}", stored.text);
+    let stored = local_store(&stored.json());
+    assert_eq!(stored["controls"], json!([]), "{stored}");
+    // A member's reprioritise, committed through flume host's commit ask as
+    // the store's sync would bring it.
+    let asked = Event::read(
+        "v1.LiveControlAsked",
+        json!({
+            "id": "ctl-0001",
+            "control": {"act": "reprioritise", "place": stored["places"][0]["id"], "priority": 5},
+            "at": "2026-12-11T09:00:00Z",
+        }),
+    )
+    .expect("a live control");
+    host.drives()
+        .store("local")
+        .commit(&[asked])
+        .expect("flume host takes the control");
+    // flume host does it of itself. The commit moves flume host's changes,
+    // and its lead does the controls in the run that change calls for
+    // before it answers the read that follows, whose own run does no
+    // control; the resident's unit proves the wake on the controls that a
+    // sync brings.
+    let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let control = &answered["controls"][0];
+    assert_eq!(control["id"], json!("ctl-0001"), "{answered}");
+    let answer = &control["answers"][0];
+    assert_eq!(
+        (&answer["done"], &answer["host"]),
+        (&json!(true), &Value::Null),
+        "{answered}"
+    );
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    assert_eq!(
+        status.json()["status"]["places"][0]["priority"],
+        json!(5),
+        "{}",
+        status.text
     );
 }
 

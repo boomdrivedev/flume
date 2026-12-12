@@ -341,7 +341,7 @@ pub struct Account {
 
 /// A pool of accounts, in order, the strategy by which one is chosen at
 /// each start, and the whole percentage of a window past which an account
-/// takes no new start, none when the pool states none and 90 holds
+/// takes no new start, none when the pool states none and 100 holds
 /// (an-account-past-its-threshold-takes-no-new-start).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {

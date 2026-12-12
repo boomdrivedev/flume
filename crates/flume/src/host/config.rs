@@ -1512,7 +1512,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
 }
 
 /// A pool's `threshold`, a whole percentage from 1 to 100, none where it
-/// is left out and 90 holds (an-account-past-its-threshold-takes-no-new-start).
+/// is left out and 100 holds (an-account-past-its-threshold-takes-no-new-start).
 fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
     let Some(value) = table.get("threshold") else {
         return Ok(None);
@@ -3156,7 +3156,7 @@ label = "inception"
             }
         );
         let work = &config.pools["work"];
-        // work is fill-first and states no threshold, so 90 holds; its
+        // work is fill-first and states no threshold, so 100 holds; its
         // accounts name no reading
         // (an-account-past-its-threshold-takes-no-new-start).
         assert_eq!(work.strategy, Strategy::FillFirst);
