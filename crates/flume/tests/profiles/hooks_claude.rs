@@ -241,6 +241,7 @@ impl Host {
             &self.repository.name(),
             &format!("{kind}--one"),
             Some(&self.path("data/flume")),
+            &calls(),
         )
         .expect("the place's location");
         self.agent(&place)

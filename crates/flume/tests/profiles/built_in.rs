@@ -21,11 +21,14 @@ fn built_in(scratch: &Scratch) -> BuiltIn {
     let path = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", &path),
-        ("LANG", "C"),
-    ])
+    BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", &path),
+            ("LANG", "C"),
+        ],
+    )
 }
 
 /// A binding naming `merge_queue`, the place left to the one that needs
@@ -269,11 +272,14 @@ fn a_place_is_readied_as_the_merge_queue_equips_it() {
     );
     let home = repository.scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    let resolver = BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", &path),
-        ("LANG", "C"),
-    ]);
+    let resolver = BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", &path),
+            ("LANG", "C"),
+        ],
+    );
 
     let queued = resolver
         .place(&repository.name(), &binding(Some("sluice")))
@@ -404,11 +410,11 @@ fn the_hashes_recorded() {
     // records, built in as its directory under `own/` reads as a package,
     // and a version whose hash moves is named.
     let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
-    let own = Weir.flumes_own();
+    let own = Weir::new(&calls()).flumes_own();
     let mut faults = vec![];
     for package in &own {
         let identity = &package.identity;
-        match Weir.read_package(
+        match Weir::new(&calls()).read_package(
             OWN_SOURCE,
             &own_dir.to_string_lossy(),
             &identity.name,
@@ -462,7 +468,7 @@ fn flumes_own_kinds_declare_no_label() {
     // found too. And no stage of change@4, chore@2 or fix@2 names
     // standing instructions, which flume does not yet read.
     use flume::profiles::kinds::weir::Weir;
-    let own = Weir.flumes_own();
+    let own = Weir::new(&calls()).flumes_own();
     assert!(!own.is_empty(), "flume holds no kind of its own");
     for package in &own {
         assert_eq!(

@@ -22,7 +22,7 @@ use std::process::{Command, Stdio};
 /// the test's own, in the scratch it is given with.
 fn profile() -> (Scratch, OpenSpec) {
     let cache = Scratch::new("openspec-cache");
-    let openspec = OpenSpec::cached_in(cache.path("cache"));
+    let openspec = OpenSpec::cached_in(cache.path("cache"), &calls());
     (cache, openspec)
 }
 
@@ -131,7 +131,10 @@ fn the_change_profile_passes_the_change_scenarios() {
 
 #[test]
 fn the_change_lies_at_its_folder() {
-    assert_eq!(OpenSpec::default().path("plan"), "openspec/changes/plan");
+    assert_eq!(
+        OpenSpec::new(&calls()).path("plan"),
+        "openspec/changes/plan"
+    );
 }
 
 #[test]
@@ -284,7 +287,7 @@ fn the_file_reading_agrees_with_openspec_at_five_revisions() {
 fn a_change_of_another_schema_is_read_through_openspec() {
     let (cache, openspec) = profile();
     let repository = Repository::new("other-schema");
-    let git = Git::at(&repository.name());
+    let git = Git::at(&repository.name(), &calls());
     let folder = "openspec/changes/plan";
     repository.write(&format!("{folder}/.openspec.yaml"), "schema: spec-driven\n");
     repository.write(&format!("{folder}/proposal.md"), "# Proposal\n");

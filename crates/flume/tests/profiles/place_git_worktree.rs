@@ -94,7 +94,7 @@ fn own(scratch: &Scratch) -> PathBuf {
 /// The profile bound with `data`, its steps run in the scratch's login
 /// environment, and flume's own data directory the scratch's.
 fn profile(data: PlaceData, scratch: &Scratch) -> GitWorktree {
-    GitWorktree::with_login(data, login(scratch)).with_own(&own(scratch))
+    GitWorktree::with_login(data, login(scratch), &calls()).with_own(&own(scratch))
 }
 
 /// The profile bound with data a scenario changes as it goes, as the
@@ -122,6 +122,7 @@ impl Bound {
         GitWorktree::with_login(
             self.data.lock().unwrap().clone(),
             Login::given(&[("HOME", &self.home), ("PATH", &self.path), ("LANG", "C")]),
+            &calls(),
         )
         .with_own(&self.own)
     }
@@ -238,7 +239,7 @@ impl PlaceHarness for Harness {
     }
 
     fn head(&self, repository: &str, branch: &str) -> Option<Revision> {
-        flume::git::Git::at(repository)
+        flume::git::Git::at(repository, &calls())
             .commit(&format!("refs/heads/{branch}"))
             .ok()
             .map(Revision::new)
@@ -528,11 +529,14 @@ fn steps(readiness: &Readiness) -> Vec<(&str, bool)> {
 fn resolver(scratch: &Scratch, path: &str) -> BuiltIn {
     let home = scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", path),
-        ("LANG", "C"),
-    ])
+    BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", path),
+            ("LANG", "C"),
+        ],
+    )
 }
 
 /// A binding naming `merge_queue`, the place left to git worktree.
@@ -584,8 +588,14 @@ fn nothing_is_kept_in_the_places_git_directory() {
         &equip_answer(&[("toolchain", true), ("moon setup", true)]),
         0,
     );
-    let data = place_data(&repository.name(), Some("sluice"), "main", Some(&launched))
-        .expect("the place's data");
+    let data = place_data(
+        &repository.name(),
+        Some("sluice"),
+        "main",
+        Some(&launched),
+        &calls(),
+    )
+    .expect("the place's data");
     let profile = GitWorktree::with_login(
         data,
         Login::given(&[
@@ -593,6 +603,7 @@ fn nothing_is_kept_in_the_places_git_directory() {
             ("PATH", &path),
             ("LANG", "C"),
         ]),
+        &calls(),
     )
     .with_own(&own(&repository.scratch));
     let place = made(&profile, &repository, "unkept");
@@ -631,7 +642,8 @@ fn nothing_is_kept_in_the_places_git_directory() {
 fn with_no_merge_queue_bound_nothing_runs() {
     let repository = Repository::new("unbound");
     let launched = Revision::new(repository.head());
-    let data = place_data(&repository.name(), None, "main", Some(&launched)).expect("no data");
+    let data =
+        place_data(&repository.name(), None, "main", Some(&launched), &calls()).expect("no data");
     let profile = profile(data, &repository.scratch);
     let place = made(&profile, &repository, "bare");
     let readiness = profile.ready(&place, &launched);
@@ -1396,7 +1408,7 @@ fn checkouts_made(profile: &GitWorktree, repositories: &[(&str, &str)]) -> (Stri
             repository: repository.to_string(),
             folder: folder.to_string(),
             revision: Revision::new(
-                flume::git::Git::at(repository)
+                flume::git::Git::at(repository, &calls())
                     .commit("refs/heads/main")
                     .expect("main's head"),
             ),
@@ -1463,7 +1475,7 @@ fn checkouts_made_of_a_bare_repository_and_a_clone() {
                 holds: Holds::default(),
             }
         );
-        let listed = flume::git::Git::at(&checkout.repository)
+        let listed = flume::git::Git::at(&checkout.repository, &calls())
             .text(&["worktree", "list", "--porcelain"])
             .expect("the worktrees listed");
         assert!(listed.contains(&place.location), "{listed}");
@@ -1549,7 +1561,7 @@ fn checkouts_removed_to_the_group_folder() {
         Removed::Removed
     );
     for checkout in &checkouts {
-        let listed = flume::git::Git::at(&checkout.repository)
+        let listed = flume::git::Git::at(&checkout.repository, &calls())
             .text(&["worktree", "list", "--porcelain"])
             .expect("the worktrees listed");
         assert!(!listed.contains(&location), "{listed}");

@@ -730,6 +730,7 @@ fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_lef
         &live.walk.repository.name(),
         "desk--w-ops",
         Some(&live.walk.home().join("data/flume")),
+        &crate::common::calls(),
     )
     .expect("the standing role's location");
     live.until(&place, "its talk begun", 5, |status| {

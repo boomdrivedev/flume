@@ -115,7 +115,7 @@ impl Harness {
         fs::write(repository.scratch.path(HOLD), "").expect("the hold");
         let home = repository.scratch.path("home");
         fs::create_dir_all(&home).expect("the scratch home");
-        let mut seam = Sluice::new()
+        let mut seam = Sluice::new(&calls())
             .with_env("HOME", Some(&home.to_string_lossy()))
             .with_env(
                 "XDG_STATE_HOME",
@@ -2045,12 +2045,18 @@ fn what_the_policy_says_of_a_place() {
         "[tests]\nrunner = \"moon\"\ntoolchain = [\"devenv\", \"print-dev-env\"]\n\n[branches.main]\nremote = \"origin\"\n",
     );
     let equip = format!("sluice equip main --at {} --json", launched.0);
-    let place = for_place(&repository, "main", Some(&launched)).expect("the policy");
+    let place = for_place(&repository, "main", Some(&launched), &calls()).expect("the policy");
     assert_eq!(place.equip.as_deref(), Some(equip.as_str()));
     assert_eq!(place.teardown, "sluice release");
     assert_eq!(place.base_remote.as_deref(), Some("origin"));
-    let data =
-        place_data(&repository, Some("sluice"), "main", Some(&launched)).expect("the place's data");
+    let data = place_data(
+        &repository,
+        Some("sluice"),
+        "main",
+        Some(&launched),
+        &calls(),
+    )
+    .expect("the place's data");
     let readiness: Vec<(&str, &str, bool)> = data
         .readiness
         .iter()
@@ -2081,8 +2087,14 @@ fn what_the_policy_says_of_a_place() {
         ".config/sluice.toml",
         "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\ntoolchain = [\"printf\", \"export READY=1\\\\n\"]\n\n[branches.main]\n",
     );
-    let data = place_data(&repository, Some("sluice"), "main", Some(&equipping))
-        .expect("the place's data");
+    let data = place_data(
+        &repository,
+        Some("sluice"),
+        "main",
+        Some(&equipping),
+        &calls(),
+    )
+    .expect("the place's data");
     // The login environment gives the harness's state folder and user
     // scratch, as a walk's login shell's sluice does, so the step's sluice
     // reaches the harness's host process, its socket in the test's scratch
@@ -2103,6 +2115,7 @@ fn what_the_policy_says_of_a_place() {
                 &user_scratch(&harness.repository).to_string_lossy(),
             ),
         ]),
+        &calls(),
     );
     let readiness = profile.ready(&harness.place, &equipping);
     let steps: Vec<(&str, bool)> = readiness

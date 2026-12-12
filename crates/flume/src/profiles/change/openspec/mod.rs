@@ -15,7 +15,7 @@
 //! what a read killed before its end left in the cache folder is gone by
 //! the next read.
 
-use crate::git::Git;
+use crate::git::{ChildCall, Git};
 use crate::host::config;
 use flume_seams::{Change, ChangeFacts, ChangeRead, Revision, Task, TaskGroup};
 use sha2::{Digest as _, Sha256};
@@ -33,10 +33,20 @@ const ARCHIVE: &str = "openspec/changes/archive";
 
 /// The change profile over OpenSpec, which keeps OpenSpec's readings and
 /// the checkouts they are made in under its cache folder:
-/// `$XDG_CACHE_HOME/flume/openspec` unless it is given one.
-#[derive(Clone, Debug, Default)]
+/// `$XDG_CACHE_HOME/flume/openspec` unless it is given one. Each git
+/// process of the profile starts through the child call it holds.
+#[derive(Clone)]
 pub struct OpenSpec {
     cache: Option<PathBuf>,
+    calls: ChildCall,
+}
+
+impl std::fmt::Debug for OpenSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenSpec")
+            .field("cache", &self.cache)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Change for OpenSpec {
@@ -53,10 +63,21 @@ impl Change for OpenSpec {
 }
 
 impl OpenSpec {
-    /// The profile keeping its readings and checkouts in `folder`.
-    pub fn cached_in(folder: impl Into<PathBuf>) -> OpenSpec {
+    /// The profile keeping its readings and checkouts in flume's cache,
+    /// its git run through `calls`.
+    pub fn new(calls: &ChildCall) -> OpenSpec {
+        OpenSpec {
+            cache: None,
+            calls: calls.clone(),
+        }
+    }
+
+    /// The profile keeping its readings and checkouts in `folder`, its git
+    /// run through `calls`.
+    pub fn cached_in(folder: impl Into<PathBuf>, calls: &ChildCall) -> OpenSpec {
         OpenSpec {
             cache: Some(folder.into()),
+            calls: calls.clone(),
         }
     }
 
@@ -74,7 +95,7 @@ impl OpenSpec {
         revision: &Revision,
         name: &str,
     ) -> Result<ChangeFacts, String> {
-        let git = Git::at(repository);
+        let git = Git::at(repository, &self.calls);
         git.commit(&revision.0)?;
         let directory = format!("{CHANGES}/{name}");
         let exists = !git.files(&revision.0, &directory)?.is_empty();
@@ -777,7 +798,10 @@ mod tests {
         }
 
         fn repository(&self) -> Git {
-            Git::at(&self.0.join("repository").to_string_lossy())
+            Git::at(
+                &self.0.join("repository").to_string_lossy(),
+                &crate::git::direct(&self.0.join("state")),
+            )
         }
     }
 
