@@ -1546,9 +1546,15 @@ pub async fn serves<Q: Subscribes>(
         ));
     }
     let listener = crate::served::bind(socket)?;
+    // flume host names its version where its package names one, and
+    // always its revision
+    // (a-tool-reads-its-version-from-the-package-that-installed-it).
+    let named = match crate::version::own() {
+        Some(version) => format!("flume {version}, revision {}", crate::version::REVISION),
+        None => format!("flume of revision {}", crate::version::REVISION),
+    };
     say(&format!(
-        "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
-        crate::VERSION,
+        "{named} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
         socket.display()
     ));
     match crate::served::watch_state(state, changed.clone()) {

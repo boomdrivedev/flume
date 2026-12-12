@@ -84,7 +84,7 @@ after each task.
   and its tests that read `crate::VERSION` read `version::word()`. True
   when `devenv shell -- moon run flume:test-files -- --lib served::tests`
   passes.
-- [ ] 2.5 Telemetry's resource is made from the version given to it:
+- [x] 2.5 Telemetry's resource is made from the version given to it:
   `service.version` only where there is one, `flume.revision` and
   `flume.build` always, and the scope's version only where there is one
   (design decision 5). `telemetry.rs`'s test
