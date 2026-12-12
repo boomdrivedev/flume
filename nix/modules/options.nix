@@ -79,6 +79,7 @@ let
     agents = unset positive "The stream's agents running at once, within the host's bound, a whole number from 1; the host's bound alone where unset (70, 143).";
     priority = unset types.int "The stream's priority among streams, a whole number, negative allowed, a stream of higher priority starting first; flume's 0 where unset (143).";
     pool = unset types.str "The pool the stream's agents start under; the host's where unset.";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of the usage windows of an account of the stream's pool, past which the account takes no new start of the stream's agents until that window resets; the pool's threshold alone holds where unset (185).";
     session = unset types.str "The terminal session the stream's agents open in; the stream's name where unset.";
     multiplexer = unset types.str "The terminal profile the stream binds; the host's where unset.";
     terminal_app = unset types.str "The window profile the stream binds; the host's where unset.";
