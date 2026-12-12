@@ -1,0 +1,28 @@
+## Purpose
+
+What flume reads of a repository in its own process, with no git process: the refs, objects, trees, configuration and worktrees that status, each settle, each wake and each offer read, and the acts and calls to a remote for which flume still starts git.
+
+## ADDED Requirements
+
+### Requirement: Reads start no git process
+
+flume SHALL read a repository's refs, the commits and files of a revision, a tree's paths, ancestry, configuration, common folder, worktrees with their locks and a worktree's status in its own process. A read of status, a settle, a wake or an offer, and each read of git's history and of the place, change, kinds and merge queue profiles, SHALL start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: 100 rounds of reads start no git process
+
+- **WHEN** the test `reads` puts a `git` that counts each call made by the test's own process first on its path, over a clone with five bolts, a live place holding uncommitted and untracked work in a locked worktree, a change and kinds, and runs 100 rounds of each read that status, a settle, a wake and an offer make of git's history and of the real place, change, kinds and merge queue profiles
+- **THEN** the counting `git` counts no call, and each read gives what the copy holds: each bolt's head, the place's branch, head and work, the change's tasks and planning, the kinds and the binding
+
+#### Scenario: A read that git cannot answer
+
+- **WHEN** the same test reads a revision the clone does not hold, a path the revision lacks and a folder that holds no repository
+- **THEN** each read answers as it answered through git, none, nothing or the words saying why, and the counting `git` counts no call
+
+### Requirement: git runs only for an act or a call to a remote
+
+flume SHALL start git only for an act that writes a repository, a place's cut, a worktree's removal or prune, a checkout's move, or a branch's removal with the check of its changes against its base that the removal makes, or for a call to a remote, a fetch or an `ls-remote`. Each such call SHALL start git as it did (`flumes-reads-start-no-git-process`).
+
+#### Scenario: An act starts git
+
+- **WHEN** the test `reads`, after its rounds of reads, moves a checkout to another revision under the counting `git`
+- **THEN** the counting `git` counts the move's calls, and the checkout stands at the revision
