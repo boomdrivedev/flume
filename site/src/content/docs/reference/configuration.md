@@ -119,6 +119,7 @@ for; a `[streams.default]` table gives it keys of its own.
 | `agents` | a whole number from 1 | the bound on the stream's agents running at once, within the host's | the host's bound alone |
 | `priority` | a whole number, negative allowed | the stream's priority among streams, higher starting first: waiting stages start by it first, then by their place's | `0` |
 | `pool` | a pool's name | the pool its places' agents take accounts from | `[host] pool` |
+| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/flume/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
 | `session` | a string herdr takes as a session's name | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/flume/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
 | `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | the multiplexer its agents run in, read at each start; an agent stays in the one it opened in ([a stream's multiplexer](/flume/guides/agent-settings/#a-streams-multiplexer-and-view)); under Rex each of its sessions is a Rex server of flume's own at `<state>/terminal/rex/<session>.sock` ([places under Rex](/flume/guides/places-and-herdr/#places-under-rex)) | `[host] multiplexer` |
 | `view` | `"terminal"`, `"app"` | how `flume open` shows its agents | `[host] view` |
@@ -128,7 +129,8 @@ for; a `[streams.default]` table gives it keys of its own.
 The local layer may set a stream's `agents`, `priority`, `session` and
 `multiplexer`, and the `session` of its tables for its kinds and their
 stages, so you can try a multiplexer on one stream of your host.
-Its `pool`, `view`, `terminal_app` and `title` are the managed layer's.
+Its `pool`, `threshold`, `view`, `terminal_app` and `title` are the
+managed layer's.
 A stream whose `multiplexer` names no terminal profile flume carries
 refuses each launch and each start on it, naming the stream, the name
 and the profiles there are, and every other stream runs. One whose
@@ -511,7 +513,8 @@ values.
 flume refuses the file, naming the key, for:
 
 - a `strategy` other than `fill-first`, `least-busy` and `most-left`;
-- a `threshold` that is not a whole number from 1 to 100;
+- a pool's or a stream's `threshold` that is not a whole number from 1
+  to 100;
 - an account naming a key other than `name`, `program`, `env` and
   `agents`, such as `usage`, refused as `[pools.<pool>.accounts[<n>]]
   usage is no word of an account`;
