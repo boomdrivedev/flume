@@ -615,6 +615,131 @@ mod tests {
         assert_eq!(records(&folder), vec![], "the records once it has read");
     }
 
+    /// A child call that keeps each call's arguments and limit, and runs
+    /// it through a `Direct`.
+    struct Recorded {
+        direct: ChildCall,
+        calls: std::sync::Mutex<Vec<(Vec<String>, Option<Duration>)>>,
+    }
+
+    impl Run for Recorded {
+        fn output(&self, call: Call) -> std::io::Result<weir_resident::children::Ended> {
+            let arguments = call
+                .command()
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            self.calls
+                .lock()
+                .expect("the calls")
+                .push((arguments, call.limit()));
+            self.direct.output(call)
+        }
+    }
+
+    /// history-and-host's "The limit of each call": a read of a branch's
+    /// head, of a branch at origin that the remote lacks, of the
+    /// repository's remotes and of its default branch gives the `git
+    /// fetch` and the `git ls-remote` weir-bounded's `TRY_FOR`, and every
+    /// other call no limit.
+    #[test]
+    fn only_a_call_to_a_remote_has_a_limit() {
+        let scratch = Scratch::new("limits");
+        let (clone, _) = cloned(&scratch, ":");
+        let recorded = Arc::new(Recorded {
+            direct: direct(&scratch.path("state")),
+            calls: std::sync::Mutex::default(),
+        });
+        let calls: ChildCall = recorded.clone();
+        let history = crate::host::history::GitHistory::new(calls.clone());
+        let git = Git::at(&clone, &calls);
+        use flume_seams::History as _;
+        assert_eq!(history.head(&clone, "main"), None, "no local main");
+        assert_eq!(
+            history.origin_branch(&clone, "none"),
+            flume_seams::OriginBranch::Lacks,
+            "a branch the remote lacks"
+        );
+        assert_eq!(git.remotes(), Ok(vec![REMOTE.to_string()]));
+        assert_eq!(git.default_branch(), Ok("main".to_string()));
+        let made = recorded.calls.lock().expect("the calls").clone();
+        let reaching = |arguments: &[String]| {
+            arguments
+                .iter()
+                .any(|argument| argument == "fetch" || argument == "ls-remote")
+        };
+        for word in ["fetch", "ls-remote"] {
+            assert!(
+                made.iter()
+                    .any(|(arguments, _)| arguments.iter().any(|a| a == word)),
+                "a git {word} among {made:?}"
+            );
+        }
+        assert!(
+            made.iter().any(|(arguments, _)| !reaching(arguments)),
+            "a call that reaches no remote among {made:?}"
+        );
+        for (arguments, limit) in &made {
+            let wanted = reaching(arguments).then_some(TRY_FOR);
+            assert_eq!(*limit, wanted, "the limit of git {arguments:?}");
+        }
+    }
+
+    /// history-and-host's "A remote that does not answer": a read of a
+    /// branch at origin with a limit of 1 second, from a remote whose
+    /// `upload-pack` sleeps 600 seconds, is refused naming the fetch,
+    /// `origin` and `1s`, and no process of the call's group runs once it
+    /// is refused.
+    #[test]
+    fn a_fetch_past_its_limit_is_ended_whole() {
+        let scratch = Scratch::new("limit");
+        let sleeper = scratch.path("sleeper");
+        let (clone, _) = cloned(
+            &scratch,
+            &format!("echo $$ >'{}'\nexec sleep 600", sleeper.display()),
+        );
+        let state = scratch.path("state");
+        let folder = state.join("children");
+        let mut git = Git::at(&clone, &direct(&state));
+        git.remote_for = Duration::from_secs(1);
+        let read = std::thread::spawn(move || git.fetch_branch(REMOTE, "main"));
+        let mut leader = None;
+        while !read.is_finished() {
+            if let Some((pid, _)) = records(&folder).into_iter().next() {
+                leader = pid.parse::<libc::pid_t>().ok();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let refused = read
+            .join()
+            .expect("the read ran to its end")
+            .expect_err("a fetch past its limit is refused");
+        for named in ["git fetch", "origin", "1s"] {
+            assert!(refused.contains(named), "{named} in: {refused}");
+        }
+        let leader = leader.expect("the fetch's record while it ran");
+        // SAFETY: killpg reads its two integer arguments; signal 0 sends
+        // nothing and only asks.
+        let asked = unsafe { libc::killpg(leader, 0) };
+        assert!(
+            asked == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH),
+            "a process of the fetch's group {leader} still runs"
+        );
+        let slept: libc::pid_t = std::fs::read_to_string(&sleeper)
+            .expect("the upload-pack started")
+            .trim()
+            .parse()
+            .expect("its pid");
+        // SAFETY: kill reads its two integer arguments; signal 0 sends
+        // nothing and only asks.
+        let asked = unsafe { libc::kill(slept, 0) };
+        assert!(
+            asked == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH),
+            "the upload-pack's sleep {slept} still runs"
+        );
+        assert_eq!(records(&folder), vec![], "the records once it is refused");
+    }
+
     #[test]
     fn a_path_in_a_tree_is_resolved_against_its_directory() {
         assert_eq!(
