@@ -1,6 +1,5 @@
 [package]
 name = "flume-fakes"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "One scriptable fake for each of flume's seams, and for git's history and the host: every answer settable, every call logged in order."

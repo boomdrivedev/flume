@@ -147,7 +147,7 @@ after each task.
 
 ## 5. The tree carries no version
 
-- [ ] 5.1 `Cargo.toml`'s `[workspace.package]` holds `edition` and
+- [x] 5.1 `Cargo.toml`'s `[workspace.package]` holds `edition` and
   `license` and no `version`, and no crate under `crates/` holds
   `version.workspace = true`. Its comment says that no file of the tree
   carries flume's version, naming
