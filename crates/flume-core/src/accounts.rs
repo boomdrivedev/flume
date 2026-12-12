@@ -555,12 +555,7 @@ impl Engine {
                 last: None,
             });
             if let Some(moved) = moved {
-                // A stream a live control moved the place to is the
-                // place's alone, and moves no later place of its intent
-                // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
-                if place.stream.from != StreamFrom::Control {
-                    affinity.stream = place.stream.name.clone();
-                }
+                affinity.stream = place.stream.name.clone();
                 affinity.accounts.insert(
                     program.to_string(),
                     AffinityAccount {

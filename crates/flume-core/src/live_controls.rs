@@ -11,10 +11,11 @@
 //! one compare-and-set write of the host's document of the drive's
 //! controls that sets the stream's marks and records the control
 //! (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
-//! A control of a place, `reprioritise` or `move`, is done by the host that
-//! holds the place's document, in the write of that document that changes
-//! the place's priority or stream and records the control
-//! (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+//! A control of a place is taken by the host that holds the place's
+//! document. A `reprioritise` is done in the write of that document that
+//! changes the place's priority and records the control. A `move` is no
+//! act: the launch fixes a place's stream, so the host answers it not
+//! done, naming why, and writes nothing (a-launch-fixes-what-its-place-runs).
 //! The record decides the answer, after a restart too, and goes once the
 //! store holds this host's answer of its control.
 
@@ -185,10 +186,12 @@ impl Engine {
     /// control that a record holds is answered done with the record's
     /// words, and done no more. A control of a stream is done by one write
     /// of the drive's controls, and answered not done, naming the stream,
-    /// where the host runs no such stream. A control of a place is done by
-    /// the act that changes the place's priority or stream; it is left for
-    /// the host that holds the place where the store holds it live and this
-    /// host holds no document of it, answered not done where the place's
+    /// where the host runs no such stream. A reprioritise is done by the act
+    /// that changes the place's priority, and a move is answered not done,
+    /// naming that the launch fixes a place's stream. A control of a place
+    /// is left for the host that holds the place where the store holds it
+    /// live and this host holds no document of it, answered not done where
+    /// the place's
     /// work is over, and said as the store's error where the store holds no
     /// such place. Before a place's control is answered, its place alone is
     /// brought into line. Each answer is `LiveControlAnswered` under
@@ -381,8 +384,10 @@ impl Engine {
     /// done where the place's work is over; left for the host that holds
     /// the place where this host holds no document of it; and otherwise
     /// done by the act its document's write records it in. Where that act
-    /// refuses, it is not done with the act's words. A done control's place
-    /// alone is brought into line before its answer.
+    /// refuses, it is not done with the act's words. A move is no act: it
+    /// is not done, naming the stream the launch fixed, and nothing is
+    /// written. A done control's place alone is brought into line before
+    /// its answer.
     fn place_control(
         &self,
         drive: &dyn DriveStore,
@@ -423,9 +428,7 @@ impl Engine {
             ControlActFacts::Reprioritise { priority, .. } => {
                 self.set_priority(&id, *priority, Some(&control.id))
             }
-            ControlActFacts::Move { stream, .. } => {
-                self.move_stream(&id, stream, Some(&control.id))
-            }
+            ControlActFacts::Move { stream, .. } => Err(no_move(&held, stream)),
             _ => Err(format!("the live control {} names no place", control.id)),
         };
         match acted {
@@ -448,78 +451,17 @@ impl Engine {
         }
         outcome
     }
+}
 
-    /// Gives the live place `place` the stream `stream` for its later
-    /// agents, the live control `control` doing it where one does: refused
-    /// where its work is over, where the host runs no such stream, and
-    /// where the stream drains for the place's drive, each naming why. It
-    /// writes the place's stream, from a live control, and the record of
-    /// the control in one write; a move to the place's own stream records
-    /// the control and changes nothing else. A control the place records
-    /// already is done, and nothing is written again. The agent that runs
-    /// stays in its terminal and its session, and counts against the new
-    /// stream's bound from that write. It answers the words of what it did,
-    /// or why not
-    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
-    pub(crate) fn move_stream(
-        &self,
-        place: &PlaceId,
-        stream: &str,
-        control: Option<&str>,
-    ) -> Result<String, String> {
-        let over = || format!("the work of the place {place} is over");
-        let Some(read) = self.store.read(place) else {
-            return Err(format!("no place {place} stands on this host"));
-        };
-        if read.state.phase != Phase::Live {
-            return Err(over());
-        }
-        let name = place_named(&read.state);
-        if let Some(record) = control.and_then(|id| recorded(&read.state, id)) {
-            return Ok(record.words.clone());
-        }
-        if !self.host.streams().contains_key(stream) {
-            return Err(format!(
-                "flume host runs no stream {stream}, so the place {name} cannot move to it"
-            ));
-        }
-        let drive = crate::drive::drive_of(&read.state.place).to_string();
-        if let Some(draining) = self.drive_controls(&drive).draining(stream) {
-            return Err(format!(
-                "the stream {stream} drains for the drive {drive}'s places on this host, by the live control {}, so it takes no place of the drive",
-                draining.control
-            ));
-        }
-        let moved = self.update(place, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(Err(over()));
-            }
-            if let Some(record) = control.and_then(|id| recorded(held, id)) {
-                return Step::Keep(Ok(record.words.clone()));
-            }
-            let words = if held.place.stream.name == stream {
-                format!("the place {name} runs in the stream {stream} already, so nothing changed")
-            } else {
-                let from = std::mem::replace(
-                    &mut held.place.stream,
-                    StreamHeld {
-                        name: stream.to_string(),
-                        from: StreamFrom::Control,
-                    },
-                );
-                format!(
-                    "the place {name} runs in the stream {stream} now, moved from {}: its running agent stays where it opened, and its later agents start in {stream}",
-                    from.name
-                )
-            };
-            if let Some(id) = control {
-                held.done_controls.push(ControlDone {
-                    id: id.to_string(),
-                    words: words.clone(),
-                });
-            }
-            Step::Write(Ok(words))
-        });
-        moved.unwrap_or_else(|| Err(over()))
-    }
+/// Why flume host does not move the place of `held` to `stream`: the
+/// launch fixes a place's stream, and the place runs in its launch's
+/// stream until its work is over. A move is no act, so nothing is written
+/// (a-launch-fixes-what-its-place-runs,
+/// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+fn no_move(held: &HeldState, stream: &str) -> String {
+    format!(
+        "the launch fixes a place's stream, so flume host moves no agent of the place {} to the stream {stream}: it runs in the stream {} until its work is over",
+        place_named(held),
+        held.place.stream.name
+    )
 }

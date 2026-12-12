@@ -4,12 +4,12 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 1. The specs
 
-- [ ] 1.1 The delta specs of `live-controls`, `streams`, `drive-store-profile`, `drive-stores` and `seam-contracts` hold each requirement within OpenSpec's bound as the archive writes it. Check: `devenv shell -- moon run root:changes`.
+- [x] 1.1 The delta specs of `live-controls`, `streams`, `drive-store-profile`, `drive-stores` and `seam-contracts` hold each requirement within OpenSpec's bound as the archive writes it. Check: `devenv shell -- moon run root:changes`.
 
 ## 2. A move is answered not done
 
-- [ ] 2.1 `answer_controls` in `crates/flume-core/src/live_controls.rs` answers a `move` of a live place that this host holds not done, its words naming the place's stream and that the launch fixes a place's stream, and writes nothing; a move of a place whose work is over, of a place this host holds no document of, and of a place the store lacks are taken as each control of a place is (design: "A move is answered not done, by the host that holds the place"). `Engine::move_stream` goes. The engine scenarios `a_move_is_answered_not_done` and `a_live_controls_move_keeps_the_launchs_stream` in `crates/flume-conformance/src/engine/live_controls.rs` hold the `live-controls` scenario "A move answered not done" and the `streams` scenario "A live control's move of the place". Check: `devenv shell -- cargo test -p flume-conformance --test engine flume_host_does_each_live_control`.
-- [ ] 2.2 `StreamFrom::Control` goes from `crates/flume-seams/src/host.rs` with `round_trip.rs`'s case of it, the words of it in `crates/flume-core/src/launch.rs` and `crates/flume/src/commands/print.rs`, and the exception in `crates/flume-core/src/accounts.rs` that kept an intent's affinity off it. Check: `devenv shell -- cargo test -p flume-seams --test round_trip`.
+- [x] 2.1 `answer_controls` in `crates/flume-core/src/live_controls.rs` answers a `move` of a live place that this host holds not done, its words naming the place's stream and that the launch fixes a place's stream, and writes nothing; a move of a place whose work is over, of a place this host holds no document of, and of a place the store lacks are taken as each control of a place is (design: "A move is answered not done, by the host that holds the place"). `Engine::move_stream` goes. The engine scenarios `a_move_is_answered_not_done` and `a_live_controls_move_keeps_the_launchs_stream` in `crates/flume-conformance/src/engine/live_controls.rs` hold the `live-controls` scenario "A move answered not done" and the `streams` scenario "A live control's move of the place". Check: `devenv shell -- cargo test -p flume-conformance --test engine flume_host_does_each_live_control`.
+- [x] 2.2 `StreamFrom::Control` goes from `crates/flume-seams/src/host.rs` with `round_trip.rs`'s case of it, the words of it in `crates/flume-core/src/launch.rs` and `crates/flume/src/commands/print.rs`, and the exception in `crates/flume-core/src/accounts.rs` that kept an intent's affinity off it. Check: `devenv shell -- cargo test -p flume-seams --lib round_trip`.
 
 ## 3. The store holds no stream now
 
