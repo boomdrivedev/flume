@@ -134,11 +134,10 @@ impl Engine {
             (Some(checkouts), _) => checkouts[0].base.clone(),
             (None, Some(base)) => base.clone(),
             (None, None) => self
-                .history
-                .default_branch(&run.repository)
-                .ok_or_else(|| {
+                .launch_default_branch(&run.repository)
+                .map_err(|reason| {
                     format!(
-                        "the role {address} names no base, and git names no default branch of {}",
+                        "the role {address} names no base, and git names no default branch of {}: {reason}",
                         run.repository
                     )
                 })?,

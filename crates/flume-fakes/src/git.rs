@@ -108,7 +108,8 @@ impl FakeGit {
     /// `origin`, as a fetch of it sets `origin/HEAD`: the one it was made
     /// with. Refused, the copy left naming none, where a fetch of `origin`
     /// fails, with the reason [`FakeGit::origin_fails`] gave and the
-    /// command that records it with no call.
+    /// command that records it with no call; refused as git's default
+    /// branch refuses where the repository has no `origin`.
     pub fn record_default_branch(&self, repository: &str) -> Result<String, String> {
         let mut state = lock(&self.state);
         let unrecorded = |reason: &str| {
@@ -117,7 +118,7 @@ impl FakeGit {
             )
         };
         match state.origins.get(repository) {
-            None => return Err(unrecorded("the repository has no remote origin")),
+            None => return Err("it has no remote, and its HEAD names no branch".into()),
             Some(Err(reason)) => return Err(unrecorded(reason)),
             Some(Ok(_)) => {}
         }

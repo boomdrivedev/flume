@@ -421,9 +421,9 @@ impl Engine {
         })?;
         let base = match &offered.base {
             Some(base) => base.clone(),
-            None => self.history.default_branch(&folder).ok_or_else(|| {
+            None => self.launch_default_branch(&folder).map_err(|reason| {
                 Lack::Repository.of(format!(
-                    "the clone of {} at {folder} names no default branch, and the offer names no base",
+                    "the clone of {} at {folder} names no default branch, and the offer names no base: {reason}",
                     offered.repository
                 ))
             })?,
