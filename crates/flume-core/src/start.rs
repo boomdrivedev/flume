@@ -987,6 +987,7 @@ impl Engine {
                 if matches!(chosen, Choice::Wait)
                     || queue.must_wait(
                         id,
+                        crate::drive::drive_of(&held.place),
                         &held.place.stream.name,
                         label.as_ref().map(|label| label.name.as_str()),
                         Some(&programs.able),
@@ -1193,6 +1194,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
@@ -1382,6 +1384,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals

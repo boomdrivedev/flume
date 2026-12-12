@@ -3,8 +3,10 @@
 //! the merge queue it binds lands that branch, and each kind flume would
 //! run there with whether it lands and what of the binding refuses it.
 //! Status gives it for each repository its caller names, read where it
-//! lives at each ask, fetching, writing and keeping nothing
-//! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
+//! lives at each ask, fetching, writing and keeping nothing, with the age
+//! of each copy of it that its merge queue keeps
+//! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing,
+//! a-host-fetches-only-for-an-act-even-under-load).
 
 use crate::reading::reads_change;
 use crate::{side_by_side, Answer, Engine};
@@ -29,6 +31,12 @@ pub struct RepositoryStatus {
     /// its default branch, and each its lock records from a host's
     /// source.
     pub kinds: Vec<KindLands>,
+    /// The copies of the repository that the merge queue it binds keeps,
+    /// beside its binding, each with its age at the ask; none where it
+    /// binds no merge queue flume carries
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies: Option<crate::CopiesStatus>,
 }
 
 /// The merge queue a repository binds: its profile's name, none where it
@@ -106,12 +114,32 @@ impl Engine {
                 },
             })
             .collect();
+        let copies = self.repository_copies(repository, &binding);
         RepositoryStatus {
             repository: repository.to_string(),
             binding,
             merge_queue,
             kinds,
+            copies,
         }
+    }
+
+    /// The copies of `repository` that the merge queue `binding` names
+    /// keeps, with their age at the ask; none where it names none that
+    /// flume carries.
+    fn repository_copies(
+        &self,
+        repository: &str,
+        binding: &BindingHeld,
+    ) -> Option<crate::CopiesStatus> {
+        let BindingHeld::Read { binding, .. } = binding else {
+            return None;
+        };
+        let queue = self.resolver.merge_queue(binding.merge_queue.as_ref()?)?;
+        Some(crate::CopiesStatus::of(
+            queue.copies(repository),
+            self.host.now(),
+        ))
     }
 
     /// The merge queue `binding` names, and whether it lands the default
@@ -553,12 +581,12 @@ mod tests {
         let kinds = world.kinds.log.calls();
         assert!(
             !kinds.iter().any(|entry| entry.starts_with("read_binding ")),
-            "the launch's fetching read is not made: {kinds:?}"
+            "the launch's read is not made: {kinds:?}"
         );
         assert_eq!(
             world.queue.log.calls(),
-            vec!["lands_on /r main".to_string()],
-            "the queue is asked nothing else"
+            vec!["lands_on /r main".to_string(), "copies /r".to_string()],
+            "the queue is asked whether it lands main and for its copies, and nothing else"
         );
     }
 }

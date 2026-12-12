@@ -486,6 +486,13 @@ impl Engine {
                 format!("no account of the pool {pool} is usable now")
             }
             RoomWanted::Host => "the host runs its bound of agents".to_string(),
+            RoomWanted::Paused {
+                stream,
+                drive,
+                control,
+            } => format!(
+                "the stream {stream} is paused for the drive {drive}'s places on this host, by the live control {control}"
+            ),
         };
         Some(Lack::Room.of(words))
     }

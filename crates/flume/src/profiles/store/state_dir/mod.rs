@@ -116,6 +116,7 @@ impl StateDir {
             HostKey::Intent { digest } => (self.root.join("intents"), flat_name(digest)),
             HostKey::Watch => (self.root.clone(), "watch".into()),
             HostKey::Notes { drive } => (self.root.join("notes"), flat_name(drive)),
+            HostKey::Controls { drive } => (self.root.join("controls"), flat_name(drive)),
         };
         (
             directory.join(format!("{name}.json")),

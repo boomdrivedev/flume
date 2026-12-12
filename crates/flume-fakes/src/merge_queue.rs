@@ -1,8 +1,9 @@
 use crate::{lock, FakeGit, Log};
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
-    Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission, SubmissionOutcome,
-    SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
+    BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
+    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission,
+    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
+    WorktreeReleased,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -178,6 +179,9 @@ struct QueueState {
     releases_refused: Option<String>,
     /// It offers no claim, as a merge queue that holds none.
     no_claims: bool,
+    /// The answer scripted for each repository's copies; a repository
+    /// not set has none.
+    copies: BTreeMap<String, CopiesRead>,
     next: u64,
     next_request: u64,
 }
@@ -196,6 +200,12 @@ impl FakeMergeQueue {
         lock(&self.state)
             .bases
             .insert((repository.into(), base.into()), answer);
+    }
+
+    /// The copies of `repository` it keeps, as copies answers them; a
+    /// repository not set has none.
+    pub fn set_copies(&self, repository: &str, answer: CopiesRead) {
+        lock(&self.state).copies.insert(repository.into(), answer);
     }
 
     /// Whether it lands `base` in `repository`, as lands-on answers it;
@@ -912,6 +922,24 @@ impl MergeQueue for FakeMergeQueue {
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
         self.log.push(format!("base_revision {repository} {base}"));
         self.where_base(repository, base)
+    }
+
+    /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it
+    /// or the fake git holds it: the fake keeps no copy apart from the
+    /// remote, so the held base is the base, logged apart from
+    /// `base_revision`, the call to a remote.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        self.log.push(format!("base_held {repository} {base}"));
+        self.where_base(repository, base)
+    }
+
+    fn copies(&self, repository: &str) -> CopiesRead {
+        self.log.push(format!("copies {repository}"));
+        lock(&self.state)
+            .copies
+            .get(repository)
+            .cloned()
+            .unwrap_or(CopiesRead::Read { copies: vec![] })
     }
 
     fn lands_on(&self, repository: &str, base: &str) -> LandsOn {

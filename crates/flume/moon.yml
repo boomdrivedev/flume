@@ -40,6 +40,17 @@ tasks:
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # The count of the calls to a remote under load over real git, each
+  # clone's origin counting each upload-pack, which the gate runs: the one
+  # test of the gate (a-host-fetches-only-for-an-act-even-under-load). It
+  # builds the binary in target/calls, where no other task builds it
+  # (root:targets).
+  calls:
+    command: 'cargo test -p flume --test calls'
+    inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/plugins/claude/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/calls'}
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # No layer, never cached and never run in CI: it runs the tests named
   # after `--`, `moon run flume:test-files -- --test host
   # the_modules_files_read_whole`, for a place at work, and is no check

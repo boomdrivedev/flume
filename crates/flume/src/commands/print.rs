@@ -5,19 +5,20 @@
 //! spells it.
 
 use flume_core::{
-    group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, DriveNotesStatus, Found,
-    HostStatus, OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded,
-    RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
-    StandingFound, StandingStatus, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom,
-    WaitingPlace, WindowOutcome, Woke,
+    group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, CopiesStatus,
+    DriveNotesStatus, Found, HostStatus, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued,
+    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
+    SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls, StreamOpened,
+    StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
-    AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
-    ConfigValue, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold, HoldOn,
-    HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess, LocalLayer, Made,
-    NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness, RecipientsFrom, Seconds,
-    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart,
-    UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
+    ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
+    HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
+    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
+    Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
+    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -477,6 +478,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if !facts.is_empty() {
         lines.push(format!("  {}", facts.join(", ")));
     }
+    lines.extend(copies_lines(place.copies.as_ref(), "  "));
     // The origin its stages that propose name each claim with
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     if let Some(origin) = &place.claims_origin {
@@ -1314,6 +1316,7 @@ fn checkout_lines(checkout: &flume_core::CheckoutStatus) -> Vec<String> {
         checkout.revision,
         base_words(&checkout.base, checkout.base_from)
     )];
+    lines.extend(copies_lines(checkout.copies.as_ref(), "    "));
     if let Some(unmoved) = &checkout.unmoved {
         let tip = unmoved
             .tip
@@ -1399,6 +1402,7 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     for (setting, given) in &agent.settings.from {
         lines.push(setting_line(setting, given));
     }
+    lines.extend(agent.own_tasks.iter().map(own_task_line));
     if let Some(own) = &agent.own {
         lines.extend(own_lines(own));
     }
@@ -1425,6 +1429,21 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// A task of the agent's own work: `own work: the task <id>
+/// (<description>), running <age>`, the description and the age each left
+/// out where there is none
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn own_task_line(task: &OwnTaskStatus) -> String {
+    let mut line = format!("    own work: the task {}", task.id);
+    if let Some(description) = &task.description {
+        line.push_str(&format!(" ({description})"));
+    }
+    if let Some(running) = task.running {
+        line.push_str(&format!(", running {}", age(running)));
+    }
+    line
 }
 
 /// The widest line an own setting's value is printed whole on in the
@@ -1519,6 +1538,9 @@ fn agent_line(agent: &AgentStatus) -> String {
         ));
     }
     line.push_str(&format!(": {}", word(json!(agent.state))));
+    if agent.state == AgentState::Waiting && agent.own_work == Reading::Yes {
+        line.push_str(", its own work running");
+    }
     if agent.past_limit {
         line.push_str(", past its limit");
     }
@@ -1764,11 +1786,14 @@ fn session_from(from: SessionFrom) -> &'static str {
 }
 
 /// A pool's lines: its strategy and threshold, then each account's
-/// program, agents running, bound and spent time, under it its
-/// configuration home, or why it cannot be read, the words in which no
-/// reset was read where that time is the hour, its reading, and what
-/// holds it past its threshold. The home is the one path it gives, and
-/// never a reading's (status-names-each-accounts-configuration-home).
+/// program, agents running, bound and spent time with when its one start
+/// is due, under it its configuration home, or why it cannot be read, the
+/// words in which no reset was read where that time is the hour, its
+/// reading, what holds it past its threshold with when its one start is
+/// due, and the one start out, which takes no other until its agent
+/// reports or ends. The home is the one path it gives, and never a
+/// reading's (status-names-each-accounts-configuration-home,
+/// an-account-past-its-threshold-takes-no-new-start).
 fn pool_lines(pool: &PoolStatus) -> Vec<String> {
     let mut lines = vec![format!(
         "  pool {}, {}, threshold {}%:",
@@ -1789,6 +1814,9 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
         };
         if let Some(until) = account.spent_until {
             line.push_str(&format!(", spent until {until}"));
+            if let Some(due) = account.spent_due {
+                line.push_str(&format!(", its one start due at {due}"));
+            }
         }
         lines.push(line);
         if let Some(home) = &account.home {
@@ -1804,24 +1832,48 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
             lines.push(format!("      {}", reading_line(reading)));
         }
         if let Some(past) = &account.past {
-            lines.push(format!(
+            let mut line = format!(
                 "      past its threshold in {} until {}",
                 past.window, past.until
+            );
+            if let Some(due) = past.due {
+                line.push_str(&format!(", its one start due at {due}"));
+            }
+            lines.push(line);
+        }
+        if let Some(tried) = account.tried_at {
+            lines.push(format!(
+                "      one start out since {tried}: it takes no other until that agent reports or ends"
             ));
         }
     }
     lines
 }
 
+/// A reading's age in its largest whole unit and the next: `40s`, `20m`,
+/// `1h 5m`, `2d 3h`.
+fn age(seconds: Seconds) -> String {
+    let (days, hours, minutes) = (seconds / 86_400, seconds / 3600 % 24, seconds / 60 % 60);
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{minutes}m"),
+        3600..86_400 if minutes == 0 => format!("{hours}h"),
+        3600..86_400 => format!("{hours}h {minutes}m"),
+        _ if hours == 0 => format!("{days}d"),
+        _ => format!("{days}d {hours}h"),
+    }
+}
+
 /// An account's reading as a person reads it: each window's use and
 /// reset, or, where its reset has passed, when it reset and that no
-/// reading has come since, then when flume took it and from which agent,
-/// stale where it is not fresh; or why there is none
+/// reading has come since, then when flume took it, from which agent and
+/// how long ago, stale where it is not fresh; or why there is none
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn reading_line(reading: &ReadingStatus) -> String {
     match reading {
         ReadingStatus::Read {
             read_at,
+            age: old,
             agent,
             fresh,
             windows,
@@ -1842,9 +1894,9 @@ fn reading_line(reading: &ReadingStatus) -> String {
                 })
                 .collect();
             parts.push(if *fresh {
-                format!("taken at {read_at} from {agent}")
+                format!("taken at {read_at} from {agent}, {} ago", age(*old))
             } else {
-                format!("stale, taken at {read_at} from {agent}")
+                format!("stale, taken at {read_at} from {agent}, {} ago", age(*old))
             });
             parts.join(" · ")
         }
@@ -2059,6 +2111,7 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
             lines.push(format!("  binding: could not be read: {reason}"));
         }
     }
+    lines.extend(copies_lines(status.copies.as_ref(), "  "));
     let queue = &status.merge_queue;
     lines.push(match (&queue.profile, queue.ready, &queue.words) {
         (Some(profile), true, _) => format!("  merge queue: {profile}, ready"),
@@ -2117,6 +2170,7 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
         lines.extend(named_lines(stream));
         lines.push(display_line(stream));
         lines.extend(stream.answerer.as_ref().map(answerer_line));
+        lines.extend(stream.controls.iter().map(controls_line));
         lines.extend(label_lines(stream));
         for queued in &stream.queue {
             lines.push(format!("    {}", queued_line(queued)));
@@ -2320,6 +2374,48 @@ fn watch_line(host: &HostStatus) -> String {
     }
 }
 
+/// The copies of a repository beside a base, a head or a binding, a line
+/// each at `indent`: its remote, how long ago its last answered fetch
+/// began, or that none was, and a refusal that stands; or why they could
+/// not be read; nothing where no merge queue keeps them
+/// (a-host-fetches-only-for-an-act-even-under-load).
+fn copies_lines(copies: Option<&CopiesStatus>, indent: &str) -> Vec<String> {
+    match copies {
+        None => vec![],
+        Some(CopiesStatus::CouldNotRead(words)) => {
+            vec![format!("{indent}copies: could not be read: {words}")]
+        }
+        Some(CopiesStatus::Read(copies)) => copies
+            .iter()
+            .map(|copy| {
+                let fetched = match (&copy.began, copy.age) {
+                    (Some(began), Some(age)) => {
+                        format!("fetched {} ago, at {began}", age_words(age))
+                    }
+                    (Some(began), None) => format!("fetched at {began}"),
+                    (None, _) => "never fetched".to_string(),
+                };
+                let refused = copy
+                    .refused
+                    .as_ref()
+                    .map(|words| format!("; refused since: {words}"))
+                    .unwrap_or_default();
+                format!("{indent}copy of {}: {fetched}{refused}", copy.remote)
+            })
+            .collect(),
+    }
+}
+
+/// An age in a whole unit a reader takes in at a glance: seconds under
+/// two minutes, minutes under two hours, and hours after.
+fn age_words(seconds: Seconds) -> String {
+    match seconds {
+        0..120 => format!("{seconds}s"),
+        120..7200 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
+    }
+}
+
 /// A duration in its largest whole unit, as `flume wait --timeout` and
 /// `flume settle --every` take one: `2m`, `1h`, `90s`.
 fn duration(seconds: Seconds) -> String {
@@ -2400,6 +2496,31 @@ fn queued_line(queued: &Queued) -> String {
         queued.priority,
         queued.wants.words()
     )
+}
+
+/// A stream's marks for one drive's places: paused, draining, or both,
+/// each by its live control and since when
+/// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+fn controls_line(controls: &StreamControls) -> String {
+    let drive = &controls.drive;
+    let by =
+        |mark: &ControlMark| format!("by the live control {}, since {}", mark.control, mark.at);
+    match (&controls.paused, &controls.draining) {
+        (Some(paused), Some(draining)) => format!(
+            "    paused for the drive {drive}'s places {}, and draining {}: none of their agents starts in it, and it takes no new place of the drive",
+            by(paused),
+            by(draining)
+        ),
+        (Some(paused), None) => format!(
+            "    paused for the drive {drive}'s places {}: none of their agents starts in it",
+            by(paused)
+        ),
+        (None, Some(draining)) => format!(
+            "    draining for the drive {drive}'s places {}: it takes no new place of the drive",
+            by(draining)
+        ),
+        (None, None) => format!("    neither paused nor draining for the drive {drive}'s places"),
+    }
 }
 
 /// A stream's labels, each as `label <name>: owed <n>, reserved <m>, <r>
@@ -2541,8 +2662,8 @@ mod tests {
         Listed, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, Past, PendingEnd, PlaceLine,
         RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
     };
+    use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
     use flume_core::{DegradedPart, ModelStatus};
-    use flume_core::{KindLands, MergeQueueBound, TakeStatus};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
@@ -2552,6 +2673,115 @@ mod tests {
     };
     use flume_seams::{Binding, Part, Revision};
     use std::collections::BTreeMap;
+
+    /// streams' "A paused stream in status" in the person's form: a line
+    /// under the stream for each drive whose marks it holds, its pause and
+    /// its drain each by its control and since when, and none for a stream
+    /// that holds no mark
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    #[test]
+    fn a_streams_pauses_and_drains() {
+        let mark = |control: &str, at| ControlMark {
+            control: control.into(),
+            at,
+        };
+        let lines: Vec<String> = [
+            StreamControls {
+                drive: "drv-a".into(),
+                paused: Some(mark("ctl-1", 1_796_641_200)),
+                draining: Some(mark("ctl-2", 1_796_641_260)),
+            },
+            StreamControls {
+                drive: "drv-b".into(),
+                paused: None,
+                draining: Some(mark("ctl-3", 1_796_641_320)),
+            },
+            StreamControls {
+                drive: "local".into(),
+                paused: Some(mark("ctl-4", 1_796_641_380)),
+                draining: None,
+            },
+        ]
+        .iter()
+        .map(controls_line)
+        .collect();
+        assert_eq!(
+            lines,
+            [
+                "    paused for the drive drv-a's places by the live control ctl-1, since 1796641200, and draining by the live control ctl-2, since 1796641260: none of their agents starts in it, and it takes no new place of the drive",
+                "    draining for the drive drv-b's places by the live control ctl-3, since 1796641320: it takes no new place of the drive",
+                "    paused for the drive local's places by the live control ctl-4, since 1796641380: none of their agents starts in it",
+            ]
+        );
+        let stream = StreamStatus {
+            name: "work".into(),
+            multiplexer: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Host,
+            },
+            view: ViewHeld {
+                view: View::Terminal,
+                from: NamedBy::Neither,
+            },
+            terminal_app: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Neither,
+            },
+            title: TitleHeld {
+                title: "work".into(),
+                from: TitleFrom::StreamName,
+            },
+            session: SessionHeld {
+                name: Some("work".into()),
+                from: SessionFrom::StreamName,
+            },
+            sessions: vec![],
+            faults: vec![],
+            priority: 0,
+            running: 0,
+            bound: None,
+            room: None,
+            queue: vec![],
+            labels: vec![],
+            reserves: Reserves::None,
+            refused: None,
+            view_refused: None,
+            answerer: None,
+            controls: vec![StreamControls {
+                drive: "local".into(),
+                paused: Some(mark("ctl-4", 1_796_641_380)),
+                draining: None,
+            }],
+        };
+        let personal = StreamStatus {
+            name: "personal".into(),
+            controls: vec![],
+            ..stream.clone()
+        };
+        let host = HostStatus {
+            streams: vec![stream, personal],
+            ..HostStatus::default()
+        };
+        let printed = host_lines(&host);
+        let at = printed
+            .iter()
+            .position(|line| line.starts_with("  stream work,"))
+            .expect("work's line");
+        assert_eq!(
+            printed[at + 3],
+            "    paused for the drive local's places by the live control ctl-4, since 1796641380: none of their agents starts in it"
+        );
+        let personal = printed
+            .iter()
+            .position(|line| line.starts_with("  stream personal,"))
+            .expect("personal's line");
+        assert!(
+            printed[personal..]
+                .iter()
+                .all(|line| !line.contains("live control")),
+            "{printed:?}"
+        );
+    }
 
     #[test]
     fn an_agents_account() {
@@ -2570,6 +2800,7 @@ mod tests {
             started: Reading::Yes,
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             past_limit: false,
             screen: None,
             dialog: None,
@@ -2609,6 +2840,80 @@ mod tests {
         assert_eq!(
             agent_line(&none),
             "  agent flume:r:fix--one:code:2 (agent): working"
+        );
+    }
+
+    /// place-status's scenarios "An agent waiting on a background task"
+    /// and "An agent with no own work", in the person's form.
+    #[test]
+    fn an_agent_waiting_on_its_own_work_in_the_persons_form() {
+        let agent = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:1".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: None,
+            state: AgentState::Waiting,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::Yes,
+            own_tasks: vec![
+                OwnTaskStatus {
+                    id: "b1".into(),
+                    description: Some("run the suite".into()),
+                    since: Some(1_000),
+                    running: Some(16 * 3600 + 8 * 60),
+                },
+                OwnTaskStatus {
+                    id: "b2".into(),
+                    description: None,
+                    since: None,
+                    running: None,
+                },
+            ],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+        };
+        let lines = agent_lines(&agent, "work", "fix");
+        assert_eq!(
+            lines[0],
+            "  agent flume:r:fix--one:code:1 (agent): waiting, its own work running"
+        );
+        let own: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.starts_with("    own work:"))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                "    own work: the task b1 (run the suite), running 16h 8m",
+                "    own work: the task b2",
+            ],
+            "{lines:#?}"
+        );
+        let none = AgentStatus {
+            own_work: Reading::No,
+            own_tasks: vec![],
+            ..agent
+        };
+        let lines = agent_lines(&none, "work", "fix");
+        assert_eq!(lines[0], "  agent flume:r:fix--one:code:1 (agent): waiting");
+        assert!(
+            !lines.iter().any(|line| line.contains("own work")),
+            "{lines:#?}"
         );
     }
 
@@ -2832,6 +3137,7 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
             answerer: None,
+            controls: vec![],
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -2894,6 +3200,7 @@ mod tests {
             refused: None,
             view_refused: None,
             answerer: None,
+            controls: vec![],
         };
         let two = stream(
             vec![
@@ -3236,6 +3543,7 @@ mod tests {
             started: Reading::Yes,
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             past_limit: false,
             screen: None,
             dialog: None,
@@ -3755,9 +4063,11 @@ mod tests {
                         running: 2,
                         bound: Some(4),
                         spent_until: None,
+                        spent_due: None,
                         spent_unread: None,
                         reading: None,
                         past: None,
+                        tried_at: None,
                         home: None,
                         home_unread: None,
                     },
@@ -3767,9 +4077,11 @@ mod tests {
                         running: 0,
                         bound: None,
                         spent_until: Some(54_000),
+                        spent_due: None,
                         spent_unread: None,
                         reading: None,
                         past: None,
+                        tried_at: None,
                         home: None,
                         home_unread: None,
                     },
@@ -3779,11 +4091,13 @@ mod tests {
                         running: 0,
                         bound: None,
                         spent_until: Some(51_000),
+                        spent_due: None,
                         spent_unread: Some(
                             "You've hit your weekly limit \u{b7} resets Nov 8, 12am (UTC)".into(),
                         ),
                         reading: None,
                         past: None,
+                        tried_at: None,
                         home: None,
                         home_unread: None,
                     },
@@ -4288,6 +4602,7 @@ mod tests {
             moved_at: Some(3600),
             base_from: Some(BaseFrom::Origin),
             unmoved: None,
+            copies: None,
             read: PlaceRead::Live {
                 branch: "(detached)".into(),
                 head: flume_seams::Revision::new("c1"),
@@ -4553,9 +4868,11 @@ mod tests {
             running: 0,
             bound: None,
             spent_until: None,
+            spent_due: None,
             spent_unread: None,
             reading,
             past,
+            tried_at: None,
             home: None,
             home_unread: None,
         }
@@ -4583,6 +4900,7 @@ mod tests {
                     "work-1",
                     Some(ReadingStatus::Read {
                         read_at: 53_880,
+                        age: 120,
                         agent: code.into(),
                         session: Some("s-1".into()),
                         fresh: true,
@@ -4597,6 +4915,7 @@ mod tests {
                     "work-2",
                     Some(ReadingStatus::Read {
                         read_at: 52_800,
+                        age: 1200,
                         agent: code.into(),
                         session: None,
                         fresh: false,
@@ -4615,6 +4934,7 @@ mod tests {
                     "work-4",
                     Some(ReadingStatus::Read {
                         read_at: 54_000,
+                        age: 0,
                         agent: code.into(),
                         session: Some("s-4".into()),
                         fresh: true,
@@ -4623,6 +4943,7 @@ mod tests {
                     Some(Past {
                         window: "seven_day".into(),
                         until: 313_200,
+                        due: Some(57_600),
                     }),
                 ),
                 read("work-5", None, None),
@@ -4633,16 +4954,26 @@ mod tests {
             vec![
                 "  pool work, most-left, threshold 80%:",
                 "    work-1 (agent): 0 agents running, no bound of its own",
-                "      five_hour 42% (resets 61200) · seven_day 71.5% · taken at 53880 from flume:r:fix--one:code:1",
+                "      five_hour 42% (resets 61200) · seven_day 71.5% · taken at 53880 from flume:r:fix--one:code:1, 2m ago",
                 "    work-2 (agent): 0 agents running, no bound of its own",
-                "      five_hour 10% (resets 61200) · stale, taken at 52800 from flume:r:fix--one:code:1",
+                "      five_hour 10% (resets 61200) · stale, taken at 52800 from flume:r:fix--one:code:1, 20m ago",
                 "    work-3 (agent): 0 agents running, no bound of its own",
                 "      no reading: no session flume started has reported its windows",
                 "    work-4 (agent): 0 agents running, no bound of its own",
-                "      seven_day 95% (resets 313200) · taken at 54000 from flume:r:fix--one:code:1",
-                "      past its threshold in seven_day until 313200",
+                "      seven_day 95% (resets 313200) · taken at 54000 from flume:r:fix--one:code:1, 0s ago",
+                "      past its threshold in seven_day until 313200, its one start due at 57600",
                 "    work-5 (agent): 0 agents running, no bound of its own",
             ]
+        );
+    }
+
+    #[test]
+    fn a_readings_age() {
+        assert_eq!(
+            [0, 40, 60, 1200, 3600, 3900, 86_400, 86_400 + 3 * 3600 + 120]
+                .map(age)
+                .to_vec(),
+            vec!["0s", "40s", "1m", "20m", "1h", "1h 5m", "1d", "1d 3h"]
         );
     }
 
@@ -4667,7 +4998,7 @@ mod tests {
         assert_eq!(
             lines[at + 1],
             format!(
-                "      five_hour 42% (resets {}) · seven_day reset at {}, no reading since · stale, taken at {} from {READER}",
+                "      five_hour 42% (resets {}) · seven_day reset at {}, no reading since · stale, taken at {} from {READER}, 3h ago",
                 now + 3600,
                 now - 3600,
                 now - 3 * 3600
@@ -4676,6 +5007,63 @@ mod tests {
         assert!(
             !lines.iter().any(|line| line.contains("past its threshold")),
             "{lines:#?}"
+        );
+    }
+
+    #[test]
+    fn a_held_seats_age_and_its_one_start_in_the_persons_form() {
+        // The conformance suite's work-1, past its threshold of 90 by a
+        // reading twenty minutes old, and work-2, spent until Monday:
+        // each reading's age, and when each one start is due; then,
+        // once work-1's reading is an hour old, its one start out.
+        use flume_conformance::engine::account_pools::{
+            a_held_seat_and_a_spent_one, the_held_seats_one_start, READER,
+        };
+        let (world, now, monday) = a_held_seat_and_a_spent_one().unwrap();
+        let taken = now - 20 * 60;
+        let lines = || {
+            let host = match world.engine().status(None) {
+                Answer::Status { host, .. } => host,
+                other => panic!("status answered {other:?}"),
+            };
+            pool_lines(host.pools.iter().find(|pool| pool.name == "work").unwrap())
+        };
+        assert_eq!(
+            lines(),
+            vec![
+                "  pool work, fill-first, threshold 90%:".to_string(),
+                "    work-1 (agent): 0 agents running, no bound of its own".to_string(),
+                format!(
+                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, 20m ago"
+                ),
+                format!(
+                    "      past its threshold in seven_day until {monday}, its one start due at {}",
+                    taken + 3600
+                ),
+                format!(
+                    "    work-2 (agent): 0 agents running, no bound of its own, spent until {monday}, its one start due at {}",
+                    now + 3600
+                ),
+                "      no reading: no session flume started has reported its windows".to_string(),
+            ]
+        );
+        the_held_seats_one_start(&world, now).unwrap();
+        assert_eq!(
+            lines()[1..5].to_vec(),
+            vec![
+                "    work-1 (agent): 1 agents running, no bound of its own".to_string(),
+                format!(
+                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, 1h ago"
+                ),
+                format!(
+                    "      past its threshold in seven_day until {monday}, its one start due at {}",
+                    taken + 3600
+                ),
+                format!(
+                    "      one start out since {}: it takes no other until that agent reports or ends",
+                    taken + 3600
+                ),
+            ]
         );
     }
 
@@ -4730,6 +5118,33 @@ mod tests {
     }
 
     #[test]
+    fn copies_are_printed_with_their_age() {
+        let copy = |remote: &str, began: Option<&str>, age, refused: Option<&str>| CopyStatus {
+            remote: remote.into(),
+            began: began.map(str::to_string),
+            ended: None,
+            refused: refused.map(str::to_string),
+            age,
+        };
+        let copies = CopiesStatus::Read(vec![
+            copy("origin", Some("2026-12-12T10:00:00Z"), Some(185), None),
+            copy("mirror", None, None, Some("could not read from the remote")),
+        ]);
+        assert_eq!(
+            copies_lines(Some(&copies), "  "),
+            vec![
+                "  copy of origin: fetched 3m ago, at 2026-12-12T10:00:00Z",
+                "  copy of mirror: never fetched; refused since: could not read from the remote",
+            ]
+        );
+        assert_eq!(
+            copies_lines(Some(&CopiesStatus::CouldNotRead("down".into())), "    "),
+            vec!["    copies: could not be read: down"]
+        );
+        assert!(copies_lines(None, "  ").is_empty());
+    }
+
+    #[test]
     fn a_repositorys_binding_its_merge_queue_and_its_kinds() {
         let lines = repository_lines(&RepositoryStatus {
             repository: "/r".into(),
@@ -4757,6 +5172,7 @@ mod tests {
                     refused: None,
                 },
             ],
+            copies: None,
         });
         assert_eq!(
             lines,
@@ -5108,6 +5524,7 @@ mod tests {
             agents: vec![],
             checkouts: vec![],
             take: None,
+            copies: None,
         }
     }
 
@@ -6589,6 +7006,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -6624,6 +7042,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -6659,6 +7078,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
             ],
             ..HostStatus::default()
@@ -6802,6 +7222,7 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: None,
             answerer: None,
+            controls: vec![],
         };
         let host = HostStatus {
             streams: vec![

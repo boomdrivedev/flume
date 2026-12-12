@@ -103,7 +103,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_merge_queue_keeps_the_branch,
         },
         Scenario {
-            name: "base places: an hour after its launch, a base place with two changes on its branch gives worktree false, waits on its places, names them, its head where the merge queue says its branch lives, no stall, and a line ending 2 on its branch · open; a change gives neither worktree nor on_branch",
+            name: "base places: an hour after its launch, a base place with two changes on its branch gives worktree false, waits on its places, names them, its head where the merge queue holds its branch, with no call to a remote, no stall, and a line ending 2 on its branch · open; a change gives neither worktree nor on_branch",
             cites: &["56", "61", "80", "126", "130", "203"],
             run: waiting_on_its_places,
         },
@@ -1221,6 +1221,9 @@ fn waiting_on_its_places(_: &()) -> Outcome {
     let two = change_working(&world, "two", "train/spring")?;
     world.host.advance(3600);
     world.engine().settle(None);
+    // The launches of the two changes read train/spring as acts; what
+    // status reads is counted from here.
+    world.queue.log.clear();
     let status = world.status(&spring)?;
     ensure_eq!(status.worktree, Some(false), "worktree");
     ensure_eq!(
@@ -1240,9 +1243,14 @@ fn waiting_on_its_places(_: &()) -> Outcome {
         world
             .queue
             .log
-            .of("base_revision")
-            .contains(&format!("base_revision {REPOSITORY} train/spring")),
-        "the head was not read where the merge queue says the branch lives"
+            .of("base_held")
+            .contains(&format!("base_held {REPOSITORY} train/spring")),
+        "the head was not read where the merge queue holds the branch"
+    );
+    ensure_eq!(
+        world.queue.log.count("base_revision"),
+        0,
+        "status's asks of the merge queue for a branch where the remote holds it"
     );
     ensure!(
         !status.stalled && status.waiting_on.is_none(),
