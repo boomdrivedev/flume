@@ -30,7 +30,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 ## 3. flume host's lead
 
 - [x] 3.1 `Keeps` gains `controls`, which flume host's lead runs after `moves` at each acting run and never at a reading run: it takes a `ControlsWait` of each open store where it holds none, saying a wait that does not open once, runs `answer_controls` with the host's id for the drive, and says each stray once while it stands. `Keeps::moved` returns at a wake of either wait. `crates/flume/src/resident.rs` holds `a_control_the_store_holds_wakes_the_lead`, `a_refused_control_answer_is_committed_again` and `a_control_of_a_place_the_store_lacks_is_said_once`, and `it_brings_the_store_into_line_at_start_and_after_each_settle` reads that the read's run does no live control. Check: `devenv shell -- cargo test -p flume --lib resident::tests`.
-- [ ] 3.2 `crates/flume/tests/commands.rs` holds the end-to-end test `a_live_control_reprioritises_a_place_through_flume_host`, as the `live-controls` delta's "End to end" says. Check: `devenv shell -- cargo test -p flume --test commands a_live_control_reprioritises_a_place_through_flume_host`.
+- [x] 3.2 `crates/flume/tests/commands.rs` holds the end-to-end test `a_live_control_reprioritises_a_place_through_flume_host`, as the `live-controls` delta's "End to end" says. Check: `devenv shell -- cargo test -p flume --test commands a_live_control_reprioritises_a_place_through_flume_host`.
 
 ## 4. The site
 
