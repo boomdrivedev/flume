@@ -514,9 +514,6 @@ pub enum StreamFrom {
     HostKind,
     /// Nothing named one.
     Default,
-    /// A live control's move gave the place the stream after its launch
-    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
-    Control,
 }
 
 /// A stream by its name and where it came from.

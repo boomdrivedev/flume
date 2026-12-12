@@ -2,13 +2,14 @@
 //! over the fakes: each control of a store that the host has not answered,
 //! done once in the store's settled order and answered once under the
 //! host's id for the store's drive; a stream's pause, drain and resume for
-//! the drive's places, a place's priority and its stream, and the record
-//! that decides each answer
+//! the drive's places, a place's priority, a move answered not done since
+//! the launch fixes a place's stream, and the record that decides each
+//! answer
 //! (a-live-control-is-the-clouds-on-every-host,
 //! flume-host-does-each-live-control-and-each-host-answers-it,
 //! flume-host-does-each-live-control-once-and-its-record-decides-the-answer,
 //! a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place,
-//! a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+//! a-launch-fixes-what-its-place-runs).
 //! Each scenario cites the clauses of streams, the queue and priority that
 //! it holds.
 
@@ -91,19 +92,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_priority_the_store_refuses,
         },
         Scenario {
-            name: "live controls: a move of a running change from work to personal gives it personal from control, its agent staying where it opened and counting against personal, and its next stage opening in personal's session",
-            cites: &["143", "70"],
-            run: a_running_place_moved,
+            name: "live controls: a move of a running change from work to personal, the controls done twice, is answered not done once, naming that the launch fixes its stream; the change stays in work, its agent where it opened and counted there, its document recording no control, and its next stage opening in work's session",
+            cites: &["8", "143", "70"],
+            run: a_move_is_answered_not_done,
         },
         Scenario {
-            name: "live controls: a move to a stream the host does not declare, and a move to a stream that drains for the place's drive, are each answered not done, naming why, and the place stays in its stream",
-            cites: &["143", "70"],
-            run: a_move_flume_refuses,
-        },
-        Scenario {
-            name: "live controls: a place of the repository whose host's word is work, moved to personal by a live control, runs its later stages in personal from control, and a place of the repository launched after runs in work",
-            cites: &["143"],
-            run: the_stream_a_live_control_moves_the_place_to,
+            name: "live controls: a place of the repository whose host's word is work, asked by a live control to move to personal, is answered not done and runs its later stages in work, from host-repository",
+            cites: &["8", "143"],
+            run: a_live_controls_move_keeps_the_launchs_stream,
         },
         Scenario {
             name: "live controls: a reprioritise of a place the store holds live and this host holds no document of is left unanswered",
@@ -824,7 +820,22 @@ fn running_in(world: &World, stream: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("status gives no stream {stream}"))
 }
 
-fn a_running_place_moved(_: &()) -> Outcome {
+/// The answer of `id` that `store` holds, which is not done and whose words
+/// name `stream` and that the launch fixes a place's stream.
+fn refused_move(store: &FakeDriveStore, id: &str, stream: &str) -> Outcome {
+    let answered = answer_of(store, id, None)?;
+    ensure!(!answered.done, "the move was done: {answered:?}");
+    ensure!(
+        answered.words.as_deref().is_some_and(|words| {
+            words.contains("the launch fixes a place's stream")
+                && words.contains(&format!("the stream {stream}"))
+        }),
+        "the answer names not the launch's stream {stream}: {answered:?}"
+    );
+    Ok(())
+}
+
+fn a_move_is_answered_not_done(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
     let id = change_in(&world, "plan", "work")?;
@@ -840,11 +851,22 @@ fn a_running_place_moved(_: &()) -> Outcome {
     let place = store_id(&world, &id)?;
     ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
     answer(&world, LOCAL_DRIVE)?;
+    let again = answer(&world, LOCAL_DRIVE)?;
+    ensure!(
+        again.answered.is_empty(),
+        "the second run answered: {again:?}"
+    );
+    ensure_eq!(
+        answers_in_log(&world.drive, "ctl-move"),
+        1,
+        "the move's answers in the store"
+    );
+    refused_move(&world.drive, "ctl-move", "work")?;
     ensure_eq!(
         world.status(&id)?.stream,
         StreamHeld {
-            name: "personal".into(),
-            from: StreamFrom::Control,
+            name: "work".into(),
+            from: StreamFrom::Launch,
         },
         "the change's stream"
     );
@@ -861,12 +883,14 @@ fn a_running_place_moved(_: &()) -> Outcome {
     );
     ensure_eq!(
         (running_in(&world, "work")?, running_in(&world, "personal")?),
-        (0, 1),
+        (1, 0),
         "the agents running in work and in personal"
     );
     ensure!(
-        answer_of(&world.drive, "ctl-move", None)?.done,
-        "the move was not done"
+        world
+            .held(&id)
+            .is_some_and(|held| held.done_controls.is_empty()),
+        "the change's document records a control"
     );
     super::settling::write_change(&world, "plan");
     world.settle(&id);
@@ -876,47 +900,14 @@ fn a_running_place_moved(_: &()) -> Outcome {
             .terminal
             .opened_at(&World::identity("change", "plan", "code", 1)),
         Some(OpenIn::Session {
-            name: "personal".into()
+            name: "work".into()
         }),
         "where the code agent opened"
     );
     Ok(())
 }
 
-fn a_move_flume_refuses(_: &()) -> Outcome {
-    let world = World::new();
-    work_and_personal(&world, None);
-    let id = fix_in(&world, "one", "work", None)?;
-    let place = store_id(&world, &id)?;
-    ask(&world.drive, &[&drain("ctl-drain", "personal")])?;
-    ask(
-        &world.drive,
-        &[
-            &move_to("ctl-nightly", &place, "nightly"),
-            &move_to("ctl-personal", &place, "personal"),
-        ],
-    )?;
-    answer(&world, LOCAL_DRIVE)?;
-    for (id, named) in [("ctl-nightly", "nightly"), ("ctl-personal", "ctl-drain")] {
-        let answered = answer_of(&world.drive, id, None)?;
-        ensure!(!answered.done, "{id} was done: {answered:?}");
-        ensure!(
-            answered
-                .words
-                .as_deref()
-                .is_some_and(|words| words.contains(named)),
-            "{id}'s answer names not {named}: {answered:?}"
-        );
-    }
-    ensure_eq!(
-        world.status(&id)?.stream.name,
-        "work".to_string(),
-        "the fix's stream"
-    );
-    Ok(())
-}
-
-fn the_stream_a_live_control_moves_the_place_to(_: &()) -> Outcome {
+fn a_live_controls_move_keeps_the_launchs_stream(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
     world.host.name_stream(Some(REPOSITORY), None, Some("work"));
@@ -927,17 +918,19 @@ fn the_stream_a_live_control_moves_the_place_to(_: &()) -> Outcome {
     )?;
     let id = World::id("change", "plan");
     world.settle(&id);
+    let from_repository = StreamHeld {
+        name: "work".into(),
+        from: StreamFrom::HostRepository,
+    };
     ensure_eq!(
         world.status(&id)?.stream,
-        StreamHeld {
-            name: "work".into(),
-            from: StreamFrom::HostRepository,
-        },
+        from_repository,
         "the change's stream at its launch"
     );
     let place = store_id(&world, &id)?;
     ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
     answer(&world, LOCAL_DRIVE)?;
+    refused_move(&world.drive, "ctl-move", "work")?;
     super::settling::write_change(&world, "plan");
     world.settle(&id);
     world.settle(&id);
@@ -949,10 +942,7 @@ fn the_stream_a_live_control_moves_the_place_to(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.status(&id)?.stream,
-        StreamHeld {
-            name: "personal".into(),
-            from: StreamFrom::Control,
-        },
+        from_repository,
         "the change's stream for its later stages"
     );
     ensure_eq!(
@@ -960,18 +950,9 @@ fn the_stream_a_live_control_moves_the_place_to(_: &()) -> Outcome {
             .terminal
             .opened_at(&World::identity("change", "plan", "code", 1)),
         Some(OpenIn::Session {
-            name: "personal".into()
+            name: "work".into()
         }),
         "where the code agent opened"
-    );
-    let after = launched(&world.engine.launch(&launch("fix", "after", Some("x"))))?;
-    ensure_eq!(
-        after.stream,
-        StreamHeld {
-            name: "work".into(),
-            from: StreamFrom::HostRepository,
-        },
-        "the stream of a place launched after"
     );
     Ok(())
 }

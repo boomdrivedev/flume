@@ -849,14 +849,15 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
 }
 
 /// drive-store-profile's "Each event of version 3", "A place beside its
-/// deliveries" and "A moved place": through the profile opened speaking
-/// every version of the schema and through the fold, the examples of each
-/// event of a place, version 3's among them, and of each of version 4's,
-/// which make no table, then a change of priority, the begin of two waits,
-/// the end of one, a move of a place answered done and one answered not
-/// done, and the places' ends, give the same places
+/// deliveries" and "A place with a move answered not done": through the
+/// profile opened speaking every version of the schema and through the
+/// fold, the examples of each event of a place, version 3's among them, and
+/// of each of version 4's, which make no table, then a change of priority,
+/// the begin of two waits, the end of one, a move of a place answered not
+/// done, and the places' ends, give the same places, the moved place in its
+/// launch's stream
 /// (each-event-of-a-place-holds-its-own-facts,
-/// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+/// a-launch-fixes-what-its-place-runs).
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
@@ -961,41 +962,25 @@ fn the_tables_give_what_the_events_mean() {
                                     "ended_at": "2026-12-08T09:40:00Z" }),
             ),
         ]);
-        // drive-store-profile's "A moved place": the second place of
-        // version 3, launched in work, is moved to personal by a move
-        // answered done, and to nightly by one answered not done.
-        let control = |id: &str, act: ControlActFacts| ControlFacts {
-            id: id.into(),
-            act,
-            at: "2026-12-08T09:36:00Z".into(),
-            answers: vec![],
-        };
-        let answer = |done: bool| ControlAnswerFacts {
-            done,
-            words: (!done).then(|| "flume host runs no stream nightly".to_string()),
-            host: Some("hst-a".into()),
-            at: "2026-12-08T09:37:00Z".into(),
-        };
-        let personal = control(
-            "ctl-personal",
-            ControlActFacts::Move {
+        // drive-store-profile's "A place with a move answered not done": the
+        // second place of version 3, launched in work, is asked to move to
+        // personal, which a host answers not done.
+        let personal = ControlFacts {
+            id: "ctl-personal".into(),
+            act: ControlActFacts::Move {
                 place: STREAMED[1].into(),
                 stream: "personal".into(),
             },
-        );
-        let nightly = control(
-            "ctl-nightly",
-            ControlActFacts::Move {
-                place: STREAMED[1].into(),
-                stream: "nightly".into(),
-            },
-        );
-        events.extend([
-            personal.asked_event(),
-            personal.answered_event(&answer(true)),
-            nightly.asked_event(),
-            nightly.answered_event(&answer(false)),
-        ]);
+            at: "2026-12-08T09:36:00Z".into(),
+            answers: vec![],
+        };
+        let refused = ControlAnswerFacts {
+            done: false,
+            words: Some("the launch fixes a place's stream".into()),
+            host: Some("hst-a".into()),
+            at: "2026-12-08T09:37:00Z".into(),
+        };
+        events.extend([personal.asked_event(), personal.answered_event(&refused)]);
         let mut second = examples_in(1, "PlaceEnded")[1].clone();
         second["place"] = STREAMED[1].into();
         events.push(read("v1.PlaceEnded", second));
@@ -1067,15 +1052,7 @@ fn the_tables_give_what_the_events_mean() {
                 (Some("default"), Some(9), 2),
                 (Some("work"), Some(5), 0)
             ],
-            "each place's stream, priority and waits"
-        );
-        assert_eq!(
-            folded
-                .iter()
-                .map(|place| place.stream.as_deref())
-                .collect::<Vec<_>>(),
-            vec![None, None, Some("default"), Some("personal")],
-            "each place's stream now, the moved place's its done move's"
+            "each place's stream, priority and waits, the place asked to move in work"
         );
         let waits: Vec<(&str, Option<&str>)> = folded[2]
             .waits

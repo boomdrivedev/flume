@@ -197,15 +197,6 @@ The profile SHALL give a wait through weir-resident on the controls of its store
 - **WHEN** the test `a_control_committed_wakes_the_wait_on_the_controls` opens flume's store through the profile in weir-resident's kit, takes the wait on the controls that no host named `hst-a` answered, and commits a `pause` to the open store, then its answer naming `hst-b`, then its answer naming `hst-a`
 - **THEN** the wait wakes after the control and gives it, gives it still after the answer of `hst-b`, and gives none after the answer of `hst-a`
 
-### Requirement: The tables hold each live control and a place's stream now
-
-The profile's tables SHALL hold each live control by its id, with its act and its time, and each answer of it by the control and the host, with whether it was done, its words and its time. A place's row SHALL hold its stream now: the stream of the newest move of the place that a host answered done, else its launch's, as the fold gives it.
-
-#### Scenario: A moved place
-
-- **WHEN** the test `the_tables_give_what_the_events_mean` commits, through the profile and through the fold, a place's `v3.PlaceLaunched` in `work`, a `move` of it to `personal` answered done, and a `move` of it to `nightly` answered not done
-- **THEN** the profile's `places` equals the fold's, giving the place's stream now `personal` and its launch's stream `work`
-
 ### Requirement: The profile's commit holds a control's answer against the store
 
 The profile SHALL hold each `LiveControlAnswered` of a commit against the controls of its whole log, as the guard of a repeated commit says, under the profile's lock, so two commits at once never take one answer twice.
@@ -214,6 +205,15 @@ The profile SHALL hold each `LiveControlAnswered` of a commit against the contro
 
 - **WHEN** the test `a_repeated_answer_of_a_control_commits_nothing` commits a `pause` through the profile, then its answer done naming `hst-a`, then its answer not done naming `hst-a`, then a `reprioritise` with its answer done and an answer of it naming `hst-b`
 - **THEN** the store's event log holds one answer of the pause and one of the reprioritise, and the profile gives the pause answered done by `hst-a`
+
+### Requirement: The tables hold each live control and its answers
+
+The profile's tables SHALL hold each live control by its id, with its act and its time, and each answer of it by the control and the host, with whether it was done, its words and its time. A live control SHALL change no place's row, as the fold changes no place.
+
+#### Scenario: A place with a move answered not done
+
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits, through the profile and through the fold, a place's `v3.PlaceLaunched` in `work`, and a `move` of it to `personal` answered not done
+- **THEN** the profile's `places` equals the fold's, giving the place its launch's stream `work`
 
 ### Requirement: The profile reads each launch's offers, takes and declines in its settled order
 

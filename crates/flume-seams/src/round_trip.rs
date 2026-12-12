@@ -4516,7 +4516,6 @@ fn streams_and_pools_as_the_configuration_names_them() {
         StreamFrom::HostRepository,
         StreamFrom::HostKind,
         StreamFrom::Default,
-        StreamFrom::Control,
     ] {
         round_trips(StreamHeld {
             name: DEFAULT_STREAM.into(),

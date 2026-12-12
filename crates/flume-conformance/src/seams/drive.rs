@@ -281,7 +281,7 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: two_waits_and_an_end::<H>,
         },
         Scenario {
-            name: "drive store: a move of a place and its answer done read back through the controls, and the place's stream now through places",
+            name: "drive store: a move of a place and its answer not done read back through the controls, and the place through places as its launch made it, in work, throughout",
             cites: &["102", "103"],
             run: a_control_and_its_answers::<H>,
         },
@@ -865,7 +865,6 @@ fn place_v3(id: &str, branch: &str) -> PlaceFacts {
     place.launch.stream = Some("work".into());
     place.launch.priority = Some(5);
     place.priority = Some(5);
-    place.stream = Some("work".into());
     place
 }
 
@@ -983,15 +982,15 @@ fn controls(store: &dyn DriveStore) -> Result<Vec<ControlFacts>, String> {
 
 /// seam-contracts' "A control and its answers read back": a place's
 /// `v3.PlaceLaunched` in `work`, a `move` of it to `personal`, and the
-/// move's answer done naming `hst-a`. After the move, the controls give it
-/// with no answer and the place's stream now is `work`; after its answer,
-/// the controls give it answered done by `hst-a` and the place's stream now
-/// is `personal`
-/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+/// move's answer not done naming `hst-a`. After the move, the controls give
+/// it with no answer; after its answer, the controls give it answered not
+/// done by `hst-a`; and the places give the place as its launch made it,
+/// in `work`, throughout, since no live control changes a place
+/// (a-launch-fixes-what-its-place-runs).
 fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
     harness.speak_every_version();
     let store = harness.seam();
-    let mut held = place_v3(PLACE, "fix/store-drives");
+    let held = place_v3(PLACE, "fix/store-drives");
     let mut moved = control(
         "ctl-move",
         ControlActFacts::Move {
@@ -1011,7 +1010,7 @@ fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
         vec![held.clone()],
         "the place in work after the move"
     );
-    let answer = control_answer(true, Some("hst-a"), "2026-12-11T09:00:05Z");
+    let answer = control_answer(false, Some("hst-a"), "2026-12-11T09:00:05Z");
     ensure_eq!(
         store.commit(&[moved.answered_event(&answer)])?,
         1,
@@ -1023,11 +1022,10 @@ fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
         vec![moved],
         "the controls after the move's answer"
     );
-    held.stream = Some("personal".into());
     ensure_eq!(
         places(&*store)?,
         vec![held],
-        "the place in personal after the move's answer"
+        "the place in work after the move's answer"
     );
     Ok(())
 }
