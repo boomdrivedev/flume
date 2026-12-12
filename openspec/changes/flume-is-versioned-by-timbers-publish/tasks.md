@@ -164,7 +164,7 @@ after each task.
   inputs. treefmt claims the new script. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run plugin-claude:validate`
   passes.
-- [ ] 5.3 `.claude-plugin/marketplace.json`'s entry names no version,
+- [x] 5.3 `.claude-plugin/marketplace.json`'s entry names no version,
   and `check-marketplace.sh` validates the marketplace through
   `plugins/validate.sh`, which `root:marketplace` takes among its
   inputs. True when

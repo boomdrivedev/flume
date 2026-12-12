@@ -55,11 +55,13 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
   # The Claude Code marketplace, which spans the plugins: it validates by
-  # the pinned Claude Code, and every plugin it lists has a manifest
-  # (check-marketplace.sh). Each plugin's own checks are its project's.
+  # the pinned Claude Code, over a copy whose entries name the version a
+  # package writes (plugins/validate.sh), and every plugin it lists has a
+  # manifest (check-marketplace.sh). Each plugin's own checks are its
+  # project's.
   marketplace:
     command: 'bash check-marketplace.sh'
-    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Every file that carries flume's version gives the workspace's, and the
