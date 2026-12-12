@@ -102,8 +102,14 @@ fn path_without_moon() -> String {
 /// them and no child starts.
 fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
     let launched = Revision::new(repository.head());
-    let data = place_data(&repository.name(), Some("sluice"), "main", Some(&launched))
-        .expect("the place's data");
+    let data = place_data(
+        &repository.name(),
+        Some("sluice"),
+        "main",
+        Some(&launched),
+        &calls(),
+    )
+    .expect("the place's data");
     let home = repository.scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
     let temporary = repository.scratch.path("tmp");
@@ -118,6 +124,7 @@ fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
             ("XDG_STATE_HOME", &home.join("state").to_string_lossy()),
             (USER_SCRATCH, &user_scratch(repository).to_string_lossy()),
         ]),
+        &calls(),
     )
     .with_own(&repository.scratch.path("data/flume"));
     let place = PlaceRef {

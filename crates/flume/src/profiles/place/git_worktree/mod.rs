@@ -53,7 +53,7 @@
 //! gives, the merge queue's own; nothing of the readiness is kept in the
 //! place, its git directory among it.
 
-use crate::git::Git;
+use crate::git::{ChildCall, Git};
 use crate::shell::tail;
 use flume_seams::{
     BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
@@ -179,13 +179,24 @@ impl Login {
 
 /// The place profile over plain `git worktree`, bound for one repository
 /// with the merge queue's data.
-#[derive(Debug)]
 pub struct GitWorktree {
     data: PlaceData,
     login: Login,
     /// flume's own data directory, `$XDG_DATA_HOME/flume`, where it could
     /// be found.
     own: Option<PathBuf>,
+    /// The child call each git process of the profile starts through.
+    calls: ChildCall,
+}
+
+impl std::fmt::Debug for GitWorktree {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitWorktree")
+            .field("data", &self.data)
+            .field("login", &self.login)
+            .field("own", &self.own)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The name a place profile binding gives this profile.
@@ -205,13 +216,18 @@ const CLEARS: usize = 3;
 /// `own`, flume's own data directory, at `places/<id>/<place>`, the id
 /// the repository's, of its common git directory, whether the
 /// repository's directory is its main worktree or holds its bare
-/// repository beside its worktrees.
-pub fn location(repository: &str, place: &str, own: Option<&Path>) -> Result<String, String> {
+/// repository beside its worktrees. Its git runs through `calls`.
+pub fn location(
+    repository: &str,
+    place: &str,
+    own: Option<&Path>,
+    calls: &ChildCall,
+) -> Result<String, String> {
     let own = own.ok_or_else(|| {
         "every place goes under flume's data directory, and neither $XDG_DATA_HOME nor $HOME is set"
             .to_string()
     })?;
-    let common = Git::at(repository)
+    let common = Git::at(repository, calls)
         .common_dir()
         .unwrap_or_else(|_| repository.to_string());
     Ok(canonical(own)
@@ -224,18 +240,26 @@ pub fn location(repository: &str, place: &str, own: Option<&Path>) -> Result<Str
 
 impl GitWorktree {
     /// The profile bound with `data`, its steps run in the host user's
-    /// login environment.
-    pub fn new(data: PlaceData) -> GitWorktree {
-        GitWorktree::with_login(data, Login::of_host())
+    /// login environment and its git through `calls`.
+    pub fn new(data: PlaceData, calls: &ChildCall) -> GitWorktree {
+        GitWorktree::with_login(data, Login::of_host(), calls)
     }
 
-    /// The profile bound with `data`, its steps run in `login`.
-    pub fn with_login(data: PlaceData, login: Login) -> GitWorktree {
+    /// The profile bound with `data`, its steps run in `login` and its git
+    /// through `calls`.
+    pub fn with_login(data: PlaceData, login: Login, calls: &ChildCall) -> GitWorktree {
         GitWorktree {
             data,
             login,
             own: crate::host::config::flume_data().ok(),
+            calls: calls.clone(),
         }
+    }
+
+    /// The repository `repository` names, its git run through the
+    /// profile's child call.
+    fn git(&self, repository: &str) -> Git {
+        Git::at(repository, &self.calls)
     }
 
     /// The profile with `own` for flume's own data directory.
@@ -249,7 +273,9 @@ impl GitWorktree {
     /// The worktree entry of `location` in `repository`'s list, if git
     /// holds one: whether its directory is there, and its lock's words.
     fn entry(&self, repository: &str, location: &str) -> Result<Option<Entry>, String> {
-        let listed = Git::at(repository).text(&["worktree", "list", "--porcelain"])?;
+        let listed = self
+            .git(repository)
+            .text(&["worktree", "list", "--porcelain"])?;
         let wanted = canonical(Path::new(location));
         let mut found = None;
         for block in listed.split("\n\n") {
@@ -324,7 +350,12 @@ impl GitWorktree {
     /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     fn left(&self, place: &PlaceRef) -> Removed {
         let location = Path::new(&place.location);
-        if let Some(words) = foreign(location, self.own.as_deref(), &place.repository) {
+        if let Some(words) = foreign(
+            location,
+            self.own.as_deref(),
+            &place.repository,
+            &self.git(&place.repository),
+        ) {
             return Removed::Refused {
                 step: REMOVE_STEP.into(),
                 words,
@@ -364,7 +395,7 @@ impl GitWorktree {
         }
         for (at, checkout) in checkouts.iter().enumerate() {
             let folder = format!("{location}/{}", checkout.folder);
-            let added = Git::at(&checkout.repository).text(&[
+            let added = self.git(&checkout.repository).text(&[
                 "-c",
                 "core.hooksPath=/dev/null",
                 "worktree",
@@ -379,7 +410,7 @@ impl GitWorktree {
                 // stands at the location and git's entries of them.
                 let _ = clear(Path::new(location));
                 for made in &checkouts[..=at] {
-                    let _ = Git::at(&made.repository).text(&["worktree", "prune"]);
+                    let _ = self.git(&made.repository).text(&["worktree", "prune"]);
                 }
                 self.ungrouped(Path::new(location));
                 return MakeOutcome::Refused {
@@ -405,7 +436,7 @@ impl GitWorktree {
             Ok(Some(entry)) if !entry.path.is_dir() => return Moved::Gone,
             Ok(Some(_)) => {}
         }
-        match Git::at(&checkout.location).text(&[
+        match self.git(&checkout.location).text(&[
             "-c",
             "core.hooksPath=/dev/null",
             "checkout",
@@ -448,7 +479,7 @@ impl GitWorktree {
         }
         for checkout in checkouts {
             let folder = format!("{location}/{}", checkout.folder);
-            let git = Git::at(&checkout.repository);
+            let git = self.git(&checkout.repository);
             match self.entry(&checkout.repository, &folder) {
                 Err(reason) => return refused(reason),
                 Ok(None) => continue,
@@ -498,7 +529,7 @@ impl GitWorktree {
 /// its folder is in no group folder directly under `own`'s `places/`, nor
 /// in the repository's own `places/` where an earlier flume made places,
 /// or what it holds says it is another's, as [`claimed`] reads it.
-fn foreign(location: &Path, own: Option<&Path>, repository: &str) -> Option<String> {
+fn foreign(location: &Path, own: Option<&Path>, repository: &str, git: &Git) -> Option<String> {
     location.symlink_metadata().ok()?;
     if !in_places(location, own, repository) {
         return Some(format!(
@@ -506,7 +537,7 @@ fn foreign(location: &Path, own: Option<&Path>, repository: &str) -> Option<Stri
             location.display()
         ));
     }
-    claimed(location, repository)
+    claimed(location, repository, git)
 }
 
 /// Whether `location` is directly in a group folder under `own`'s
@@ -530,7 +561,7 @@ fn in_places(location: &Path, own: Option<&Path>, repository: &str) -> bool {
 /// where no `.git` stands, or where its file names the repository's own
 /// worktree entry, which no longer stands, as git's failed removal
 /// leaves it. A relative `gitdir:` is read against the location.
-fn claimed(location: &Path, repository: &str) -> Option<String> {
+fn claimed(location: &Path, repository: &str, git: &Git) -> Option<String> {
     let shown = location.display();
     let dotgit = location.join(".git");
     let metadata = dotgit.symlink_metadata().ok()?;
@@ -557,7 +588,7 @@ fn claimed(location: &Path, repository: &str) -> Option<String> {
             gitdir.display()
         ));
     }
-    let common = match Git::at(repository).common_dir() {
+    let common = match git.common_dir() {
         Ok(common) => common,
         Err(reason) => {
             return Some(format!(
@@ -714,7 +745,7 @@ fn status(text: &str) -> (Option<String>, Option<String>, Holds) {
 
 impl Place for GitWorktree {
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
-        location(repository, place, self.own.as_deref())
+        location(repository, place, self.own.as_deref(), &self.calls)
     }
 
     fn make(
@@ -724,7 +755,7 @@ impl Place for GitWorktree {
         branch: &str,
         location: &str,
     ) -> MakeOutcome {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         let reference = format!("refs/heads/{branch}");
         if git.commit(&reference).is_ok() {
             return MakeOutcome::BranchExists;
@@ -781,7 +812,7 @@ impl Place for GitWorktree {
         let Some(entry) = entry.filter(|entry| entry.path.is_dir()) else {
             return PlaceRead::Gone;
         };
-        let text = match Git::at(&place.location).text(&[
+        let text = match self.git(&place.location).text(&[
             "status",
             "--porcelain=v2",
             "--branch",
@@ -821,7 +852,7 @@ impl Place for GitWorktree {
                 // A worktree whose directory is gone leaves git's entry of
                 // it, which goes too, and what stands at its location
                 // once git holds no worktree there goes with the place.
-                let _ = Git::at(&place.repository).text(&["worktree", "prune"]);
+                let _ = self.git(&place.repository).text(&["worktree", "prune"]);
                 return self.left(place);
             }
             PlaceRead::CouldNotRead { reason } => return refused(reason),
@@ -849,7 +880,9 @@ impl Place for GitWorktree {
         // stands going at a later remove as a gone place's, never in this
         // call, while the writer that made git fail may still be writing.
         // What a process wrote after a removal that passed goes now.
-        let removed = Git::at(&place.repository).text(&["worktree", "remove", &place.location]);
+        let removed = self
+            .git(&place.repository)
+            .text(&["worktree", "remove", &place.location]);
         match (removed, self.entry(&place.repository, &place.location)) {
             (_, Err(reason)) => refused(reason),
             (Err(words), Ok(Some(_))) => refused(words),
@@ -866,7 +899,7 @@ impl Place for GitWorktree {
     }
 
     fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         if git.commit(&format!("refs/heads/{branch}")).is_err() {
             return BranchRemoved::Gone;
         }

@@ -13,12 +13,36 @@
 //! files. A revision git cannot read holds nothing since and touches
 //! nothing.
 
-use crate::git::{Git, REMOTE};
+use crate::git::{ChildCall, Git, REMOTE};
 use flume_seams::{History, OriginBranch, Revision, Touch};
+use std::fmt;
 
-/// The core's reading of git's history, through git.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GitHistory;
+/// The core's reading of git's history, through git, each git process
+/// started through the child call it holds
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+#[derive(Clone)]
+pub struct GitHistory {
+    calls: ChildCall,
+}
+
+impl fmt::Debug for GitHistory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GitHistory").finish_non_exhaustive()
+    }
+}
+
+impl GitHistory {
+    /// git's history, each of its git processes started through `calls`.
+    pub fn new(calls: ChildCall) -> GitHistory {
+        GitHistory { calls }
+    }
+
+    /// The repository `repository` names, its git run through the child
+    /// call.
+    fn git(&self, repository: &str) -> Git {
+        Git::at(repository, &self.calls)
+    }
+}
 
 /// Whether `commit` is an ancestor of `of`, or `of` itself; none where
 /// git cannot say.
@@ -29,7 +53,7 @@ fn ancestor(git: &Git, commit: &str, of: &str) -> Option<bool> {
 
 impl History for GitHistory {
     fn head(&self, repository: &str, branch: &str) -> Option<Revision> {
-        Git::at(repository)
+        self.git(repository)
             .commit(&format!("refs/heads/{branch}"))
             .ok()
             .map(Revision::new)
@@ -41,7 +65,7 @@ impl History for GitHistory {
     /// tracking ref left by an earlier fetch is never read
     /// (a-place-is-a-worktree-on-its-own-branch-cut-from-its-bases-current-revision).
     fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         match git.remotes() {
             Ok(remotes) if remotes.iter().any(|remote| remote == REMOTE) => {}
             Ok(_) => return OriginBranch::NoOrigin,
@@ -69,7 +93,7 @@ impl History for GitHistory {
     /// lacking where the copy holds no such tracking ref, as before any
     /// fetch of it (a-host-fetches-only-for-an-act-even-under-load).
     fn origin_branch_held(&self, repository: &str, branch: &str) -> OriginBranch {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         match git.remotes() {
             Ok(remotes) if remotes.iter().any(|remote| remote == REMOTE) => {}
             Ok(_) => return OriginBranch::NoOrigin,
@@ -88,7 +112,8 @@ impl History for GitHistory {
     /// `url.<base>.insteadOf`; none where git answers nothing
     /// (each-place-runs-in-one-stream-that-the-host-declares).
     fn origin_url(&self, repository: &str) -> Option<String> {
-        let url = Git::at(repository)
+        let url = self
+            .git(repository)
             .text(&["config", "--get", &format!("remote.{REMOTE}.url")])
             .ok()?;
         let url = url.trim_end_matches(['\n', '\r']);
@@ -98,11 +123,11 @@ impl History for GitHistory {
     fn holds_since(&self, repository: &str, head: &Revision, start: &Revision) -> bool {
         // `head` holds a commit `start` lacks exactly where it is not
         // `start`'s ancestor.
-        ancestor(&Git::at(repository), &head.0, &start.0) == Some(false)
+        ancestor(&self.git(repository), &head.0, &start.0) == Some(false)
     }
 
     fn commits_since(&self, repository: &str, head: &Revision, start: &Revision) -> Vec<Revision> {
-        Git::at(repository)
+        self.git(repository)
             .text(&["rev-list", &format!("{}..{}", start.0, head.0)])
             .map(|commits| commits.lines().map(Revision::new).collect())
             .unwrap_or_default()
@@ -115,7 +140,7 @@ impl History for GitHistory {
         start: &Revision,
         path: &str,
     ) -> Option<Touch> {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         let commit = git
             .text(&["log", "-1", "--format=%H", &head.0, "--", path])
             .ok()?
@@ -138,7 +163,7 @@ impl History for GitHistory {
         start: &Revision,
         path: &str,
     ) -> bool {
-        Git::at(repository)
+        self.git(repository)
             .text(&[
                 "log",
                 "--format=%H",
@@ -152,7 +177,7 @@ impl History for GitHistory {
     /// `git ls-tree -r -z --name-only <revision>`, each path as git gives
     /// it; nothing where git cannot read the revision.
     fn files(&self, repository: &str, revision: &Revision) -> Vec<String> {
-        Git::at(repository)
+        self.git(repository)
             .text(&["ls-tree", "-r", "-z", "--name-only", &revision.0])
             .map(|files| {
                 files
@@ -165,7 +190,7 @@ impl History for GitHistory {
     }
 
     fn common_dir(&self, repository: &str) -> Option<String> {
-        Git::at(repository).common_dir().ok()
+        self.git(repository).common_dir().ok()
     }
 
     /// The remote `origin`'s default branch as the host's copy holds it,
@@ -175,8 +200,8 @@ impl History for GitHistory {
     /// call to a remote (a-host-fetches-only-for-an-act-even-under-load).
     /// Where git names none, its words say why.
     fn default_branch(&self, repository: &str) -> Result<String, String> {
-        let common = Git::at(repository).common_dir()?;
-        Git::at(&common).default_branch()
+        let common = self.git(repository).common_dir()?;
+        self.git(&common).default_branch()
     }
 
     /// `git fetch origin` of each of its branches with
@@ -185,11 +210,11 @@ impl History for GitHistory {
     /// as [`GitHistory::default_branch`] reads it
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn record_default_branch(&self, repository: &str) -> Result<String, String> {
-        let common = Git::at(repository).common_dir()?;
-        Git::at(&common).record_default_branch()
+        let common = self.git(repository).common_dir()?;
+        self.git(&common).record_default_branch()
     }
 
     fn valid_branch(&self, name: &str) -> bool {
-        !name.is_empty() && Git::at("/").holds(&["check-ref-format", "--branch", name])
+        !name.is_empty() && self.git("/").holds(&["check-ref-format", "--branch", name])
     }
 }

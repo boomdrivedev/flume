@@ -5,6 +5,7 @@
 //! that marker. The lists only grow, so the units that write the profiles
 //! stay apart.
 
+use crate::git::ChildCall;
 use crate::host::config::{self, HostConfig};
 use crate::host::history::GitHistory;
 use crate::host::{self, RealHost};
@@ -113,8 +114,10 @@ pub fn defaults() -> Defaults {
 /// - the terminal and the window by their names
 ///
 /// A name that the resolver does not hold resolves to nothing, and the
-/// core refuses that name.
-#[derive(Clone, Debug, Default)]
+/// core refuses that name. Each profile that runs git, and git's history,
+/// starts each git process through the resolver's child call
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+#[derive(Clone)]
 pub struct BuiltIn {
     /// The login environment that the steps of a place run in. Where none
     /// is given, the steps run in the host user's own.
@@ -122,6 +125,17 @@ pub struct BuiltIn {
     /// The terminal profiles built for this command. The clones of the
     /// resolver share them.
     terminals: Arc<Terminals>,
+    /// The child call of the process that builds the core.
+    calls: ChildCall,
+}
+
+impl fmt::Debug for BuiltIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BuiltIn")
+            .field("login", &self.login)
+            .field("terminals", &self.terminals)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The terminal profiles that a command built, by name. The command builds
@@ -147,15 +161,19 @@ impl fmt::Debug for Terminals {
 }
 
 impl BuiltIn {
-    /// The profiles built in. The steps of a place run in the host user's
-    /// login environment.
-    pub fn new() -> BuiltIn {
-        BuiltIn::default()
+    /// The profiles built in, their git run through `calls`. The steps of
+    /// a place run in the host user's login environment.
+    pub fn new(calls: ChildCall) -> BuiltIn {
+        BuiltIn {
+            login: None,
+            terminals: Arc::default(),
+            calls,
+        }
     }
 
-    /// The profiles built in. The steps of a place run in exactly
-    /// `variables`.
-    pub fn with_login(variables: &[(&str, &str)]) -> BuiltIn {
+    /// The profiles built in, their git run through `calls`. The steps of
+    /// a place run in exactly `variables`.
+    pub fn with_login(calls: ChildCall, variables: &[(&str, &str)]) -> BuiltIn {
         BuiltIn {
             login: Some(
                 variables
@@ -164,7 +182,13 @@ impl BuiltIn {
                     .collect(),
             ),
             terminals: Arc::default(),
+            calls,
         }
+    }
+
+    /// The child call that the profiles start each git process through.
+    pub fn calls(&self) -> &ChildCall {
+        &self.calls
     }
 
     /// The same profiles, with the terminals' records under flume's state
@@ -223,7 +247,7 @@ impl BuiltIn {
 
 impl Resolver for BuiltIn {
     fn kinds(&self) -> Arc<dyn Kinds> {
-        Arc::new(kinds::weir::Weir)
+        Arc::new(kinds::weir::Weir::new(&self.calls))
     }
 
     fn place_profiles(&self) -> Vec<String> {
@@ -237,6 +261,7 @@ impl Resolver for BuiltIn {
                 merge_queue: binding.merge_queue.clone(),
                 login: self.login.clone(),
                 own: self.login_data().map(|data| data.join("flume")),
+                calls: self.calls.clone(),
             })),
             Some(_) => None,
         }
@@ -244,7 +269,7 @@ impl Resolver for BuiltIn {
 
     fn change(&self, profile: &str) -> Option<Arc<dyn Change>> {
         match profile {
-            change::openspec::NAME => Some(Arc::new(change::openspec::OpenSpec::default())),
+            change::openspec::NAME => Some(Arc::new(change::openspec::OpenSpec::new(&self.calls))),
             _ => None,
         }
     }
@@ -256,7 +281,7 @@ impl Resolver for BuiltIn {
             // submitter (a-worktree-names-its-one-submitter); built before
             // the core, it claims for none.
             merge_queue::sluice::NAME => {
-                let sluice = merge_queue::sluice::Sluice::new();
+                let sluice = merge_queue::sluice::Sluice::new(&self.calls);
                 let socket = self
                     .terminals
                     .state
@@ -360,6 +385,7 @@ struct BoundPlace {
     merge_queue: Option<String>,
     login: Option<Vec<(String, String)>>,
     own: Option<PathBuf>,
+    calls: ChildCall,
 }
 
 /// The name of the step that fails where flume cannot read the merge
@@ -377,16 +403,18 @@ const POLICY_STEP: &str = "the merge queue's policy";
 /// - where the base lives
 ///
 /// Where no merge queue is bound, the data is empty
-/// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
+/// (a-place-is-made-ready-only-by-its-merge-queues-equipping). The
+/// repository's git runs through `calls`.
 pub fn place_data(
     repository: &str,
     merge_queue: Option<&str>,
     base: &str,
     revision: Option<&Revision>,
+    calls: &ChildCall,
 ) -> Result<PlaceData, String> {
     match merge_queue {
         Some(merge_queue::sluice::NAME) => {
-            let declared = merge_queue::sluice::for_place(repository, base, revision)?;
+            let declared = merge_queue::sluice::for_place(repository, base, revision, calls)?;
             let readiness = declared
                 .equip
                 .iter()
@@ -417,6 +445,7 @@ impl BoundPlace {
             self.merge_queue.as_deref(),
             base,
             revision,
+            &self.calls,
         )
     }
 
@@ -428,9 +457,9 @@ impl BoundPlace {
                     .iter()
                     .map(|(name, value)| (name.as_str(), value.as_str()))
                     .collect();
-                GitWorktree::with_login(data, Login::given(&variables))
+                GitWorktree::with_login(data, Login::given(&variables), &self.calls)
             }
-            None => GitWorktree::new(data),
+            None => GitWorktree::new(data, &self.calls),
         };
         match &self.own {
             Some(own) => profile.with_own(own),
@@ -599,7 +628,9 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
     }
 }
 
-/// The core over the profiles built in, for one command on this host.
+/// The core over the profiles built in, for one command on this host, each
+/// of its git processes started through `calls`, the child call of the
+/// process that builds it.
 ///
 /// - flume's state is in `$XDG_STATE_HOME/flume`.
 /// - The host's configuration is `$XDG_CONFIG_HOME/flume/config.toml`,
@@ -611,16 +642,32 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 /// The core hands its signals to the command's telemetry. The managed
 /// layer's `[telemetry]` chose that telemetry when the command built its
 /// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
-pub fn core() -> Result<Engine, String> {
+pub fn core(calls: ChildCall) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
     Ok(core_over(
         &config::flume_state()?,
         config,
         host::recipient(),
-        BuiltIn::new(),
+        BuiltIn::new(calls),
     )?
     .with_telemetry(telemetry))
+}
+
+/// The child call of a process with no runtime: weir-resident's `Direct`
+/// on flume's state folder `state`, which is made where it does not
+/// stand; refused with words that name the folder where it cannot be made
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub fn direct(state: &Path) -> Result<ChildCall, String> {
+    std::fs::create_dir_all(state)
+        .and_then(|()| weir_resident::children::Direct::new(state))
+        .map(|direct| Arc::new(direct) as ChildCall)
+        .map_err(|error| {
+            format!(
+                "flume's child call on its state folder {} could not be made: {error}",
+                state.display()
+            )
+        })
 }
 
 /// The core over `resolver`, with flume's [`defaults`]. The core gets:
@@ -629,7 +676,7 @@ pub fn core() -> Result<Engine, String> {
 ///   terminal that `resolver` gives by that name is the core's own
 ///   (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened)
 /// - the store in flume's state directory `state`
-/// - git's history
+/// - git's history, its git run through the child call of `resolver`
 /// - the host with `config` and `recipient`, and the login environment
 ///   that `resolver` was given, where it was given one
 pub fn core_over(
@@ -639,6 +686,7 @@ pub fn core_over(
     resolver: BuiltIn,
 ) -> Result<Engine, String> {
     let login = resolver.login.clone();
+    let calls = resolver.calls.clone();
     let resolver = resolver.over(state);
     let terminal = resolver.terminal_named(config.terminal.as_deref(), state)?;
     core_built(
@@ -646,6 +694,7 @@ pub fn core_over(
         config,
         recipient,
         Arc::new(resolver),
+        calls,
         login,
         terminal,
     )
@@ -659,7 +708,7 @@ pub fn core_over(
 ///   reaches the core's own
 ///   (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened)
 /// - the store in `state`
-/// - git's history
+/// - git's history, its git run through `calls`
 /// - the host with `config` and `recipient`, and exactly `login` as the
 ///   host user's login environment, where `login` is given
 ///
@@ -669,6 +718,7 @@ pub fn core_with(
     config: HostConfig,
     recipient: Option<String>,
     resolver: Arc<dyn Resolver>,
+    calls: ChildCall,
     login: Option<Vec<(String, String)>>,
 ) -> Result<Engine, String> {
     let named = config.terminal.as_deref();
@@ -676,7 +726,7 @@ pub fn core_with(
         Some(own) => own,
         None => terminal(named, state, login.as_deref())?,
     };
-    core_built(state, config, recipient, resolver, login, own)
+    core_built(state, config, recipient, resolver, calls, login, own)
 }
 
 /// The core over `resolver` and the host's own `terminal`, as
@@ -686,6 +736,7 @@ fn core_built(
     config: HostConfig,
     recipient: Option<String>,
     resolver: Arc<dyn Resolver>,
+    calls: ChildCall,
     login: Option<Vec<(String, String)>>,
     terminal: Arc<dyn Terminal>,
 ) -> Result<Engine, String> {
@@ -703,7 +754,7 @@ fn core_built(
         Arc::new(crate::served::SocketDrives::new(crate::served::socket_of(
             state,
         ))),
-        Arc::new(GitHistory),
+        Arc::new(GitHistory::new(calls)),
         Arc::new(host),
         defaults(),
     )

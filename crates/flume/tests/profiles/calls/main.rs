@@ -64,6 +64,12 @@ impl Counted {
             .unwrap_or(0)
     }
 
+    /// The child call of the count's reads: a `Direct` on the scratch's
+    /// own state folder.
+    fn calls(&self) -> flume::git::ChildCall {
+        flume::profiles::direct(&self.scratch.path("state")).expect("the count's child call")
+    }
+
     /// The count begun again.
     fn reset(&self) {
         let _ = std::fs::remove_file(&self.calls);
@@ -168,16 +174,19 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
         Path::new(&format!("{unreached}/unreached.git")),
         &["remote", "set-url", "origin", &nothing.to_string_lossy()],
     );
-    let sluice = Sluice::new();
+    let calls = counted.calls();
+    let history = GitHistory::new(calls.clone());
+    let weir = Weir::new(&calls);
+    let sluice = Sluice::new(&calls);
     counted.reset();
     for _ in 0..100 {
         for repository in [&held, &headless, &unreached] {
-            let _ = GitHistory.default_branch(repository);
-            Weir.read_binding(repository);
-            Weir.read_binding_held(repository);
+            let _ = history.default_branch(repository);
+            weir.read_binding(repository);
+            weir.read_binding_held(repository);
             sluice.lands_on(repository, "main");
             sluice.base_held(repository, "main");
-            GitHistory.origin_branch_held(repository, "main");
+            history.origin_branch_held(repository, "main");
         }
         for bolt in BOLTS {
             sluice.base_held(&held, &format!("train/{bolt}"));
@@ -199,7 +208,7 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
         );
     }
     assert_eq!(
-        Weir.read_binding(&held),
+        weir.read_binding(&held),
         BindingRead::Read {
             binding: Binding {
                 merge_queue: Some("sluice".into()),
@@ -211,19 +220,19 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
     let main = Revision::new(git(&remote, &["rev-parse", "main"]));
     for repository in [&held, &unreached] {
         assert_eq!(
-            GitHistory.origin_branch_held(repository, "main"),
+            history.origin_branch_held(repository, "main"),
             OriginBranch::At {
                 revision: main.clone()
             },
             "{repository}'s main at origin as its fetch left it"
         );
     }
-    assert_eq!(GitHistory.default_branch(&held), Ok("main".into()));
-    match GitHistory.default_branch(&headless) {
+    assert_eq!(history.default_branch(&held), Ok("main".into()));
+    match history.default_branch(&headless) {
         Err(why) => assert!(why.contains("origin/HEAD"), "{why}"),
         Ok(branch) => panic!("a copy with no origin/HEAD names {branch} its default branch"),
     }
-    match Weir.read_binding(&headless) {
+    match weir.read_binding(&headless) {
         BindingRead::CouldNotRead { reason } => {
             assert!(reason.contains("origin/HEAD"), "{reason}")
         }
@@ -247,7 +256,7 @@ fn a_bolt_the_copy_lacks_is_unlanded_with_no_call() {
     work.git(&["push", "--quiet", "origin", "train/later"]);
     counted.reset();
     assert_eq!(
-        Sluice::new().base_held(&held, "train/later"),
+        Sluice::new(&counted.calls()).base_held(&held, "train/later"),
         BaseRevision::Unlanded,
         "a bolt the copy holds no policy for"
     );
@@ -309,13 +318,16 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
     let counted = Counted::new();
     let repository = pushed(&counted, "calls-pushed");
     let name = repository.name();
+    let calls = counted.calls();
+    let history = GitHistory::new(calls.clone());
+    let weir = Weir::new(&calls);
     counted.reset();
     assert!(
-        GitHistory.default_branch(&name).is_err(),
+        history.default_branch(&name).is_err(),
         "a copy with no origin/HEAD names no default branch"
     );
     assert_eq!(
-        GitHistory.record_default_branch(&name),
+        history.record_default_branch(&name),
         Ok("main".into()),
         "the record"
     );
@@ -327,17 +339,17 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
     );
     counted.reset();
     for _ in 0..100 {
-        let _ = GitHistory.default_branch(&name);
-        Weir.read_binding(&name);
-        Weir.read_binding_held(&name);
+        let _ = history.default_branch(&name);
+        weir.read_binding(&name);
+        weir.read_binding_held(&name);
     }
     assert_eq!(
         counted.count(),
         0,
         "the calls to a remote of 100 reads after the record"
     );
-    assert_eq!(GitHistory.default_branch(&name), Ok("main".into()));
-    match Weir.read_binding_held(&name) {
+    assert_eq!(history.default_branch(&name), Ok("main".into()));
+    match weir.read_binding_held(&name) {
         BindingHeld::Read {
             branch,
             from,
@@ -355,10 +367,10 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
     let nothing = counted.scratch.path("nothing");
     std::fs::create_dir_all(&nothing).expect("the unreachable origin");
     unreached.git(&["remote", "set-url", "origin", &nothing.to_string_lossy()]);
-    let common = GitHistory
+    let common = history
         .common_dir(&unreached.name())
         .expect("the common git directory");
-    let words = GitHistory
+    let words = history
         .record_default_branch(&unreached.name())
         .expect_err("a record with origin out of reach");
     assert!(
@@ -374,5 +386,5 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
         "",
         "origin/HEAD set by a refused record"
     );
-    assert!(GitHistory.default_branch(&unreached.name()).is_err());
+    assert!(history.default_branch(&unreached.name()).is_err());
 }

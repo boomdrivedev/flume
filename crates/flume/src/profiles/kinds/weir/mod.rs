@@ -101,7 +101,7 @@
 //! environment or pane. A launch's declaration and flume's own are not read
 //! for it.
 
-use crate::git::{tree_path, Git, REMOTE};
+use crate::git::{tree_path, ChildCall, Git, REMOTE};
 use crate::own::{self, Reader};
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
@@ -332,13 +332,31 @@ const OWN: &[Own] = &[
     },
 ];
 
-/// The kinds profile over weir's kind format.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Weir;
+/// The kinds profile over weir's kind format, each of its git processes
+/// started through the child call it holds.
+#[derive(Clone)]
+pub struct Weir {
+    calls: ChildCall,
+}
+
+impl std::fmt::Debug for Weir {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Weir").finish_non_exhaustive()
+    }
+}
+
+impl Weir {
+    /// The profile over weir's kind format, its git run through `calls`.
+    pub fn new(calls: &ChildCall) -> Weir {
+        Weir {
+            calls: calls.clone(),
+        }
+    }
+}
 
 impl Kinds for Weir {
     fn read_kinds(&self, repository: &str, revision: &Revision) -> KindsRead {
-        let git = Git::at(repository);
+        let git = Git::at(repository, &self.calls);
         if let Err(reason) = git.commit(&revision.0) {
             return KindsRead::CouldNotRead { reason };
         }
@@ -402,7 +420,7 @@ impl Kinds for Weir {
     /// with no call to a remote
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn read_binding(&self, repository: &str) -> BindingRead {
-        match binding_held(repository) {
+        match binding_held(&Git::at(repository, &self.calls), repository) {
             Ok(BindingHeld::Read { binding, .. }) => BindingRead::Read { binding },
             Ok(BindingHeld::CouldNotRead { reason }) | Err(reason) => {
                 BindingRead::CouldNotRead { reason }
@@ -415,7 +433,7 @@ impl Kinds for Weir {
     /// last fetch left it, else the repository's own branch
     /// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
     fn read_binding_held(&self, repository: &str) -> BindingHeld {
-        match binding_held(repository) {
+        match binding_held(&Git::at(repository, &self.calls), repository) {
             Ok(held) => held,
             Err(reason) => BindingHeld::CouldNotRead { reason },
         }
@@ -556,7 +574,7 @@ impl Kinds for Weir {
     }
 
     fn read_lock_at(&self, repository: &str, revision: &Revision) -> LockRead {
-        let git = Git::at(repository);
+        let git = Git::at(repository, &self.calls);
         if let Err(reason) = git.commit(&revision.0) {
             return LockRead::CouldNotRead { reason };
         }
@@ -763,8 +781,7 @@ fn map_identity(identity: &weir_kinds::Identity, problems: &mut Vec<String>) -> 
 /// the declaration's path where that revision holds one: `origin`'s as
 /// the copy last fetched it, else the repository's own branch, with no
 /// call to a remote.
-fn binding_held(repository: &str) -> Result<BindingHeld, String> {
-    let git = Git::at(repository);
+fn binding_held(git: &Git, repository: &str) -> Result<BindingHeld, String> {
     let branch = git
         .default_branch()
         .map_err(|reason| format!("{repository} names no default branch: {reason}"))?;

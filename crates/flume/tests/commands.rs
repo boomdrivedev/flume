@@ -14,7 +14,7 @@
 
 mod common;
 
-use common::{git, Repository, Scratch};
+use common::{calls, git, Repository, Scratch};
 use flume::commands;
 use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::Weir;
@@ -217,7 +217,8 @@ impl MergeQueue for StandInQueue {
         Stepped::MovesOnItsOwn
     }
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        match flume::git::Git::at(repository).commit(base) {
+        let state = config::flume_state().expect("the stand-in flume's state");
+        match flume::git::Git::at(repository, &common::direct(&state)).commit(base) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
@@ -455,7 +456,7 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::Build = std::sync::Arc::new(|| {
+    let build: commands::BuildOver = std::sync::Arc::new(|calls| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
         core_with(
@@ -463,8 +464,9 @@ fn stand_in_flume() {
             HostConfig::of_host()?,
             flume::host::recipient(),
             Arc::new(StandIn(
-                BuiltIn::with_login(&[("HOME", &home)]).over(&state),
+                BuiltIn::with_login(calls.clone(), &[("HOME", &home)]).over(&state),
             )),
+            calls,
             Some(vec![("HOME".into(), home)]),
         )
     });
@@ -592,7 +594,8 @@ impl Host {
     /// Where flume makes the place `<kind>--<name>` of the repository
     /// named by the directory `repository` on this host.
     fn place_in(&self, repository: &str, place: &str) -> String {
-        git_worktree::location(repository, place, Some(&self.data())).expect("the place's location")
+        git_worktree::location(repository, place, Some(&self.data()), &calls())
+            .expect("the place's location")
     }
 
     /// Writes the host's configuration.
@@ -787,13 +790,15 @@ fn the_same_answer_through_the_command_line_and_the_core() {
     // The host's resident answers status, over the profiles the stand-in
     // flume builds its core with.
     let home = host.home().to_string_lossy().into_owned();
+    let calls = common::direct(&host.state());
     let core = core_with(
         &host.state(),
         HostConfig::default(),
         flume::host::recipient(),
         Arc::new(StandIn(
-            BuiltIn::with_login(&[("HOME", &home)]).over(&host.state()),
+            BuiltIn::with_login(calls.clone(), &[("HOME", &home)]).over(&host.state()),
         )),
+        calls,
         Some(vec![("HOME".into(), home.clone())]),
     )
     .expect("the core over the same state")
@@ -1125,7 +1130,10 @@ fn the_list_through_the_command_line_and_the_core() {
         &host.state(),
         HostConfig::default(),
         None,
-        BuiltIn::with_login(&[("HOME", &host.home().to_string_lossy())]),
+        BuiltIn::with_login(
+            common::direct(&host.state()),
+            &[("HOME", &host.home().to_string_lossy())],
+        ),
     )
     .expect("the core over the same state")
     .with_drives(host.drives());
@@ -1467,7 +1475,7 @@ fn write_package(kinds_dir: &Path, name: &str, version: u32, lands: bool, says: 
 /// The hash of the package `<name>@<version>` of `source` in `kinds_dir`,
 /// as the kinds profile reads it.
 fn hash_of(source: &str, kinds_dir: &Path, name: &str, version: u32) -> String {
-    match Weir.read_package(source, &kinds_dir.to_string_lossy(), name, version) {
+    match Weir::new(&calls()).read_package(source, &kinds_dir.to_string_lossy(), name, version) {
         PackageRead::Read { package } => package.hash,
         PackageRead::CouldNotRead { reason } => panic!("{name}@{version} not read: {reason}"),
     }
@@ -1476,7 +1484,7 @@ fn hash_of(source: &str, kinds_dir: &Path, name: &str, version: u32) -> String {
 /// Each entry of the lock at `path`, `(identity, hash)`, as the kinds
 /// profile reads it; none where there is no lock.
 fn lock_at(path: &Path) -> Vec<(String, String)> {
-    match Weir.read_lock_file(&path.to_string_lossy()) {
+    match Weir::new(&calls()).read_lock_file(&path.to_string_lossy()) {
         LockRead::None => vec![],
         LockRead::Read { entries } => entries
             .into_iter()

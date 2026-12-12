@@ -88,7 +88,7 @@ exit 2
         )))
         .expect("a PATH");
         let host = host_of(&folder, &given, &log);
-        let seam = Sluice::new()
+        let seam = Sluice::new(&calls())
             .with_env("PATH", Some(&path.to_string_lossy()))
             .with_env(
                 "XDG_STATE_HOME",
