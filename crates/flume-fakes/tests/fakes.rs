@@ -1139,6 +1139,19 @@ fn submit_holds_no_wait_and_a_step_decides() {
 }
 
 #[test]
+fn the_fakes_checks_name_the_base_and_log_nothing() {
+    // Forming the checks is no act of the merge queue: the fake names the
+    // base, logs no call and records no submission
+    // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let at = place_ref();
+    assert_eq!(queue.checks(&at), "queue-checks main");
+    assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+    assert_eq!(queue.submissions("/r", "fix/one"), vec![], "its record");
+    assert_eq!(queue.given(), vec![], "the places it was given");
+}
+
+#[test]
 fn the_fake_merge_queue_keeps_each_claim_until_its_release() {
     let queue = FakeMergeQueue::new(FakeGit::new());
     let at = place_ref();

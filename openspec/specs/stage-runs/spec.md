@@ -644,3 +644,32 @@ A start SHALL record one unread report at most, however many settles read its ag
 
 - **WHEN** the same agent is unread for 20 minutes and then read waiting, and the place is settled again and again until 45 minutes from its beginning
 - **THEN** `ops` gets no notice and the place records no end (31, 43, 44)
+
+### Requirement: A prompt's checks are its merge queue's
+
+A prompt's `{{checks}}` SHALL fill with the checks the place's bound
+merge queue gives for the place. Where the repository binds no merge
+queue, or the place has no branch, nothing SHALL fill it, and a stage
+that asks for it SHALL stand refused naming `checks` with no agent
+started. Filling it SHALL run nothing
+(`an-agent-checks-its-places-changes-with-the-merge-queues-own-command`,
+`a-prompt-is-filled-whole-and-never-sent-with-a-blank`).
+
+#### Scenario: Checks filled from the fake merge queue
+
+- **WHEN** a stage whose prompt asks for `{{checks}}` starts in a place on `main` whose repository binds the fake merge queue
+- **THEN** its agent's prompt holds `queue-checks main` where the prompt asked for it, and the fake merge queue's log holds no call for it
+
+#### Scenario: No merge queue bound
+
+- **WHEN** a stage whose prompt asks for `{{checks}}` is reached in a place whose repository binds no merge queue
+- **THEN** it stands refused naming `checks`, and no agent is started
+
+### Requirement: A start the terminal refuses ends with the refusal
+
+The core SHALL read a start never begun at once when the terminal refuses its open, and SHALL send it no prompt. In the same write, it SHALL write the terminal's words, as the place's failures give them, as the stage's end. Status SHALL give them as the stage's end, and the never-begun end delivered to the place's recipients SHALL carry them.
+
+#### Scenario: A start the terminal refuses
+
+- **WHEN** the conformance scenario "a start the terminal refuses is never begun at once, its end the terminal's words" launches a fix while the fake terminal refuses every open with its words
+- **THEN** the code stage is never begun at once, no prompt is sent, and status gives the stage's end with the terminal's words

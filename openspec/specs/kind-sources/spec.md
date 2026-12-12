@@ -189,7 +189,7 @@ version (156, 157).
 #### Scenario: The hashes recorded
 
 - **WHEN** the check reads flume's own kinds
-- **THEN** fix@1, fix@2, chore@1, chore@2 and change@1 to change@6 each hash to the value the check records, fix@1, chore@1 and change@1 to change@3 to the values recorded before change@4, chore@2 and fix@2, those and change@4, chore@2 and fix@2 to the values recorded before change@5, and all of them and change@5 to the values recorded before change@6 (156)
+- **THEN** fix@1, fix@2, chore@1, chore@2 and change@1 to change@7 each hash to the value the check records, fix@1, chore@1 and change@1 to change@3 to the values recorded before change@4, chore@2 and fix@2, those and change@4, chore@2 and fix@2 to the values recorded before change@5, all of them and change@5 to the values recorded before change@6, and all of them and change@6 to the values recorded before change@7 (156)
 
 #### Scenario: A lock of flume's own at another hash
 
