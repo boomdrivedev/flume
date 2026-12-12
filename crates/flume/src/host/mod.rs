@@ -446,10 +446,11 @@ impl Host for RealHost {
         Some(dir.join(config::KINDS_LOCK).to_string_lossy().into_owned())
     }
 
-    /// Each drive that a `host.toml` of the accounts folder names, read as
-    /// the files stand; none where the folder cannot be found or read
+    /// Each drive that a `host.toml` of the accounts folder names, with
+    /// the name the first file to name it gives, read as the files stand;
+    /// none where the folder cannot be found or read
     /// (a-hosts-attachment-lies-in-flumes-configuration-folder).
-    fn attached_drives(&self) -> Vec<String> {
+    fn attached_drives(&self) -> Vec<flume_seams::AttachedDrive> {
         attach::accounts()
             .map(|accounts| attach::attached_drives(&accounts))
             .unwrap_or_default()

@@ -3753,13 +3753,27 @@ fn a_drive_with_no_fake_store_is_refused() {
 }
 
 /// seam-contracts' "The fake host's drives": the drives a test sets, in
-/// order of their ids, and none unless a test sets them.
+/// order of their ids, each with the name a test gives it, and none
+/// unless a test sets them.
 #[test]
 fn the_fake_host_scripts_its_attached_drives() {
     let host = FakeHost::default();
     assert!(host.attached_drives().is_empty());
     host.set_attached_drives(&["drv-b", "drv-a"]);
-    assert_eq!(host.attached_drives(), vec!["drv-a", "drv-b"]);
+    host.name_drive("drv-a", "vpp");
+    assert_eq!(
+        host.attached_drives(),
+        vec![
+            AttachedDrive {
+                id: "drv-a".to_string(),
+                name: Some("vpp".to_string()),
+            },
+            AttachedDrive {
+                id: "drv-b".to_string(),
+                name: None,
+            },
+        ]
+    );
     host.set_attached_drives(&[]);
     assert!(host.attached_drives().is_empty());
 }

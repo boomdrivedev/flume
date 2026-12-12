@@ -1084,9 +1084,18 @@ A place's stream is fixed at its launch, from the first of:
 | `stream` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
 | `stream` in the host's `[repos."<repository>"]` | `host-repository` |
 | `stream` in the host's `[kinds.<kind>]` | `host-kind` |
+| the place's drive's own stream, where an attachment of the host names the drive | `drive` |
 | `default` | `default` |
 
-A launch whose stream the host does not declare is refused, naming the
+Each drive that an attachment of the host names has a stream of its own,
+named by the drive's name, else by its id where the drive has no name or
+another attached drive has the same name. A host's `[streams.<name>]`
+under that name gives the stream its settings. Without one, the stream
+takes the host's bound, pool, multiplexer, view and terminal app, runs
+at priority zero, and opens its agents in a session named by the stream.
+A place of `local` runs in `default`.
+
+A launch whose stream is none of the host's streams is refused, naming the
 stream, with nothing made. A role's run runs in its address's stream,
 `east` for `east/ops` ([roles and wake](/flume/guides/roles-and-wake/#the-run-that-serves-a-role)).
 
