@@ -8,8 +8,7 @@ account, with no account's variable beyond the login environment. A pool SHALL n
 in order, a strategy, `fill-first`, `least-busy` or `most-left`, and a
 threshold, 100 where it states none, and an account a name, a program,
 an `env`, an optional bound and an optional reading (29, 144, 184, 185,
-C.7; `an-agents-settings-give-it-its-places-drive`,
-`an-account-past-its-threshold-takes-no-new-start`).
+C.7; `an-agents-settings-give-it-its-places-drive`).
 
 #### Scenario: The stream's pool before the host's
 
@@ -32,13 +31,9 @@ Where an agent's own record says its account reached a usage limit,
 flume SHALL record the account spent in the host's own documents until
 the reset the record names, or for an hour where it names none its
 profile reads, marking that hour so status gives the words, and no
-start of any flume process on the host SHALL take it before then, or
-before it has been spent for an hour, whichever comes first. Then one
-start MAY take it, and no other while that start's agent runs; that
-agent's record saying the account is still spent SHALL mark it spent
-again from then. flume SHALL ask no agent program or its maker whether
-a limit has reset (146, 151, 153;
-`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
+start of any flume process on the host SHALL take it before then but
+the one start an hour on; flume SHALL ask no agent program or its maker
+whether a limit has reset (146, 151, 153).
 
 #### Scenario: A reset at 15:00
 
@@ -50,24 +45,15 @@ a limit has reset (146, 151, 153;
 - **WHEN** the record names a usage limit and no reset its profile reads
 - **THEN** the account is spent for an hour from the reading, its document marks the hour, and status gives the agent's words with the account while the hour stands (56, 146)
 
-#### Scenario: Tried again after an hour
-
-- **WHEN** work-1, a pool's one account, is marked spent at 13:00 until Monday at 08:00, and fix one and then fix two start on the pool; then one's agent's record says work-1 reached its limit at 14:01, naming Monday at 08:00
-- **THEN** one waits until 14:00 and starts on work-1 then, two waits on that start with Monday at 08:00 its pool's soonest time, work-1 is marked spent again at 14:01, and two waits until 15:01 and starts on work-1 then (145, 146)
-
 ### Requirement: An account past its threshold takes no new start
 
 An account whose reading gives a window used to its pool's threshold
 or past it SHALL take no new start under any strategy until that window
-resets, or until the reading is one hour old, whichever comes first,
-or, where the window names no reset, while the reading is fresh. Once
-the reading is one hour old, one start MAY take the account, and no
-other while that start's agent runs and has not reported; its report
-renews the reading, and a reading still past the threshold holds the
-account again. Its running agents SHALL go on, neither ended nor moved
-for it, and an intent's affinity SHALL move off it, saying which window
-and until when (31, 147, 185;
-`an-account-past-its-threshold-takes-no-new-start`).
+resets or the reading is one hour old, whichever comes first, or, where
+the window names no reset, while the reading is fresh. Its running
+agents SHALL go on, neither ended nor moved for it, and an intent's
+affinity SHALL move off it, saying which window and until when (31,
+147, 185).
 
 #### Scenario: Past ninety percent
 
@@ -78,11 +64,6 @@ and until when (31, 147, 185;
 
 - **WHEN** work-1's reading, taken at 13:00, gives its `7-day` window 95% used, resetting Monday at 08:00, its pool stating a threshold of 90
 - **THEN** work-1 takes no start before 14:00, and takes one at 14:00 (185)
-
-#### Scenario: One start, then its report
-
-- **WHEN** a pool stating a threshold of 90 holds work-1 alone, its reading taken at 13:00 giving `seven_day` 91% used, resetting Monday; fix one starts on the pool, then fix two; one's agent reports `seven_day` 91% at 14:00; fix three starts after two; two's agent reports 0%; then fix four starts
-- **THEN** one waits until 14:00 and starts on work-1 then; two waits on one's report, its pool's soonest time Monday, then until 15:00, and starts on work-1 then; three waits on two's report and starts on work-1 once two reports 0%, and four starts on work-1 beside it (145, 185)
 
 #### Scenario: A window with no reset
 
@@ -189,6 +170,34 @@ lengthen a spent time (146, 153, 185).
 - **THEN** work-1's document holds the reading and a spent time of 13:50, and work-1 takes no start before 13:50 (146, 185)
 
 ## ADDED Requirements
+
+### Requirement: An hour-old reading past its threshold takes one start
+
+Once the reading that holds an account past its threshold is one hour
+old, before the window resets, one start MAY take the account, and no
+other while that start's agent runs and has not reported. Its report
+SHALL renew the reading, and a reading still past the threshold SHALL
+hold the account again for an hour (145, 185;
+`an-account-past-its-threshold-takes-no-new-start`).
+
+#### Scenario: One start, then its report
+
+- **WHEN** a pool stating a threshold of 90 holds work-1 alone, its reading taken at 13:00 giving `seven_day` 91% used, resetting Monday; fix one starts on the pool, then fix two; one's agent reports `seven_day` 91% at 14:00; fix three starts after two; two's agent reports 0%; then fix four starts
+- **THEN** one waits until 14:00 and starts on work-1 then; two waits on one's report, its pool's soonest time Monday, then until 15:00, and starts on work-1 then; three waits on two's report and starts on work-1 once two reports 0%, and four starts on work-1 beside it (145, 185)
+
+### Requirement: A spent account takes one start an hour on
+
+Once an account has been spent for an hour, before its reset, one start
+MAY take it, and no other while that start's agent runs. That agent's
+record saying the account is still spent SHALL mark it spent again from
+then (145, 146;
+`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
+
+#### Scenario: Tried again after an hour
+
+- **WHEN** work-1, a pool's one account, is marked spent at 13:00 until Monday at 08:00, and fix one and then fix two start on the pool; then one's agent's record says work-1 reached its limit at 14:01, naming Monday at 08:00
+- **THEN** one waits until 14:00 and starts on work-1 then, two waits on that start with Monday at 08:00 its pool's soonest time, work-1 is marked spent again at 14:01, and two waits until 15:01 and starts on work-1 then (145, 146)
+
 
 ### Requirement: Status gives a reading's age and a hold's one start
 

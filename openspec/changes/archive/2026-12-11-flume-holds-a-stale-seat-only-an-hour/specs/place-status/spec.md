@@ -3,16 +3,12 @@
 ### Requirement: Status gives the host's pools
 
 Status SHALL give, for the host, each pool with its strategy and its
-threshold, 100 where it states none, and each account with its agents
-running, its bound, the time it stops being spent and when its one
-start is due where that comes before, the words in which no reset was
-read while it is spent for the hour 146 gives, its reading with its age
-and whether it is fresh, or why it has none, and, while it is past its
-threshold, the window that holds it, until when and when its one start
-is due, and when that one start went while its agent runs and has
-renewed nothing; and no value of an account's environment and no path
-but its configuration home (56, 144 to 146, 184, 185, C.4; core.14;
-`an-account-past-its-threshold-takes-no-new-start`).
+threshold, and each account with its agents running, its bound, the
+time it stops being spent, the words in which no reset was read while
+it is spent for the hour 146 gives, its reading and its age, or why it
+has none, and, while it is past its threshold, the window that holds it
+and until when; and no value of an account's environment and no path
+but its configuration home (56, 144 to 146, 184, 185, C.4; core.14).
 
 #### Scenario: A pool with a spent account
 
