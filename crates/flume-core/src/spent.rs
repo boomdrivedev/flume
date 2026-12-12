@@ -2,7 +2,9 @@
 //! at its account's usage limit, flume records the account spent in the
 //! host's own documents. It stays spent until the reset that the agent's
 //! record names, or for an hour, so no start of any flume process on the
-//! host takes it before then
+//! host takes it before then, but one: once it has been spent for an
+//! hour, one start may take it, and that start's record of the limit
+//! marks it spent again from then
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 //! Once the agent is quiet, flume ends it and starts its stage again with
 //! flume's own words, on another usable account of the pool or waiting
@@ -13,6 +15,7 @@
 //! caller. The end of a start under no account is read as any other end
 //! is, and no other agent on the account is ended for it.
 
+use crate::accounts::Hold;
 use crate::reading::AgentReading;
 use crate::start::{StartReason, Starts};
 use crate::{Engine, Step};
@@ -41,12 +44,22 @@ pub(crate) fn account_document(read: Option<&HostVersioned>) -> AccountDocument 
 
 impl Engine {
     /// Records the account `account` spent until `until`, or for an hour
-    /// from now when its profile read no reset in the words. The record is
-    /// marked so that status gives the words. It writes by compare-and-set:
-    /// a later time already recorded is kept, a pause that stands with no
-    /// reset read is not lengthened by reading the same limit again, and
-    /// the reading that the account's document holds is kept as it stood.
-    pub(crate) fn record_spent(&self, account: &AccountHeld, until: Option<Seconds>, words: &str) {
+    /// from now when its profile read no reset in the words, by the record
+    /// of a start that began at `began`. The record is marked so that
+    /// status gives the words. It writes by compare-and-set: a later time
+    /// already recorded is kept, a pause that stands with no reset read is
+    /// not lengthened by reading the same limit again, and the reading
+    /// that the account's document holds is kept as it stood. The record
+    /// of the one start that tries a spent account an hour on, a start
+    /// that began once its one start was due, marks it spent again from
+    /// now, until the reset it names or the one that stands.
+    pub(crate) fn record_spent(
+        &self,
+        account: &AccountHeld,
+        until: Option<Seconds>,
+        words: &str,
+        began: Seconds,
+    ) {
         let key = HostKey::Account {
             pool: account.pool.clone(),
             account: account.name.clone(),
@@ -55,12 +68,15 @@ impl Engine {
             let now = self.host.now();
             let read = self.store.read_host(&key);
             let document = account_document(read.as_ref());
-            let standing = document
-                .spent
-                .as_ref()
-                .map(|spent| spent.until)
-                .filter(|until| *until > now);
+            let marked = document.spent.as_ref().filter(|spent| spent.until > now);
+            let standing = marked.map(|spent| spent.until);
+            let tried = marked.is_some_and(|spent| {
+                Hold::of(spent.recorded_at, spent.until, now)
+                    .due
+                    .is_some_and(|due| began >= due)
+            });
             let (until, unread) = match (until, standing) {
+                (until, Some(standing)) if tried => (until.unwrap_or(standing), false),
                 (Some(until), Some(standing)) if standing >= until => return,
                 (Some(until), _) => (until, false),
                 (None, Some(_)) => return,
@@ -121,7 +137,7 @@ impl Engine {
         let Spent::Yes { until, words } = agent.spent(&folder, &start.identity) else {
             return false;
         };
-        self.record_spent(account, until, &words);
+        self.record_spent(account, until, &words, start.started_at);
         if !reading.quiet() || delivered() {
             return false;
         }

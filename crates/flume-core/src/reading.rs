@@ -36,6 +36,10 @@ pub(crate) struct AgentReading {
     pub started: Reading,
     pub asking: Reading,
     pub own_work: Reading,
+    /// Each task of its own work that runs, as its profile names it, read
+    /// only where the profile builds own work and reads it running; none
+    /// otherwise.
+    pub own_tasks: Vec<OwnTask>,
     /// Whether the agent under the start's identity keeps the record its
     /// start began with: no where it keeps another.
     pub own_record: Reading,
@@ -50,6 +54,15 @@ impl AgentReading {
             && self.asking == Reading::No
             && self.own_work == Reading::No
             && self.own_record != Reading::Unknown
+    }
+
+    /// Waiting, asking no one, with its own work running: not quiet, as
+    /// the stop check holds it
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    pub fn on_own_work(&self) -> bool {
+        self.state == AgentState::Waiting
+            && self.asking != Reading::Yes
+            && self.own_work == Reading::Yes
     }
 
     /// Not quiet only for what flume could not read of it: neither read
@@ -392,22 +405,27 @@ impl Engine {
         let state = self.state_of(agent.as_deref(), &folder, start);
         let own_record = own_record(agent.as_deref(), &folder, start);
         match agent {
-            Some(agent) => AgentReading {
-                state,
-                started: self.started(agent.as_ref(), place, start),
-                asking: if agent.parts().builds(Part::Asking) {
-                    agent.asking(&folder, &start.identity)
-                } else {
-                    asking_of(state)
-                },
-                own_work: self.read_own_work(agent.as_ref(), &folder, start, state),
-                own_record,
-            },
+            Some(agent) => {
+                let own_work = self.read_own_work(agent.as_ref(), &folder, start, state);
+                AgentReading {
+                    state,
+                    started: self.started(agent.as_ref(), place, start),
+                    asking: if agent.parts().builds(Part::Asking) {
+                        agent.asking(&folder, &start.identity)
+                    } else {
+                        asking_of(state)
+                    },
+                    own_tasks: self.read_own_tasks(agent.as_ref(), &folder, start, own_work),
+                    own_work,
+                    own_record,
+                }
+            }
             None => AgentReading {
                 state,
                 started: Reading::Unknown,
                 asking: Reading::Unknown,
                 own_work: Reading::Unknown,
+                own_tasks: vec![],
                 own_record,
             },
         }
@@ -496,6 +514,24 @@ impl Engine {
             },
             AgentState::Working | AgentState::Asking => Reading::Yes,
             AgentState::Unknown => Reading::Unknown,
+        }
+    }
+
+    /// Each task of the own work of the agent of `start`, as its profile
+    /// names it, asked only where the profile builds own work and `own_work`
+    /// reads it running; none otherwise, the profile asked nothing
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    pub(crate) fn read_own_tasks(
+        &self,
+        agent: &dyn Agent,
+        folder: &str,
+        start: &StartHeld,
+        own_work: Reading,
+    ) -> Vec<OwnTask> {
+        if own_work == Reading::Yes && agent.parts().builds(Part::OwnWork) {
+            agent.own_tasks(folder, &start.identity)
+        } else {
+            vec![]
         }
     }
 
