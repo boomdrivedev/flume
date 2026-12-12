@@ -32,7 +32,8 @@ pub(crate) enum Claim {
 }
 
 /// A command stage's run written as live, its script still to run: its
-/// identity and secret, the place, the command's words, the terminal of
+/// identity and secret, the place and its id in flume's store, which the
+/// run reads as `FLUME_PLACE_ID`, the command's words, the terminal of
 /// its stream and the session it runs in.
 pub(crate) struct RunClaim {
     identity: Identity,
@@ -40,6 +41,9 @@ pub(crate) struct RunClaim {
     /// The words of its hold, which its terminal runs its program after.
     hold: Vec<String>,
     place: PlaceRef,
+    /// The place's id in flume's store, the `store_id` status gives it
+    /// (a-place-is-named-in-flumes-store-by-its-trace).
+    place_id: String,
     words: Vec<String>,
     terminal: Arc<dyn Terminal>,
     opens_in: Option<SessionHeld>,
@@ -1236,11 +1240,13 @@ impl Engine {
     /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     /// It resolves no settings, chooses no account and asks no room, since
     /// a run is no agent and counts against no bound. It fills no prompt.
-    /// It takes the next identity and a fresh secret, and a start's record
-    /// that names the command's program, no account, and the digests of
-    /// `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`. It commits its
-    /// `StageStarted` before the start is written, and marks the start a
-    /// command's. A stream whose multiplexer names a terminal profile the
+    /// It reads the place's id in flume's store from its trace, which the
+    /// run's `StageStarted` names as its place. It takes the next identity
+    /// and a fresh secret, and a start's record that names the command's
+    /// program, no account, and the digests of `FLUME_AGENT`,
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, its one resolved
+    /// variable the place's id. It commits its `StageStarted` before the
+    /// start is written, and marks the start a command's. A stream whose multiplexer names a terminal profile the
     /// resolver does not carry refuses it, as it refuses an agent's start.
     fn claim_run(
         &self,
@@ -1297,6 +1303,12 @@ impl Engine {
                 .history
                 .head(&held.place.repository, &held.place.branch)
                 .unwrap_or_else(|| held.place.base_revision.clone());
+            let Some(place_id) = crate::drive::store_id(held.trace.as_ref()) else {
+                return Step::Keep(Err(Start::Unrecorded(format!(
+                    "the place {} names no trace; the run starts again at the next settle",
+                    held.place.id
+                ))));
+            };
             let identity = self.next_identity(held, index);
             if let Err(why) = self.commit_run(held, index, identity.start, now) {
                 return Step::Keep(Err(Start::Unrecorded(format!(
@@ -1309,7 +1321,10 @@ impl Engine {
             let start_record = start_record(
                 &program,
                 None,
-                &BTreeMap::new(),
+                &BTreeMap::from([(
+                    crate::start_record::PLACE_ID_VARIABLE.to_string(),
+                    place_id.clone(),
+                )]),
                 &[],
                 &identity,
                 &held.place.location,
@@ -1389,6 +1404,7 @@ impl Engine {
                 secret,
                 hold: hold.words,
                 place: held.place.place_ref(),
+                place_id,
                 words,
                 terminal: terminal.clone(),
                 opens_in: opens_in.clone(),
@@ -1557,7 +1573,8 @@ impl Engine {
     /// command's one file in the place's own folder, readable by the
     /// host's user alone. It asks the stream's terminal to run `/bin/sh`
     /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
-    /// `FLUME_PLACE` and `FLUME_STAGE`, with no prompt and no kind, and
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID`, the place's id in flume's store,
+    /// and `FLUME_STAGE`, with no prompt and no kind, and
     /// builds nothing through the agent seam. A terminal that refuses the
     /// run, or a run that never comes up, fails it with the terminal's
     /// words, since the command stopped with no exit recorded.
@@ -1567,6 +1584,7 @@ impl Engine {
             secret,
             hold,
             place,
+            place_id,
             words,
             terminal,
             opens_in,
@@ -1588,6 +1606,7 @@ impl Engine {
                     crate::start_record::PLACE_VARIABLE.to_string(),
                     place.location.clone(),
                 ),
+                (crate::start_record::PLACE_ID_VARIABLE.to_string(), place_id),
                 (
                     crate::start_record::STAGE_VARIABLE.to_string(),
                     identity.stage.clone(),
