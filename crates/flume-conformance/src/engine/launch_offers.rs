@@ -65,6 +65,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_first_settled_take_launches_its_place,
         },
         Scenario {
+            name: "launch offers: the_first_of_two_settled_takes_launches_its_place: the host's take, settled before another host's take of the same lease, launches one place under the host's take's id",
+            cites: &["2", "102"],
+            run: the_first_of_two_settled_takes_launches_its_place,
+        },
+        Scenario {
             name: "launch offers: a_take_settled_second_launches_nothing: a take settled after another host's take of the same lease launches nothing, and the host commits nothing more for it",
             cites: &["2", "102"],
             run: a_take_settled_second_launches_nothing,
@@ -451,6 +456,39 @@ fn the_first_settled_take_launches_its_place(_: &()) -> Outcome {
         "status's place"
     );
     ensure_eq!(status.drive.as_str(), OFFERED_DRIVE, "status's drive");
+    Ok(())
+}
+
+/// launch-offers' "The first of two settled takes": the host starts a
+/// place on the take its copy reads first, though another host's take of
+/// the same lease follows it
+/// (a-lease-goes-to-the-first-take-in-the-stores-order).
+fn the_first_of_two_settled_takes_launches_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let place = settled_take(&world)?;
+    let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
+    world.bring_take("launch-a", 1, theirs, OTHER_HOST);
+    let store = world.offers_drive();
+    let offers = store.offers()?;
+    let takes: Vec<Option<String>> = offers[0]
+        .number(1)
+        .map(|lease| lease.takes.iter().map(|take| take.host.clone()).collect())
+        .unwrap_or_default();
+    ensure_eq!(
+        takes,
+        vec![Some(HOST_ID.to_string()), Some(OTHER_HOST.to_string())],
+        "the settled order's takes"
+    );
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.launched, vec![place.clone()], "the places launched");
+    let launched = launches(&world);
+    ensure_eq!(launched.len(), 1, "the launches");
+    ensure_eq!(
+        launched[0].place(),
+        Some(place.as_str()),
+        "the launch's place"
+    );
     Ok(())
 }
 
