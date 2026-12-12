@@ -915,7 +915,7 @@ where
                 env,
                 build,
                 cli.repository.as_deref(),
-                crate::VERSION,
+                crate::version::own(),
                 &crate::served::version,
             );
             return Outcome {

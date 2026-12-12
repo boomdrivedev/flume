@@ -48,7 +48,7 @@ after each task.
   file of `9.8.7`. True when
   `devenv shell -- moon run flume:test-files -- --lib version::tests::a_version_is_read_beside_an_executable`
   passes.
-- [ ] 2.2 `flume mcp` gives `serverInfo.version` as `version::word()`
+- [x] 2.2 `flume mcp` gives `serverInfo.version` as `version::word()`
   and takes its own version as given, none where it has none. Its check
   against the host refuses a server of no version while the host's hello
   names a release, its words calling the server a flume of no version
