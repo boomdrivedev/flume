@@ -19,7 +19,7 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, submission_in_flight, submission_open};
+use crate::base::{base_place, submission_in_flight};
 use crate::held::read_stall;
 use crate::start::Starts;
 use crate::status::waiting_on;
@@ -202,10 +202,10 @@ fn time_come(held: &HeldState, now: Seconds) -> bool {
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place
-/// whose submission is in flight, or a base place, whose base may move. A
-/// watch that hears its merge queue follows the repository of each such
-/// place
+/// whose submission is in flight, a refused one its caller waits on
+/// among them, or a base place, whose base may move. A watch that hears
+/// its merge queue follows the repository of each such place
 /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
-    held.phase == Phase::Live && (submission_open(held) || base_place(&held.place.kind))
+    held.phase == Phase::Live && (submission_in_flight(held) || base_place(&held.place.kind))
 }
