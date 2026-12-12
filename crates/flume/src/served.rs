@@ -2306,15 +2306,35 @@ mod tests {
         served.handle.await.unwrap();
     }
 
-    /// A `read` ask gives the document of the stores. flume host serves the
-    /// store of `local`, which holds one place, and the empty store of an
-    /// attached drive.
+    /// command-line's "A read with a control": a `read` ask gives the
+    /// document of the stores. flume host serves the store of `local`,
+    /// which holds one place and a `pause` of `work` answered done, and the
+    /// empty store of an attached drive.
     #[test]
     fn a_read_gives_the_stores_document() {
         kit::run(Setup::default(), |kit| async move {
             let place = a_place(ONE, "fix/store-drives");
+            let mut pause = flume_seams::ControlFacts {
+                id: "ctl-pause".into(),
+                act: flume_seams::ControlActFacts::Pause {
+                    stream: "work".into(),
+                },
+                at: "2026-12-11T09:00:00Z".into(),
+                answers: vec![],
+            };
+            let answer = flume_seams::ControlAnswerFacts {
+                done: true,
+                words: Some("the stream work is paused for local's places on this host".into()),
+                host: None,
+                at: "2026-12-11T09:00:05Z".into(),
+            };
             let local = Arc::new(flume_fakes::FakeDriveStore::new("flume_local"));
-            local.seed(&[place.launched_event()]);
+            local.seed(&[
+                place.launched_event(),
+                pause.asked_event(),
+                pause.answered_event(&answer),
+            ]);
+            pause.answers = vec![answer];
             let held = Arc::new(Held::default());
             held.hold("local", local);
             held.hold(
@@ -2338,12 +2358,14 @@ mod tests {
                             "store": "flume_drv-a",
                             "drive": "drv-a",
                             "places": [],
+                            "controls": [],
                             "sync": {"backend": "none"},
                         },
                         {
                             "store": "flume_local",
                             "drive": "local",
                             "places": [place],
+                            "controls": [pause],
                             "sync": {"backend": "none"},
                         },
                     ],
