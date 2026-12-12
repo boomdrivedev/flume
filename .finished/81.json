@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 81,
+  "branch": "bolt/a-machine-takes-the-work-the-cloud-offers",
+  "head": "b17edd7318732776f75a8f3053378b0f7b471989",
+  "from": {
+    "agent": "fix/a-machine-takes-the-work-the-cloud-offers--the-module-gives-the-clones-root",
+    "worktree": "fix/a-machine-takes-the-work-the-cloud-offers--the-module-gives-the-clones-root",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-takes-the-work-the-cloud-offers--the-module-gives-the-clones-root",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T00:30:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5482c4f320f61cd02d2a116d72c86b3db329ebdb",
+    "on": "6de022059cffbd5f7d192051c31665c0027fa71a",
+    "submissions": [
+      81
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8070222aa6802078d83bd7841acac756aab3a585",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 61000,
+  "span": "00-7505299ec21e665e06753b0930bc3c77-417e26278a610bd6-01"
+}

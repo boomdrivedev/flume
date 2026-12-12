@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 83,
+  "branch": "bolt/a-machine-takes-the-work-the-cloud-offers",
+  "head": "dd3f456a98ba9e85696efec8accb8bf89df5f465",
+  "from": {
+    "agent": "fix/a-machine-takes-the-work-the-cloud-offers-1",
+    "worktree": "fix/a-machine-takes-the-work-the-cloud-offers-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-takes-the-work-the-cloud-offers-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T00:45:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c7860135c37811104df71e9c4b2e871623d74d8f",
+    "on": "108e8ae5f338a3612e01b0282c8dad4af1390b5a",
+    "submissions": [
+      83
+    ]
+  },
+  "result": "passed",
+  "landed_as": "50dd58916cf131413555a340a548a9f21a047c82",
+  "drive": "local",
+  "under_test_ms": 91000,
+  "span": "00-bd1b3854dcee91cc1549afdc3729f604-58bfc4783c38c9f7-01"
+}

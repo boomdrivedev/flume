@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 82,
+  "branch": "bolt/a-machine-takes-the-work-the-cloud-offers",
+  "head": "2b721fc82ad93571a5264afdab869dd4861b39f4",
+  "from": {
+    "agent": "fix/a-machine-takes-the-work-the-cloud-offers--a-lease-goes-to-the-first-take",
+    "worktree": "fix/a-machine-takes-the-work-the-cloud-offers--a-lease-goes-to-the-first-take",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-takes-the-work-the-cloud-offers--a-lease-goes-to-the-first-take",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T00:33:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "72c898b920a1cb21ea16e55ac4ebae082281e72f",
+    "on": "8070222aa6802078d83bd7841acac756aab3a585",
+    "submissions": [
+      82
+    ]
+  },
+  "result": "passed",
+  "landed_as": "108e8ae5f338a3612e01b0282c8dad4af1390b5a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 89000,
+  "span": "00-17aa832c458b57de394c36c0d2be2249-6ed88d64a35cd955-01"
+}

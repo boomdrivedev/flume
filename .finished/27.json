@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 27,
+  "branch": "bolt/a-machine-takes-the-work-the-cloud-offers",
+  "head": "96adb15b8433e5da01d58767a4e047e20f4ada4c",
+  "from": {
+    "agent": "change/flume-host-takes-a-launch-the-cloud-offers-under-its-lease",
+    "worktree": "change/flume-host-takes-a-launch-the-cloud-offers-under-its-lease",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-host-takes-a-launch-the-cloud-offers-under-its-lease",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T23:41:40Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8f4bd8399cead454d55f329a81b92ce04c7e960f",
+    "on": "0c3cdad80adbdfa8fbf73b10ca1dabcaa5a9fafd",
+    "submissions": [
+      27
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6de022059cffbd5f7d192051c31665c0027fa71a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 184000,
+  "span": "00-9bc52992e0a46a72ebaf37614c28a475-aa3b72763826164e-01"
+}
