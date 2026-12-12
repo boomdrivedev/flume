@@ -19,6 +19,8 @@ git also runs for acts: a place's `worktree add -b`, `worktree prune` and `branc
 
 One read path reaches a fetch. An offer's decision resolves the offered launch with no write (`offer_resolves`), and `resolve_launch` reads the base with `base_now`, which asks the merge queue's `base_revision` or the history's `origin_branch`. Each is a fetch. flume host decides the offers at each run of its lead, so each live offer it has not taken fetches its base at each run.
 
+One read reads git's state through a program that flume starts. A settle of a base place forecasts its branch onto its base with the sluice profile's `forecast`, which runs `sluice submit <base> --check --head <branch> --json` in the repository. The `sluice` program asks sluice host's socket `forecast`, and sluice host forms the combination. The sluice profile already asks sluice host's socket for `status`, `overview` and the inbox (`flume-reads-sluices-records-on-sluice-hosts-socket`), and the pinned sluice, 0.122.0, answers `forecast` there.
+
 sluice host already reads its repositories with gix in its own process, and starts git only to reach a remote or to change a repository (`sluice-host-reads-git-in-process-and-starts-git-only-to-reach-a-remote-or-change-the-repository`). Its workspace takes gix 0.89, with the features `max-performance-safe`, `sha1`, `basic`, `revision` and `status`.
 
 ## Goals / Non-Goals
@@ -28,12 +30,13 @@ sluice host already reads its repositories with gix in its own process, and star
 - Status, each settle, each wake and each offer read in flume's own process, and start no git process (`flumes-reads-start-no-git-process`).
 - Every read of a repository moves to the reader, so an act's own reads start no process either.
 - An offer's decision makes no call to a remote.
+- No read of status, a settle, a wake or an offer reads git's state through a program that flume starts.
 - A test over real git counts the git processes of the reads.
 
 **Non-Goals:**
 
 - An act's call to a remote. A launch's base, a submit and a take still read their base with `base_revision` or `origin_branch`. Moving them to sluice host's head ask is a later unit of `sluice-host-alone-fetches-and-only-when-an-act-asks`.
-- The other programs that a read starts: `openspec` in the change profile, where no kept reading answers, and the `sluice` command of a settle's forecast. They are no git process. The `tar` of the change profile goes, since the checkout is written from the reader's blobs.
+- The other programs that a read starts and that read no git state. `openspec` in the change profile reads the files of a checkout that holds no repository, where no kept reading answers. The inbox's `sluice inbox --json`, which runs only where no sluice host answers, reads sluice's records. The `tar` of the change profile goes, since the checkout is written from the reader's blobs.
 - The child call. `flumes-git-calls-go-through-weir-residents-child-call` runs each git process of flume through weir-resident's child call, in a change of its own. This change takes git processes away and starts none.
 
 ## Decisions
@@ -54,6 +57,9 @@ sluice host already reads its repositories with gix in its own process, and star
    - Not taken: a counter of processes in `Git`. A tool's build holds no item that only its tests use (`a-tool-has-no-mode-that-only-its-tests-use`).
    - Not taken: the path changed inside libtest's threads. A change of the environment races each thread that starts a process.
 
+9. **A settle's forecast asks sluice host's socket.** The sluice profile's `forecast` asks sluice host `{"ask":"forecast","folder":<repository>,"branch":<base>,"worktree":<repository>,"head":<branch>,"json":true}` on its socket, as `sluice submit --check` asks it, and reads the answer's code, output and errors as it read the program's exit, output and errors. Where no sluice host answers on the socket, the forecast could not read, with the words naming the socket, and the next settle forecasts again. A settle's inbox starts sluice host on a bare install where none answers, as it does today. The forecast submits nothing and starts no program. A unit test gives the profile a `sluice` that is no program and a stand-in sluice host on its socket, as `the_inbox_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice` does.
+   - Not taken: the socket first and the program where no host answers, as the inbox does. The program reads git's state, and a read through it breaks `flumes-reads-start-no-git-process` whenever sluice host is down.
+
 ## Claims this design relies on
 
 - `flumes-reads-start-no-git-process`: the rule this change builds.
@@ -64,6 +70,7 @@ sluice host already reads its repositories with gix in its own process, and star
 - `code-outside-a-profile-names-no-tool`: git and gix are named only in the `flume` crate's `git.rs`, `host/history.rs`, the profiles and `commands/place.rs`. The core reads through the history interface and the seams: the place seam through `git_worktree`, the change seam through `openspec`, the kinds seam through `weir` and the merge queue seam through `sluice`.
 - `the-place-seam-makes-and-removes-a-worktree-all-or-nothing`, `the-change-seam-reads-a-change-at-a-revision-and-writes-nothing`, `the-kinds-seam-gives-the-same-kinds-for-the-same-revision-and-changes-nothing` and `a-branch-goes-only-when-its-base-holds-each-change-of-it`: what each profile reads and keeps.
 - `a-launch-is-offered-only-to-hosts-that-can-take-it`: an offer's decision is the launch's own resolution, with no write.
+- `flume-reads-sluices-records-on-sluice-hosts-socket` and `residents-ask-each-other-by-socket`: the forecast asked on sluice host's socket, as the records are.
 - `a-tool-has-no-mode-that-only-its-tests-use`, `wrong-input-is-one-table-of-cases-for-each-input`, `a-leaked-child-fails-its-test` and `logic-is-tested-as-units-and-few-tests-run-the-binary`: the tests.
 - `a-tools-dependencies-leave-its-license-free`: gix is MIT or Apache-2.0.
 

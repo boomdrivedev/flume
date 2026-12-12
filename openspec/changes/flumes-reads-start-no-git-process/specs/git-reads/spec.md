@@ -18,6 +18,15 @@ flume SHALL read a repository's refs, the commits and files of a revision, a tre
 - **WHEN** the same test reads a revision the clone does not hold, a path the revision lacks and a folder that holds no repository
 - **THEN** each read answers as it answered through git, none, nothing or the words saying why, and the counting `git` counts no call
 
+### Requirement: Reads read no git state through a program
+
+A read of status, a settle, a wake or an offer SHALL read no git state through a program that flume starts. A settle's forecast of a base place's branch SHALL ask the merge queue's resident on its socket, and SHALL start no program (`flumes-reads-start-no-git-process`).
+
+#### Scenario: A settle's forecast starts no program
+
+- **WHEN** the unit test `the_forecast_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice` gives the sluice profile a `sluice` that is no program, and a stand-in sluice host answers the forecast on its socket
+- **THEN** the forecast gives the stand-in's answer, and no program ran
+
 ### Requirement: git runs only for an act or a call to a remote
 
 flume SHALL start git only for an act that writes a repository, a place's cut, a worktree's removal or prune, a checkout's move, or a branch's removal with the check of its changes against its base that the removal makes, or for a call to a remote, a fetch or an `ls-remote`. Each such call SHALL start git as it did (`flumes-reads-start-no-git-process`).
