@@ -87,6 +87,9 @@ struct HostState {
     /// The drives the host's attachments name, by id with their names,
     /// none until set.
     attached_drives: BTreeMap<String, Option<String>>,
+    /// The folder of the host's clone of each repository, by its
+    /// `owner/name`, none until set.
+    clones: BTreeMap<String, String>,
     recipient: Option<String>,
     /// The agents' settings by kind, for every repository.
     kinds: BTreeMap<String, KindSettings>,
@@ -181,6 +184,7 @@ impl Default for FakeHost {
                 readers_with_storage: vec![],
                 telemetry: None,
                 attached_drives: BTreeMap::new(),
+                clones: BTreeMap::new(),
                 recipient: None,
                 kinds: BTreeMap::new(),
                 repos: BTreeMap::new(),
@@ -312,6 +316,18 @@ impl FakeHost {
         if let Some(named) = lock(&self.state).attached_drives.get_mut(id) {
             *named = Some(name.to_string());
         }
+    }
+
+    /// The folder of the host's clone of the repository `repository`,
+    /// `owner/name`, or none, a host that keeps no clone of it.
+    pub fn set_clone(&self, repository: &str, folder: Option<&str>) {
+        let mut state = lock(&self.state);
+        match folder {
+            Some(folder) => state
+                .clones
+                .insert(repository.to_string(), folder.to_string()),
+            None => state.clones.remove(repository),
+        };
     }
 
     /// The recipient the calling command's environment names, or none.
@@ -709,6 +725,11 @@ impl Host for FakeHost {
             .collect()
     }
 
+    fn clone_of(&self, repository: &str) -> Option<String> {
+        self.log.push(format!("clone_of {repository}"));
+        lock(&self.state).clones.get(repository).cloned()
+    }
+
     fn recipient(&self) -> Option<String> {
         self.log.push("recipient");
         lock(&self.state).recipient.clone()
@@ -936,5 +957,27 @@ impl Host for FakeHost {
             Some(words) => HoldEnded::Left { words },
             None => HoldEnded::Ended,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// seam-fakes' "A clone set and one not set": the fake host gives the
+    /// folder a test set for a repository's `owner/name`, and none for any
+    /// other (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    #[test]
+    fn the_fake_host_gives_the_clones_a_test_sets() {
+        let host = FakeHost::default();
+        assert_eq!(host.clone_of("acme/atlas"), None);
+        host.set_clone("acme/atlas", Some("/scratch/clones/acme/atlas"));
+        assert_eq!(
+            host.clone_of("acme/atlas").as_deref(),
+            Some("/scratch/clones/acme/atlas")
+        );
+        assert_eq!(host.clone_of("acme/other"), None);
+        host.set_clone("acme/atlas", None);
+        assert_eq!(host.clone_of("acme/atlas"), None);
     }
 }

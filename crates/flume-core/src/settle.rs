@@ -472,7 +472,10 @@ impl Engine {
             Step::Keep(Some(true))
         });
         match first.flatten() {
-            Some(true) => !matches!(self.start_stage(id, 0, None), crate::start::Start::NoPlace),
+            Some(true) => !matches!(
+                self.start_stage(id, 0, None),
+                crate::start::Start::NoPlace | crate::start::Start::Lapsed(_)
+            ),
             Some(false) => true,
             None => false,
         }
@@ -522,10 +525,12 @@ impl Engine {
             Step::Keep(Some(next))
         });
         match next.flatten() {
-            Some(next) => {
-                self.start_stage(id, next, None);
-                true
-            }
+            // A place past its lease's expiry starts nothing, and this
+            // settle takes no further step for it.
+            Some(next) => !matches!(
+                self.start_stage(id, next, None),
+                crate::start::Start::Lapsed(_)
+            ),
             None => false,
         }
     }

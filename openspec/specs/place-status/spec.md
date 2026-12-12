@@ -162,11 +162,10 @@ variables alone (56, 143, 145 to 147, 161).
 Status SHALL give, for the host, each pool with its strategy and its
 threshold, and each account with its agents running, its bound, the
 time it stops being spent, the words in which no reset was read while
-it is spent for the hour 146 gives, its reading and whether it is
-fresh, or why it has none, and, while it is past its threshold, the
-window that holds it and until when; and no value of an account's
-environment and no path but its configuration home (56, 144 to 146,
-184, 185, C.4; core.14).
+it is spent for the hour 146 gives, its reading and its age, or why it
+has none, and, while it is past its threshold, the window that holds it
+and until when; and no value of an account's environment and no path
+but its configuration home (56, 144 to 146, 184, 185, C.4; core.14).
 
 #### Scenario: A pool with a spent account
 
@@ -181,12 +180,12 @@ environment and no path but its configuration home (56, 144 to 146,
 #### Scenario: A pool with readings
 
 - **WHEN** status is asked of a most-left pool stating no threshold, whose work-1 reads `five_hour` 42% used resetting at 17:00, taken two minutes ago from a fix's code agent in the session `s-1`, whose work-2's reading is twenty minutes old, and for whose work-3 no session has reported
-- **THEN** the pool gives most-left and a threshold of 90, work-1 its window with 42, 17:00 and fresh, `read_at` when flume took it, the code agent's identity as `agent` and `s-1` as `session`, the JSON form keeping every field it gave before, work-2 its reading stale, and work-3 no reading with `no session flume started has reported its windows`, in the JSON form and the person's, and neither gives a path (56, 184, 185)
+- **THEN** the pool gives most-left and a threshold of 100, work-1 its window with 42, 17:00 and fresh, `read_at` when flume took it and `age` 120, the code agent's identity as `agent` and `s-1` as `session`, the JSON form keeping every field it gave before, work-2 its reading stale and `age` 1200, and work-3 no reading with `no session flume started has reported its windows`, in the JSON form and the person's, and neither gives a path (56, 184, 185)
 
 #### Scenario: An account past its threshold
 
-- **WHEN** status is asked while work-1's reading gives `seven_day` 95% used, resetting Monday at 08:00
-- **THEN** work-1 gives `past` with `seven_day` and Monday at 08:00, and its window `past` (56, 185)
+- **WHEN** status is asked while work-1's reading, taken now, gives `seven_day` 95% used, resetting Monday at 08:00, its pool stating a threshold of 90
+- **THEN** work-1 gives `past` with `seven_day`, Monday at 08:00 and its one start due an hour from now, and its window `past` (56, 185)
 
 ### Requirement: Status gives an agent's mode
 
@@ -771,7 +770,9 @@ words of the binding's refusal of it (20, 105, core.3). It SHALL give no
 
 Where the merge queue of a repository is not ready, status SHALL give
 words that name the file or the table that is missing. Status SHALL
-fetch nothing to read a repository (core.15).
+read a repository as the host's copy holds it, and make no call to a
+remote and no head ask (`sluice-host-alone-fetches-and-only-when-an-act-asks`;
+core.15).
 
 #### Scenario: No declaration
 
@@ -786,7 +787,7 @@ fetch nothing to read a repository (core.15).
 #### Scenario: Nothing fetched
 
 - **WHEN** status names a repository that binds a merge queue
-- **THEN** the kinds seam's fetching read of the binding is not made, and the merge queue is asked only whether it lands the default branch
+- **THEN** the kinds seam's read of the binding is the held one, and the merge queue is asked only whether it lands the default branch and for its copies
 
 ### Requirement: Status gives each place's id in flume's store
 
@@ -908,3 +909,67 @@ Status SHALL give an agent's `drive_variables` with its settings, the names as w
 
 - **WHEN** the host gives `[kinds.fix.agents] drive_variables = ["TOOL_DRIVE", "OTHER_DRIVE"]`, and status is asked of a fix of the drive `drv-a` whose code agent started
 - **THEN** status gives the agent's `drive_variables` `["TOOL_DRIVE", "OTHER_DRIVE"]` from `host-kind`, the place's drive `drv-a`, and no value of either variable among its account's variables
+
+### Requirement: Status words a stop-short's role by what it says
+
+Where a stop-short named a role, status's person's form, the inbox and
+a session's words SHALL give a stop-short that found work as handed to
+that role, and one that needs an answer as asking it; a stop-short
+written before that says neither SHALL read as needing an answer. The
+JSON form SHALL give the role as the stop-short's `addressee` beside its
+`needs`, whichever it says
+(a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
+
+#### Scenario: A stage that found work for a role
+
+- **WHEN** a construct stopped short having found work for `west/ops`, saying "The plan misreads the queue."
+- **THEN** its stage's line gives `handed to west/ops, saying: The plan misreads the queue.`, and no `asking`
+
+#### Scenario: A stage that needs an answer from a role
+
+- **WHEN** a construct stopped short needing an answer from `west/ops`, saying "Which queue is deployed?"
+- **THEN** its stage's line gives `asking west/ops, saying: Which queue is deployed?`
+
+#### Scenario: A place waiting on found work in the inbox and a stall
+
+- **WHEN** a place waits on its caller on a construct's stop-short that found work for `east/ops`, and a stall of it reached `east/planner`
+- **THEN** the inbox gives its stop-short as `found work, handed to east/ops`, the stall's end line as `its stop-short found work, handed to east/ops`, and a session's words as `found work, handed to east/ops:`, none of them `asking`
+
+### Requirement: Status gives the age of the copy
+
+Status SHALL give `copies` beside each place's base and head, each
+checkout of a standing role and each repository's binding: each copy
+of the repository that its merge queue keeps, with its remote, when its
+last answered fetch began and ended, a refusal that stands, and its
+`age` in seconds at the ask; or why they could not be read. It SHALL
+ask each repository's merge queue once for every place of it
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`).
+
+#### Scenario: A bolt's copy and its age
+
+- **WHEN** the fake merge queue keeps `origin`'s copy of the repository begun at 1,000 seconds and ended at 1,002, two bolts of it are live, and status of every place is asked at 1,060 seconds
+- **THEN** each bolt gives one copy of `origin` begun at 1,000, ended at 1,002, with no refusal and an `age` of 60, and the fake merge queue was asked for its copies once
+
+#### Scenario: Copies that could not be read
+
+- **WHEN** the fake merge queue cannot give its copies, saying why
+- **THEN** each of its places gives `copies` as could not read, with the merge queue's words, and its other facts as before
+
+#### Scenario: A repository's copy
+
+- **WHEN** status names a repository that binds the fake merge queue, which keeps `origin`'s copy fetched once
+- **THEN** the repository gives that copy beside its binding, with its age
+
+### Requirement: Status names an agent's own work
+
+Status SHALL give a place's current agent's `own_tasks`: each task of its own work its profile names, with `id`, `description`, `since` and `running`, how long it had run when status read the place. The person's form SHALL say `its own work running` after the state of an agent read waiting whose own work runs, and SHALL give a line `own work: the task <id> (<description>), running <age>` for each task (`the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said`).
+
+#### Scenario: An agent waiting on a background task
+
+- **WHEN** status is asked of a fix whose code agent delivered and is read waiting with its own work running, the task `b1` described `run the suite` since 16 hours and 8 minutes before
+- **THEN** the agent's `own_tasks` gives `b1` with its description, its `since` and `running` 58 080, and the person's form gives `waiting, its own work running` and `own work: the task b1 (run the suite), running 16h 8m`
+
+#### Scenario: An agent with no own work
+
+- **WHEN** status is asked of a place whose agent is read waiting with no own work
+- **THEN** `own_tasks` is empty, and the person's form gives no own-work line

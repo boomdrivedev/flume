@@ -346,7 +346,7 @@ pub struct Account {
 
 /// A pool of accounts, in order, the strategy by which one is chosen at
 /// each start, and the whole percentage of a window past which an account
-/// takes no new start, none when the pool states none and 90 holds
+/// takes no new start, none when the pool states none and 100 holds
 /// (an-account-past-its-threshold-takes-no-new-start).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {
@@ -1174,6 +1174,20 @@ pub trait Host: Send + Sync {
     /// the accounts' ids.
     fn attached_drives(&self) -> Vec<AttachedDrive> {
         Vec::new()
+    }
+
+    /// The folder of the host's one clone of the repository whose address
+    /// is `repository`, `<owner>/<name>`: the folder that holds the clone's
+    /// bare repository under the root of clones that the host's
+    /// configuration names, as it stands now. None where no bare
+    /// repository stands there, where the configuration names no root, and
+    /// by default, a host that keeps no clone. flume finds an offer's
+    /// repository by its address here alone, makes no folder of its own
+    /// and clones nothing
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+    /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    fn clone_of(&self, _repository: &str) -> Option<String> {
+        None
     }
 
     /// The hold of the start whose secret is `secret`: the words its

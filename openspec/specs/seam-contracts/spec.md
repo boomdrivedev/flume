@@ -1625,8 +1625,8 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 #### Scenario: A store as the cloud speaks it
 
-- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2, 3 and 4, and commits a `v4.Delivery` to the first
-- **THEN** the first speaks versions 1, 2 and 4 and not 3, takes the delivery and gives it among its delivery events after 0, and the second speaks all four
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2, 3, 4 and 5, and commits a `v4.Delivery` to the first
+- **THEN** the first speaks versions 1, 2 and 4 and not 3 or 5, takes the delivery and gives it among its delivery events after 0, and the second speaks all five
 
 ### Requirement: A start holds since when its agent was read unread
 
@@ -1802,3 +1802,91 @@ The merge-queue seam SHALL give claim-worktree: a place's worktree claimed, with
 
 - **WHEN** `round_trip.rs` writes each answer of a claim and of a release, and each act of a submitter, and reads each back
 - **THEN** each reads as written
+
+### Requirement: The drive store gives its live controls
+
+The drive store seam SHALL give each live control that its store holds, in the store's settled order, each with its id, its act and its time, and each answer of it with whether it was done, its words, its host and its time; or why the controls cannot be read. A live control SHALL change no place that it gives. It SHALL name no tool.
+
+#### Scenario: A control and its answers read back
+
+- **WHEN** the drive store scenarios commit a place's `v3.PlaceLaunched` in `work`, a `move` of it to `personal`, and then the move's answer not done naming `hst-a`
+- **THEN** after the move, the controls give it with no answer; after its answer, the controls give it answered not done by `hst-a`; and `places` gives the place as its launch made it, in `work`, throughout
+
+### Requirement: The drive store gives each launch's offers, takes and declines
+
+The drive store seam SHALL give, for each launch that its settled events offer: its newest offer's facts, its newest lease's number and the newest expiry offered at it, each settled take of each lease in the store's order with its place, host and time, and each settled decline with its host, lack and words; or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL refuse it, since flume host alone reads offers.
+
+#### Scenario: Offers, takes and declines over the fake and the profile
+
+- **WHEN** the drive store scenario `offers_takes_and_declines_in_settled_order` commits planning's offer at lease 1, an offer at lease 1 with a later expiry, the takes of lease 1 by the hosts `b` and then `a`, an offer at lease 2 and the host `a`'s decline of lease 2, and reads the offers
+- **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the takes of `b` and `a` in that order, lease 2 holds `a`'s decline, and the offer's facts are lease 2's
+
+### Requirement: The host gives its clone of a repository
+
+The host seam SHALL give the folder of the host's one clone of a repository by its `owner/name`, the folder that holds the clone's bare repository under the root of clones that the host's configuration names, or none where there is no clone there. It SHALL name no tool (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
+
+#### Scenario: The fake host's clones
+
+- **WHEN** a test sets the fake host's clone of `acme/atlas` to a scratch folder
+- **THEN** the core reads that folder for `acme/atlas`, and none for `acme/other`
+
+### Requirement: The merge queue's checks
+
+The merge-queue seam SHALL give checks: for a place, the command that
+runs in its worktree the checks its merge queue names for what the
+place's head touched against its base, with nothing after it. Forming it
+SHALL create no entry, move no branch and run nothing, and flume SHALL
+run none of it and read nothing it reports
+(`an-agent-checks-its-places-changes-with-the-merge-queues-own-command`,
+`flume-runs-in-a-place-only-its-readiness-teardown-agents-and-commands`).
+
+#### Scenario: Checks formed for two bases
+
+- **WHEN** the seam's scenarios ask a profile for the checks of a place on `main`, then of a place on `train/a`
+- **THEN** each answer is one command naming the place's own base, the two differ only in the base, and read-submission of either branch gives no submission after them
+
+### Requirement: The merge queue seam reads the copy
+
+The merge queue seam SHALL give `base_held`, a base where its profile
+says it lives as the host's copy holds it, and `copies`, the age of
+each remote's copy of a repository as the merge queue keeps it, each
+with no call to a remote. `base_revision` SHALL stay the read of an
+act alone: a launch's base, a submit and a take
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`; 126).
+
+#### Scenario: The calls of reads under load
+
+- **WHEN** 100 rounds of a settle, a status of every place, a status of each of five live bolts and a wake of a live role's address run over the fakes, six seconds of the fake host's clock apart
+- **THEN** the fakes log no `origin_branch` and no `base_revision` for them
+
+### Requirement: The agent seam names the tasks of its own work
+
+The agent seam SHALL give each task of an agent's own work that runs, with its id, its description and since when it runs by the host's clock, written `{"id", "description", "since"}`, the last two left out while none. A profile that names no task SHALL give none, and the core SHALL ask for the tasks only where the profile builds own work and reads it running (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
+
+#### Scenario: A task of own work
+
+- **WHEN** the unit test `an_own_task_reads_back` writes and reads a task `b1` described `run the suite` since 1 000, and a task `b2` with neither
+- **THEN** each reads back unchanged, the second written `{"id":"b2"}`
+
+### Requirement: The types of an own-work report
+
+The held state SHALL hold an end `of` `own_work`, with its stage, its start's number, `since`, when its agent was first read waiting on its own work, and `tasks`, each task its profile named. Its key SHALL be `own-work/<stage>/<start>`, a stage name that holds `/` among them, read back from that token alone (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
+
+#### Scenario: An own-work report
+
+- **WHEN** the unit test `an_own_work_report_reads_back` writes and reads an own-work report of `code`'s start 2 and a held state holding it, and reads the keys `own-work/code/2` and `own-work/talk/east/3`
+- **THEN** each reads back unchanged, the end keys as `own-work/code/2`, and the second key names the stage `talk/east` and start 3
+
+#### Scenario: An own-work key in another form
+
+- **WHEN** the unit test `a_key_in_another_form_is_refused` reads `own-work/construct`, `own-work//1` and `own-work/construct/one`
+- **THEN** each is refused, naming the forms
+
+### Requirement: A start holds since when its agent waits on its own work
+
+A start's held record SHALL carry since when the settles have read its agent waiting, asking no one, with its own work running; none while they read it otherwise. It SHALL be left out of the JSON while none, and be none in a start written before (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
+
+#### Scenario: A start whose agent waits on its own work
+
+- **WHEN** the unit test `a_start_on_its_own_work_reads_back` writes and reads a start whose agent a settle first read waiting on its own work at 100, and a start written before with no field for it
+- **THEN** the first reads back with `own_work_since` 100, and the second reads none and is written again without the field

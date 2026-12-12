@@ -645,6 +645,26 @@ A start SHALL record one unread report at most, however many settles read its ag
 - **WHEN** the same agent is unread for 20 minutes and then read waiting, and the place is settled again and again until 45 minutes from its beginning
 - **THEN** `ops` gets no notice and the place records no end (31, 43, 44)
 
+### Requirement: A prompt's checks are its merge queue's
+
+A prompt's `{{checks}}` SHALL fill with the checks the place's bound
+merge queue gives for the place. Where the repository binds no merge
+queue, or the place has no branch, nothing SHALL fill it, and a stage
+that asks for it SHALL stand refused naming `checks` with no agent
+started. Filling it SHALL run nothing
+(`an-agent-checks-its-places-changes-with-the-merge-queues-own-command`,
+`a-prompt-is-filled-whole-and-never-sent-with-a-blank`).
+
+#### Scenario: Checks filled from the fake merge queue
+
+- **WHEN** a stage whose prompt asks for `{{checks}}` starts in a place on `main` whose repository binds the fake merge queue
+- **THEN** its agent's prompt holds `queue-checks main` where the prompt asked for it, and the fake merge queue's log holds no call for it
+
+#### Scenario: No merge queue bound
+
+- **WHEN** a stage whose prompt asks for `{{checks}}` is reached in a place whose repository binds no merge queue
+- **THEN** it stands refused naming `checks`, and no agent is started
+
 ### Requirement: A start the terminal refuses ends with the refusal
 
 The core SHALL read a start never begun at once when the terminal refuses its open, and SHALL send it no prompt. In the same write, it SHALL write the terminal's words, as the place's failures give them, as the stage's end. Status SHALL give them as the stage's end, and the never-begun end delivered to the place's recipients SHALL carry them.
@@ -653,3 +673,30 @@ The core SHALL read a start never begun at once when the terminal refuses its op
 
 - **WHEN** the conformance scenario "a start the terminal refuses is never begun at once, its end the terminal's words" launches a fix while the fake terminal refuses every open with its words
 - **THEN** the code stage is never begun at once, no prompt is sent, and status gives the stage's end with the terminal's words
+
+### Requirement: A settle keeps since when an agent waits on its own work
+
+A settle that reads a live start's agent waiting, asking no one, with its own work running SHALL keep on its start since when it first read it so, and SHALL clear it at any other reading. Such an agent SHALL NOT be read quiet, stuck or ended (`the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said`, `flume-never-ends-an-agent-that-is-not-quiet-unless-forced`).
+
+#### Scenario: Own work that ends before the limit
+
+- **WHEN** a fix's code agent works 40 minutes, then waits on its own work for 20 minutes, and then its own work ends with nothing delivered
+- **THEN** `ops` gets no notice of its own work and the place records no own-work end
+
+### Requirement: An agent waiting on its own work past its limit is reported
+
+A settle that reads an agent waiting on its own work at or past its stage's working limit, counted from the latest of its first reading so, the stage's beginning, its last answer and the head's last move, SHALL record an end of the place for that start, keyed `own-work/<stage>/<start>`, naming each task its profile names. A conversation's agent SHALL NOT be reported so (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`).
+
+#### Scenario: An agent waiting on its own work past its limit
+
+- **WHEN** a fix's code agent, launched for `ops`, delivers its commits and is read waiting with its own work running, the task `b1` described `run the suite`, and the place is settled again and again for an hour
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, `the task b1 (run the suite)` and `own-work/code/1`; code stays begun and no agent is ended
+
+### Requirement: An own-work report goes once per start
+
+A start SHALL record one own-work report at most, however many settles read its agent waiting on its own work past its limit (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
+
+#### Scenario: Settled again and again on its own work
+
+- **WHEN** the agent waiting on its own work past its limit is settled every five minutes for the rest of the hour
+- **THEN** `ops` gets no second notice and the place holds one own-work report

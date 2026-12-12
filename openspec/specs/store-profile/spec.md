@@ -270,7 +270,7 @@ pool's keys, naming the key (144, 184, 185, C.7; record 0062).
 #### Scenario: C.7's example
 
 - **WHEN** the configuration is C.7's example, its accounts of `work` naming no reading
-- **THEN** each of work-1 and work-2 reads, and `work` reads fill-first with a threshold of 90 (185, C.7)
+- **THEN** each of work-1 and work-2 reads, and `work` reads fill-first with a threshold of 100 (185, C.7)
 
 #### Scenario: An account naming usage
 

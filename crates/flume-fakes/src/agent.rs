@@ -1,8 +1,8 @@
 use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
     no_effort, no_model, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live,
-    LiveProcess, Mode, ModeBegan, ModeEntry, Part, Parts, PerProgram, PlaceRef, Reading, Received,
-    Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN,
+    LiveProcess, Mode, ModeBegan, ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Reading,
+    Received, Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN,
     READS_NO_SESSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -127,6 +127,8 @@ struct AgentModel {
 struct Record {
     asking: Reading,
     own_work: Reading,
+    /// Each task of its own work that runs, as scripted.
+    own_tasks: Vec<OwnTask>,
     record: Option<String>,
     receives_at: Option<usize>,
     received_unknown: bool,
@@ -159,6 +161,7 @@ impl Default for Record {
         Record {
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             record: None,
             receives_at: Some(1),
             received_unknown: false,
@@ -228,6 +231,12 @@ impl FakeAgent {
 
     pub fn set_own_work(&self, agent: &Identity, reading: Reading) {
         self.with(agent, |record| record.own_work = reading);
+    }
+
+    /// The tasks of the agent's own work its record names, as a profile
+    /// that reads own work from its program's record names them.
+    pub fn set_own_tasks(&self, agent: &Identity, tasks: Vec<OwnTask>) {
+        self.with(agent, |record| record.own_tasks = tasks);
     }
 
     /// The record the agent keeps, as one a terminal resumed may differ.
@@ -844,6 +853,12 @@ impl Agent for FakeAgent {
         self.read_in("own_work", folder, agent)
             .filter(|_| !self.leaves_to_terminal(Part::OwnWork))
             .map_or(Reading::Unknown, |record| record.own_work)
+    }
+
+    fn own_tasks(&self, folder: &str, agent: &Identity) -> Vec<OwnTask> {
+        self.read_in("own_tasks", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::OwnWork))
+            .map_or_else(Vec::new, |record| record.own_tasks)
     }
 
     fn ended(&self, folder: &str, agent: &Identity) -> Reading {

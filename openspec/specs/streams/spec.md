@@ -28,51 +28,6 @@ every stream's agents together (70, 143, C.7).
 - **WHEN** the host's configuration declares no stream
 - **THEN** every place runs in `default`, bounded by `[host] agents` alone (70)
 
-### Requirement: A place's stream is chosen once, at its launch
-
-A place's stream SHALL be the launch's, else its intent's affinity's,
-else the one the host names for its repository and kind, for its
-repository, or for its kind, in that order, else its drive's own
-stream where an attachment of the host names its drive, else
-`default`; it SHALL be fixed at the launch and kept with where it came
-from. A launch naming a stream that is none of the host's streams
-SHALL be refused naming it, leaving nothing made (4, 8, 143, 147).
-
-#### Scenario: Each source in its order
-
-- **WHEN** the host names `stream = "work"` for `[repos."/r"]` and `stream = "personal"` for `[kinds.chore]`, and chore@1 is launched in `/r` naming no stream and no intent with an affinity
-- **THEN** the place runs in `work`, from `host-repository`, since the repository's word comes before the kind's (143)
-
-#### Scenario: The launch's stream
-
-- **WHEN** the same launch names `--stream personal`
-- **THEN** the place runs in `personal`, from `launch` (143)
-
-#### Scenario: An undeclared stream
-
-- **WHEN** the engine scenario `an_undeclared_stream` attaches the host to `drv-a`, named `vpp`, and a launch of `drv-a` names `--stream nightly`, which the host does not declare and no attached drive's stream is named
-- **THEN** the launch is refused naming `nightly`, and nothing is made (4)
-
-#### Scenario: The stream fixed at the launch
-
-- **WHEN** the host's configuration moves `/r` to `personal` while a place of `/r` runs in `work`
-- **THEN** the place's later stages still run in `work`, and a place launched after runs in `personal` (8, 143)
-
-#### Scenario: A later place of an intent
-
-- **WHEN** an intent's affinity stands in `personal` and a launch of the intent in `/r`, whose host's word is `work`, names no stream
-- **THEN** the place runs in `personal`, from `intent` (143, 147)
-
-#### Scenario: A place of an attached drive
-
-- **WHEN** the engine scenario `a_place_of_an_attached_drive` attaches the host to the drive `drv-a`, named `vpp`, declares no stream, and launches one fix naming `drv-a` and one naming no drive
-- **THEN** the fix of `drv-a` runs in `vpp`, from `drive`, and the other in `default`, from `default`; status gives each with where it came from in the JSON form, and the unit test `a_drives_stream_line` gives the person's form as `stream vpp (from drive)` (143)
-
-#### Scenario: The host's word over the drive's
-
-- **WHEN** the engine scenario `the_hosts_word_over_the_drives` attaches the host to `drv-a`, named `vpp`, has the host name `stream = "work"` for the fix's repository, and launches a fix naming `drv-a`
-- **THEN** the fix runs in `work`, from `host-repository` (143)
-
 ### Requirement: Status gives each place's stream and each stream's queue
 
 Status SHALL give each place's stream and where it came from, and for
@@ -242,3 +197,64 @@ given under its pool and not under the stream
 
 - **WHEN** status is asked of a host whose `vpp` states `threshold = 60` and whose `willdan` states none, both on the pool `willdan` stating a threshold of 90, work-1's fresh reading giving its `five_hour` window 65% used, resetting at 17:00, and work-2's 40% used
 - **THEN** the JSON form gives `vpp` its `threshold` 60 and its `past` holding work-1 with `five_hour` and 17:00, and gives `willdan` neither; the person's form gives under `vpp` `threshold 60% on the pool willdan` and `work-1 past it in five_hour until <its reset>`; and the pool's work-1 gives no `past its threshold` line
+
+### Requirement: Status gives each stream's pauses and drains
+
+Status SHALL give, for each stream, each drive for which a live control paused it or drains it, with the control's id and since when, in the JSON form and the person's. A stream that no control paused or drains SHALL give none.
+
+#### Scenario: A paused stream in status
+
+- **WHEN** a live control pauses `work` for `local` over the fakes, and status is asked
+- **THEN** the host's `streams` give `work` paused for `local` by the control's id, with the time flume host did it, and `personal` gives none
+
+### Requirement: A place's stream is chosen once, at its launch, and kept
+
+A place's stream SHALL be the launch's, else its intent's affinity's,
+else the one the host names for its repository and kind, for its
+repository, or for its kind, in that order, else its drive's own
+stream where an attachment of the host names its drive, else
+`default`; it SHALL be fixed at the launch and kept with where it came
+from, and nothing after the launch, a live control's move among them,
+SHALL change it. A launch naming a stream that is none of the host's
+streams SHALL be refused naming it, leaving nothing made (4, 8, 143,
+147).
+
+#### Scenario: Each source in its order
+
+- **WHEN** the host names `stream = "work"` for `[repos."/r"]` and `stream = "personal"` for `[kinds.chore]`, and chore@1 is launched in `/r` naming no stream and no intent with an affinity
+- **THEN** the place runs in `work`, from `host-repository`, since the repository's word comes before the kind's (143)
+
+#### Scenario: The launch's stream
+
+- **WHEN** the same launch names `--stream personal`
+- **THEN** the place runs in `personal`, from `launch` (143)
+
+#### Scenario: An undeclared stream
+
+- **WHEN** the engine scenario `an_undeclared_stream` attaches the host to `drv-a`, named `vpp`, and a launch of `drv-a` names `--stream nightly`, which the host does not declare and no attached drive's stream is named
+- **THEN** the launch is refused naming `nightly`, and nothing is made (4)
+
+#### Scenario: The stream fixed at the launch
+
+- **WHEN** the host's configuration moves `/r` to `personal` while a place of `/r` runs in `work`
+- **THEN** the place's later stages still run in `work`, and a place launched after runs in `personal` (8, 143)
+
+#### Scenario: A later place of an intent
+
+- **WHEN** an intent's affinity stands in `personal` and a launch of the intent in `/r`, whose host's word is `work`, names no stream
+- **THEN** the place runs in `personal`, from `intent` (143, 147)
+
+#### Scenario: A place of an attached drive
+
+- **WHEN** the engine scenario `a_place_of_an_attached_drive` attaches the host to the drive `drv-a`, named `vpp`, declares no stream, and launches one fix naming `drv-a` and one naming no drive
+- **THEN** the fix of `drv-a` runs in `vpp`, from `drive`, and the other in `default`, from `default`; status gives each with where it came from in the JSON form, and the unit test `a_drives_stream_line` gives the person's form as `stream vpp (from drive)` (143)
+
+#### Scenario: The host's word over the drive's
+
+- **WHEN** the engine scenario `the_hosts_word_over_the_drives` attaches the host to `drv-a`, named `vpp`, has the host name `stream = "work"` for the fix's repository, and launches a fix naming `drv-a`
+- **THEN** the fix runs in `work`, from `host-repository` (143)
+
+#### Scenario: A live control's move of the place
+
+- **WHEN** a live control's move asks `personal` for a place of `/r` that runs in `work` from `host-repository`, over the fakes
+- **THEN** the move is answered not done, and the place's later stages run in `work`, from `host-repository` (8, 143)

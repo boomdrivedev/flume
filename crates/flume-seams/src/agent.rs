@@ -139,6 +139,31 @@ pub fn no_model(name: &str) -> String {
     format!("its agent profile names no way to give a model, `{name}` among them")
 }
 
+/// A task of an agent's own work that runs, as its profile names it from
+/// its program's own record: the task's `id`, its `description` where the
+/// record gives one, and `since`, when it began by the host's clock, where
+/// the record gives that. Each that is none is left out of the JSON
+/// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnTask {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<crate::Seconds>,
+}
+
+impl OwnTask {
+    /// The task as a person reads it: `the task <id> (<description>)`, the
+    /// description left out where there is none.
+    pub fn words(&self) -> String {
+        match &self.description {
+            Some(description) => format!("the task {} ({description})", self.id),
+            None => format!("the task {}", self.id),
+        }
+    }
+}
+
 /// A yes or no the agent's own record may not give
 /// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,6 +581,15 @@ pub trait Agent: Send + Sync {
 
     /// Whether own work it started still runs.
     fn own_work(&self, folder: &str, agent: &Identity) -> Reading;
+
+    /// Each task of the own work it started that still runs, as its own
+    /// record names it; none by default, so a profile that names no task,
+    /// or reads own work from the terminal, gives none. The core asks only
+    /// where the profile builds own work and reads it running
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    fn own_tasks(&self, _folder: &str, _agent: &Identity) -> Vec<OwnTask> {
+        vec![]
+    }
 
     /// Whether the agent's own record shows its session ended.
     fn ended(&self, folder: &str, agent: &Identity) -> Reading;

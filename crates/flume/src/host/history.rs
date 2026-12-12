@@ -148,10 +148,11 @@ impl History for GitHistory {
         Git::at(repository).common_dir().ok()
     }
 
-    /// The remote `origin`'s default branch where the repository has the
-    /// remote, else the one its common git directory's `HEAD` names, as a
-    /// bare repository beside its worktrees holds it, and never a branch
-    /// that names no commit.
+    /// The remote `origin`'s default branch as the host's copy holds it,
+    /// `origin/HEAD`, where the repository has the remote, else the one its
+    /// common git directory's `HEAD` names, as a bare repository beside its
+    /// worktrees holds it, and never a branch that names no commit; with no
+    /// call to a remote (a-host-fetches-only-for-an-act-even-under-load).
     fn default_branch(&self, repository: &str) -> Option<String> {
         let common = self.common_dir(repository)?;
         Git::at(&common).default_branch().ok()

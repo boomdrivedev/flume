@@ -28,7 +28,9 @@ base from `origin` and cuts from `origin/<base>`, so a local copy that
 lags origin is never read. It cuts from the local base only where the
 repository has no `origin`, or `origin` holds no such branch. A launch
 whose fetch fails otherwise is refused. `flume status` says beside each
-place's base where its revision was read.
+place's base where its revision was read, and how old the host's copy of
+the repository is, as sluice host keeps it. Status, a settle and a wake
+read that copy and fetch nothing.
 
 The repository is the directory git finds one in, a clone's main
 worktree, or, in a bare layout, `project/project.git` with its

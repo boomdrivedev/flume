@@ -352,6 +352,12 @@ impl Engine {
         if held.phase != Phase::Live || !(retried || held.submission.due) {
             return false;
         }
+        // A place past its lease's expiry submits nothing, its submission
+        // left due until a renewal moves the expiry
+        // (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+        if self.lease_lapsed(&held).is_some() {
+            return false;
+        }
         let Some(queue) = self
             .bound(&held.place)
             .ok()
@@ -958,7 +964,9 @@ fn is_ours(ours: &SubmissionHeld, submission: &Submission) -> bool {
 
 /// A decided entry's outcome as the merge queue's record gives it; a
 /// conflict found before any test names the base's revision where it
-/// lives now, and is read at a later settle where that cannot be read.
+/// lives, as the host's copy holds it, and is read at a later settle where
+/// that cannot be read
+/// (a-host-fetches-only-for-an-act-even-under-load).
 fn recorded(
     queue: &dyn MergeQueue,
     place: &PlaceRecord,
@@ -974,7 +982,7 @@ fn recorded(
         SubmissionState::Conflict { files, base, words } => {
             let base = match base {
                 Some(base) => base.clone(),
-                None => match queue.base_revision(&place.repository, &place.base) {
+                None => match queue.base_held(&place.repository, &place.base) {
                     BaseRevision::At { revision } => revision,
                     BaseRevision::Refused { .. } | BaseRevision::Unlanded => return None,
                 },
