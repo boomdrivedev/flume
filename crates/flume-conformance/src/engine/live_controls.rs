@@ -55,6 +55,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["143", "70"],
             run: the_hosts_id_in_the_answer,
         },
+        Scenario {
+            name: "live controls: on a host with room, a fix of local launched in work paused for local waits for room, naming work and the pause, waiting on the host, while a fix of an attached drive launched in work starts",
+            cites: &["143", "70"],
+            run: a_paused_stream_on_a_host_with_room,
+        },
+        Scenario {
+            name: "live controls: once a resume of work is done and the host settles, the fix that waited on the pause starts its code stage",
+            cites: &["143", "70"],
+            run: resumed,
+        },
     ]
 }
 
@@ -460,5 +470,83 @@ fn the_hosts_id_in_the_answer(_: &()) -> Outcome {
             store.id()
         );
     }
+    Ok(())
+}
+
+/// On a host with room, `work` paused for local by `ctl-pause`, a fix of
+/// local launched in it, and then a fix of the attached drive launched in
+/// it: the fix of local and the fix of the attached drive.
+fn paused_for_local(world: &World) -> Result<(PlaceId, PlaceId), String> {
+    world.host.set_bound(Some(4));
+    world.host.set_attached_drives(&[ATTACHED]);
+    world.drives.open(ATTACHED);
+    work_and_personal(world, None);
+    ask(&world.drive, &[&pause("ctl-pause", "work")])?;
+    answer(world, LOCAL_DRIVE)?;
+    let ours = fix_in(world, "one", "work", None)?;
+    let theirs = fix_in(world, "two", "work", Some(ATTACHED))?;
+    Ok((ours, theirs))
+}
+
+fn a_paused_stream_on_a_host_with_room(_: &()) -> Outcome {
+    let world = World::new();
+    let (ours, theirs) = paused_for_local(&world)?;
+    ensure_eq!(
+        world.stage_state(&ours, "code"),
+        Some(StageState::WaitingForRoom),
+        "local's fix's code stage"
+    );
+    let host = host(&world)?;
+    ensure_eq!(host.room, Some(3), "the host's room");
+    let wants = host
+        .queue
+        .iter()
+        .find(|queued| queued.place == ours)
+        .map(|queued| queued.wants.clone())
+        .ok_or("the host's queue holds not local's fix")?;
+    ensure_eq!(
+        wants,
+        RoomWanted::Paused {
+            stream: "work".into(),
+            drive: LOCAL_DRIVE.into(),
+            control: "ctl-pause".into(),
+        },
+        "what local's fix waits on"
+    );
+    ensure!(
+        wants.words().contains("work") && wants.words().contains("ctl-pause"),
+        "the want's words name not the stream and the control: {}",
+        wants.words()
+    );
+    let status = world.status(&ours)?;
+    ensure!(
+        status.waiting_on.is_none(),
+        "local's fix waits on its caller: {:?}",
+        status.waiting_on
+    );
+    ensure!(!status.stalled, "local's fix is stalled");
+    ensure!(
+        world
+            .stage_state(&theirs, "code")
+            .is_some_and(StageState::running),
+        "the attached drive's fix did not start: {:?}",
+        world.stage_state(&theirs, "code")
+    );
+    Ok(())
+}
+
+fn resumed(_: &()) -> Outcome {
+    let world = World::new();
+    let (ours, _) = paused_for_local(&world)?;
+    ask(&world.drive, &[&resume("ctl-resume", "work")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    world.engine().settle(None);
+    ensure!(
+        world
+            .stage_state(&ours, "code")
+            .is_some_and(StageState::running),
+        "local's fix did not start once work was resumed: {:?}",
+        world.stage_state(&ours, "code")
+    );
     Ok(())
 }
