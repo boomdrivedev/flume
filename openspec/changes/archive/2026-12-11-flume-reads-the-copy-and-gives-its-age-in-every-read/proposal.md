@@ -36,6 +36,6 @@ The person accepted `sluice-host-alone-fetches-and-only-when-an-act-asks`: sluic
 - `crates/flume/src/profiles/merge_queue/sluice/mod.rs` and `ask.rs`: `base_held`, `copies`, and the conflict's base read with `base_held`.
 - `crates/flume-fakes/src/merge_queue.rs`: the fake's `base_held` and `copies`.
 - `crates/flume-core/src/status.rs`, `base.rs`, `submit.rs`, `repository.rs`, `answer.rs`: the reads of the copy and `copies` in status.
-- `crates/flume-conformance/src/engine/calls.rs`, `crates/flume-conformance/tests/calls.rs`, `crates/flume/tests/calls.rs`: the counts.
+- `crates/flume-conformance/src/engine/calls.rs`, `crates/flume-conformance/tests/calls.rs`, `crates/flume/tests/profiles/calls/main.rs`: the counts.
 - `crates/flume-conformance/moon.yml`, `crates/flume/moon.yml`, `check-layers.sh`, `.config/sluice.toml`'s comment and `CLAUDE.md`'s table: the gate task `calls`.
 - Status's JSON gains `copies` on a place, a checkout and a repository. No field goes, and no store schema changes.

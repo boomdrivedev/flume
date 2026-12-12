@@ -17,7 +17,7 @@ the copy lacks SHALL be refused, naming it
 #### Scenario: A bolt the copy lacks
 
 - **WHEN** a bolt that origin gained after the clone's last fetch is read as the copy holds it
-- **THEN** the read is refused naming `refs/remotes/origin/<bolt>`, and `origin` answers no call
+- **THEN** the read answers that sluice lands no such base, the copy holding no policy at the bolt's revision, and `origin` answers no call
 
 ### Requirement: The age of each copy, from sluice host
 
