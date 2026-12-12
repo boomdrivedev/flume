@@ -274,7 +274,7 @@ impl Engine {
         if let Some(agent) = self.agent(&start.program) {
             let folder = self.store.folder(id);
             if let Spent::Yes { until, words } = agent.spent(&folder, &start.identity) {
-                self.record_spent(account, until, &words);
+                self.record_spent(account, until, &words, start.started_at);
                 return true;
             }
         }

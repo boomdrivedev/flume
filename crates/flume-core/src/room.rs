@@ -18,7 +18,7 @@
 //! stream's priority is the host's. A host that states no bound, in a
 //! stream that states none, has no queue.
 
-use crate::accounts::{AccountRoom, PoolRoom, Programs, Reading, Usable, THRESHOLD};
+use crate::accounts::{AccountRoom, Hold, PoolRoom, Programs, Reading, Usable, THRESHOLD};
 use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
@@ -716,7 +716,9 @@ impl Queue {
     }
 
     /// One more of flume's agents running on the account `name` of
-    /// `pool`, as a start the queue admits takes it.
+    /// `pool`, started at the queue's clock, as a start the queue admits
+    /// takes it: a start the account takes on an hour-old hold is its one
+    /// start, and the next stage the queue reads finds it out.
     pub fn take_account(&mut self, pool: &str, name: &str) {
         if let Some(room) = self
             .pools
@@ -724,6 +726,7 @@ impl Queue {
             .and_then(|room| room.account_mut(name))
         {
             room.running = room.running.saturating_add(1);
+            room.latest = room.latest.max(Some(room.now));
         }
     }
 
@@ -910,7 +913,9 @@ impl Engine {
             })
             .collect();
         let mut running = 0u32;
-        let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
+        // Each account's agents running, and when the latest of them
+        // started, which tells an hour-old hold's one start out.
+        let mut on_accounts: BTreeMap<(String, String), (u32, Option<Seconds>)> = BTreeMap::new();
         for held in every.iter().map(|read| &read.state) {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
@@ -934,11 +939,15 @@ impl Engine {
                     room.running = room.running.saturating_add(1);
                 }
             }
-            for account in live.iter().filter_map(|start| start.account.as_ref()) {
-                let on = on_accounts
+            for start in &live {
+                let Some(account) = start.account.as_ref() else {
+                    continue;
+                };
+                let (count, latest) = on_accounts
                     .entry((account.pool.clone(), account.name.clone()))
                     .or_default();
-                *on = on.saturating_add(1);
+                *count = count.saturating_add(1);
+                *latest = (*latest).max(Some(start.started_at));
             }
         }
         let stream_pools: BTreeMap<String, Option<String>> = streams
@@ -967,25 +976,27 @@ impl Engine {
                         account: account.name.clone(),
                     };
                     let document = account_document(self.store.read_host(&key).as_ref());
-                    let (spent_until, spent_unread) = match document.spent {
-                        Some(spent) if spent.until > now => {
-                            (Some(spent.until), spent.words.filter(|_| spent.unread))
-                        }
+                    let (spent, spent_unread) = match document.spent {
+                        Some(spent) if spent.until > now => (
+                            Some(Hold::of(spent.recorded_at, spent.until, now)),
+                            spent.words.filter(|_| spent.unread),
+                        ),
                         _ => (None, None),
                     };
                     let reading = match document.reading {
                         Some(reading) => Reading::Taken(reading),
                         None => Reading::None(self.no_reading(&account)),
                     };
-                    let running = on_accounts
+                    let (running, latest) = on_accounts
                         .get(&(name.clone(), account.name.clone()))
                         .copied()
-                        .unwrap_or(0);
+                        .unwrap_or_default();
                     AccountRoom {
                         reading,
                         account,
                         running,
-                        spent_until,
+                        latest,
+                        spent,
                         spent_unread,
                         threshold,
                         now,
@@ -1269,10 +1280,12 @@ impl Engine {
                             program: room.account.program.clone(),
                             running: room.running,
                             bound: room.account.agents,
-                            spent_until: room.spent_until,
+                            spent_until: room.spent.map(|spent| spent.until),
+                            spent_due: room.spent_due(),
                             spent_unread: room.spent_unread.clone(),
                             reading: room.reading_status(),
                             past: room.past(),
+                            tried_at: room.tried(),
                             home,
                             home_unread,
                         }

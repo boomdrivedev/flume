@@ -175,7 +175,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_pool_with_a_spent_account,
         },
         Scenario {
-            name: "status: a most-left pool stating no threshold gives most-left and 90, an account's fresh reading with its window's use as a percentage and its reset, when flume took it and from which agent's session, another's stale reading, and a third's none with why, in the JSON form, and no path",
+            name: "status: a most-left pool stating no threshold gives most-left and 100, an account's fresh reading with its window's use as a percentage and its reset, when flume took it, its age and from which agent's session, another's stale reading, and a third's none with why, in the JSON form, and no path",
             cites: &["56", "184", "185"],
             run: a_pool_with_readings,
         },
@@ -195,7 +195,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_home_given_and_its_variable_masked,
         },
         Scenario {
-            name: "status: an account whose 7-day window reads 95% used gives what holds it past its threshold, 7-day until its reset, and that window past, in the JSON form",
+            name: "status: an account whose 7-day window reads 95% used under a threshold of 90 gives what holds it past its threshold, 7-day until its reset with its one start due when the reading is an hour old, and that window past, in the JSON form",
             cites: &["56", "185"],
             run: an_account_past_its_threshold,
         },
@@ -2084,7 +2084,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
         vec![PoolStatus {
             name: "work".into(),
             strategy: Strategy::FillFirst,
-            threshold: 90,
+            threshold: 100,
             accounts: vec![
                 AccountStatus {
                     name: "work-1".into(),
@@ -2092,11 +2092,13 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     running: 2,
                     bound: Some(4),
                     spent_until: None,
+                    spent_due: None,
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
                     past: None,
+                    tried_at: None,
                     home: None,
                     home_unread: None,
                 },
@@ -2106,11 +2108,13 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     running: 0,
                     bound: None,
                     spent_until: Some(until),
+                    spent_due: Some(until - 3600),
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
                     past: None,
+                    tried_at: None,
                     home: None,
                     home_unread: None,
                 },
@@ -2169,10 +2173,11 @@ fn a_pool_with_readings(_: &()) -> Outcome {
         serde_json::json!([{
             "name": "work",
             "strategy": "most-left",
-            "threshold": 90,
+            "threshold": 100,
             "accounts": [
                 unbound("work-1", serde_json::json!({
                     "read_at": now - 120,
+                    "age": 120,
                     "agent": READER,
                     "session": READER_SESSION,
                     "fresh": true,
@@ -2180,6 +2185,7 @@ fn a_pool_with_readings(_: &()) -> Outcome {
                 })),
                 unbound("work-2", serde_json::json!({
                     "read_at": now - 20 * 60,
+                    "age": 20 * 60,
                     "agent": READER,
                     "session": READER_SESSION,
                     "fresh": false,
@@ -2383,7 +2389,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
         &world,
         "work",
         Strategy::FillFirst,
-        None,
+        Some(90),
         vec![account("work-1", None), account("work-2", None)],
     );
     reads(
@@ -2399,7 +2405,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
     let accounts = &json["pools"][0]["accounts"];
     ensure_eq!(
         accounts[0]["past"],
-        serde_json::json!({"window": "7-day", "until": monday}),
+        serde_json::json!({"window": "7-day", "until": monday, "due": now + 3600}),
         "what holds work-1 past its threshold"
     );
     ensure_eq!(
@@ -2429,7 +2435,7 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         &world,
         "work",
         Strategy::FillFirst,
-        None,
+        Some(90),
         vec![account("work-1", None), account("work-2", None)],
     );
     let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
