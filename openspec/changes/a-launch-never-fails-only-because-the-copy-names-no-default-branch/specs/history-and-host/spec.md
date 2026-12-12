@@ -37,3 +37,17 @@ refused with git's words and the command that records it, the copy's
 
 - **WHEN** such a repository whose `origin` is out of reach has its default branch recorded
 - **THEN** it is refused with git's words and `git -C <its git directory> remote set-head origin <branch>`, and `origin/HEAD` stays unset (20, 126)
+
+### Requirement: The record's fetch stops at the family's limit
+
+The fetch that records the default branch SHALL run through the child
+call, for weir-bounded's `TRY_FOR` at most, as each call to a remote
+does. Past it, the record SHALL be refused with weir-bounded's words
+and the command that records it with no call
+(`each-process-a-tool-starts-goes-through-weir-residents-child-call`,
+`weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote`).
+
+#### Scenario: The record's limit
+
+- **WHEN** the unit test `the_record_of_the_default_branch_is_a_call_to_a_remote` records the default branch of a clone whose copy has no `origin/HEAD`, through a child call that records each call
+- **THEN** the record gives `main`, its one `git fetch` has the limit `TRY_FOR`, and every other call has no limit

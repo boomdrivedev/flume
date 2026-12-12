@@ -750,6 +750,42 @@ pub(crate) mod tests {
         }
     }
 
+    /// history-and-host's "The record's limit": the record of the default
+    /// branch of a clone whose copy has no `origin/HEAD`, through a child
+    /// call that records each call, gives `main`, its `git fetch` with
+    /// weir-bounded's `TRY_FOR` and every other call with no limit.
+    #[test]
+    fn the_record_of_the_default_branch_is_a_call_to_a_remote() {
+        let scratch = Scratch::new("record");
+        let (clone, _) = cloned(&scratch, ":");
+        git(
+            Path::new(&clone),
+            &["remote", "set-head", REMOTE, "--delete"],
+        );
+        let recorded = Arc::new(Recorded {
+            direct: direct(&scratch.path("state")),
+            calls: std::sync::Mutex::default(),
+        });
+        let calls: ChildCall = recorded.clone();
+        let git = Git::at(&clone, &calls);
+        assert!(git.default_branch().is_err(), "a copy with no origin/HEAD");
+        recorded.calls.lock().expect("the calls").clear();
+        assert_eq!(git.record_default_branch(), Ok("main".to_string()));
+        let made = recorded.calls.lock().expect("the calls").clone();
+        let fetches = |arguments: &[String]| arguments.iter().any(|a| a == "fetch");
+        assert_eq!(
+            made.iter()
+                .filter(|(arguments, _)| fetches(arguments))
+                .count(),
+            1,
+            "one git fetch among {made:?}"
+        );
+        for (arguments, limit) in &made {
+            let wanted = fetches(arguments).then_some(TRY_FOR);
+            assert_eq!(*limit, wanted, "the limit of git {arguments:?}");
+        }
+    }
+
     /// history-and-host's "A remote that does not answer": a read of a
     /// branch at origin with a limit of 1 second, from a remote whose
     /// `upload-pack` sleeps 600 seconds, is refused naming the fetch,
