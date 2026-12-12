@@ -137,4 +137,46 @@ mod tests {
         assert_eq!(revision::watched(git, &dir), vec![git_dir.join("HEAD")]);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// `flume --version` and `flume -V` print the revision the binary was
+    /// built from and the build that made it, and no version.
+    #[test]
+    fn the_version_line_names_the_revision_and_the_build() {
+        let env = |_: &str| None;
+        let build = || Err("no core".to_string());
+        let reach = || Ok(());
+        for flag in ["--version", "-V"] {
+            let outcome = crate::commands::run(["flume", flag], &env, &build, &reach);
+            assert_eq!(outcome.code, 0, "{flag}: {outcome:?}");
+            assert_eq!(
+                outcome.text,
+                format!(
+                    "flume revision {}, built by {}\n",
+                    super::REVISION,
+                    super::BUILD
+                ),
+                "{flag}"
+            );
+            assert!(!outcome.text.contains("0.0.0"), "{flag}: {}", outcome.text);
+        }
+        assert!(
+            super::REVISION == "unknown"
+                || (super::REVISION.len() == 40
+                    && super::REVISION.chars().all(|c| c.is_ascii_hexdigit())),
+            "the revision is a commit or unknown: {}",
+            super::REVISION
+        );
+        let (compiler, target) = super::BUILD
+            .rsplit_once(" for ")
+            .expect("the build names its target after ` for `");
+        assert!(compiler.starts_with("rustc "), "the compiler: {compiler}");
+        let os = match std::env::consts::OS {
+            "macos" => "darwin",
+            os => os,
+        };
+        assert!(
+            target.starts_with(std::env::consts::ARCH) && target.contains(os),
+            "the build's target {target} is this build's"
+        );
+    }
 }

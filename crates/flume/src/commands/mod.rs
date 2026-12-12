@@ -36,7 +36,7 @@ pub const PLACE: &str = "FLUME_PLACE";
 #[derive(Debug, Parser)]
 #[command(
     name = "flume",
-    version = crate::VERSION,
+    version = crate::version::LINE,
     about = "One launch carried into one worktree of its own and worked through its kind's stages."
 )]
 struct Cli {

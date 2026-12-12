@@ -27,7 +27,7 @@ after each task.
   `versioning` gives them. True when
   `devenv shell -- moon run flume:test-files -- --lib version::tests`
   passes.
-- [ ] 1.2 flume's command line gives `version::LINE` to clap, so `flume
+- [x] 1.2 flume's command line gives `version::LINE` to clap, so `flume
   --version` and `flume -V` print `flume revision <revision>, built by
   <compiler> for <target>`. `version.rs`'s test
   `the_version_line_names_the_revision_and_the_build` runs
