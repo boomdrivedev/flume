@@ -90,6 +90,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["70", "143"],
             run: a_priority_the_store_refuses,
         },
+        Scenario {
+            name: "live controls: a move of a running change from work to personal gives it personal from control, its agent staying where it opened and counting against personal, and its next stage opening in personal's session",
+            cites: &["143", "70"],
+            run: a_running_place_moved,
+        },
+        Scenario {
+            name: "live controls: a move to a stream the host does not declare, and a move to a stream that drains for the place's drive, are each answered not done, naming why, and the place stays in its stream",
+            cites: &["143", "70"],
+            run: a_move_flume_refuses,
+        },
+        Scenario {
+            name: "live controls: a place of the repository whose host's word is work, moved to personal by a live control, runs its later stages in personal from control, and a place of the repository launched after runs in work",
+            cites: &["143"],
+            run: the_stream_a_live_control_moves_the_place_to,
+        },
     ]
 }
 
@@ -765,5 +780,178 @@ fn a_priority_the_store_refuses(_: &()) -> Outcome {
         "the answer holds not the store's words: {answered:?}"
     );
     ensure_eq!(world.status(&two)?.priority, 0, "status's priority");
+    Ok(())
+}
+
+/// A move of the place whose id in flume's store is `place` to `stream`.
+fn move_to(id: &str, place: &str, stream: &str) -> ControlFacts {
+    control(
+        id,
+        ControlActFacts::Move {
+            place: place.into(),
+            stream: stream.into(),
+        },
+    )
+}
+
+/// The agents status gives running in the stream `stream`.
+fn running_in(world: &World, stream: &str) -> Result<u32, String> {
+    host(world)?
+        .streams
+        .into_iter()
+        .find(|given| given.name == stream)
+        .map(|given| given.running)
+        .ok_or_else(|| format!("status gives no stream {stream}"))
+}
+
+fn a_running_place_moved(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let id = change_in(&world, "plan", "work")?;
+    let construct = World::identity("change", "plan", "construct", 1);
+    let opened = world.terminal.opened_at(&construct);
+    ensure_eq!(
+        opened,
+        Some(OpenIn::Session {
+            name: "work".into()
+        }),
+        "where the construct agent opened"
+    );
+    let place = store_id(&world, &id)?;
+    ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        world.status(&id)?.stream,
+        StreamHeld {
+            name: "personal".into(),
+            from: StreamFrom::Control,
+        },
+        "the change's stream"
+    );
+    ensure!(
+        world
+            .stage_state(&id, "construct")
+            .is_some_and(StageState::running),
+        "the construct agent runs not on"
+    );
+    ensure_eq!(
+        world.terminal.opened_at(&construct),
+        opened,
+        "where the construct agent stays"
+    );
+    ensure_eq!(
+        (running_in(&world, "work")?, running_in(&world, "personal")?),
+        (0, 1),
+        "the agents running in work and in personal"
+    );
+    ensure!(
+        answer_of(&world.drive, "ctl-move", None)?.done,
+        "the move was not done"
+    );
+    super::settling::write_change(&world, "plan");
+    world.settle(&id);
+    world.settle(&id);
+    ensure_eq!(
+        world
+            .terminal
+            .opened_at(&World::identity("change", "plan", "code", 1)),
+        Some(OpenIn::Session {
+            name: "personal".into()
+        }),
+        "where the code agent opened"
+    );
+    Ok(())
+}
+
+fn a_move_flume_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let id = fix_in(&world, "one", "work", None)?;
+    let place = store_id(&world, &id)?;
+    ask(&world.drive, &[&drain("ctl-drain", "personal")])?;
+    ask(
+        &world.drive,
+        &[
+            &move_to("ctl-nightly", &place, "nightly"),
+            &move_to("ctl-personal", &place, "personal"),
+        ],
+    )?;
+    answer(&world, LOCAL_DRIVE)?;
+    for (id, named) in [("ctl-nightly", "nightly"), ("ctl-personal", "ctl-drain")] {
+        let answered = answer_of(&world.drive, id, None)?;
+        ensure!(!answered.done, "{id} was done: {answered:?}");
+        ensure!(
+            answered
+                .words
+                .as_deref()
+                .is_some_and(|words| words.contains(named)),
+            "{id}'s answer names not {named}: {answered:?}"
+        );
+    }
+    ensure_eq!(
+        world.status(&id)?.stream.name,
+        "work".to_string(),
+        "the fix's stream"
+    );
+    Ok(())
+}
+
+fn the_stream_a_live_control_moves_the_place_to(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    ensure_eq!(
+        world.status(&id)?.stream,
+        StreamHeld {
+            name: "work".into(),
+            from: StreamFrom::HostRepository,
+        },
+        "the change's stream at its launch"
+    );
+    let place = store_id(&world, &id)?;
+    ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    super::settling::write_change(&world, "plan");
+    world.settle(&id);
+    world.settle(&id);
+    ensure!(
+        world
+            .stage_state(&id, "code")
+            .is_some_and(StageState::running),
+        "the change's code stage did not start"
+    );
+    ensure_eq!(
+        world.status(&id)?.stream,
+        StreamHeld {
+            name: "personal".into(),
+            from: StreamFrom::Control,
+        },
+        "the change's stream for its later stages"
+    );
+    ensure_eq!(
+        world
+            .terminal
+            .opened_at(&World::identity("change", "plan", "code", 1)),
+        Some(OpenIn::Session {
+            name: "personal".into()
+        }),
+        "where the code agent opened"
+    );
+    let after = launched(&world.engine.launch(&launch("fix", "after", Some("x"))))?;
+    ensure_eq!(
+        after.stream,
+        StreamHeld {
+            name: "work".into(),
+            from: StreamFrom::HostRepository,
+        },
+        "the stream of a place launched after"
+    );
     Ok(())
 }

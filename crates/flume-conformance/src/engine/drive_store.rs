@@ -300,6 +300,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["7", "46", "56", "70", "102"],
             run: through_a_waiting_places_life,
         },
+        Scenario {
+            name: "drive store: status and the store agree on the stream of a waiting fix that a live control moves from work to personal, each giving it personal",
+            cites: &["7", "56", "102", "143"],
+            run: a_place_a_live_control_moves,
+        },
     ]
 }
 
@@ -3127,6 +3132,66 @@ fn through_a_waiting_places_life(_: &()) -> Outcome {
         named(&world.drive, "two")?.waits.len(),
         1,
         "the store's waits of two, the one ended"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A place a live control moves": on a host of one agent
+/// whose store speaks versions 1, 2 and 3, a live control moves a fix that
+/// waits for room in work to personal, and flume host does it: status and
+/// the store agree on the place, each giving the fix the stream personal
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+/// each-event-of-a-place-holds-its-own-facts).
+fn a_place_a_live_control_moves(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(&[1, 2, 3]);
+    world.host.set_bound(Some(1));
+    for name in ["work", "personal"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    let fix_in_work = |name: &str| -> Result<PlaceId, String> {
+        launched(&world.engine.launch(&Launch {
+            stream: Some("work".into()),
+            ..launch("fix", name, Some("x"))
+        }))?;
+        let id = World::id("fix", name);
+        world.settle(&id);
+        Ok(id)
+    };
+    fix_in_work("one")?;
+    let two = fix_in_work("two")?;
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code"
+    );
+    kept_and_agreeing(&world, "once two waits for room in work")?;
+    let place = named(&world.drive, "two")?.id;
+    let moved = ControlFacts {
+        id: "ctl-move".into(),
+        act: ControlActFacts::Move {
+            place,
+            stream: "personal".into(),
+        },
+        at: "2026-12-11T09:00:00Z".into(),
+        answers: vec![],
+    };
+    world.drive.commit(&[moved.asked_event()])?;
+    let done = world.engine().answer_controls(LOCAL_DRIVE, None)?;
+    ensure!(
+        done.refused.is_empty() && done.answered.len() == 1,
+        "the move's run: {done:?}"
+    );
+    kept_and_agreeing(&world, "once a live control moved two to personal")?;
+    ensure_eq!(
+        named(&world.drive, "two")?.stream,
+        Some("personal".to_string()),
+        "two's stream now in the store"
+    );
+    ensure_eq!(
+        status_waits(&world, "two")?.0,
+        Some("personal".to_string()),
+        "two's stream as status gives it"
     );
     Ok(())
 }

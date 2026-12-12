@@ -16,9 +16,9 @@ use flume_seams::{
     ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold,
     HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess,
     LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE,
-    OWN_SOURCE, REPO_SOURCE,
+    RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom,
+    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1371,10 +1371,15 @@ fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKe
     let label = label
         .map(|label| format!(", label {} (from {})", label.name, word(json!(label.from))))
         .unwrap_or_default();
+    // A stream a live control's move gave the place after its launch
+    // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    let from = match stream.from {
+        StreamFrom::Control => "a live control".to_string(),
+        from => word(json!(from)),
+    };
     format!(
-        "  stream {} (from {}){label}, {}",
+        "  stream {} (from {from}){label}, {}",
         stream.name,
-        word(json!(stream.from)),
         intent_words(intent)
     )
 }
