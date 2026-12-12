@@ -516,6 +516,15 @@ pub enum StreamFrom {
     Default,
 }
 
+/// A drive that an attachment of the host names: its id, and its name
+/// where the attachment gives one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedDrive {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// A stream by its name and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamHeld {
@@ -1147,11 +1156,14 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// Each drive that an attachment of the host names, by its id, in
-    /// order of the id, as the attachments stand now; none on a host that
-    /// is not attached or whose attachments cannot be read, and none by
-    /// default (a-places-drive-is-the-one-its-launch-names).
-    fn attached_drives(&self) -> Vec<String> {
+    /// Each drive that an attachment of the host names, by its id with
+    /// the name the attachment gives it, in order of the id, as the
+    /// attachments stand now; none on a host that is not attached or whose
+    /// attachments cannot be read, and none by default
+    /// (a-places-drive-is-the-one-its-launch-names). A drive that two
+    /// attachments name takes the name the first gives, in the order of
+    /// the accounts' ids.
+    fn attached_drives(&self) -> Vec<AttachedDrive> {
         Vec::new()
     }
 

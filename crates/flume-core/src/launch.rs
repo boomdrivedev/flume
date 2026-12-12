@@ -1866,7 +1866,12 @@ impl Engine {
         launch
             .drive
             .as_deref()
-            .filter(|named| self.host.attached_drives().iter().any(|held| held == named))
+            .filter(|named| {
+                self.host
+                    .attached_drives()
+                    .iter()
+                    .any(|held| held.id == *named)
+            })
             .unwrap_or(crate::drive::LOCAL_DRIVE)
             .to_string()
     }

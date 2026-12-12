@@ -201,13 +201,8 @@ pub enum Answer {
 }
 
 /// A drive a host attached to serves: its id, and its name where the cloud
-/// gave one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttachedDrive {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-}
+/// gave one, as the host seam gives each attached drive.
+pub use flume_seams::AttachedDrive;
 
 /// A place's line in the list and its parts: `<kind>--<name>`, the stage
 /// its line names, its state in its line's words, whom it waits on and
