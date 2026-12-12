@@ -33,9 +33,15 @@
 //! A commit holds the profile's own lock while it does three things. It
 //! reads the places that its batch names, and the place of each run that
 //! its ends of runs name. It holds the batch against those places by the
-//! guard of a repeated commit. It commits what the guard takes. So two
-//! commits at once never take one fact twice
+//! guard of a repeated commit, and its answers of live controls against the
+//! controls of the store's whole log. It commits what the guards take. So
+//! two commits at once never take one fact twice
 //! (every-act-of-flume-is-safe-to-repeat).
+//!
+//! A live control's asks are read from the store's log in its settled
+//! order, as its deliveries are, of every writer; their answers from the
+//! whole log, the host's own unconfirmed answers among them
+//! (flume-host-does-each-live-control-and-each-host-answers-it).
 
 use flume_seams::{
     AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
@@ -274,8 +280,12 @@ impl DriveStore for LiveStoreDrive {
     /// cloud speaks it. The profile refuses the whole commit, before it asks
     /// the store, where an event fails its schema, in words that hold no
     /// value of the event's.
+    /// Each answer of a live control is held, under the same lock, against
+    /// the controls of the store's whole log by [`Controls::admit`], which
+    /// drops a host's answer again and refuses an answer of no control.
     /// It also refuses the whole commit where the guard refuses a launch,
-    /// an end, a run, an end of a run, a question or a move's answer
+    /// an end, a run, an end of a run, a question, a move's answer or a
+    /// control's answer
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
     /// every-act-of-flume-is-safe-to-repeat). The call answers how many
     /// events the store took, once the store's leader holds them in the
@@ -313,7 +323,18 @@ impl DriveStore for LiveStoreDrive {
         for id in &named {
             held.extend(places(&store, Some(id))?);
         }
-        let taken = Places::admit(events, &held)?;
+        let mut taken = Places::admit(events, &held)?;
+        // An answer of a live control is held against the controls of the
+        // store's whole log, the host's own unconfirmed events among them,
+        // so a host answers each control once.
+        if taken
+            .iter()
+            .any(|event| matches!(event, Event::LiveControlAnswered(_)))
+        {
+            let asks = self.logged(&[ASKED], false)?;
+            let answers = self.logged(&[ANSWERED], false)?;
+            taken = Controls::admit(&taken, &Controls::of(&asks, &answers).controls())?;
+        }
         if taken.is_empty() {
             return Ok(0);
         }
@@ -433,6 +454,9 @@ fn sync_of(health: SyncHealth) -> StoreSync {
 /// `launch_priority`; `priority` is the place's priority now, its newest
 /// change's, else its launch's. A launch of version 1 gives none of them
 /// (flumes-store-records-each-wait-for-room-and-each-priority).
+/// `stream_now` is the place's stream now: the stream of its newest live
+/// control's move that a host answered done, else its launch's
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 fn places_table() -> Table {
     Table::new("places")
         .column(Column::text("id").primary_key())
@@ -450,6 +474,7 @@ fn places_table() -> Table {
         .column(Column::text("stream").nullable())
         .column(Column::integer("launch_priority").nullable())
         .column(Column::integer("priority").nullable())
+        .column(Column::text("stream_now").nullable())
 }
 
 /// Each wait for room of a place's stage: its place, its stage, when flume
@@ -567,15 +592,32 @@ fn leases_table() -> Table {
         .unique_index("leases_of_a_launch", &["launch", "lease"])
 }
 
+/// Each live control, by its id: its act as JSON, the stream and the place
+/// that the act names, the priority that a reprioritise asks, each null
+/// where the act names none, and its time. A control's first ask makes its
+/// row (a-live-control-is-the-clouds-on-every-host).
 fn controls_table() -> Table {
     Table::new("controls")
         .column(Column::text("id").primary_key())
-        .column(Column::text("control").nullable())
-        .column(Column::text("asked_at").nullable())
-        .column(Column::boolean("done").nullable())
+        .column(Column::text("act"))
+        .column(Column::text("stream").nullable())
+        .column(Column::text("place").nullable())
+        .column(Column::integer("priority").nullable())
+        .column(Column::text("asked_at"))
+}
+
+/// Each answer of a live control, by the control and the host, the host as
+/// its id or the empty text for none: whether the host did the control,
+/// its words and its time. A host's first answer of a control makes its
+/// row (flume-host-does-each-live-control-and-each-host-answers-it).
+fn control_answers_table() -> Table {
+    Table::new("control_answers")
+        .column(Column::text("control"))
+        .column(Column::text("host"))
+        .column(Column::boolean("done"))
         .column(Column::text("words").nullable())
-        .column(Column::text("host").nullable())
-        .column(Column::text("answered_at").nullable())
+        .column(Column::text("at"))
+        .unique_index("answers_of_a_control", &["control", "host"])
 }
 
 fn text(value: &str) -> SqlValue {
@@ -694,6 +736,7 @@ pub fn schema() -> Arc<Schema> {
         .table(offers_table())
         .table(leases_table())
         .table(controls_table())
+        .table(control_answers_table())
         // A place's first launch makes its row, and the store keeps the
         // row. A launch again changes nothing.
         .materialize::<v1::PlaceLaunched, _>(|e, _| -> Made {
@@ -717,14 +760,15 @@ pub fn schema() -> Arc<Schema> {
             )])
         })
         // A launch of version 3 makes the place's row as version 1's does,
-        // with its stream, and its priority as its launch's and its own.
+        // with its stream as its launch's and its own now, and its priority
+        // as its launch's and its own.
         .materialize::<v3::PlaceLaunched, _>(|e, _| -> Made {
             let (launch, number_) = lease_of_v3(&e.lease);
             Ok(vec![statement(
                 r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
                      "repository", "branch", "base", "launched_at", "stream",
-                     "launch_priority", "priority")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     "launch_priority", "priority", "stream_now")
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    on conflict ("id") do nothing"#,
                 vec![
                     text(&e.place),
@@ -739,6 +783,7 @@ pub fn schema() -> Arc<Schema> {
                     text(&e.stream),
                     number(e.priority),
                     number(e.priority),
+                    text(&e.stream),
                 ],
             )])
         })
@@ -1003,31 +1048,61 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
+        // A control's first ask makes its row, with what its act names. An
+        // ask again changes nothing.
         .materialize::<v1::LiveControlAsked, _>(|e, _| -> Made {
-            let control = serde_json::to_string(&e.control)
+            let act = serde_json::to_string(&e.control)
                 .map_err(|error| MaterializeError::Other(error.to_string()))?;
+            let (stream, place, priority) = match &e.control {
+                v1::ControlAct::Pause { stream }
+                | v1::ControlAct::Resume { stream }
+                | v1::ControlAct::Drain { stream } => (text(stream), SqlValue::Null, SqlValue::Null),
+                v1::ControlAct::Reprioritise { place, priority } => {
+                    (SqlValue::Null, text(place), number(*priority))
+                }
+                v1::ControlAct::Move { place, stream } => {
+                    (text(stream), text(place), SqlValue::Null)
+                }
+            };
             Ok(vec![statement(
-                r#"insert into "controls" ("id", "control", "asked_at") values (?, ?, ?)
-                   on conflict ("id") do update set
-                     "control" = excluded."control", "asked_at" = excluded."asked_at""#,
-                vec![text(&e.id), text(&control), text(&e.at)],
+                r#"insert into "controls" ("id", "act", "stream", "place", "priority", "asked_at")
+                   values (?, ?, ?, ?, ?, ?)
+                   on conflict ("id") do nothing"#,
+                vec![text(&e.id), text(&act), stream, place, priority, text(&e.at)],
             )])
         })
+        // A host's first answer of a control makes its row, the host as the
+        // empty text where none; an answer again of the host changes
+        // nothing. A move's first answer done sets its place's stream now
+        // to the move's stream, as the fold does.
         .materialize::<v1::LiveControlAnswered, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "controls" ("id", "done", "words", "host", "answered_at")
+            let host = e.host.as_deref().unwrap_or_default();
+            let mut made = vec![];
+            if e.done {
+                made.push(statement(
+                    r#"update "places" set "stream_now" = (
+                         select "stream" from "controls" where "id" = ?)
+                       where "id" = (select "place" from "controls"
+                                     where "id" = ? and "place" is not null
+                                       and "stream" is not null)
+                         and not exists (select 1 from "control_answers"
+                                         where "control" = ? and "done" = 1)"#,
+                    vec![text(&e.id), text(&e.id), text(&e.id)],
+                ));
+            }
+            made.push(statement(
+                r#"insert into "control_answers" ("control", "host", "done", "words", "at")
                    values (?, ?, ?, ?, ?)
-                   on conflict ("id") do update set
-                     "done" = excluded."done", "words" = excluded."words",
-                     "host" = excluded."host", "answered_at" = excluded."answered_at""#,
+                   on conflict do nothing"#,
                 vec![
                     text(&e.id),
+                    text(host),
                     number(i64::from(e.done)),
                     maybe(e.words.as_deref()),
-                    maybe(e.host.as_deref()),
                     text(&e.at),
                 ],
-            )])
+            ));
+            Ok(made)
         })
         .build()
 }
@@ -1165,7 +1240,7 @@ fn waits_of(store: &Store, place: &[SqlValue]) -> Result<Vec<RoomWaitFacts>, Str
 
 /// Each place that the store's tables hold, in order of its id, or only
 /// the place with the id `id`. Each place comes with its launch, its end,
-/// its priority, and the runs of its stages with their ends. It also comes
+/// its priority and its stream now, and the runs of its stages with their ends. It also comes
 /// with its questions in order of their keys, its moves in order of their
 /// ids, and its waits for room in order of stage and then of begin.
 fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
@@ -1255,7 +1330,7 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
         places.push(PlaceFacts {
             id,
             lease,
-            stream: launch.stream.clone(),
+            stream: field(&row, "stream_now"),
             launch,
             ended,
             stages,

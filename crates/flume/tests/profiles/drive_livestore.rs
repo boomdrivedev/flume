@@ -681,14 +681,15 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
     schema["examples"].as_array().cloned().unwrap_or_default()
 }
 
-/// drive-store-profile's "Each event of version 3" and "A place beside its
-/// deliveries": through the profile opened speaking every version of the
-/// schema and through the fold, the examples of each event of a place,
-/// version 3's among them, and of each of version 4's, which make no
-/// table, then a
-/// change of priority, the begin of two waits, the end of one and the
-/// place's end, give the same places
-/// (each-event-of-a-place-holds-its-own-facts).
+/// drive-store-profile's "Each event of version 3", "A place beside its
+/// deliveries" and "A moved place": through the profile opened speaking
+/// every version of the schema and through the fold, the examples of each
+/// event of a place, version 3's among them, and of each of version 4's,
+/// which make no table, then a change of priority, the begin of two waits,
+/// the end of one, a move of a place answered done and one answered not
+/// done, and the places' ends, give the same places
+/// (each-event-of-a-place-holds-its-own-facts,
+/// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
@@ -792,6 +793,41 @@ fn the_tables_give_what_the_events_mean() {
                                     "ended_at": "2026-12-08T09:40:00Z" }),
             ),
         ]);
+        // drive-store-profile's "A moved place": the second place of
+        // version 3, launched in work, is moved to personal by a move
+        // answered done, and to nightly by one answered not done.
+        let control = |id: &str, act: ControlActFacts| ControlFacts {
+            id: id.into(),
+            act,
+            at: "2026-12-08T09:36:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |done: bool| ControlAnswerFacts {
+            done,
+            words: (!done).then(|| "flume host runs no stream nightly".to_string()),
+            host: Some("hst-a".into()),
+            at: "2026-12-08T09:37:00Z".into(),
+        };
+        let personal = control(
+            "ctl-personal",
+            ControlActFacts::Move {
+                place: STREAMED[1].into(),
+                stream: "personal".into(),
+            },
+        );
+        let nightly = control(
+            "ctl-nightly",
+            ControlActFacts::Move {
+                place: STREAMED[1].into(),
+                stream: "nightly".into(),
+            },
+        );
+        events.extend([
+            personal.asked_event(),
+            personal.answered_event(&answer(true)),
+            nightly.asked_event(),
+            nightly.answered_event(&answer(false)),
+        ]);
         let mut second = examples_in(1, "PlaceEnded")[1].clone();
         second["place"] = STREAMED[1].into();
         events.push(read("v1.PlaceEnded", second));
@@ -864,6 +900,14 @@ fn the_tables_give_what_the_events_mean() {
                 (Some("work"), Some(5), 0)
             ],
             "each place's stream, priority and waits"
+        );
+        assert_eq!(
+            folded
+                .iter()
+                .map(|place| place.stream.as_deref())
+                .collect::<Vec<_>>(),
+            vec![None, None, Some("default"), Some("personal")],
+            "each place's stream now, the moved place's its done move's"
         );
         let waits: Vec<(&str, Option<&str>)> = folded[2]
             .waits
@@ -1190,5 +1234,64 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
         );
         assert_eq!(wait.seen(), Vec::<String>::new());
         assert_eq!(unanswered, vec![]);
+    });
+}
+
+/// drive-store-profile's "Controls and their answers": a store of `local`
+/// speaking every version takes a `pause` `ctl-1`, a `reprioritise`
+/// `ctl-2`, an answer of `ctl-1` naming `hst-a` and one naming no host,
+/// and gives `ctl-1` and then `ctl-2` in the store's settled order,
+/// `ctl-1` with its two answers and `ctl-2` with none
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn the_profile_gives_the_live_controls_in_settled_order() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let asked = opened.drive.clone();
+        let control = |id: &str, act: ControlActFacts| ControlFacts {
+            id: id.into(),
+            act,
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |host: Option<&str>| ControlAnswerFacts {
+            done: true,
+            words: None,
+            host: host.map(str::to_string),
+            at: "2026-12-11T09:00:05Z".into(),
+        };
+        let mut pause = control(
+            "ctl-1",
+            ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+        );
+        let priority = control(
+            "ctl-2",
+            ControlActFacts::Reprioritise {
+                place: PLACE.into(),
+                priority: 5,
+            },
+        );
+        pause.answers = vec![answer(Some("hst-a")), answer(None)];
+        let events = vec![
+            pause.asked_event(),
+            priority.asked_event(),
+            pause.answered_event(&pause.answers[0]),
+            pause.answered_event(&pause.answers[1]),
+        ];
+        let controls = kit
+            .tasks()
+            .core(move || {
+                for event in &events {
+                    asked
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                asked.controls().expect("the controls")
+            })
+            .await;
+        assert_eq!(controls, vec![pause, priority]);
+        opened.stop().await;
     });
 }
