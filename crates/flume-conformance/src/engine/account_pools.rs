@@ -4849,6 +4849,17 @@ fn every_account_past_the_streams_threshold(_: &()) -> Outcome {
         "vpp before willdan in the order stages start, its stage waiting"
     );
     waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    // work-1's reading is renewed at 15:59, so it stays fresh at 16:00
+    // and holds work-1 until 17:00: an hour-old one would let one start
+    // take it (an-account-past-its-threshold-takes-no-new-start).
+    world.host.advance(sixteen - 60 - world.host.now());
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        world.host.now(),
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
     world.host.advance(sixteen + 1 - world.host.now());
     world.engine().settle(None);
     ensure_eq!(
