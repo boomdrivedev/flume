@@ -72,7 +72,7 @@ after each task.
   `CARGO_PKG_VERSION` reads it as empty. True when
   `devenv shell -- moon run flume:test-files -- --test commands a_flume_reads_its_version_beside_its_executable`
   passes.
-- [ ] 2.4 One function in `version.rs` gives the hello `{"hello":
+- [x] 2.4 One function in `version.rs` gives the hello `{"hello":
   "flume/<word>", "revision": REVISION, "build": BUILD}`, and every
   hello flume says uses it: to flume host in `served.rs`, and to sluice
   host in `profiles/merge_queue/sluice/ask.rs` and `subscription.rs`.

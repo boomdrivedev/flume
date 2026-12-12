@@ -67,6 +67,20 @@ pub fn word() -> &'static str {
     own().unwrap_or("")
 }
 
+/// The hello flume says first on a resident's socket, to flume host and
+/// to sluice host: its version, empty where its package names none, its
+/// revision and its build
+/// (`a-tool-reads-its-version-from-the-package-that-installed-it`,
+/// residents-speak-json-lines-over-a-unix-socket). A resident reads its
+/// `hello` and passes over the fields it does not know.
+pub fn hello() -> serde_json::Value {
+    serde_json::json!({
+        "hello": format!("flume/{}", word()),
+        "revision": REVISION,
+        "build": BUILD,
+    })
+}
+
 /// The build script's reading of a checkout's revision, which the tests
 /// run: included at the file's level, as a `#[path]` inside `tests`
 /// resolves under `src/version/`.
