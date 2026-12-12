@@ -871,11 +871,11 @@ where
                 bound => Ok(bound),
             })
             .and_then(|bound| {
-                let over: BuildOver =
-                    hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core));
-                let calls = calls()?;
-                let build: Build = std::sync::Arc::new(move || over(calls.clone()));
-                crate::resident::host(build, crate::profiles::merge_queue_subscription(), bound)
+                crate::resident::host(
+                    hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core)),
+                    crate::profiles::merge_queue_subscription(),
+                    bound,
+                )
             });
         return match hosted {
             Ok(()) => Outcome {

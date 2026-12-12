@@ -48,8 +48,13 @@
 //! and run on the blocking pool, and the edge decides when to ask again.
 //! The edge names no merge queue. The profile decides what the edge
 //! subscribes to, through [`Subscribes`] (code-outside-a-profile-names-no-tool).
+//!
+//! flume host owns weir-resident's children of flume's state folder before
+//! it serves, and each core that it builds runs its git through them
+//! (each-process-a-tool-starts-goes-through-weir-residents-child-call,
+//! a-resident-ends-its-leftover-worker-groups-when-it-starts).
 
-use crate::commands::Build;
+use crate::commands::{Build, BuildOver};
 use flume_core::Answer;
 use flume_seams::{DriveStore, DriveStores, Seconds};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,6 +64,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
+use weir_resident::children::Children;
 use weir_resident::tasks::Tasks;
 
 /// The most threads in flume host's blocking pool, where the calls of the
@@ -1629,14 +1635,46 @@ pub async fn serves<Q: Subscribes>(
     Ok(())
 }
 
+/// flume host's children: weir-resident's `Children` of flume's state
+/// folder `state`, under the stop of `tasks`, at most [`BLOCKING`] at one
+/// time, the bound of the blocking pool where each git call holds its core
+/// call's thread. Owning them sweeps the folder's records, ending each
+/// leftover group of an owner that ended
+/// (a-resident-ends-its-leftover-worker-groups-when-it-starts), and the
+/// stop of `tasks` ends each child with its grace
+/// (workers-end-with-their-owner, nothing-detached). It gives them and the
+/// build that flume host's tasks share: `over` bound to them, so that each
+/// core flume host builds runs its git through them. No setting of the
+/// host gives their bound, as no setting gives sluice host's for its git:
+/// a departure from workers-within-their-tools-limit and
+/// one-worker-limit-per-tool. Otherwise it answers the words that name the
+/// folder.
+pub async fn children(
+    over: BuildOver,
+    state: &std::path::Path,
+    tasks: &Tasks,
+) -> Result<(Children, Build), String> {
+    let children = Children::own(state, tasks, BLOCKING)
+        .await
+        .map_err(|error| {
+            format!(
+                "flume host's children in {} could not be owned: {error}",
+                state.display()
+            )
+        })?;
+    let calls: crate::git::ChildCall = Arc::new(children.clone());
+    Ok((children, Arc::new(move || over(calls.clone()))))
+}
+
 /// `flume host`: the host's resident over its own core and the merge
-/// queue's subscription. It takes its lock, then serves as [`serves`]
-/// starts it, until a SIGTERM or a SIGINT. It runs on weir-resident's
-/// runtime. Every task runs on one [`Tasks`], and the calls of the core
-/// run on its blocking pool, bounded by [`BLOCKING`]
+/// queue's subscription. It takes its lock, owns its [`children`], then
+/// serves as [`serves`] starts it, until a SIGTERM or a SIGINT. It runs on
+/// weir-resident's runtime. Every task runs on one [`Tasks`], and the
+/// calls of the core run on its blocking pool, bounded by [`BLOCKING`]
 /// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock).
-/// Otherwise it answers the words that kept it from running.
-pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(), String> {
+/// Each core it builds is `over` its children. Otherwise it answers the
+/// words that kept it from running.
+pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<(), String> {
     let state = crate::host::config::flume_state()?;
     let _lock = lock(&state)?;
     let socket = crate::served::socket()?;
@@ -1652,6 +1690,13 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
         let tasks = Tasks::new();
+        let (_children, build) = match children(over, &state, &tasks).await {
+            Ok(owned) => owned,
+            Err(why) => {
+                tasks.stop().await;
+                return Err(why);
+            }
+        };
         let lines: Say = Arc::new(|line| eprintln!("{line}"));
         let say = subject(lines.clone());
         let served = serves(
@@ -2123,6 +2168,154 @@ mod tests {
                 },
             ))
         })
+    }
+
+    /// command-line's "flume host's git": a core built as flume host builds
+    /// it, over flume host's children owned in weir-resident's kit, runs a
+    /// read of a branch at origin through `resident::core` and its git
+    /// through those children: one child, recorded under the test's
+    /// process, while the remote's `upload-pack` waits on the test, and
+    /// none once it is let go.
+    #[test]
+    fn flume_hosts_cores_run_git_through_its_children() {
+        use crate::git::tests::{cloned, records, waits_on, Release, Scratch};
+        use flume_seams::History as _;
+        use weir_resident::kit::{self, Setup};
+        let scratch = Scratch::new("host-children");
+        let release = Release(scratch.path("go"));
+        let (clone, head) = cloned(&scratch, &waits_on(&release));
+        kit::run(Setup::default(), |kit| async move {
+            let given = Arc::new(std::sync::Mutex::new(None::<crate::git::ChildCall>));
+            let state = kit.state().to_path_buf();
+            let over: BuildOver = {
+                let (given, state) = (given.clone(), state.clone());
+                Arc::new(move |calls: crate::git::ChildCall| {
+                    *given.lock().expect("the child call given") = Some(calls.clone());
+                    crate::profiles::core_over(
+                        &state,
+                        crate::host::config::HostConfig::default(),
+                        None,
+                        crate::profiles::BuiltIn::new(calls),
+                    )
+                })
+            };
+            let (owned, build) = children(over, &state, kit.tasks())
+                .await
+                .expect("flume host's children");
+            let mut count = owned.count();
+            let read = {
+                let tasks = kit.tasks().clone();
+                tokio::spawn(async move {
+                    core(&tasks, move || {
+                        build().map(|_| ())?;
+                        let calls = given
+                            .lock()
+                            .expect("the child call given")
+                            .clone()
+                            .ok_or("the core was given no child call")?;
+                        Ok::<_, String>(
+                            crate::host::history::GitHistory::new(calls)
+                                .origin_branch(&clone, "main"),
+                        )
+                    })
+                    .await
+                })
+            };
+            count
+                .wait_for(|count| *count == 1)
+                .await
+                .expect("the children's count");
+            let folder = state.join("children");
+            let waiting = records(&folder);
+            assert_eq!(waiting.len(), 1, "the records while it waits: {waiting:?}");
+            assert!(
+                waiting[0]
+                    .1
+                    .contains(&format!("owner: {}\n", std::process::id())),
+                "the record names the test's process: {waiting:?}"
+            );
+            release.go();
+            let read = read
+                .await
+                .expect("the read's task")
+                .expect("the core call")
+                .expect("the core's read");
+            assert_eq!(
+                read,
+                flume_seams::OriginBranch::At {
+                    revision: flume_seams::Revision::new(head),
+                }
+            );
+            count
+                .wait_for(|count| *count == 0)
+                .await
+                .expect("the children's count");
+            assert_eq!(records(&folder), vec![], "the records once it is let go");
+        });
+    }
+
+    /// A process of the test's own that leads its own group, killed with
+    /// its group where it still runs when dropped.
+    struct Leftover(std::process::Child);
+
+    impl Drop for Leftover {
+        fn drop(&mut self) {
+            // SAFETY: killpg reads its two integer arguments.
+            unsafe {
+                libc::killpg(self.0.id() as libc::pid_t, libc::SIGKILL);
+            }
+            let _ = self.0.wait();
+        }
+    }
+
+    /// command-line's "A leftover group": a `sleep 600` that leads its own
+    /// group, recorded in the kit's `children/` under an owner that ended,
+    /// is ended and its record removed once flume host owns its children.
+    #[test]
+    fn flume_host_ends_a_leftover_group_when_it_starts() {
+        use std::os::unix::process::CommandExt as _;
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let mut ended = std::process::Command::new("true")
+                .spawn()
+                .expect("an owner that ends");
+            let owner = ended.id();
+            ended.wait().expect("the owner ended");
+            let leftover = Leftover(
+                std::process::Command::new("sleep")
+                    .arg("600")
+                    .process_group(0)
+                    .spawn()
+                    .expect("the leftover sleep"),
+            );
+            let pid = leftover.0.id();
+            let folder = kit.state().join("children");
+            std::fs::create_dir_all(&folder).expect("the kit's children folder");
+            let record = folder.join(pid.to_string());
+            std::fs::write(
+                &record,
+                weir_resident::children::record::bytes(
+                    weir_resident::children::Owner {
+                        pid: owner,
+                        start: 1,
+                    },
+                    "sleep",
+                ),
+            )
+            .expect("the leftover's record");
+            let over: BuildOver = Arc::new(|_| Err("this test builds no core".into()));
+            children(over, kit.state(), kit.tasks())
+                .await
+                .expect("flume host's children");
+            // SAFETY: kill reads its two integer arguments; signal 0 sends
+            // nothing and only asks.
+            let asked = unsafe { libc::kill(pid as libc::pid_t, 0) };
+            assert!(
+                asked == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH),
+                "the leftover sleep {pid} still runs"
+            );
+            assert!(!record.exists(), "the leftover's record");
+        });
     }
 
     #[test]
