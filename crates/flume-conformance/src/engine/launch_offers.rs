@@ -6,7 +6,9 @@
 //! cannot, naming the first thing it lacks, the place launched from the
 //! first settled take of a lease, a launch from a won take refused, and a
 //! place past its lease's expiry, which starts and submits nothing until
-//! a renewal moves it, and a place whose lease is replaced, dropped.
+//! a renewal moves it, and a place whose lease is replaced, dropped. An
+//! offer's decision reads its base as the host's copy holds it, with no
+//! call to a remote (flumes-reads-start-no-git-process).
 
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
@@ -38,6 +40,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: a_host_takes_an_offer_it_can_run: an offer the host can run, decided twice while its commits wait to settle, is taken once under a new place's id, and no place is launched",
             cites: &["2", "102"],
             run: a_host_takes_an_offer_it_can_run,
+        },
+        Scenario {
+            name: "launch offers: an_offers_decision_reads_the_copy: an offer of a clone whose merge queue lands its base and one of a clone binding no merge queue, decided three times, are each taken, with no read of a branch at origin or of a base where it lives now, each take's kinds read at its base as the host's copy holds it",
+            cites: &["102", "126"],
+            run: an_offers_decision_reads_the_copy,
         },
         Scenario {
             name: "launch offers: a_host_declines_naming_the_first_thing_it_lacks: offers of no clone, of a kind no lock records, naming an undeclared stream, into a full stream, and of no clone naming an undeclared stream are declined for their repository, kind, stream, room and repository",
@@ -228,6 +235,99 @@ fn a_host_takes_an_offer_it_can_run(_: &()) -> Outcome {
         world.store.read_every().is_empty(),
         "a place was launched from an unsettled take"
     );
+    Ok(())
+}
+
+/// launch-offers' "A decision reads the copy": the clone of `acme/atlas`
+/// binds the merge queue, which holds its `main` at a revision of the
+/// copy's own, and the clone of `acme/plain` binds none, its copy holding
+/// `origin/main` at a revision its own `main` lacks. Each offer's decision
+/// reads its base there, and calls no remote
+/// (flumes-reads-start-no-git-process).
+fn an_offers_decision_reads_the_copy(_: &()) -> Outcome {
+    const PLAIN: &str = "/plain";
+    let world = World::new();
+    let store = world.offers_drive();
+    world.keep_clone();
+    store.hold_settling();
+    let landed = world.git.commit(REPOSITORY, "landed", &[]);
+    world.queue.set_base(
+        REPOSITORY,
+        "main",
+        BaseRevision::At {
+            revision: landed.clone(),
+        },
+    );
+    let own = world.git.init(PLAIN, "main");
+    let fetched = world.git.commit(PLAIN, "fetched", &[]);
+    world.git.set_origin(PLAIN, "main", &fetched);
+    world.host.set_clone("acme/plain", Some(PLAIN));
+    world.kinds.set_binding(
+        PLAIN,
+        Binding {
+            place: Some("trees".into()),
+            change: Some("plans".into()),
+            merge_queue: None,
+            claims: None,
+        },
+    );
+    world.kinds.set_kinds(
+        PLAIN,
+        vec![kind(
+            "research",
+            false,
+            vec![stage("work", Some(Deliverable::Commits), "{{brief}}")],
+        )],
+    );
+    let calls = |world: &World| {
+        world.history.log.count("origin_branch") + world.queue.log.count("base_revision")
+    };
+    let before = calls(&world);
+    world.bring_offer(&Offer::new("launch-landed", 1, half_an_hour(&world)));
+    world.decide_offers()?;
+    world.bring_offer(&offer(&world, "launch-plain", |offer| {
+        offer.repository = "acme/plain".into();
+        offer.kind = "research".into();
+    }));
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let taken: Vec<(String, Option<String>)> = world
+        .takes()
+        .into_iter()
+        .map(|(launch, _, _, host)| (launch, host))
+        .collect();
+    ensure_eq!(
+        taken,
+        vec![
+            ("launch-landed".to_string(), Some(HOST_ID.to_string())),
+            ("launch-plain".to_string(), Some(HOST_ID.to_string())),
+        ],
+        "the takes"
+    );
+    ensure_eq!(
+        calls(&world) - before,
+        0,
+        "the calls to a remote of three decisions"
+    );
+    ensure!(
+        world.history.log.count("origin_held") > 0,
+        "the plain clone's base was not read from its copy"
+    );
+    for (repository, revision) in [(REPOSITORY, &landed), (PLAIN, &fetched)] {
+        let read = world
+            .kinds
+            .log
+            .of("read_kinds")
+            .into_iter()
+            .filter(|line| line.split(' ').nth(1) == Some(repository))
+            .collect::<Vec<_>>();
+        ensure!(!read.is_empty(), "no kinds of {repository} were read");
+        ensure!(
+            read.iter()
+                .all(|line| line.ends_with(&format!(" {revision}"))),
+            "the kinds of {repository} were read at {read:?}, not at {revision}, the base as the copy holds it (its own main {own})"
+        );
+    }
     Ok(())
 }
 

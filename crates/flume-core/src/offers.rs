@@ -18,7 +18,7 @@
 //! newer lease (a-host-has-no-runner,
 //! a-launch-granted-again-starts-from-its-base).
 
-use crate::launch::{Lack, Lacking};
+use crate::launch::{BaseRead, Lack, Lacking};
 use crate::{lock, Engine, RoomWanted};
 use flume_seams::*;
 use std::collections::BTreeSet;
@@ -278,7 +278,10 @@ impl Engine {
         let made = self
             .offered_launch(of, offer)
             .and_then(|launch| {
-                let resolution = self.resolve_launch(&launch, None, None, None, None, true)?;
+                // A launch from a won take reads its base as a launch
+                // does.
+                let resolution =
+                    self.resolve_launch(&launch, None, None, None, None, true, BaseRead::Now)?;
                 Ok((launch, resolution))
             })
             .map_err(|lacking| lacking.words)
@@ -446,10 +449,13 @@ impl Engine {
     /// The launch's own resolution of `offer` in the drive `of`, with no
     /// write, and its stream's room: nothing, or the first thing the host
     /// lacks to run it, in the order repository, kind, stream, room
-    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). Its base is
+    /// read as the host's copy holds it, with no call to a remote
+    /// (flumes-reads-start-no-git-process).
     fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<(), Lacking> {
         let launch = self.offered_launch(of, offer)?;
-        let resolution = self.resolve_launch(&launch, None, None, None, None, true)?;
+        let resolution =
+            self.resolve_launch(&launch, None, None, None, None, true, BaseRead::Held)?;
         match self.room_lacking(&resolution.held.place) {
             Some(lacking) => Err(lacking),
             None => Ok(()),

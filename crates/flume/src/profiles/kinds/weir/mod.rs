@@ -101,7 +101,7 @@
 //! environment or pane. A launch's declaration and flume's own are not read
 //! for it.
 
-use crate::git::{tree_path, Git, REMOTE};
+use crate::git::{self, tree_path, REMOTE};
 use crate::own::{self, Reader};
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
@@ -337,12 +337,14 @@ const OWN: &[Own] = &[
 pub struct Weir;
 
 impl Kinds for Weir {
+    /// Each file of the kinds read at the revision in flume's own
+    /// process, with no git process (flumes-reads-start-no-git-process).
     fn read_kinds(&self, repository: &str, revision: &Revision) -> KindsRead {
-        let git = Git::at(repository);
-        if let Err(reason) = git.commit(&revision.0) {
+        let reader = git::Reader::at(repository);
+        if let Err(reason) = reader.commit(&revision.0) {
             return KindsRead::CouldNotRead { reason };
         }
-        let text = match git.file(&revision.0, DECLARATION) {
+        let text = match reader.file(&revision.0, DECLARATION) {
             Ok(Some(text)) => text,
             Ok(None) => {
                 return KindsRead::Read {
@@ -355,7 +357,7 @@ impl Kinds for Weir {
         };
         read_in_tree(
             &text,
-            &|at| git.file(&revision.0, at),
+            &|at| reader.file(&revision.0, at),
             &revision.to_string(),
         )
     }
@@ -556,11 +558,11 @@ impl Kinds for Weir {
     }
 
     fn read_lock_at(&self, repository: &str, revision: &Revision) -> LockRead {
-        let git = Git::at(repository);
-        if let Err(reason) = git.commit(&revision.0) {
+        let reader = git::Reader::at(repository);
+        if let Err(reason) = reader.commit(&revision.0) {
             return LockRead::CouldNotRead { reason };
         }
-        match git.file(&revision.0, LOCK) {
+        match reader.file(&revision.0, LOCK) {
             Ok(None) => LockRead::None,
             Ok(Some(text)) => lock_read(&text, &format!("{LOCK} at {revision}")),
             Err(reason) => LockRead::CouldNotRead { reason },
@@ -762,23 +764,24 @@ fn map_identity(identity: &weir_kinds::Identity, problems: &mut Vec<String>) -> 
 /// The binding at the default branch as the repository holds it, with
 /// the declaration's path where that revision holds one: `origin`'s as
 /// the copy last fetched it, else the repository's own branch, with no
-/// call to a remote.
+/// call to a remote, read in flume's own process with no git process
+/// (flumes-reads-start-no-git-process).
 fn binding_held(repository: &str) -> Result<BindingHeld, String> {
-    let git = Git::at(repository);
-    let branch = git
+    let reader = git::Reader::at(repository);
+    let branch = reader
         .default_branch()
         .map_err(|reason| format!("{repository} names no default branch: {reason}"))?;
     let tracking = format!("refs/remotes/{REMOTE}/{branch}");
-    let origin = git.remotes()?.iter().any(|remote| remote == REMOTE);
-    let (revision, from) = match git.commit(&tracking) {
+    let origin = reader.remotes()?.iter().any(|remote| remote == REMOTE);
+    let (revision, from) = match reader.commit(&tracking) {
         Ok(revision) if origin => (revision, HeldFrom::Origin),
         _ => (
-            git.commit(&format!("refs/heads/{branch}"))?,
+            reader.commit(&format!("refs/heads/{branch}"))?,
             HeldFrom::Local,
         ),
     };
     let revision = Revision(revision);
-    let text = git.file(&revision.0, DECLARATION)?;
+    let text = reader.file(&revision.0, DECLARATION)?;
     let binding = match &text {
         Some(text) => {
             profiles(text).map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))?

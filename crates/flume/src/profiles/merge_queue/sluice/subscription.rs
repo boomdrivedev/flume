@@ -27,7 +27,7 @@
 //! settle has just read it. An `error` line, or a line flume cannot read,
 //! ends the subscription with its words.
 
-use crate::git::Git;
+use crate::git::Reader;
 use crate::resident::Subscribes;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,7 +93,7 @@ fn key(folder: &Path) -> String {
 /// The folder sluice is asked about for `repository`, the one the
 /// profile's commands run in.
 fn folder_of(repository: &str) -> String {
-    Git::at(repository).path().to_string_lossy().into_owned()
+    Reader::at(repository).path().to_string_lossy().into_owned()
 }
 
 /// What flume reads of a folder's overview: each branch's name, records'
