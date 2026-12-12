@@ -109,6 +109,37 @@ fn the_history_scenarios_pass_against_git() {
     });
 }
 
+/// The branch at origin as the host's copy holds it makes no call: a
+/// branch origin holds that no fetch brought lacks, and once fetched it
+/// is the fetch's revision, read still with origin out of reach
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn the_branch_at_origin_held_is_the_copys() {
+    let harness = Harness {
+        repository: Repository::new("held"),
+        seam: GitHistory,
+    };
+    let (name, branch, _) = harness.branch();
+    let ahead = harness.origin_ahead(&name, &branch);
+    assert_eq!(
+        GitHistory.origin_branch_held(&name, &branch),
+        OriginBranch::Lacks,
+        "origin's branch that no fetch brought"
+    );
+    assert_eq!(
+        GitHistory.origin_branch(&name, &branch),
+        OriginBranch::At {
+            revision: ahead.clone()
+        }
+    );
+    harness.origin_gone(&name);
+    assert_eq!(
+        GitHistory.origin_branch_held(&name, &branch),
+        OriginBranch::At { revision: ahead },
+        "the copy, with origin out of reach"
+    );
+}
+
 /// origin's URL as the configuration holds it, where a host's
 /// `url.<base>.insteadOf` rewrites it to a bare remote on the host, so a
 /// repository's address turns on the origin its clone names and not on
@@ -146,9 +177,10 @@ fn a_head_reads_none_for_a_branch_that_does_not_exist() {
 
 /// The default branch is the remote's as the host's copy holds it,
 /// `origin/HEAD`, with no call to the remote: none while the copy lacks
-/// it, so the bare repository's `HEAD` naming `master`, a branch never
-/// made, decides nothing; `main` once a fetch set it; and the
-/// repository's own only where it has no remote
+/// it, with words saying a fetch sets it, so the bare repository's `HEAD`
+/// naming `master`, a branch never made, decides nothing; `main` once a
+/// fetch set it; and the repository's own only where it has no remote,
+/// none with words naming a branch never made
 /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
 /// a-host-fetches-only-for-an-act-even-under-load).
 #[test]
@@ -158,10 +190,12 @@ fn the_default_branch_is_the_remotes() {
     let container = Container::of(&remote, Scratch::new("default"));
     let name = container.name();
     container.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
-    assert_eq!(
-        GitHistory.default_branch(&name),
-        None,
-        "no origin/HEAD in the copy, and the remote, out of reach, is not asked"
+    let unset = GitHistory
+        .default_branch(&name)
+        .expect_err("no origin/HEAD in the copy, and the remote, out of reach, is not asked");
+    assert!(
+        unset.contains("refs/remotes/origin/HEAD") && unset.contains("a fetch sets it"),
+        "the words of an unset origin/HEAD: {unset}"
     );
     assert_eq!(container.origin_head(), "", "origin/HEAD set");
     container.git(&[
@@ -171,19 +205,21 @@ fn the_default_branch_is_the_remotes() {
     ]);
     assert_eq!(
         GitHistory.default_branch(&name),
-        Some("main".into()),
+        Ok("main".into()),
         "the remote's, not the master the bare repository's HEAD names"
     );
     container.git(&["remote", "remove", "origin"]);
-    assert_eq!(
-        GitHistory.default_branch(&name),
-        None,
-        "a HEAD naming a branch with no commit"
+    let unmade = GitHistory
+        .default_branch(&name)
+        .expect_err("a HEAD naming a branch with no commit");
+    assert!(
+        unmade.contains("master, which holds no commit"),
+        "the words of a HEAD naming a branch never made: {unmade}"
     );
     container.git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
     assert_eq!(
         GitHistory.default_branch(&name),
-        Some("main".into()),
+        Ok("main".into()),
         "the repository's own where it has no remote"
     );
 }

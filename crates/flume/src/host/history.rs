@@ -63,6 +63,25 @@ impl History for GitHistory {
         }
     }
 
+    /// `refs/remotes/origin/<branch>` as the host's copy holds it, with no
+    /// call to the remote: none where the repository has no `origin`, and
+    /// lacking where the copy holds no such tracking ref, as before any
+    /// fetch of it (a-host-fetches-only-for-an-act-even-under-load).
+    fn origin_branch_held(&self, repository: &str, branch: &str) -> OriginBranch {
+        let git = Git::at(repository);
+        match git.remotes() {
+            Ok(remotes) if remotes.iter().any(|remote| remote == REMOTE) => {}
+            Ok(_) => return OriginBranch::NoOrigin,
+            Err(reason) => return OriginBranch::Refused { reason },
+        }
+        match git.commit(&format!("refs/remotes/{REMOTE}/{branch}")) {
+            Ok(revision) => OriginBranch::At {
+                revision: Revision::new(revision),
+            },
+            Err(_) => OriginBranch::Lacks,
+        }
+    }
+
     /// `git config --get remote.origin.url`, which reads the URL as the
     /// configuration holds it where `remote get-url` would rewrite it by
     /// `url.<base>.insteadOf`; none where git answers nothing
@@ -153,9 +172,10 @@ impl History for GitHistory {
     /// common git directory's `HEAD` names, as a bare repository beside its
     /// worktrees holds it, and never a branch that names no commit; with no
     /// call to a remote (a-host-fetches-only-for-an-act-even-under-load).
-    fn default_branch(&self, repository: &str) -> Option<String> {
-        let common = self.common_dir(repository)?;
-        Git::at(&common).default_branch().ok()
+    /// Where git names none, its words say why.
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
+        let common = Git::at(repository).common_dir()?;
+        Git::at(&common).default_branch()
     }
 
     fn valid_branch(&self, name: &str) -> bool {

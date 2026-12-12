@@ -271,6 +271,52 @@ fn an_overview_with_no_copies_could_not_be_read() {
     }
 }
 
+/// The merge-queue-profile spec's "A repository read once": the
+/// submissions of a status and the copies come from one ask of sluice
+/// host's overview, and a read of no branch asks no base's records
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn a_repositorys_submissions_and_copies_are_read_from_one_overview() {
+    let stand_in = StandIn::new(&[
+        ("overview.json", "overview-copies.json"),
+        ("status-main.json", "status-main.json"),
+        ("status-train-x.json", "status-train-x.json"),
+    ]);
+    let repository = stand_in.repository.dir.to_string_lossy().into_owned();
+    let read = stand_in.seam.read_repository(&repository, &["fix/one"]);
+    assert_eq!(
+        read.submissions,
+        stand_in.read(&["fix/one"]),
+        "the submissions read-submission gives"
+    );
+    assert_eq!(
+        read.copies,
+        stand_in.seam.copies(&repository),
+        "the copies copies gives"
+    );
+    let asked = stand_in.asked();
+    assert_eq!(
+        asked[..3],
+        [
+            "overview --json",
+            "status main --all --json",
+            "status train/x --all --json",
+        ],
+        "one overview, then each base's records: {asked:?}"
+    );
+    let alone = StandIn::new(&[("overview.json", "overview-copies.json")]);
+    let read = alone
+        .seam
+        .read_repository(&alone.repository.dir.to_string_lossy(), &[]);
+    assert_eq!(read.submissions, vec![], "no branch asked");
+    assert!(
+        matches!(&read.copies, CopiesRead::Read { copies } if copies.len() == 1),
+        "the copies: {:?}",
+        read.copies
+    );
+    assert_eq!(alone.asked(), vec!["overview --json".to_string()]);
+}
+
 #[test]
 fn a_refused_outcome_is_held_with_its_notice_and_owed_until_confirmed() {
     // A landing the forge refused is held with sluice's notice

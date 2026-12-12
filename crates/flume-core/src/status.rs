@@ -90,13 +90,13 @@ fn reads_facts(held: &HeldState) -> bool {
 }
 
 /// One repository's ask of the merge queue its places' binding names:
-/// the places whose submissions it reads, each by its index with its
-/// branch.
+/// the places it reads for, each by its index, with its branch where its
+/// kind lands, so its submission is read.
 struct Ask {
     repository: String,
     profile: String,
     queue: Arc<dyn MergeQueue>,
-    places: Vec<(usize, String)>,
+    places: Vec<(usize, Option<String>)>,
 }
 
 impl Engine {
@@ -119,12 +119,14 @@ impl Engine {
                 .collect(),
         };
         let owing = self.owing();
-        let mut submissions = self.submissions(&held);
-        let mut copies = self.copies_of(&held);
+        let mut reads = self.repository_reads(&held);
         let read: Vec<(&HeldState, Option<ReadAcross>, Option<CopiesStatus>)> = held
             .iter()
             .enumerate()
-            .map(|(at, held)| (held, submissions.remove(&at), copies.remove(&at)))
+            .map(|(at, held)| {
+                let (submission, copies) = reads.remove(&at).unwrap_or_default();
+                (held, submission, copies)
+            })
             .collect();
         let places = side_by_side(&read, |(held, submission, copies)| {
             self.place_status_read(held, submission.clone(), copies.clone(), &owing)
@@ -167,64 +169,17 @@ impl Engine {
         expired
     }
 
-    /// The submission of each of `held` that status reads, by its index:
-    /// one that lands, whose facts are read and whose binding names a
-    /// merge queue; each repository's merge queue asked once for all its
-    /// places, the repositories side by side.
-    fn submissions(&self, held: &[HeldState]) -> BTreeMap<usize, ReadAcross> {
-        let mut asks: Vec<Ask> = vec![];
-        for (at, held) in held.iter().enumerate() {
-            let place = &held.place;
-            let Some(profile) = place.binding.merge_queue.as_ref() else {
-                continue;
-            };
-            if !place.kind.lands || !reads_facts(held) {
-                continue;
-            }
-            let Ok(Bound {
-                merge_queue: Some(queue),
-                ..
-            }) = self.bound(place)
-            else {
-                continue;
-            };
-            let branch = (at, place.branch.clone());
-            match asks
-                .iter_mut()
-                .find(|ask| ask.repository == place.repository && &ask.profile == profile)
-            {
-                Some(ask) => ask.places.push(branch),
-                None => asks.push(Ask {
-                    repository: place.repository.clone(),
-                    profile: profile.clone(),
-                    queue,
-                    places: vec![branch],
-                }),
-            }
-        }
-        side_by_side(&asks, |ask| {
-            let branches: Vec<&str> = ask
-                .places
-                .iter()
-                .map(|(_, branch)| branch.as_str())
-                .collect();
-            ask.places
-                .iter()
-                .map(|(at, _)| *at)
-                .zip(ask.queue.read_submissions(&ask.repository, &branches))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .flatten()
-        .collect()
-    }
-
-    /// The copies of each of `held`'s repositories that status gives, by
-    /// its index: one whose facts are read and whose binding names a merge
-    /// queue; each repository's merge queue asked once for all its places,
-    /// the repositories side by side, at the host's clock now
+    /// What status reads of each of `held`'s repositories, by its index:
+    /// for one whose facts are read and whose binding names a merge queue,
+    /// the copies of its repository, at the host's clock now, and, where
+    /// its kind lands, its submission. Each repository's merge queue is
+    /// read once for all its places, its submissions and its copies in one
+    /// read, the repositories side by side
     /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn copies_of(&self, held: &[HeldState]) -> BTreeMap<usize, CopiesStatus> {
+    fn repository_reads(
+        &self,
+        held: &[HeldState],
+    ) -> BTreeMap<usize, (Option<ReadAcross>, Option<CopiesStatus>)> {
         let mut asks: Vec<Ask> = vec![];
         for (at, held) in held.iter().enumerate() {
             let place = &held.place;
@@ -241,7 +196,7 @@ impl Engine {
             else {
                 continue;
             };
-            let branch = (at, place.branch.clone());
+            let branch = (at, place.kind.lands.then(|| place.branch.clone()));
             match asks
                 .iter_mut()
                 .find(|ask| ask.repository == place.repository && &ask.profile == profile)
@@ -257,10 +212,23 @@ impl Engine {
         }
         let now = self.host.now();
         side_by_side(&asks, |ask| {
-            let copies = CopiesStatus::of(ask.queue.copies(&ask.repository), now);
+            let branches: Vec<&str> = ask
+                .places
+                .iter()
+                .filter_map(|(_, branch)| branch.as_deref())
+                .collect();
+            let RepositoryRead {
+                submissions,
+                copies,
+            } = ask.queue.read_repository(&ask.repository, &branches);
+            let copies = CopiesStatus::of(copies, now);
+            let mut submissions = submissions.into_iter();
             ask.places
                 .iter()
-                .map(|(at, _)| (*at, copies.clone()))
+                .map(|(at, branch)| {
+                    let submission = branch.as_ref().and_then(|_| submissions.next());
+                    (*at, (submission, Some(copies.clone())))
+                })
                 .collect::<Vec<_>>()
         })
         .into_iter()
@@ -271,8 +239,7 @@ impl Engine {
     /// Every fact of one place, as it stands when asked.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
         let one = std::slice::from_ref(held);
-        let submission = self.submissions(one).remove(&0);
-        let copies = self.copies_of(one).remove(&0);
+        let (submission, copies) = self.repository_reads(one).remove(&0).unwrap_or_default();
         self.place_status_read(held, submission, copies, &self.owing())
     }
 

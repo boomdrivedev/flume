@@ -13,18 +13,18 @@ pub struct Touch {
 }
 
 /// A branch as the repository's remote `origin` holds it, read after
-/// flume's own fetch of it
+/// flume's own fetch of it, or as the host's copy holds it
 /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginBranch {
-    /// `origin/<branch>` as the fetch left it.
+    /// `origin/<branch>` as the fetch, or the copy, left it.
     At { revision: Revision },
     /// The repository has no remote `origin`.
     NoOrigin,
-    /// `origin` holds no such branch.
+    /// `origin` holds no such branch, or the copy holds none of it.
     Lacks,
-    /// The fetch failed for another cause, in git's words.
+    /// The read failed for another cause, in git's words.
     Refused { reason: String },
 }
 
@@ -40,6 +40,13 @@ pub trait History: Send + Sync {
     /// cut or moved to its base, and never status or any other read
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch;
+
+    /// The branch at the repository's `origin` as the host's copy holds
+    /// it, `origin/<branch>` as the last fetch left it, with no call to
+    /// the remote: lacking where the copy holds no such branch. What a
+    /// read that is no act reads, as an offer's decision
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    fn origin_branch_held(&self, repository: &str, branch: &str) -> OriginBranch;
 
     /// The repository's `remote.origin.url` as its configuration holds
     /// it, a folder holding a bare repository beside its worktrees read
@@ -84,9 +91,10 @@ pub trait History: Send + Sync {
     fn common_dir(&self, repository: &str) -> Option<String>;
 
     /// The repository's default branch, as the host's copy holds it, with
-    /// no call to a remote; none when git cannot say
+    /// no call to a remote; where git names none, the words saying why, as
+    /// a copy whose `origin/HEAD` is unset gives them
     /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn default_branch(&self, repository: &str) -> Option<String>;
+    fn default_branch(&self, repository: &str) -> Result<String, String>;
 
     /// Whether `name` is a valid branch name.
     fn valid_branch(&self, name: &str) -> bool;

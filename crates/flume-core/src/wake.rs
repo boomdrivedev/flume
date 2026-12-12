@@ -136,9 +136,9 @@ impl Engine {
             (None, None) => self
                 .history
                 .default_branch(&run.repository)
-                .ok_or_else(|| {
+                .map_err(|why| {
                     format!(
-                        "the role {address} names no base, and git names no default branch of {}",
+                        "the role {address} names no base, and git names no default branch of {}: {why}",
                         run.repository
                     )
                 })?,
