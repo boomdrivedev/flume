@@ -31,6 +31,14 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
     );
 }
 
+/// flume host doing each live control its stores ask, run alone as a stage
+/// that proposes is
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn flume_host_does_each_live_control() {
+    pass_all("live controls", &engine::live_controls::scenarios(), || ());
+}
+
 /// Each agent's processes end with the agent, run alone as the drive
 /// store's scenarios are
 /// (every-process-of-a-stages-agent-ends-with-the-agent).

@@ -1269,7 +1269,9 @@ impl Engine {
     /// by `name`, and `kind`, for the repository or for `kind`, else
     /// `default`. A stream that the host does not declare refuses the
     /// launch, naming the stream, and the repository by its address when it
-    /// has one.
+    /// has one. A stream that a live control drains for the launch's drive
+    /// refuses it too, naming the stream and the control
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     fn stream_of(
         &self,
         launch: &Launch,
@@ -1297,6 +1299,13 @@ impl Engine {
             },
         };
         if self.host.streams().contains_key(&stream.name) {
+            let drive = self.drive_named(launch);
+            if let Some(draining) = self.drive_controls(&drive).draining(&stream.name) {
+                return Err(format!(
+                    "the stream {} drains for the drive {drive}'s places on this host, by the live control {}: it takes no new place of the drive",
+                    stream.name, draining.control
+                ));
+            }
             return Ok(stream);
         }
         let repository = name.address.as_deref().unwrap_or(&name.folder);

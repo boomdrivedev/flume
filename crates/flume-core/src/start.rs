@@ -970,6 +970,7 @@ impl Engine {
                 if matches!(chosen, Choice::Wait)
                     || queue.must_wait(
                         id,
+                        crate::drive::drive_of(&held.place),
                         &held.place.stream.name,
                         label.as_ref().map(|label| label.name.as_str()),
                         Some(&programs.able),

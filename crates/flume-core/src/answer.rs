@@ -1473,8 +1473,10 @@ pub struct Queued {
 /// `kept-free` in the JSON form, which only ever gains fields; or its
 /// pool's, every account that runs its program spent, past its threshold
 /// or at its own bound, with the soonest time one is back, none where
-/// each is only at its bound. A stage whose pool holds no account of its
-/// program waits on no room: it is refused.
+/// each is only at its bound; or its stream's resume, a live control
+/// having paused the stream for its place's drive, tagged `paused`. A
+/// stage whose pool holds no account of its program waits on no room: it
+/// is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "room", rename_all = "kebab-case")]
 pub enum RoomWanted {
@@ -1493,6 +1495,14 @@ pub enum RoomWanted {
     Pool {
         pool: String,
         until: Option<Seconds>,
+    },
+    /// Its stream's resume for its place's drive: a live control paused
+    /// the stream for that drive's places on this host
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    Paused {
+        stream: String,
+        drive: String,
+        control: String,
     },
 }
 
@@ -1524,6 +1534,13 @@ impl RoomWanted {
             RoomWanted::Pool { pool, until: None } => {
                 format!("a usable account of the pool {pool}, each at its own bound")
             }
+            RoomWanted::Paused {
+                stream,
+                drive,
+                control,
+            } => format!(
+                "the stream {stream}'s resume for the drive {drive}'s places, which the live control {control} paused"
+            ),
         }
     }
 }
@@ -1576,6 +1593,24 @@ pub struct StreamStatus {
     /// where no role does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answerer: Option<StreamAnswerer>,
+    /// Each drive for which a live control paused the stream or drains
+    /// it, in order of the drive's id, with each control and since when;
+    /// none where no control did
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    #[serde(default)]
+    pub controls: Vec<StreamControls>,
+}
+
+/// A stream's marks for one drive's places: the live control that paused
+/// it and the one that drains it, each with when flume host did it, none
+/// where none did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamControls {
+    pub drive: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<ControlMark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draining: Option<ControlMark>,
 }
 
 /// The title a window on a stream's part of its terminal carries, and

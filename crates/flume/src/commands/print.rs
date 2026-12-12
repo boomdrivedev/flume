@@ -2831,6 +2831,7 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: view_refused.map(str::to_string),
             answerer: None,
+            controls: vec![],
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -2893,6 +2894,7 @@ mod tests {
             refused: None,
             view_refused: None,
             answerer: None,
+            controls: vec![],
         };
         let two = stream(
             vec![
@@ -6465,6 +6467,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -6500,6 +6503,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -6535,6 +6539,7 @@ mod tests {
                     refused: None,
                     view_refused: None,
                     answerer: None,
+                    controls: vec![],
                 },
             ],
             ..HostStatus::default()
@@ -6678,6 +6683,7 @@ mod tests {
             refused: refused.map(str::to_string),
             view_refused: None,
             answerer: None,
+            controls: vec![],
         };
         let host = HostStatus {
             streams: vec![

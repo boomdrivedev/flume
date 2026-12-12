@@ -573,8 +573,10 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, its runs' ids, its launch's priority, and its questions'
-/// ids and moves, which status does not give; no question of a wait that
+/// but its times, its runs' ids, its launch's priority and its launch's
+/// stream, and its questions' ids and moves, which status does not give,
+/// status giving the place's stream now, which is compared; no question of
+/// a wait that
 /// moved on, which the store keeps with no move and status, which gives
 /// the move the place waits on now, does not; no hold that ended, which the
 /// store keeps with its end and status gives no more once an act ended it;
@@ -604,6 +606,7 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     }
     facts.launch.launched_at.clear();
     facts.launch.priority = None;
+    facts.launch.stream = None;
     facts.waits.retain(|wait| wait.ended_at.is_none());
     for wait in &mut facts.waits {
         wait.began_at.clear();
@@ -641,6 +644,7 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
 /// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
 fn unstreamed(mut facts: PlaceFacts) -> PlaceFacts {
     facts.launch.stream = None;
+    facts.stream = None;
     facts.priority = None;
     facts.waits.clear();
     facts

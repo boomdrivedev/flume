@@ -129,8 +129,8 @@ pub(crate) fn take_move(held: &mut HeldState, made: Option<&MemberMove>) {
 }
 
 /// A document of this host: where it is, and how far on its place is.
-struct Document {
-    place: PlaceId,
+pub(crate) struct Document {
+    pub(crate) place: PlaceId,
     rank: u8,
 }
 
@@ -162,7 +162,7 @@ impl Engine {
     /// This host's documents of places of the drive `drive`, read once, by
     /// the id of their places in its store: of two that name one id, the
     /// one furthest on.
-    fn documents_by_store_id(&self, drive: &str) -> BTreeMap<String, Document> {
+    pub(crate) fn documents_by_store_id(&self, drive: &str) -> BTreeMap<String, Document> {
         let mut documents: BTreeMap<String, Document> = BTreeMap::new();
         for read in self.store.read_every() {
             let Some(trace) = &read.state.trace else {
@@ -191,7 +191,7 @@ impl Engine {
     /// The document of the place whose id in flume's store is `id`, which
     /// stood at `known` when the run read it; read again by its id where
     /// an act moved it, as a tidy that keeps it does.
-    fn document_of(&self, id: &str, known: &PlaceId) -> Option<HeldState> {
+    pub(crate) fn document_of(&self, id: &str, known: &PlaceId) -> Option<HeldState> {
         if let Some(read) = self.store.read(known) {
             return Some(read.state);
         }
@@ -234,7 +234,7 @@ impl Engine {
     /// Brings the place of `held` alone into line in flume's store: the
     /// events of its questions that the store lacks, committed; or why
     /// not (flume-host-brings-flumes-store-into-line-with-the-held-state).
-    fn keep_place(&self, held: &HeldState) -> Result<(), String> {
+    pub(crate) fn keep_place(&self, held: &HeldState) -> Result<(), String> {
         let drive = &*self.drive_of(&held.place);
         let Some(facts) = facts_of_held(held) else {
             return Ok(());
