@@ -184,7 +184,7 @@ after each task.
 
 ## 6. flume makes no version, tag or release
 
-- [ ] 6.1 `.github/workflows/ci.yml` holds the jobs `fast`, `flake` and
+- [x] 6.1 `.github/workflows/ci.yml` holds the jobs `fast`, `flake` and
   `conventional` and no `version`, `binaries` or `release` job, and no
   concurrency group `release`. Its comments say that timber's publish
   names and tags each version, and that each new tag names a commit of

@@ -1,9 +1,9 @@
 # CI's build of the flake's package, its conventional check's convco, the
 # one the commit hooks run, its steps that download from GitHub run
-# through try-again.sh, and its releases, one run at a time, so no two
-# share a tag, held by the workflow's text: .github/workflows/ci.yml read
-# line by line, as yamlfmt lays it out. GitHub runs it; the gate holds
-# what it says.
+# through try-again.sh, and no job of its own that makes a version, a tag
+# or a release, which timber's publish makes, held by the workflow's text:
+# .github/workflows/ci.yml read line by line, as yamlfmt lays it out.
+# GitHub runs it; the gate holds what it says.
 t:
 let
   inherit (t) lib;
@@ -29,10 +29,10 @@ let
   fast = blockAfter "  " "fast:" jobs;
   flake = blockAfter "  " "flake:" jobs;
   conventional = blockAfter "  " "conventional:" jobs;
-  concurrency = blockAfter "" "concurrency:" lines;
-  version = blockAfter "  " "version:" jobs;
-  binaries = blockAfter "  " "binaries:" jobs;
-  release = blockAfter "  " "release:" jobs;
+  # The names of the workflow's jobs, each at two spaces under `jobs:`.
+  names = map (l: lib.removeSuffix ":" (lib.removePrefix "  " l)) (
+    builtins.filter (l: builtins.match "  [a-z-]+:" l != null) jobs
+  );
   has = line: from: builtins.elem line from;
   hasInfix = part: lib.any (lib.hasInfix part);
 in
@@ -65,20 +65,14 @@ in
       (fast ++ flake)
     ) "a step of the job fast or flake enters the devenv shell other than through try-again.sh"
     ++ t.expect (hasInfix "sh try-again.sh nix shell \"$nixpkgs#convco\" -c convco check " conventional) "the job conventional runs no nix shell of convco through try-again.sh"
-    ++ t.expect (hasInfix "sh try-again.sh cargo build --release --locked " binaries) "the job binaries runs no cargo build through try-again.sh";
-
-  "The releases one at a time" =
-    t.expect (has "  group: \${{ github.event_name == 'push' && 'release' || format('pull-request-{0}', github.run_id) }}" concurrency) "the workflow puts the runs of pushes in no one group release: ${builtins.toJSON concurrency}"
-    ++ t.expect (has "  cancel-in-progress: false" concurrency) "the workflow's group cancels a run in progress: ${builtins.toJSON concurrency}"
     ++ t.expect (
-      !lib.any (lib.hasPrefix "    concurrency:") jobs
-    ) "a job names a group of its own, which waits on its own run"
+      names == [
+        "fast"
+        "flake"
+        "conventional"
+      ]
+    ) "the workflow's jobs are ${builtins.toJSON names}, not fast, flake and conventional alone"
     ++ t.expect (
-      hasInfix "jq -r '.nodes.nixpkgs.locked | " version && hasInfix "' devenv.lock)" version
-    ) "the job version reads no nixpkgs devenv.lock pins"
-    ++ t.expect (has "          tag=\"$(nix shell \"$nixpkgs#git-cliff\" -c sh next-version.sh)\"" version) "the job version runs no sh next-version.sh under the git-cliff of the nixpkgs devenv.lock pins"
-    ++ t.expect (hasInfix "nix shell \"$nixpkgs#git-cliff\" -c " release) "the job release runs no git-cliff of the nixpkgs devenv.lock pins"
-    ++ t.expect (
-      !hasInfix " nixpkgs#git-cliff" (version ++ release)
-    ) "the workflow runs the flake registry's git-cliff";
+      !lib.any (l: lib.hasPrefix "concurrency:" l || lib.hasPrefix "    concurrency:" l) lines
+    ) "the workflow names a concurrency group";
 }
