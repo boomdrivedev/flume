@@ -193,7 +193,7 @@ after each task.
   `the-gate` gives it. True when
   `sluice exec bolt/flume-is-released-by-timbers-publish -- moon run nix:test`
   passes.
-- [ ] 6.2 `set-version.sh`, `next-version.sh` and
+- [x] 6.2 `set-version.sh`, `next-version.sh` and
   `check-next-version.sh` are gone, with the task `root:next-version`.
   `cliff.toml` keeps its `[changelog]` and `[git]` tables with no
   `tag_pattern`, holds no `[bump]`, names no `output`, and its opening
