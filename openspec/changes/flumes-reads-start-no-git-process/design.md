@@ -62,7 +62,7 @@ sluice host already reads its repositories with gix in its own process, and star
 
 ## Claims this design relies on
 
-- `flumes-reads-start-no-git-process`: the rule this change builds.
+- `flumes-reads-start-no-git-process@7eeb52773ee3`: the rule this change builds, each of its lines: reads in flume's own process, no git process for status, a settle, a wake or an offer, git only for an act that writes or a call to a remote, no read of git's state through a program that flume starts, and each git process that stays through the child call of `flumes-git-calls-go-through-weir-residents-child-call`.
 - `sluice-host-alone-fetches-and-only-when-an-act-asks` and `a-host-fetches-only-for-an-act-even-under-load`: reads use the copy, the acts that call a remote, and the count of the calls.
 - `status-reads-each-fact-where-it-lives-and-changes-nothing`: the reader keeps nothing between reads and writes nothing.
 - `sluice-host-reads-git-in-process-and-starts-git-only-to-reach-a-remote-or-change-the-repository`: the family's one design for reading git in-process, which flume cites.
