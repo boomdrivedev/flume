@@ -2421,6 +2421,7 @@ fn a_scripted_title() {
         "personal",
         Some(Stream {
             agents: Some(3),
+            threshold: Some(60),
             ..Stream::default()
         }),
     );
@@ -2431,6 +2432,7 @@ fn a_scripted_title() {
     assert_eq!(streams["work"].title.as_deref(), Some("Work Agents"));
     assert_eq!(streams["personal"].title, None);
     assert_eq!(streams["personal"].agents, Some(3));
+    assert_eq!(streams["personal"].threshold, Some(60));
     assert_eq!(streams[DEFAULT_STREAM].title, None);
 }
 

@@ -259,6 +259,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_moved_off_a_threshold,
         },
         Scenario {
+            name: "account pools: Past the stream's threshold, and under it: on a fill-first pool at 90, work-1's five_hour window 65% used takes a stage of willdan, stating none, and not one of vpp, stating 60, which starts on work-2; at 59% vpp's starts on work-1",
+            cites: &["143", "145", "185"],
+            run: past_the_streams_threshold,
+        },
+        Scenario {
+            name: "account pools: Its agents run on and its intent moves: two agents of vpp on work-1 work on once its reading passes vpp's 60, an intent of vpp whose affinity is work-1 starts its next stage on work-2, its move saying work-1 is past its threshold in five_hour until 17:00, and after 17:00 a place of another intent of vpp starts on work-1",
+            cites: &["143", "145", "147", "185"],
+            run: its_agents_run_on_and_its_intent_moves,
+        },
+        Scenario {
+            name: "streams: A threshold with no pool: a stream stating a threshold of 60, with no pool named anywhere, starts its agent under no account",
+            cites: &["143", "144"],
+            run: a_threshold_with_no_pool,
+        },
+        Scenario {
             name: "account pools: a most-left pool's account reading 40% and 80% used two minutes ago has 20 left, taking a start before one with 19 left and after one with 21",
             cites: &["184", "145"],
             run: a_fresh_reading,
@@ -4336,5 +4351,169 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
             format!("{id}'s account")
         );
     }
+    Ok(())
+}
+
+/// A fill-first pool `willdan` at 90 of `work-1` and `work-2`, each at its
+/// [`home`], taken by `vpp` at `priority` stating `threshold` and by
+/// `willdan` at `own` stating none
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
+pub fn vpp_beside_willdan(world: &World, threshold: Option<u32>, priority: i64, own: i64) {
+    world.host.set_pool(
+        "willdan",
+        Some(Pool {
+            strategy: Strategy::FillFirst,
+            threshold: Some(90),
+            accounts: vec![account_at_home("work-1"), account_at_home("work-2")],
+        }),
+    );
+    for (name, threshold, priority) in [("vpp", threshold, priority), ("willdan", None, own)] {
+        world.host.set_stream(
+            name,
+            Some(Stream {
+                priority,
+                pool: Some("willdan".into()),
+                threshold,
+                ..Stream::default()
+            }),
+        );
+    }
+}
+
+fn past_the_streams_threshold(_: &()) -> Outcome {
+    for (used, vpp_on) in [(6_500, "work-2"), (5_900, "work-1")] {
+        let world = World::new();
+        let now = world.host.now();
+        let seventeen = now + 2 * 3600;
+        vpp_beside_willdan(&world, Some(60), 0, 0);
+        reads_in(
+            &world,
+            "willdan",
+            "work-1",
+            now,
+            vec![window("five_hour", used, Some(seventeen))],
+        );
+        let vpp = fix_in(&world, Some("vpp"), "vpp")?;
+        let willdan = fix_in(&world, Some("willdan"), "willdan")?;
+        ensure_eq!(
+            account_of(&world, &vpp, "code"),
+            on("willdan", vpp_on),
+            format!("vpp's stage, work-1 {used} hundredths used")
+        );
+        ensure_eq!(
+            account_of(&world, &willdan, "code"),
+            on("willdan", "work-1"),
+            format!("willdan's stage, work-1 {used} hundredths used")
+        );
+    }
+    Ok(())
+}
+
+fn its_agents_run_on_and_its_intent_moves(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 0, 0);
+    let first = fix_of(&world, Some("vpp"), "a", Some("the-surfaces"))?;
+    let other = fix_of(&world, Some("vpp"), "b", Some("another"))?;
+    for id in [&first, &other] {
+        ensure_eq!(
+            account_of(&world, id, "code"),
+            on("willdan", "work-1"),
+            format!("{id}'s account")
+        );
+    }
+    let intent = intent_of(&world, &first)?;
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_200, Some(seventeen))],
+    );
+    let next = fix_of(&world, Some("vpp"), "c", Some("the-surfaces"))?;
+    ensure_eq!(
+        chosen(&world, &next, "code"),
+        by("work-2", AccountFrom::Strategy),
+        "the intent's next stage, work-1 past vpp's threshold"
+    );
+    for id in [&first, &other] {
+        world.settle(id);
+        ensure_eq!(
+            (
+                world.stage_state(id, "code"),
+                account_of(&world, id, "code")
+            ),
+            (Some(StageState::Begun), on("willdan", "work-1")),
+            format!("{id}'s agent on work-1")
+        );
+    }
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        0,
+        "agents ended for vpp's threshold"
+    );
+    let moved = world
+        .status(&next)?
+        .moves
+        .into_iter()
+        .map(|status| status.moved)
+        .find(|moved| {
+            moved.on
+                == MoveOn::Intent {
+                    program: Some("agent".into()),
+                }
+        })
+        .ok_or("status gives no move of the intent")?;
+    ensure_eq!(
+        (
+            moved.from.as_str(),
+            moved.to.as_str(),
+            moved.why,
+            moved.window.as_deref(),
+            moved.until
+        ),
+        (
+            "work-1",
+            "work-2",
+            MoveWhy::Threshold,
+            Some("five_hour"),
+            Some(seventeen)
+        ),
+        "the intent's move, work-1 past its threshold in five_hour until 17:00"
+    );
+    ensure_eq!(
+        kept(&world, &intent, "agent"),
+        on("willdan", "work-2"),
+        "the intent's affinity for agent"
+    );
+    world.host.advance(seventeen + 1 - world.host.now());
+    let another = fix_of(&world, Some("vpp"), "d", Some("a-third"))?;
+    ensure_eq!(
+        account_of(&world, &another, "code"),
+        on("willdan", "work-1"),
+        "a place of another intent of vpp after 17:00, no newer reading written"
+    );
+    Ok(())
+}
+
+fn a_threshold_with_no_pool(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream(
+        "vpp",
+        Some(Stream {
+            threshold: Some(60),
+            ..Stream::default()
+        }),
+    );
+    let id = fix_in(&world, Some("vpp"), "one")?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            account_of(&world, &id, "code")
+        ),
+        (Some(StageState::Begun), None),
+        "vpp's stage, under no account"
+    );
     Ok(())
 }
