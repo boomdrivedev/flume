@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 28,
+  "branch": "bolt/a-machine-does-each-live-control",
+  "head": "46c53af3426ee95922be0b9c4df7db3961f505fc",
+  "from": {
+    "agent": "change/flume-host-does-each-live-control-the-cloud-asks",
+    "worktree": "change/flume-host-does-each-live-control-the-cloud-asks",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-host-does-each-live-control-the-cloud-asks",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T02:00:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e10f89baa2e0ab39542035df52c28cfdece85926",
+    "on": "9af0b930955e447234908d0e03f41bc208eaa699",
+    "submissions": [
+      28
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0837ca96453aa86f57904237be3da41e719b13d4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 237000,
+  "span": "00-77909165d5173c8965334295b80e9056-77a0c045baa99176-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 87,
+  "branch": "bolt/a-machine-does-each-live-control",
+  "head": "37044fe3aa454e4a6944f309b01904e02e1c83fe",
+  "from": {
+    "agent": "fix/a-machine-does-each-live-control--a-move-is-refused-with-why",
+    "worktree": "fix/a-machine-does-each-live-control--a-move-is-refused-with-why",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-does-each-live-control--a-move-is-refused-with-why",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T03:19:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "0b513582bd907fed2d00975c6c916c5d8f799f72",
+    "on": "1156422131416fc83cc2eb9fcb5e5c76056714c2",
+    "submissions": [
+      87
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ccb3bb73e5d6896e6014460aab35ccaadb7a047d",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 31000,
+  "span": "00-a8b26808230d244cada72d36dd8a66e9-49c8e041db360975-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 85,
+  "branch": "bolt/a-machine-does-each-live-control",
+  "head": "ec39edfed1a88774bb5f21db42c58df232342d33",
+  "from": {
+    "agent": "fix/a-machine-does-each-live-control-1",
+    "worktree": "fix/a-machine-does-each-live-control-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-does-each-live-control-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T02:35:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cb297d01017c81c78d48ad426eeccd4922e637de",
+    "on": "0837ca96453aa86f57904237be3da41e719b13d4",
+    "submissions": [
+      85
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1156422131416fc83cc2eb9fcb5e5c76056714c2",
+  "drive": "local",
+  "under_test_ms": 188000,
+  "span": "00-150d103246d0525c3818eb2f163288ba-a1567017c3bce7d1-01"
+}

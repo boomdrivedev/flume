@@ -1,0 +1,36 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 86,
+  "branch": "bolt/a-machine-does-each-live-control",
+  "head": "4acbb5b6a3ce576b9a02b144eddd65b1b6ac1d3d",
+  "from": {
+    "agent": "fix/a-machine-does-each-live-control--a-move-is-refused-with-why",
+    "worktree": "fix/a-machine-does-each-live-control--a-move-is-refused-with-why",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-does-each-live-control--a-move-is-refused-with-why",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T03:09:48Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-events/src/places.rs",
+      "openspec/specs/drive-store-profile/spec.md",
+      "openspec/specs/drive-stores/spec.md",
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-12T03:19:43Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-5bbf9d9fb3e4e4aaa3271de06c81eff5-71b49d8797ac8c25-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-12T03:09:52Z"
+  }
+}
