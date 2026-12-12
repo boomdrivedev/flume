@@ -161,6 +161,7 @@ impl Engine {
                     start.first_quiet = None;
                     start.past_limit = false;
                     start.unread_since = None;
+                    start.own_work_since = None;
                 }
                 stage.state = StageState::Begun;
                 stage.end = None;

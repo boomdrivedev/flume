@@ -231,6 +231,13 @@ pub fn what_ended(of: &EndOf) -> String {
             "{stage} agent unread past its limit: flume cannot read {}, so it neither reads it stuck nor ends it",
             and_list(unread)
         ),
+        EndOf::OwnWork { stage, tasks, .. } if tasks.is_empty() => format!(
+            "{stage} agent waiting on its own work past its limit, so flume neither reads it quiet nor ends it"
+        ),
+        EndOf::OwnWork { stage, tasks, .. } => format!(
+            "{stage} agent waiting on its own work past its limit: {}, so flume neither reads it quiet nor ends it",
+            and_list(&tasks.iter().map(OwnTask::words).collect::<Vec<_>>())
+        ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
         EndOf::Over {
             over,
