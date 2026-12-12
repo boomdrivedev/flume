@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 53,
+  "branch": "main",
+  "head": "56cb19e571f1d5ae1b3fb9104c5982edc753bc6f",
+  "from": {
+    "agent": "bolt/an-older-flume-mcp-server-touches-nothing",
+    "worktree": "pull/261",
+    "head": "bolt/an-older-flume-mcp-server-touches-nothing"
+  },
+  "submitted": "2026-12-09T16:35:57Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7e644b176a2ffbd6509c19b1eccbf82269cb53fc",
+    "on": "d4c6f0d37db13e808db2d73d47f5b7fb924e6165",
+    "submissions": [
+      53
+    ]
+  },
+  "result": "passed",
+  "landed_as": "9285b5f474592afcd082e8adf45d9a3ef7198bd0",
+  "subject": "bolt/an-older-flume-mcp-server-touches-nothing",
+  "under_test_ms": 61000
+}

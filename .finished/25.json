@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 25,
+  "branch": "main",
+  "head": "7e7721ab5e2d11e530e88eb5c1c47e196097e094",
+  "from": {
+    "agent": "fix/main--flume-events-generated-rust-is-checked-statically",
+    "worktree": "pull/241",
+    "head": "fix/main--flume-events-generated-rust-is-checked-statically"
+  },
+  "submitted": "2026-12-07T13:40:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e5522c64858da4abebc5f073779d3528ca13df68",
+    "on": "47f310cd5e0ab5dd8c6fc73999f788cb414dc8ea",
+    "submissions": [
+      25
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8151bc6c69cf8d16737ffb97784372b301a6447a",
+  "subject": "fix/main--flume-events-generated-rust-is-checked-statically",
+  "under_test_ms": 96000
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 12,
+  "branch": "main",
+  "head": "80af53a3b8250c95ea4b79e1e6f13fdbdb78eac5",
+  "from": {
+    "agent": "bolt/a-connected-host-reports-its-drives-repositories",
+    "worktree": "pull/228",
+    "head": "bolt/a-connected-host-reports-its-drives-repositories"
+  },
+  "submitted": "2026-12-05T16:03:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c7b472d9e1c939fcaffaff19fc23072c760c03cf",
+    "on": "722b51353fcb7f6391f51a00537e5f489abbade6",
+    "submissions": [
+      12
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d389c44ce3dc1e88b1eade21ddd3f9a04abc3066",
+  "subject": "bolt/a-connected-host-reports-its-drives-repositories",
+  "under_test_ms": 53000
+}

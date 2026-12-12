@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 19,
+  "branch": "main",
+  "head": "b582cb41bde2c8c4a73f10a223c0f2209cad9edf",
+  "from": {
+    "agent": "bolt/flumes-drive-store-code-reads-plainly",
+    "worktree": "pull/235",
+    "head": "bolt/flumes-drive-store-code-reads-plainly"
+  },
+  "submitted": "2026-12-06T23:26:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ca207435fb6f23e519b8a9811a37a65f6bc66b8c",
+    "on": "a45cf01a75e1acef2e83d9f9fc459c6bf4b8a624",
+    "submissions": [
+      19
+    ]
+  },
+  "result": "passed",
+  "landed_as": "87d12f9f95cac97ff3c7867b64edebd907ff3c9f",
+  "subject": "bolt/flumes-drive-store-code-reads-plainly",
+  "under_test_ms": 30000
+}

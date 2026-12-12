@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 71,
+  "branch": "main",
+  "head": "4ce48f98adcba9e0664487c365c1f1e0e38ac4d7",
+  "from": {
+    "agent": "fix/main--the-telemetry-tests-end-every-host-they-start",
+    "worktree": "pull/276",
+    "head": "fix/main--the-telemetry-tests-end-every-host-they-start"
+  },
+  "submitted": "2026-12-11T01:20:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4455792c593fd7feab52b39b77e22d14b880b61b",
+    "on": "d2a20e09ae890feb193acb55db113024c21722c5",
+    "submissions": [
+      71
+    ]
+  },
+  "result": "passed",
+  "landed_as": "58909b2a6a01aabfb2fd98522a7d4fa626966e35",
+  "subject": "fix/main--the-telemetry-tests-end-every-host-they-start",
+  "under_test_ms": 85000
+}

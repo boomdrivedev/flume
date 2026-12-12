@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 55,
+  "branch": "main",
+  "head": "4fbfbca5da9d6cf1bf644c186df2329c11623782",
+  "from": {
+    "agent": "fix/main--the-construct-walkthrough-stand-in-ticks",
+    "worktree": "pull/263",
+    "head": "fix/main--the-construct-walkthrough-stand-in-ticks"
+  },
+  "submitted": "2026-12-09T18:41:12Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a58cee0359e9dfcef584dc6f421ad19617ef8386",
+    "on": "dbb463fc7642ce103243cf6146e2b0bceebe611b",
+    "submissions": [
+      55
+    ]
+  },
+  "result": "passed",
+  "landed_as": "777cfc4455893abe46b24fb00d25429b4642b2c9",
+  "subject": "fix/main--the-construct-walkthrough-stand-in-ticks",
+  "under_test_ms": 60000
+}

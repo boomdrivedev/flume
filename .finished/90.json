@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 90,
+  "branch": "main",
+  "head": "eeb4a650b87afff841a98b4c13f54a2a7a21808a",
+  "from": {
+    "agent": "fix/main--flume-holds-a-stale-seat-only-an-hour",
+    "worktree": "pull/287",
+    "head": "fix/main--flume-holds-a-stale-seat-only-an-hour"
+  },
+  "submitted": "2026-12-12T15:12:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "27e04c2fb3804d0af240a42e48fa0157b2631cc2",
+    "on": "a6f7a9e32eca5762237b3a475ffafe00e0ead6dd",
+    "submissions": [
+      90
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0e0e1f0bd7b6103ccaacde4298274a2993f5e1e5",
+  "subject": "fix/main--flume-holds-a-stale-seat-only-an-hour",
+  "under_test_ms": 223000,
+  "span": "00-5b750182eebb27b50fea6d853f1af2a5-2be9724d53d7783f-01"
+}

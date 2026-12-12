@@ -1,0 +1,40 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 42,
+  "branch": "main",
+  "head": "dc2f01f12c657196fbfd78c19e41233194297de8",
+  "from": {
+    "agent": "fix/main--a-late-terminal-answer-still-waits-for-the-receipt",
+    "worktree": "pull/254",
+    "head": "fix/main--a-late-terminal-answer-still-waits-for-the-receipt"
+  },
+  "submitted": "2026-12-08T17:22:51Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/terminal-profiles/spec.md"
+    ],
+    "with": [
+      {
+        "id": 41,
+        "from": {
+          "agent": "fix/main--a-prompt-sent-through-rex-arrives-as-one-paste",
+          "worktree": "pull/253",
+          "head": "fix/main--a-prompt-sent-through-rex-arrives-as-one-paste"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-08T17:31:07Z"
+  },
+  "subject": "fix/main--a-late-terminal-answer-still-waits-for-the-receipt",
+  "beside": {
+    "behind": 41,
+    "why": "conflict"
+  }
+}

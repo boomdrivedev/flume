@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 78,
+  "branch": "main",
+  "head": "bc3f71ff8d458087aae008739e294158f24a93d3",
+  "from": {
+    "agent": "fix/main--the-sluice-harness-makes-the-queue-unreadable-where-sluice-reads-it",
+    "worktree": "pull/281",
+    "head": "fix/main--the-sluice-harness-makes-the-queue-unreadable-where-sluice-reads-it"
+  },
+  "submitted": "2026-12-12T00:09:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7f1d066ec76c88f077937d812948a5793b269182",
+    "on": "9af0b930955e447234908d0e03f41bc208eaa699",
+    "submissions": [
+      78
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1a3c14a7e27a188abc12e335ed0fa8a88ba5cf47",
+  "subject": "fix/main--the-sluice-harness-makes-the-queue-unreadable-where-sluice-reads-it",
+  "under_test_ms": 95000,
+  "span": "00-d114ead1ee1683f4c4ebf77cc6401e49-31218cc785d118c3-01"
+}

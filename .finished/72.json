@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 72,
+  "branch": "main",
+  "head": "c4262a2f1064b6c088483e12248c1c964845c3a4",
+  "from": {
+    "agent": "fix/main--flume-hosts-service-finds-claude-in-local-bin",
+    "worktree": "pull/277",
+    "head": "fix/main--flume-hosts-service-finds-claude-in-local-bin"
+  },
+  "submitted": "2026-12-11T17:29:02Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d358cc688ac981086303aa0ff6c03806ebb54573",
+    "on": "58909b2a6a01aabfb2fd98522a7d4fa626966e35",
+    "submissions": [
+      72
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7c8363e7e36445314dceec2f54c5c371e8022ff0",
+  "subject": "fix/main--flume-hosts-service-finds-claude-in-local-bin",
+  "under_test_ms": 33000,
+  "span": "00-e6c632598d59e670c19432da255a21ea-2f3e76d7ab59b930-01"
+}

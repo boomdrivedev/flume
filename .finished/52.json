@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 52,
+  "branch": "main",
+  "head": "3d5221c77e571ca50f503dbfdb1e02e3386fe71f",
+  "from": {
+    "agent": "boomdrive-ops",
+    "worktree": "pull/260",
+    "head": "fix/main--a-run-carried-on-after-an-answer-is-judged-again"
+  },
+  "submitted": "2026-12-09T04:56:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "e85d7d54846d8043def065a0276293750dbd7bae",
+    "on": "02e1eaeb298b62713f1b897e2e54824e80b008ae",
+    "submissions": [
+      52
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d4c6f0d37db13e808db2d73d47f5b7fb924e6165",
+  "subject": "fix/main--a-run-carried-on-after-an-answer-is-judged-again",
+  "under_test_ms": 96000
+}

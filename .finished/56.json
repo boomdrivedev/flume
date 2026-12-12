@@ -1,0 +1,40 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 56,
+  "branch": "main",
+  "head": "801c1aee81ce158c5985fee6c613c8c32db7e28e",
+  "from": {
+    "agent": "bolt/a-change-is-checked-as-it-will-archive",
+    "worktree": "pull/264",
+    "head": "bolt/a-change-is-checked-as-it-will-archive"
+  },
+  "submitted": "2026-12-09T18:41:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume/tests/profiles/tools/walkthroughs.rs"
+    ],
+    "with": [
+      {
+        "id": 55,
+        "from": {
+          "agent": "fix/main--the-construct-walkthrough-stand-in-ticks",
+          "worktree": "pull/263",
+          "head": "fix/main--the-construct-walkthrough-stand-in-ticks"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-09T18:53:11Z"
+  },
+  "subject": "bolt/a-change-is-checked-as-it-will-archive",
+  "beside": {
+    "behind": 55,
+    "why": "conflict"
+  }
+}

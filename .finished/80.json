@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 80,
+  "branch": "main",
+  "head": "ccff9bb142047977abc808330387e383b653dea8",
+  "from": {
+    "agent": "bolt/a-piece-runs-only-its-own-checks",
+    "worktree": "pull/283",
+    "head": "bolt/a-piece-runs-only-its-own-checks"
+  },
+  "submitted": "2026-12-12T00:22:02Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2e22ef7e63d835b04d38dcccf610ad0dcfbf57c6",
+    "on": "10b08e9be40814491402ecfae51aa566815fc80e",
+    "submissions": [
+      80
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c7d7a0ebe832c562f2eba04bcd403ae3bc4abd48",
+  "subject": "bolt/a-piece-runs-only-its-own-checks",
+  "under_test_ms": 98000,
+  "span": "00-41fd955bdc18b8d360d63e847b87934d-d45e6eb1d785d8ed-01"
+}

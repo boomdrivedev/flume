@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 88,
+  "branch": "main",
+  "head": "ccb3bb73e5d6896e6014460aab35ccaadb7a047d",
+  "from": {
+    "agent": "bolt/a-machine-does-each-live-control",
+    "worktree": "pull/285",
+    "head": "bolt/a-machine-does-each-live-control"
+  },
+  "submitted": "2026-12-12T03:35:54Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fd7bb7c32e118b572691e53bbf14466629942316",
+    "on": "dbbd540fc7ce98ef65288d80bdebfb461e29b014",
+    "submissions": [
+      88
+    ]
+  },
+  "result": "passed",
+  "landed_as": "5e7e7820539ce6f94c3b249ed514fc42a14714b2",
+  "subject": "bolt/a-machine-does-each-live-control",
+  "under_test_ms": 40000,
+  "span": "00-781afaf57a310e8fd40779f2aebaf196-4b13f087f769c564-01"
+}

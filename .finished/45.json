@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 45,
+  "branch": "main",
+  "head": "844ae4d5aa53de99530ef787cdf19d9ec6e1af2a",
+  "from": {
+    "agent": "bolt/flume-reports-what-waits-for-room",
+    "worktree": "pull/256",
+    "head": "bolt/flume-reports-what-waits-for-room"
+  },
+  "submitted": "2026-12-08T17:36:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9803ce8f5bf2c4cb83d1c47873b052bc7e321bd9",
+    "on": "455a1c0dba6c9173bfc83c1da13f124c88af2f0b",
+    "submissions": [
+      45
+    ]
+  },
+  "result": "passed",
+  "landed_as": "39a38e2766a1ea9d0b8722a89afa6ee4c0c1119b",
+  "subject": "bolt/flume-reports-what-waits-for-room",
+  "under_test_ms": 81000
+}
