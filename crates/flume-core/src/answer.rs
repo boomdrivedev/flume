@@ -1135,6 +1135,18 @@ pub struct WaitingPlace {
     pub hold: Option<Hold>,
 }
 
+/// The role a stop-short named, in the words status gives it: handed to
+/// the role where the stop-short found work, whose work goes back with no
+/// answer, and asking it where the stop-short needs an answer or, written
+/// before, says neither
+/// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
+pub fn to_role(needs: Option<StopKind>, role: &str) -> String {
+    match needs {
+        Some(StopKind::FoundWork) => format!("handed to {role}"),
+        Some(StopKind::NeedsAnswer) | None => format!("asking {role}"),
+    }
+}
+
 /// The host's agents running, its bound, the room left and the stages
 /// waiting for room in the order they would start; a host that states no
 /// bound has no room to judge and no queue
@@ -1715,9 +1727,12 @@ pub enum ReadingStatus {
 }
 
 /// A window of an account's reading as status gives it: its name, how
-/// much of it is used, in hundredths of a percent and a percentage in the
-/// JSON form, when it resets, none where the reading gives none, and
-/// whether it holds the account past its threshold.
+/// much of it is used now, in hundredths of a percent and a percentage in
+/// the JSON form, none where its reset has passed, when it resets, none
+/// where the reading gives none, whether that reset has passed at the
+/// host's clock with no reading since, given only where it has, and
+/// whether it holds the account past its threshold
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowStatus {
     pub name: String,
@@ -1725,6 +1740,8 @@ pub struct WindowStatus {
     pub used: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<Seconds>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
     pub past: bool,
 }
 
