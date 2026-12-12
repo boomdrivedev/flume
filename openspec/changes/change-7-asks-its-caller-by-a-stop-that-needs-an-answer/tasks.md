@@ -4,7 +4,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 1. The reproduction
 
-- [ ] 1.1 The tests `change_7s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer` and `change_7s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer` in `crates/flume/tests/profiles/kinds_weir.rs` hold the `kinds-profile` scenarios "apply asks its caller" and "verify asks its caller", each paragraph after `flume needs`. Before 2.1 each fails on the paragraph missing. Check: `devenv shell -- cargo test -p flume --test profiles asks_its_caller_by_a_stop_that_needs_an_answer`.
+- [x] 1.1 The tests `change_7s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer` and `change_7s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer` in `crates/flume/tests/profiles/kinds_weir.rs` hold the `kinds-profile` scenarios "apply asks its caller" and "verify asks its caller", each paragraph after `flume needs`. Before 2.1 each fails on the paragraph missing. Check: `devenv shell -- cargo test -p flume --test profiles asks_its_caller_by_a_stop_that_needs_an_answer`.
 
 ## 2. The words
 
