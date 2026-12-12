@@ -14,4 +14,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
   The launcher's doc in `crates/flume/src/commands/mod.rs` says the command keeps `FLUME_PLACE_ID` with `FLUME_PLACE` and `FLUME_STAGE`. Check: `devenv shell -- cargo test -p flume --test commands the_launcher_becomes_the_command_once_its_start_matches`.
 - [x] 2.2 The kinds guide's "Its run", in `site/src/content/docs/guides/kinds.mdx`, says the command reads `FLUME_PLACE_ID`, the place's id as status gives it as `store_id`, beside `FLUME_PLACE` and `FLUME_STAGE`. It says a planning run's proposal is one output that names its run by that id, and that a run whose id differs from its start's record began otherwise. Check: `sluice exec <base> -- moon run site:build`.
-- [ ] 2.3 The change's delta archives cleanly into the specs as the place's head holds them. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 2.3 The change's delta archives cleanly into the specs as the place's head holds them. Check: `sluice exec <base> -- moon run root:changes`.
