@@ -1977,6 +1977,110 @@ fn a_read_after_a_position_through_the_binary() {
 }
 
 #[test]
+fn a_read_of_launches_and_ends_through_the_binary() {
+    // command-line's "A read of launches and ends through the binary": a fix
+    // launched over a scratch repository and dropped, and `flume launches
+    // --after 0 --json` run twice on a host that serves `local` alone, each
+    // giving the drive `local`, the fix's launch with its kind, branch and
+    // base, then its end `dropped` with no commit, each with its number in
+    // `local`'s store, the end's number as `last`, and exiting 0; the second
+    // answer the first's (a-reader-keeps-its-own-position).
+    let host = Host::new("launches");
+    let repository = repository("launches", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let store = host.drives().store(LOCAL_DRIVE);
+    let held = store.launches(0).expect("the store's launches and ends");
+    let numbers: Vec<u64> = held.iter().map(|numbered| numbered.number).collect();
+    assert_eq!(numbers.len(), 2, "the store's launches and ends: {held:?}");
+    let facts = store
+        .places()
+        .expect("the store's places")
+        .into_iter()
+        .find(|facts| facts.launch.name == "one")
+        .expect("the fix's place in the store");
+    let read = || {
+        answered(
+            &host.stand_in(dir, &["launches", "--after", "0", "--json"], &[]),
+            0,
+        )
+    };
+    let first = read();
+    let answer = &first["launches"];
+    assert_eq!(answer["drive"], "local", "{first}");
+    assert_eq!(answer["after"], 0, "{first}");
+    assert_eq!(
+        answer["launches"],
+        json!([
+            {
+                "number": numbers[0],
+                "place": facts.id,
+                "launch": serde_json::to_value(&facts.launch).expect("the launch's JSON"),
+            },
+            {
+                "number": numbers[1],
+                "place": facts.id,
+                "end": {
+                    "outcome": "dropped",
+                    "commit": null,
+                    "ended_at": facts.ended.as_ref().expect("the fix's end").ended_at,
+                },
+            },
+        ]),
+        "{first}"
+    );
+    assert!(
+        facts.launch.kind.contains("fix") && facts.launch.branch.ends_with("one"),
+        "{facts:?}"
+    );
+    assert!(!facts.launch.base.is_empty(), "{facts:?}");
+    assert_eq!(answer["last"], numbers[1], "{first}");
+    assert_eq!(read(), first, "the second read");
+}
+
+#[test]
+fn launches_help_names_after_and_drive() {
+    // command-line's "The help, and no --after": `flume launches --help`
+    // names `--after` and `--drive` and says that the read records nothing;
+    // `flume launches` with no `--after` is refused naming `--after`,
+    // exiting non-zero and reading nothing.
+    let host = Host::new("launches-help");
+    let repository = repository("launches-help", None);
+    let dir = &repository.dir;
+    let help = host.stand_in(dir, &["launches", "--help"], &[]);
+    assert_eq!(help.code, 0, "{}", help.text);
+    let words = help.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in [
+        "--after <NUMBER>",
+        "--drive <DRIVE>",
+        "past a reader's own position in a drive's store",
+        "It records nothing",
+    ] {
+        assert!(words.contains(said), "the help says no {said}: {words}");
+    }
+    let refused = host.stand_in(dir, &["launches", "--json"], &[]);
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(refused.text.contains("--after"), "{}", refused.text);
+    assert!(
+        !refused.text.contains("\"launches\""),
+        "a read answered: {}",
+        refused.text
+    );
+}
+
+#[test]
 fn after_is_refused_beside_a_place_or_confirm() {
     // `--after` beside a place or beside `--confirm` is refused naming
     // `--after`, exiting non-zero.
