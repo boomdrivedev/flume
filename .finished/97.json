@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 97,
+  "branch": "bolt/flumes-status-reads-start-no-git",
+  "head": "9c92269c634afd6bb183f20746750cb4d49c8d37",
+  "from": {
+    "agent": "change/flumes-reads-start-no-git-process",
+    "worktree": "change/flumes-reads-start-no-git-process",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-reads-start-no-git-process",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T18:35:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "973b84849459efc9abb2fe594df758f21d00cc2d",
+    "on": "0e0e1f0bd7b6103ccaacde4298274a2993f5e1e5",
+    "submissions": [
+      97
+    ]
+  },
+  "result": "passed",
+  "landed_as": "28d271332b0d9bc03117d9347cdde629acdc5406",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 145000,
+  "span": "00-0405fdf0400b8d10879c73c3a7fae81a-34bca8dc3c8091da-01"
+}
