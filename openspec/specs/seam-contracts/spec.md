@@ -1375,17 +1375,17 @@ The core SHALL reach the store of each drive through one interface, beside the d
 
 ### Requirement: The host gives the drives that its attachments name
 
-The host's facts SHALL give the id of each drive that an attachment of the host names, in order of the id, and none on a host that is not attached or whose attachments cannot be read.
+The host's facts SHALL give each drive that an attachment of the host names, by its id with its name where the attachment gives one, in order of the id, and none on a host that is not attached or whose attachments cannot be read. A drive that two attachments name SHALL take the name that the first gives, in the order of the accounts' ids.
 
 #### Scenario: The fake host's drives
 
-- **WHEN** a test sets the fake host's attached drives to `drv-b` and `drv-a`
-- **THEN** the core reads `drv-a` and `drv-b`, and none where the test sets none
+- **WHEN** the test `the_fake_host_scripts_its_attached_drives` sets the fake host's attached drives to `drv-b` and `drv-a`, and names `drv-a` `vpp`
+- **THEN** the core reads `drv-a`, named `vpp`, and `drv-b`, with no name, and none where the test sets none
 
 #### Scenario: The host's attachments
 
-- **WHEN** the unit test `the_attached_drives_are_each_drive_an_accounts_host_toml_names` gives two accounts' `host.toml` files in a scratch accounts folder, naming `drv-b`, and `drv-a` and `drv-c`
-- **THEN** the drives read are `drv-a`, `drv-b` and `drv-c`, and none from an accounts folder that does not exist
+- **WHEN** the unit test `the_attached_drives_are_each_drive_an_accounts_host_toml_names` gives two accounts' `host.toml` files in a scratch accounts folder, naming `drv-b`, and `drv-a`, named `vpp`, and `drv-c`, then a third account's file naming `drv-a` and `drv-b`, each named `atlas`
+- **THEN** the drives read are `drv-a`, named `vpp`, `drv-b` and `drv-c`, each with no name, before the third file and after it, and none from an accounts folder that does not exist
 
 ### Requirement: The merge queue's take
 
@@ -1858,6 +1858,20 @@ decision (`sluice-host-alone-fetches-and-only-when-an-act-asks`; 126).
 
 - **WHEN** 100 rounds of a settle, a status of every place, a status of each of five live bolts, a wake of a live role's address and a decision of a drive's offers, one open offer declined for room, run over the fakes, six seconds of the fake host's clock apart
 - **THEN** the fakes log no `origin_branch` and no `base_revision` for them
+
+### Requirement: The drive store gives its launch and end events after a number
+
+The drive store seam SHALL give the `PlaceLaunched` and `PlaceEnded` events that the store's settled order holds after a number, every writer's, each with its number in that order, the numbers rising, or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL ask flume host for it (`a-reader-keeps-its-own-position`, `each-command-of-flume-asks-flume-host`).
+
+#### Scenario: The drive store's launch and end events over the fake and the profile
+
+- **WHEN** the drive store scenario `launch_and_end_events_after_a_number` commits a place's launch, a run's start, a `v4.Delivery`, the place's end and a second place's launch, and reads the launch and end events after 0, then after the end's number
+- **THEN** the first read gives the two launches and the end in the order they were committed, with rising numbers, and no run and no delivery; the second gives the second place's launch alone
+
+#### Scenario: Through flume host's socket
+
+- **WHEN** the unit test `a_launches_ask_gives_the_stores_launch_and_end_events` commits a place's launch and its end to `local` through flume host's socket, and asks `launches` naming `local` after 0, then after the launch's number
+- **THEN** the first answer gives the launch and the end with the numbers the store gave them, as the open store gives them, and the second gives the end alone
 
 ### Requirement: The agent seam names the tasks of its own work
 

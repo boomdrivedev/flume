@@ -1,5 +1,9 @@
 # flume's own flake: its package for each system it
-# releases, built from this tree, and services.flume, a module for
+# releases, built from this tree, which names no version and hands its
+# build the flake's revision, its withVersion giving the same binary with
+# the version a release's tag names beside it
+# (a-tool-reads-its-version-from-the-package-that-installed-it), and
+# services.flume, a module for
 # nix-darwin and NixOS that writes flume's whole managed file. A flake that
 # takes it, Boomdrive's among them, can make its nixpkgs and rust-overlay
 # follow its own, so the package is the derivation its own inputs give.

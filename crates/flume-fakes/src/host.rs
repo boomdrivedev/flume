@@ -1,12 +1,12 @@
 use crate::{lock, Log};
-use flume_seams::{CarriedRole, HostRoles};
 use flume_seams::{
-    ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings, HostSource,
-    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, NamedBy, Pool, PoolFrom,
-    PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused, RoleRun, RolesUnread,
+    AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
+    HostSource, HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, NamedBy, Pool,
+    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused, RoleRun, RolesUnread,
     RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay,
     StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
+use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -84,8 +84,9 @@ struct HostState {
     readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none until set.
     telemetry: Option<TelemetryTable>,
-    /// The drives the host's attachments name, none until set.
-    attached_drives: BTreeSet<String>,
+    /// The drives the host's attachments name, by id with their names,
+    /// none until set.
+    attached_drives: BTreeMap<String, Option<String>>,
     /// The folder of the host's clone of each repository, by its
     /// `owner/name`, none until set.
     clones: BTreeMap<String, String>,
@@ -182,7 +183,7 @@ impl Default for FakeHost {
                 ends_expire: flume_seams::ENDS_EXPIRE,
                 readers_with_storage: vec![],
                 telemetry: None,
-                attached_drives: BTreeSet::new(),
+                attached_drives: BTreeMap::new(),
                 clones: BTreeMap::new(),
                 recipient: None,
                 kinds: BTreeMap::new(),
@@ -300,10 +301,21 @@ impl FakeHost {
         lock(&self.state).telemetry = table;
     }
 
-    /// The drives the host's attachments name, each once; none clears
-    /// them, a host that is not attached.
+    /// The drives the host's attachments name, each once and with no
+    /// name; none clears them, a host that is not attached.
     pub fn set_attached_drives(&self, drives: &[&str]) {
-        lock(&self.state).attached_drives = drives.iter().map(|drive| drive.to_string()).collect();
+        lock(&self.state).attached_drives = drives
+            .iter()
+            .map(|drive| (drive.to_string(), None))
+            .collect();
+    }
+
+    /// The name the host's attachments give the attached drive `id`; a
+    /// drive that is not attached takes none.
+    pub fn name_drive(&self, id: &str, name: &str) {
+        if let Some(named) = lock(&self.state).attached_drives.get_mut(id) {
+            *named = Some(name.to_string());
+        }
     }
 
     /// The folder of the host's clone of the repository `repository`,
@@ -702,8 +714,15 @@ impl Host for FakeHost {
         lock(&self.state).telemetry.clone()
     }
 
-    fn attached_drives(&self) -> Vec<String> {
-        lock(&self.state).attached_drives.iter().cloned().collect()
+    fn attached_drives(&self) -> Vec<AttachedDrive> {
+        lock(&self.state)
+            .attached_drives
+            .iter()
+            .map(|(id, name)| AttachedDrive {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect()
     }
 
     fn clone_of(&self, repository: &str) -> Option<String> {

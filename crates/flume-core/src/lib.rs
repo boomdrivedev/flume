@@ -34,6 +34,7 @@ mod holds;
 mod joined;
 mod kinds_lock;
 mod launch;
+mod launches;
 mod line;
 mod list;
 mod live;
@@ -91,7 +92,8 @@ pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use start_record::{
-    variable_digest, AGENT_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
+    variable_digest, AGENT_VARIABLE, PLACE_ID_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE,
+    TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;

@@ -670,15 +670,16 @@ fn a_bare_resume_acks_nothing() {
 
 #[test]
 fn a_plugin_of_another_version() {
-    // The started ack names the plugin's version; one other than the
-    // binary's is reported with the agent.
+    // The started ack names the plugin's version, the revision of the
+    // binary that wrote it; one other than the binary's revision is
+    // reported with the agent, naming both.
     let host = Host::new("plugin-version");
     let agent = host.launch("fix");
     let other = host.path("other-plugin");
     std::fs::create_dir_all(other.join(".claude-plugin")).expect("a plugin");
     std::fs::write(
         other.join(".claude-plugin/plugin.json"),
-        r#"{"name": "flume", "version": "9.9.9"}"#,
+        r#"{"name": "flume", "version": "0123456789abcdef0123456789abcdef01234567"}"#,
     )
     .expect("its manifest");
     let mut env = agent.env();
@@ -692,7 +693,13 @@ fn a_plugin_of_another_version() {
     let status = host.agent_status(&agent.place);
     assert_eq!(status["started"], "yes");
     let notes = status["notes"].to_string();
-    assert!(notes.contains("9.9.9"), "{status}");
+    assert!(
+        notes.contains(&format!(
+            "the agent runs flume's plugin of revision 0123456789abcdef0123456789abcdef01234567, and this flume is revision {}",
+            flume::version::REVISION
+        )),
+        "{status}"
+    );
 }
 
 #[test]

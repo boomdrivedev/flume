@@ -1,6 +1,5 @@
 [package]
 name = "flume-host-socket"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "The schema of flume host's socket, closed JSON Schema in weir's form, one folder for each version, and the Rust that weir's generator writes from it."

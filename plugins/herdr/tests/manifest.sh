@@ -1,17 +1,16 @@
 #!/bin/sh
 # herdr-plugin.toml as herdr 0.9.5 reads it: every line parses, the
-# top-level keys herdr requires are there, its least herdr version among
-# them, every command of [[startup]], [[events]], [[actions]] and [[panes]]
-# that runs a script names one that exists in the plugin and parses under
-# the system's sh, its version is the cargo workspace's, so a tag installs
-# the plugin of that flume, and its places action's description names the
-# entry that binds it a key. $1 is the manifest (default: the plugin's own);
-# the plugin's directory is its, and $2 the workspace's Cargo.toml (default:
-# the repository's).
+# top-level keys herdr requires are there, its version and its least herdr
+# version among them, every command of [[startup]], [[events]], [[actions]]
+# and [[panes]] that runs a script names one that exists in the plugin and
+# parses under the system's sh, and its places action's description names
+# the entry that binds it a key. Its version is no flume's: the tree's says
+# `unversioned` (no-file-of-a-tree-carries-a-version), which root:versions
+# holds. $1 is the manifest (default: the plugin's own); the plugin's
+# directory is its.
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 manifest=${1:-$(dirname "$here")/herdr-plugin.toml}
-cargo=${2:-$(dirname "$(dirname "$(dirname "$here")")")/Cargo.toml}
 dir=$(cd "$(dirname "$manifest")" && pwd -P)
 bad=0
 awk -v dir="$dir" '
@@ -72,11 +71,5 @@ END {
     { printf "%s: the places action'"'"'s description names no plugin_action entry for agentplot.flume.places: %s\n", FILENAME, described; bad = 1 }
   exit bad
 }' "$manifest" || bad=1
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -1)
-workspace=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$cargo")
-if [ "$version" != "$workspace" ]; then
-  echo "$manifest: version ${version:-none}, and the cargo workspace's is ${workspace:-none}"
-  bad=1
-fi
-[ "$bad" -eq 0 ] && echo "the manifest reads as herdr reads it, version $version"
+[ "$bad" -eq 0 ] && echo "the manifest reads as herdr reads it"
 exit "$bad"

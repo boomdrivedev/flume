@@ -17,6 +17,11 @@ pub const AGENT_VARIABLE: &str = "FLUME_AGENT";
 /// The variable naming the place an agent works in, its location.
 pub const PLACE_VARIABLE: &str = "FLUME_PLACE";
 
+/// The variable naming a command stage's place by its id in flume's
+/// store, the `store_id` status gives it
+/// (a-place-is-named-in-flumes-store-by-its-trace).
+pub const PLACE_ID_VARIABLE: &str = "FLUME_PLACE_ID";
+
 /// The variable naming the stage an agent works.
 pub const STAGE_VARIABLE: &str = "FLUME_STAGE";
 

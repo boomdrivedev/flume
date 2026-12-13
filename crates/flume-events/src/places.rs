@@ -1493,6 +1493,29 @@ fn hold_of(held: &v1::QuestionHeld) -> HoldFacts {
     }
 }
 
+impl Event {
+    /// The launch that the event holds, as a place's facts hold it: a
+    /// `PlaceLaunched` of version 1 or 3; none for any other event. It joins
+    /// nothing to the event's own facts
+    /// (each-event-of-a-place-holds-its-own-facts).
+    pub fn launch(&self) -> Option<LaunchFacts> {
+        match self {
+            Event::PlaceLaunched(launched) => Some(launch_of(launched)),
+            Event::V3PlaceLaunched(launched) => Some(launch_of_v3(launched)),
+            _ => None,
+        }
+    }
+
+    /// The end that the event holds, as a place's facts hold it: a
+    /// `PlaceEnded`; none for any other event.
+    pub fn end(&self) -> Option<EndedFacts> {
+        match self {
+            Event::PlaceEnded(ended) => Some(ended_of(ended)),
+            _ => None,
+        }
+    }
+}
+
 fn lease_of(lease: &v1::Lease) -> Option<LeaseFacts> {
     lease.0.as_ref().map(|lease| LeaseFacts {
         launch: lease.launch.0.clone(),

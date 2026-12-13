@@ -399,19 +399,9 @@ impl Engine {
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     /// a-reader-keeps-its-own-position).
     pub fn read_after(&self, recipient: &str, drive: Option<&str>, after: u64) -> Answer {
-        let drive = match drive {
-            Some(drive) => drive.to_string(),
-            None => match self.drives.drives() {
-                Ok(drives) if drives.len() == 1 => drives[0].clone(),
-                Ok(drives) => {
-                    return Answer::refused(format!(
-                        "--after reads past a position in one drive's store, and this host \
-                         serves {}: name one with --drive",
-                        crate::answer::and_list(&drives)
-                    ))
-                }
-                Err(why) => return Answer::refused(why),
-            },
+        let drive = match self.reader_drive(drive) {
+            Ok(drive) => drive,
+            Err(why) => return Answer::refused(why),
         };
         let store = match self.read_store(&drive) {
             Ok(store) => store,
@@ -468,6 +458,26 @@ impl Engine {
             after,
             deliveries,
             last: read.last,
+        }
+    }
+
+    /// The drive whose store a read past a reader's own position reads:
+    /// `drive` where the reader names one, else the host's one drive; why
+    /// where it names none on a host that serves more than one, naming
+    /// `--drive` and each drive, or where the drives cannot be read
+    /// (a-reader-keeps-its-own-position).
+    pub(crate) fn reader_drive(&self, drive: Option<&str>) -> Result<String, String> {
+        if let Some(drive) = drive {
+            return Ok(drive.to_string());
+        }
+        let drives = self.drives.drives()?;
+        match drives.as_slice() {
+            [drive] => Ok(drive.clone()),
+            _ => Err(format!(
+                "--after reads past a position in one drive's store, and this host serves {}: \
+                 name one with --drive",
+                crate::answer::and_list(&drives)
+            )),
         }
     }
 

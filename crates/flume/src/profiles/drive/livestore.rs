@@ -24,6 +24,11 @@
 //! (a-reader-keeps-its-own-position,
 //! a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
 //!
+//! A place's launches and ends are read from the same log, by their names
+//! and of every writer, each with its number in the store's settled order,
+//! up to the upstream head where the store has a backend and the whole log
+//! where it has none (a-reader-keeps-its-own-position).
+//!
 //! A launch's offers, takes and declines are read from the same log, by
 //! their names and of every writer, planning's and each host's: up to the
 //! upstream head where the store has a backend, so only those the cloud
@@ -54,8 +59,9 @@
 
 use flume_seams::{
     AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
-    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, OfferFacts, Offers, PlaceFacts, Places,
-    QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync, SyncFailure,
+    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers,
+    PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync,
+    SyncFailure, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -261,6 +267,22 @@ impl LiveStoreDrive {
     /// Where the store is shut, or its log cannot be read, the call gives
     /// why.
     fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
+        Ok(self
+            .logged_after(names, 0, settled)?
+            .into_iter()
+            .map(|numbered| numbered.event)
+            .collect())
+    }
+
+    /// The events named `names` of the log, as [`LiveStoreDrive::logged`]
+    /// reads them, after the number `after`, each with its number in the
+    /// store's order (a-reader-keeps-its-own-position).
+    fn logged_after(
+        &self,
+        names: &[&str],
+        after: u64,
+        settled: bool,
+    ) -> Result<Vec<NumberedEvent>, String> {
         #[cfg(test)]
         let settled = settled && !self.brought.load(std::sync::atomic::Ordering::SeqCst);
         let id = self.open.id();
@@ -274,8 +296,10 @@ impl LiveStoreDrive {
             }
             _ => None,
         };
+        let since = i64::try_from(after)
+            .map_err(|_| format!("the number {after} is past flume's store {id}'s order"))?;
         let query = livestore_sqlite::EventQuery {
-            since: Some(livestore_core::SeqNum::new(0, 0, 0)),
+            since: Some(livestore_core::SeqNum::new(since, 0, 0)),
             until,
             filter: Some(names.iter().map(|name| (*name).to_string()).collect()),
             client_ids: None,
@@ -292,8 +316,15 @@ impl LiveStoreDrive {
         events
             .into_iter()
             .map(|event| {
-                Event::read(&event.name, event.args.clone())
-                    .map_err(|refused| format!("flume's store {id} holds {refused}"))
+                let number = u64::try_from(event.seq_num.global).map_err(|_| {
+                    format!(
+                        "flume's store {id} gives the event {} no number",
+                        event.name
+                    )
+                })?;
+                let event = Event::read(&event.name, event.args.clone())
+                    .map_err(|refused| format!("flume's store {id} holds {refused}"))?;
+                Ok(NumberedEvent { number, event })
             })
             .collect()
     }
@@ -659,6 +690,19 @@ impl DriveStore for LiveStoreDrive {
                 })
             })
             .collect()
+    }
+
+    /// Each launch and end of every writer, read from the store's log
+    /// after `after` in the store's settled order, each with its number
+    /// there: those the cloud confirmed, up to the upstream head, where the
+    /// store has a backend, and the whole log where it has none. None of
+    /// the host's own that waits for the cloud to confirm it is among them,
+    /// so a reader's position never passes an event that a rebase puts
+    /// before it. The log is read whole past `after`, as `deliveries` reads
+    /// it (a-reader-keeps-its-own-position). Where the store is shut, or
+    /// its log cannot be read, the call gives why.
+    fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String> {
+        self.logged_after(&LAUNCH_AND_END_EVENTS, after, true)
     }
 
     /// Each launch's offers, takes and declines, folded from the store's

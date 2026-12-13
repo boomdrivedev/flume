@@ -15,11 +15,11 @@ members = [
 ]
 
 [workspace.package]
-# 0.0.0 on main. A release's version is written here, into Cargo.lock and
-# into each plugin's manifest in the release commit its tag names
-# (set-version.sh, .github/workflows/ci.yml); root:versions holds them
-# equal.
-version = "0.0.0"
+# No version: no file of the tree carries flume's version
+# (no-file-of-a-tree-carries-a-version). The binary names its revision and
+# its build, and a running flume reads its version from the package that
+# installed it. Cargo.lock keeps the 0.0.0 cargo writes for a crate of no
+# version, which names no release; root:versions holds the tree to this.
 edition = "2021"
 # Each user takes flume under one of the two licences, LICENSE-MIT or
 # LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
