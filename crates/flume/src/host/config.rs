@@ -1383,7 +1383,9 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
 }
 
 /// The `streams` table: each stream with its bound, its priority, zero
-/// where it gives none, its pool, its session, the sessions it names for
+/// where it gives none, its pool, its threshold on its pool's accounts,
+/// read as a pool's (a-stream-may-hold-its-own-threshold-below-its-pools),
+/// its session, the sessions it names for
 /// its kinds and their stages, its multiplexer, its view, its terminal
 /// app, its title and its labels' shares; a key a stream does not know
 /// refused naming it (each-place-runs-in-one-stream-that-the-host-declares).
@@ -1401,6 +1403,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
                 "agents",
                 "priority",
                 "pool",
+                "threshold",
                 "session",
                 "multiplexer",
                 "view",
@@ -1424,6 +1427,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
                 agents: bound_of(table, "agents", &at)?,
                 priority,
                 pool: text_of(table, "pool", &at)?,
+                threshold: threshold_of(table, &at)?,
                 session: text_of(table, "session", &at)?,
                 kinds: kinds_sessions(table, &at)?,
                 labels: shares_of(table, &at)?,
@@ -1512,7 +1516,9 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
 }
 
 /// A pool's `threshold`, a whole percentage from 1 to 100, none where it
-/// is left out and 100 holds (an-account-past-its-threshold-takes-no-new-start).
+/// is left out and 100 holds (an-account-past-its-threshold-takes-no-new-start),
+/// and a stream's, read the same, none where it is left out and its
+/// pool's alone holds (a-stream-may-hold-its-own-threshold-below-its-pools).
 fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
     let Some(value) = table.get("threshold") else {
         return Ok(None);
@@ -3937,6 +3943,67 @@ label = "inception"
             );
             assert_eq!(config.pools["work"].threshold, Some(85));
         }
+    }
+
+    /// A stream's threshold: 1, 60 and 100 each read, none where the
+    /// stream gives none
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold() {
+        for threshold in [1, 60, 100] {
+            let config = HostConfig::parse(&format!(
+                "[streams.vpp]\npool = \"willdan\"\nthreshold = {threshold}\n\
+                 [streams.willdan]\npool = \"willdan\"\n\
+                 [pools.willdan]\nstrategy = \"fill-first\"\n\
+                 accounts = [{{ name = \"work-1\", program = \"agent\" }}]\n"
+            ))
+            .unwrap();
+            assert_eq!(config.streams["vpp"].threshold, Some(threshold));
+            assert_eq!(config.streams["willdan"].threshold, None);
+        }
+    }
+
+    /// A stream's threshold that refuses names its key and that it is not
+    /// a whole percentage from 1 to 100, in a pool's words
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold_that_refuses() {
+        for threshold in ["0", "101", "\"60%\"", "60.5"] {
+            let text = format!("[streams.vpp]\nthreshold = {threshold}\n");
+            assert_eq!(
+                HostConfig::parse(&text).unwrap_err(),
+                "[streams.vpp] threshold is not a whole percentage from 1 to 100",
+                "{text}"
+            );
+        }
+    }
+
+    /// A stream's threshold is the managed layer's alone: a local layer
+    /// setting it is not taken, and the key not taken is named
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it,
+    /// a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold_set_locally() {
+        let managed = "[streams.vpp]\nthreshold = 60\n";
+        let config = HostConfig::layers(managed, Some("[streams.vpp]\nthreshold = 80\n")).unwrap();
+        assert_eq!(
+            config.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["streams.vpp.threshold".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(config.streams["vpp"].threshold, Some(60));
+        let values: Vec<(&str, &str, ConfigLayer)> = config
+            .configuration
+            .values
+            .iter()
+            .map(|value| (value.key.as_str(), value.value.as_str(), value.layer))
+            .collect();
+        assert!(
+            values.contains(&("streams.vpp.threshold", "60", ConfigLayer::Managed)),
+            "{values:?}"
+        );
     }
 
     #[test]

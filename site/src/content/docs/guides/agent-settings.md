@@ -1,6 +1,6 @@
 ---
 title: Agent settings
-description: The settings each agent starts with and the eight layers they come from; how long an agent is kept open for an answer; the mode an agent may act in; its program's own settings, a people's settings file and a commit's tagline among them; the streams a host runs its places in, the pools of accounts its agents run under, each account's reading of its allowance and its pool's threshold, and how a start is checked against what it was given.
+description: The settings each agent starts with and the eight layers they come from; how long an agent is kept open for an answer; the mode an agent may act in; its program's own settings, a people's settings file and a commit's tagline among them; the streams a host runs its places in, the pools of accounts its agents run under, each account's reading of its allowance, its pool's threshold and a stream's, and how a start is checked against what it was given.
 sidebar:
   order: 6
 ---
@@ -1084,9 +1084,18 @@ A place's stream is fixed at its launch, from the first of:
 | `stream` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
 | `stream` in the host's `[repos."<repository>"]` | `host-repository` |
 | `stream` in the host's `[kinds.<kind>]` | `host-kind` |
+| the place's drive's own stream, where an attachment of the host names the drive | `drive` |
 | `default` | `default` |
 
-A launch whose stream the host does not declare is refused, naming the
+Each drive that an attachment of the host names has a stream of its own,
+named by the drive's name, else by its id where the drive has no name or
+another attached drive has the same name. A host's `[streams.<name>]`
+under that name gives the stream its settings. Without one, the stream
+takes the host's bound, pool, multiplexer, view and terminal app, runs
+at priority zero, and opens its agents in a session named by the stream.
+A place of `local` runs in `default`.
+
+A launch whose stream is none of the host's streams is refused, naming the
 stream, with nothing made. A role's run runs in its address's stream,
 `east` for `east/ops` ([roles and wake](/flume/guides/roles-and-wake/#the-run-that-serves-a-role)).
 
@@ -1462,6 +1471,51 @@ reading at 13:30 gives it 10% used, and flume records no account spent
 from a reading. Each holds the account on its own, so it takes a start
 again only once neither holds it. A threshold under 100 leaves the last
 of each window unspent, for agents running there to finish in.
+
+A stream can also state a `threshold` on its pool's accounts, a whole
+percentage from 1 to 100 of any window, so its work leaves more of each
+window to the pool's other streams. Only the managed `config.toml` sets
+it, as it sets a pool's:
+
+```toml
+[streams.vpp]
+pool = "willdan"
+threshold = 60
+```
+
+An account whose reading holds it past the stream's threshold, as a
+reading holds an account past its pool's, takes no new start of that
+stream's agents, under any strategy, by the intent's affinity or for a
+lost conversation, until the window stops holding it. A start of
+another stream on the same pool reads the account by that stream's own
+threshold and the pool's. The pool's threshold still holds every
+stream's starts, so a stream's threshold at or above its pool's changes
+nothing, and a stream that states none starts as the pool allows.
+
+Its agents running work on: flume ends and moves none of them for the
+stream's threshold. An intent of the stream whose account is past it
+moves to another account, and status says which window held the account
+and until when. A stage of the stream that no account of its pool can
+take waits for room on the host, and status gives as the pool's soonest
+time the earliest an account is spent no longer and past neither
+threshold. It holds back no stage of another stream that the pool can
+start.
+
+Status gives the stream's threshold among its lines, after its display,
+and under it each account of its pool past it, with the window and the
+time it resets:
+
+```text
+  stream vpp, priority 20: 1 agents running of 2, room for 1
+    its agents open in the session vpp, the stream's name
+    multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the default), title "vpp" (the stream's name)
+    threshold 60% on the pool willdan
+      work-1 past it in five_hour until 61200
+```
+
+A stream that states a threshold and has no pool runs its agents under
+no account, and status says so: `threshold 60%, its agents under no
+account`.
 
 ### A pool that cannot run a stage
 

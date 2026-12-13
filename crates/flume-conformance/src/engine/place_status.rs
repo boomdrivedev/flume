@@ -643,6 +643,14 @@ fn a_place_of_an_attached_drive(_: &()) -> Outcome {
     );
     let status = world.status(&id)?;
     ensure_eq!(status.drive, "drv-a", "the drive");
+    ensure_eq!(
+        status.stream,
+        StreamHeld {
+            name: "drv-a".into(),
+            from: StreamFrom::Drive,
+        },
+        "the stream of the drive, which has no name"
+    );
     let store_id = status.store_id.ok_or("status gives no store_id")?;
     ensure!(
         attached.place(&store_id)?.is_some(),
