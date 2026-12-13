@@ -6,19 +6,19 @@
 
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, CopiesStatus,
-    DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, PlaceStatus, PoolStatus, Queued,
-    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
-    SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls, StreamOpened,
-    StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus, PlaceStatus,
+    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
+    SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls,
+    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
-    AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
-    ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold,
-    HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess,
-    LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE,
-    OWN_SOURCE, REPO_SOURCE,
+    AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
+    ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
+    HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
+    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
+    Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
+    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1435,6 +1435,7 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     for (setting, given) in &agent.settings.from {
         lines.push(setting_line(setting, given));
     }
+    lines.extend(agent.own_tasks.iter().map(own_task_line));
     if let Some(own) = &agent.own {
         lines.extend(own_lines(own));
     }
@@ -1461,6 +1462,21 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// A task of the agent's own work: `own work: the task <id>
+/// (<description>), running <age>`, the description and the age each left
+/// out where there is none
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn own_task_line(task: &OwnTaskStatus) -> String {
+    let mut line = format!("    own work: the task {}", task.id);
+    if let Some(description) = &task.description {
+        line.push_str(&format!(" ({description})"));
+    }
+    if let Some(running) = task.running {
+        line.push_str(&format!(", running {}", age(running)));
+    }
+    line
 }
 
 /// The widest line an own setting's value is printed whole on in the
@@ -1555,6 +1571,9 @@ fn agent_line(agent: &AgentStatus) -> String {
         ));
     }
     line.push_str(&format!(": {}", word(json!(agent.state))));
+    if agent.state == AgentState::Waiting && agent.own_work == Reading::Yes {
+        line.push_str(", its own work running");
+    }
     if agent.past_limit {
         line.push_str(", past its limit");
     }
@@ -2814,6 +2833,7 @@ mod tests {
             started: Reading::Yes,
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             past_limit: false,
             screen: None,
             dialog: None,
@@ -2853,6 +2873,80 @@ mod tests {
         assert_eq!(
             agent_line(&none),
             "  agent flume:r:fix--one:code:2 (agent): working"
+        );
+    }
+
+    /// place-status's scenarios "An agent waiting on a background task"
+    /// and "An agent with no own work", in the person's form.
+    #[test]
+    fn an_agent_waiting_on_its_own_work_in_the_persons_form() {
+        let agent = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:1".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: None,
+            state: AgentState::Waiting,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::Yes,
+            own_tasks: vec![
+                OwnTaskStatus {
+                    id: "b1".into(),
+                    description: Some("run the suite".into()),
+                    since: Some(1_000),
+                    running: Some(16 * 3600 + 8 * 60),
+                },
+                OwnTaskStatus {
+                    id: "b2".into(),
+                    description: None,
+                    since: None,
+                    running: None,
+                },
+            ],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+        };
+        let lines = agent_lines(&agent, "work", "fix");
+        assert_eq!(
+            lines[0],
+            "  agent flume:r:fix--one:code:1 (agent): waiting, its own work running"
+        );
+        let own: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.starts_with("    own work:"))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                "    own work: the task b1 (run the suite), running 16h 8m",
+                "    own work: the task b2",
+            ],
+            "{lines:#?}"
+        );
+        let none = AgentStatus {
+            own_work: Reading::No,
+            own_tasks: vec![],
+            ..agent
+        };
+        let lines = agent_lines(&none, "work", "fix");
+        assert_eq!(lines[0], "  agent flume:r:fix--one:code:1 (agent): waiting");
+        assert!(
+            !lines.iter().any(|line| line.contains("own work")),
+            "{lines:#?}"
         );
     }
 
@@ -3482,6 +3576,7 @@ mod tests {
             started: Reading::Yes,
             asking: Reading::No,
             own_work: Reading::No,
+            own_tasks: vec![],
             past_limit: false,
             screen: None,
             dialog: None,
