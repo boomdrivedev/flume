@@ -30,7 +30,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
       made.jsonl                    what a stage's run made, a JSON line each
       claude/<identity>/            the plugin's record of one agent's start
         own-settings.json           the agent's own settings as the layers resolved them, which --settings names
-        started.json                the started ack: session, transcript, its length at the first ack, plugin version
+        started.json                the started ack: session, transcript, its length at the first ack, the plugin's version, the revision of the binary that wrote it
         received                    the digests of the prompts the agent received
         asking.json                 the asking mark, while a question is open
         refused                     each act the guard refused
@@ -694,7 +694,7 @@ launched, keeps no `chart` and no `session`.
 | `$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml` | the host's attachment to one account of a cloud, one for each account, which `flume host attach` writes and each tool of the host reads; it holds no secret ([`flume host attach`](/flume/reference/commands/#flume-host-attach)) |
 | `$XDG_CONFIG_HOME/flume/flume.lock` | the host's lock of kinds, written by `flume kinds lock --host` ([the locks of kinds](/flume/reference/configuration/#the-locks-of-kinds)) |
 | `$XDG_DATA_HOME/flume/kinds/<source>/` | where a program that fetches a source's packages may put them, each at `<name>@<version>/`; flume reads them and never writes them |
-| `$XDG_DATA_HOME/flume/plugins/claude/<version>-<digest>/` | the Claude Code plugin flume hands its agents, written once per version and binary |
+| `$XDG_DATA_HOME/flume/plugins/claude/<revision>-<digest>/` | the Claude Code plugin flume hands its agents, written once per revision and binary, its manifest naming the binary's revision as its version |
 | `$XDG_DATA_HOME/flume/places/<id>/<kind>--<name>/` | a place, a worktree of its repository outside the repository's own directory; `<id>` is the repository's, as its agents' identities carry it. A base place, whose kind lands with no stages, takes its name from its location, and nothing stands there |
 | `$XDG_CACHE_HOME/flume/openspec/readings/<key>` | OpenSpec's reading of whether a change's planning is complete, `true`, `false` or `none`. Its key is the files that `openspec status --change` reads at the revision, by their objects: the change's folder, `openspec/config.yaml` or `config.yml`, each project schema's `schema.yaml`, the store marks, and whether `openspec/specs/` stands. It also takes in the `openspec` that read them and the user's own schemas. A read of the same files at any revision takes it and runs no `openspec`. Each reading goes 7 days after it was made, and removing the folder loses nothing |
 | `$XDG_CACHE_HOME/flume/openspec/checkouts/<id>/` | a checkout of those files alone, made for one making of a reading, beside its lock `<id>.lock`, which the reading's process holds. The read removes both after it. The next read removes those that a killed read left, whose lock no process holds |

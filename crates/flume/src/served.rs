@@ -10,9 +10,14 @@
 //! flume's resolved state folder. The merge queue's resident names its own
 //! socket the same way. Each line is one JSON object.
 //!
-//! The client sends `{"hello":"<client>/<version>"}` first. flume host
-//! answers `{"version", "protocol", "pid", "since"}`. Then the client asks
-//! one thing. A line that flume host cannot read gets `{"error": <words>}`,
+//! The client sends `{"hello":"<client>/<version>"}` first; flume's own
+//! hello adds its `revision` and `build` ([`crate::version::hello`]), and
+//! flume host reads `hello` alone. flume host answers `{"version",
+//! "revision", "build", "protocol", "pid", "since"}`: its version is its
+//! package's, empty where it has none, and its revision and build are the
+//! ones `flume --version` names
+//! (`a-tool-reads-its-version-from-the-package-that-installed-it`). Then
+//! the client asks one thing. A line that flume host cannot read gets `{"error": <words>}`,
 //! and flume host closes the connection. Where a client closes the
 //! connection after its hello, it asked nothing. It reached flume host, and
 //! flume host says nothing of it.
@@ -717,10 +722,7 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
     let stream =
         std::os::unix::net::UnixStream::connect(socket).map_err(|e| unanswered(socket, e))?;
     let mut host = Asking::on(stream, WITHIN)?;
-    host.send(
-        &json!({ "hello": format!("flume/{}", crate::VERSION) }),
-        "the hello",
-    )?;
+    host.send(&crate::version::hello(), "the hello")?;
     let named = host.line("its hello")?;
     if named.get("version").and_then(Value::as_str).is_none() {
         return Err(format!("flume host's hello names no version: {named}"));
@@ -1425,7 +1427,9 @@ async fn connection<R: Reads + Settles + Drives>(
     send(
         &mut writer,
         &json!({
-            "version": crate::VERSION,
+            "version": crate::version::word(),
+            "revision": crate::version::REVISION,
+            "build": crate::version::BUILD,
             "protocol": PROTOCOL,
             "pid": std::process::id(),
             "since": since(),
@@ -1927,7 +1931,7 @@ mod tests {
         let served = served("status");
         let mut lines = client(&served.socket, r#"{"ask":"status","line":true}"#).await;
         let named = line(&mut lines).await.unwrap();
-        assert_eq!(named["version"], crate::VERSION);
+        assert_eq!(named["version"], crate::version::word());
         assert_eq!(named["protocol"], PROTOCOL);
         assert_eq!(named["pid"], std::process::id());
         assert_eq!(
@@ -2035,6 +2039,69 @@ mod tests {
         assert!(!words.contains("within"), "{words}");
     }
 
+    #[test]
+    fn a_hello_names_the_version_the_revision_and_the_build() {
+        // flume's hello to a resident gives its version, empty where its
+        // package names none, its revision and its build
+        // (a-tool-reads-its-version-from-the-package-that-installed-it).
+        let socket = scratch("hello").join("host.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let heard = std::thread::spawn(move || {
+            use std::io::{BufRead as _, Write as _};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut hello = String::new();
+            std::io::BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut hello)
+                .unwrap();
+            stream
+                .write_all(b"{\"version\":\"\",\"protocol\":1}\n")
+                .unwrap();
+            serde_json::from_str::<Value>(&hello).unwrap()
+        });
+        assert_eq!(version_at(&socket), Ok(String::new()));
+        let hello = heard.join().unwrap();
+        assert_eq!(
+            hello,
+            json!({
+                "hello": format!("flume/{}", crate::version::word()),
+                "revision": crate::version::REVISION,
+                "build": crate::version::BUILD,
+            })
+        );
+        assert_eq!(hello, crate::version::hello());
+    }
+
+    #[tokio::test]
+    async fn flume_hosts_answer_names_its_version_revision_and_build() {
+        // flume host answers a hello with its version, empty where its
+        // package names none, its revision and its build, beside its
+        // protocol, its pid and when it started
+        // (residents-speak-json-lines-over-a-unix-socket,
+        // a-tool-reads-its-version-from-the-package-that-installed-it).
+        let served = served("answer");
+        let mut lines = client(&served.socket, r#"{"ask":"status"}"#).await;
+        let named = line(&mut lines).await.unwrap();
+        let mut fields: Vec<&str> = named
+            .as_object()
+            .expect("the answer's fields")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort_unstable();
+        assert_eq!(
+            fields,
+            ["build", "pid", "protocol", "revision", "since", "version"]
+        );
+        assert_eq!(named["version"], crate::version::word());
+        assert_eq!(named["revision"], crate::version::REVISION);
+        assert_eq!(named["build"], crate::version::BUILD);
+        assert_eq!(named["protocol"], PROTOCOL);
+        assert_eq!(named["pid"], std::process::id());
+        assert!(named["since"].is_string(), "{named}");
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
     #[tokio::test]
     async fn the_hello_gives_flume_hosts_release() {
         let served = served("version");
@@ -2042,7 +2109,7 @@ mod tests {
         let named = tokio::task::spawn_blocking(move || version_at(&socket))
             .await
             .unwrap();
-        assert_eq!(named.unwrap(), crate::VERSION);
+        assert_eq!(named.unwrap(), crate::version::word());
         served.stop.cancel();
         served.handle.await.unwrap();
         // Where nothing listens, the words name the socket, as reach_at's do.
@@ -2814,7 +2881,7 @@ mod tests {
         .await;
         let hello = line(&mut lines).await.expect("the hello");
         assert_eq!(hello["protocol"], json!(PROTOCOL));
-        assert_eq!(hello["version"], json!(crate::VERSION));
+        assert_eq!(hello["version"], json!(crate::version::word()));
         assert!(hello["pid"].is_u64(), "{hello}");
         assert_eq!(line(&mut lines).await, Some(json!({"taken": true})));
         assert_eq!(line(&mut lines).await, None, "flume host closed it");

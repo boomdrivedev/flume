@@ -305,12 +305,10 @@ let
   statixVersion = "0.5.8-unstable-2026-07-17";
   deadnixVersion = "1.3.2";
 
-  # git-cliff, which reads the next version and the release notes from the
-  # conventional commits (cliff.toml, next-version.sh): nixpkgs' build as
+  # git-cliff, for a person's preview of the notes that timber's publish
+  # renders under cliff.toml, `git cliff --unreleased`: nixpkgs' build as
   # devenv.lock gives it, asserted to be this version on the shell's
-  # packages (tools-at-their-pinned-versions). The release workflow adds
-  # the same build (.github/workflows/release.yml), and root:next-version
-  # runs it.
+  # packages and by root:toolchain (tools-at-their-pinned-versions).
   gitCliffVersion = "2.14.1";
 
   # cargo-deny, which root:lint runs over the licence of each crate that

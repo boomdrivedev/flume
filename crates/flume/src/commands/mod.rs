@@ -36,7 +36,7 @@ pub const PLACE: &str = "FLUME_PLACE";
 #[derive(Debug, Parser)]
 #[command(
     name = "flume",
-    version = crate::VERSION,
+    version = crate::version::LINE,
     about = "One launch carried into one worktree of its own and worked through its kind's stages."
 )]
 struct Cli {
@@ -515,7 +515,8 @@ enum Ack {
         /// How the session began.
         #[arg(long, default_value = "startup")]
         source: String,
-        /// The version of flume's plugin the agent loaded.
+        /// The version the manifest of flume's plugin the agent loaded
+        /// gives: the revision of the binary that wrote it.
         #[arg(long)]
         plugin_version: String,
     },
@@ -915,7 +916,7 @@ where
                 env,
                 build,
                 cli.repository.as_deref(),
-                crate::VERSION,
+                crate::version::own(),
                 &crate::served::version,
             );
             return Outcome {

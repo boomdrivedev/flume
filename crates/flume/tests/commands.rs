@@ -1016,10 +1016,10 @@ fn status_over_mcp() {
     // calls `status`: the tool's result is the JSON `flume status --json`
     // gives over the same state, and nothing is written
     // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-    // The server and the test's flume host are each of the tree's release,
-    // so the release each call reads from flume host's hello refuses none:
-    // the requirement "An MCP server not older answers as before"
-    // (an-older-flume-mcp-server-refuses-each-call).
+    // The server and the test's flume host are each of no version, as a
+    // build in a checkout is, so the release each call reads from flume
+    // host's hello refuses none: the requirement "An MCP server not older
+    // answers as before" (an-older-flume-mcp-server-refuses-each-call).
     let host = Host::new("mcp");
     let repository = repository("mcp", None);
     let kinds = kinds_file(&host, false);
@@ -1073,9 +1073,8 @@ fn status_over_mcp() {
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "flume");
     assert_eq!(
-        replies[0]["result"]["serverInfo"]["version"],
-        env!("CARGO_PKG_VERSION"),
-        "the server is of the tree's release"
+        replies[0]["result"]["serverInfo"]["version"], "",
+        "the server's package names no version"
     );
     let tools = replies[1]["result"]["tools"].as_array().expect("the tools");
     assert_eq!(tools[0]["name"], "status");
@@ -1091,6 +1090,56 @@ fn status_over_mcp() {
     assert_eq!(replies[4]["result"]["isError"], true);
     assert_eq!(replies[5]["error"]["code"], -32601);
     assert_eq!(files_under(&host.state()), before, "status over MCP wrote");
+}
+
+#[test]
+fn a_flume_reads_its_version_beside_its_executable() {
+    // A copy of the built flume beside a `flume.version` of 9.8.7 answers
+    // `initialize` naming 9.8.7, run directly and through a link in
+    // another folder; a copy beside no `flume.version`, and beside one of
+    // 9.8, names none (a-tool-reads-its-version-from-the-package-that-installed-it).
+    let host = Host::new("version");
+    let served = |flume: &Path| -> Value {
+        let mut child = host
+            .command(flume, &host.scratch.root, &[])
+            .arg("mcp")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("flume mcp runs");
+        let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}});
+        child
+            .stdin
+            .take()
+            .expect("its input")
+            .write_all(format!("{initialize}\n").as_bytes())
+            .expect("the session written");
+        let output = child.wait_with_output().expect("flume mcp ends");
+        assert!(output.status.success(), "{output:?}");
+        let reply: Value = serde_json::from_slice(&output.stdout).expect("a JSON-RPC reply");
+        reply["result"]["serverInfo"]["version"].clone()
+    };
+    let copy = |folder: &str| -> PathBuf {
+        let package = host.scratch.path(folder);
+        std::fs::create_dir_all(&package).expect("the package's folder");
+        let flume = package.join("flume");
+        std::fs::copy(env!("CARGO_BIN_EXE_flume"), &flume).expect("the binary copied");
+        flume
+    };
+
+    let flume = copy("package");
+    std::fs::write(flume.with_file_name("flume.version"), "9.8.7\n").expect("the version");
+    assert_eq!(served(&flume), "9.8.7", "run directly");
+
+    let bin = host.scratch.path("bin");
+    std::fs::create_dir_all(&bin).expect("the link's folder");
+    std::os::unix::fs::symlink(&flume, bin.join("flume")).expect("the link");
+    assert_eq!(served(&bin.join("flume")), "9.8.7", "run through a link");
+
+    let bare = copy("bare");
+    assert_eq!(served(&bare), "", "no flume.version");
+    std::fs::write(bare.with_file_name("flume.version"), "9.8\n").expect("the version");
+    assert_eq!(served(&bare), "", "a flume.version of 9.8");
 }
 
 /// A host holding the fix named one, launched under the printed command

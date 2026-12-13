@@ -1,108 +1,122 @@
 #!/bin/sh
-# Every file of the tree that carries flume's version gives the
-# workspace's, which each crate takes: Cargo.lock's entries for the
-# crates, the Claude Code plugin's manifest and the marketplace's entry
-# for it, and the herdr plugin's manifest. So a release's plugins carry
-# the release's version, which `claude plugin update` and herdr read, and
-# never drift from its binary's. And set-version.sh, which the release
-# job runs on the commit it releases, run on a scratch copy of those
-# files with a version no release has, leaves each giving that version
-# and changes no line but the ones that give it.
+# check-versions.sh [<root>]: no file of the tree at <root>, the
+# repository by default, carries flume's version, and nothing of it makes
+# a version, a tag or a release (no-file-of-a-tree-carries-a-version,
+# a-versions-tag-names-the-commit-that-main-landed,
+# a-release-commit-is-an-option-that-writes-only-git-cliffs-outputs).
+# timber's publish names and tags each version; the binary names its
+# revision, and a running flume reads its version from its package. It
+# fails with one line for each finding, naming the file:
+#
+# - a `version` in Cargo.toml's [workspace.package] or a crate's [package];
+# - a `version` in the Claude Code plugin's manifest or an entry of the
+#   marketplace;
+# - a herdr manifest whose `version`, which herdr requires, is not
+#   `unversioned`;
+# - a [bump] table in cliff.toml, or an `output` in its [changelog];
+# - a workflow line that runs `git tag` to make a tag, pushes a
+#   `refs/tags/` ref or the `release` branch, runs `gh release` or names
+#   `set-version`.
+#
+# Cargo.lock's 0.0.0 for each crate is cargo's record of a crate of no
+# version, which names no release, and is not read.
 set -u
-root=$(cd "$(dirname "$0")" && pwd)
-cd "$root" || exit 1
+root=${1:-$(cd "$(dirname "$0")" && pwd)}
+cd "$root" || exit 2
 
-files="Cargo.toml Cargo.lock .claude-plugin/marketplace.json plugins/claude/.claude-plugin/plugin.json plugins/herdr/herdr-plugin.toml"
-
-# The workspace's version in the tree at $1.
-workspace() {
-  awk '
-    /^\[/ { section = $0 }
-    section == "[workspace.package]" && /^version = "/ {
-      gsub(/^version = "|"$/, "")
-      print
-      exit
-    }
-  ' "$1/Cargo.toml"
+found=0
+# The findings $1, a line each, said; the check fails where there is one.
+report() {
+  [ -n "$1" ] || return 0
+  printf '%s\n' "$1" | sed 's/^/versions: /' >&2
+  found=1
 }
 
-# Each other place the tree at $1 gives flume's version, a line of where
-# and the version it gives, "none" where it gives none.
-carried() {
-  awk '
-    function flush() {
-      if (package && !sourced) print "Cargo.lock: " name "\t" (version == "" ? "none" : version)
-      package = 0
-      sourced = 0
-      name = ""
-      version = ""
+# A `version` key in the [workspace.package] or [package] table of the
+# manifest $1.
+package_versions() {
+  awk -v file="$1" '
+    /^[ \t]*\[/ { table = $0; gsub(/[ \t]/, "", table) }
+    (table == "[workspace.package]" || table == "[package]") && /^[ \t]*version[ \t.=]/ {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      print file ":" NR ": " table " gives " line ": flume'"'"'s version is no file'"'"'s"
     }
-    /^\[\[package\]\]$/ { flush(); package = 1; next }
-    package && /^name = "/ { name = $0; gsub(/^name = "|"$/, "", name) }
-    package && /^version = "/ { version = $0; gsub(/^version = "|"$/, "", version) }
-    package && /^source = / { sourced = 1 }
-    END { flush() }
-  ' "$1/Cargo.lock"
-  jq -r '"plugins/claude/.claude-plugin/plugin.json\t\(.version // "none")"' \
-    "$1/plugins/claude/.claude-plugin/plugin.json"
-  jq -r '.plugins[] | ".claude-plugin/marketplace.json: \(.name)\t\(.version // "none")"' \
-    "$1/.claude-plugin/marketplace.json"
-  awk '
-    /^\[/ { exit }
-    /^version = "/ { version = $0; gsub(/^version = "|"$/, "", version) }
-    END { print "plugins/herdr/herdr-plugin.toml\t" (version == "" ? "none" : version) }
-  ' "$1/plugins/herdr/herdr-plugin.toml"
+  ' "$1"
 }
 
-# Each place in the tree at $1 that does not give the version $2, said
-# with $3 ahead of it; fails where there is one.
-agree() {
-  carried "$1" | awk -F '\t' -v want="$2" -v said="$3" '
-    $2 != want {
-      print said $1 " gives " $2 ", and the workspace " want > "/dev/stderr"
-      failed = 1
-    }
-    END { exit failed }
-  '
-}
-
-status=0
-version=$(workspace .)
-if [ -z "$version" ]; then
-  echo "versions: Cargo.toml gives no version under [workspace.package]" >&2
-  exit 1
-fi
-agree . "$version" "versions: " || status=1
-
-# The release's writer on a scratch copy.
-scratch=$(mktemp -d "${SLUICE_TMP:-${TMPDIR:-/tmp}}/flume-versions.XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
-for file in $files; do
-  mkdir -p "$scratch/$(dirname "$file")"
-  cp "$file" "$scratch/$file"
-done
-release=98.76.54
-if ! sh set-version.sh "$release" "$scratch"; then
-  echo "versions: set-version.sh $release failed" >&2
-  exit 1
-fi
-written=$(workspace "$scratch")
-if [ "$written" != "$release" ]; then
-  echo "versions: set-version.sh $release left Cargo.toml giving ${written:-none}" >&2
-  status=1
-fi
-agree "$scratch" "$release" "versions: set-version.sh $release left " || status=1
-for file in $files; do
-  # A line it changed gives the version; it changes as many as it writes.
-  changes=$(diff "$file" "$scratch/$file")
-  removed=$(printf '%s\n' "$changes" | grep -c '^<')
-  added=$(printf '%s\n' "$changes" | grep -c '^>')
-  stray=$(printf '%s\n' "$changes" | grep '^>' | grep -vF "\"$release\"")
-  if [ "$removed" != "$added" ] || [ -n "$stray" ]; then
-    echo "versions: set-version.sh $release changed $file beyond its versions:" >&2
-    printf '%s\n' "$changes" >&2
-    status=1
-  fi
+for manifest in Cargo.toml crates/*/Cargo.toml; do
+  [ -f "$manifest" ] && report "$(package_versions "$manifest")"
 done
 
-exit $status
+plugin=plugins/claude/.claude-plugin/plugin.json
+if [ -f "$plugin" ]; then
+  report "$(jq -r --arg file "$plugin" '
+    select(has("version"))
+    | "\($file): gives \"version\": \(.version | tojson): flume'"'"'s version is no file'"'"'s"
+  ' "$plugin" 2>&1)"
+fi
+
+marketplace=.claude-plugin/marketplace.json
+if [ -f "$marketplace" ]; then
+  report "$(jq -r --arg file "$marketplace" '
+    .plugins[]
+    | select(has("version"))
+    | "\($file): the entry \(.name) gives \"version\": \(.version | tojson): flume'"'"'s version is no file'"'"'s"
+  ' "$marketplace" 2>&1)"
+fi
+
+herdr=plugins/herdr/herdr-plugin.toml
+if [ -f "$herdr" ]; then
+  given=$(awk '
+    /^[ \t]*\[/ { exit }
+    /^version[ \t]*=/ { line = $0; sub(/^version[ \t]*=[ \t]*/, "", line); print line; exit }
+  ' "$herdr")
+  [ "$given" = '"unversioned"' ] ||
+    report "$herdr: gives version = ${given:-nothing}, not \"unversioned\": flume's version is no file's"
+fi
+
+if [ -f cliff.toml ]; then
+  report "$(awk '
+    /^[ \t]*\[/ { table = $0; gsub(/[ \t]/, "", table) }
+    table == "[bump]" && /^[ \t]*\[/ {
+      print "cliff.toml:" NR ": " $0 ": git-cliff bumps no version of flume, which timber'"'"'s version rule gives"
+    }
+    table == "[changelog]" && /^[ \t]*output[ \t]*=/ {
+      print "cliff.toml:" NR ": " $0 ": git-cliff writes no output, so flume takes no release commit"
+    }
+  ' cliff.toml)"
+fi
+
+# Each workflow line of $1, but a comment, that makes a version, a tag or
+# a release.
+releases() {
+  awk -v file="$1" '
+    /^[ \t]*#/ { next }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      git = "git[ \t]([^|;&]*[ \t])?"
+      what = ""
+      if (line ~ (git "tag([ \t]|$)") && line !~ (git "tag[ \t]+(--list|-l)([ \t]|$)"))
+        what = "it runs git tag"
+      else if (line ~ (git "push([ \t]|$)") && line ~ /refs\/tags\/|--tags|--follow-tags/)
+        what = "it pushes a tag"
+      else if (line ~ (git "push([ \t]|$)") && line ~ /(refs\/heads\/|[ \t:+"])release(["'"'"' \t]|$)/)
+        what = "it pushes the release branch"
+      else if (line ~ /gh[ \t]+release([ \t]|$)/)
+        what = "it runs gh release"
+      else if (line ~ /set-version/)
+        what = "it names set-version"
+      if (what != "")
+        print file ":" NR ": " line ": " what ", and timber'"'"'s publish alone names and tags a version"
+    }
+  ' "$1"
+}
+
+for workflow in .github/workflows/*; do
+  [ -f "$workflow" ] && report "$(releases "$workflow")"
+done
+
+[ "$found" -eq 0 ] || exit 1
+echo "versions: no file of the tree carries flume's version, and nothing of it makes a version, a tag or a release"

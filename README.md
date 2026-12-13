@@ -18,8 +18,8 @@ tidies the place.
 - **The design book:** https://boomdrivedev.github.io/blueprints/flume/
 - **The statement**, flume's invariants as numbered clauses, is
   `design/flume/requirements.md` in boomdrivedev/blueprints.
-- **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#release`,
-  then `/plugin install flume@flume`.
+- **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#v<version>`,
+  at the tag of the flume you run, then `/plugin install flume@flume`.
 
 ## What it does
 

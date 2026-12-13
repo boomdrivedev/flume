@@ -3529,7 +3529,7 @@ mod tests {
                 read_back: true,
             },
         );
-        agent.notes = vec!["the agent's plugin is another version".into()];
+        agent.notes = vec!["the agent's plugin is of another revision".into()];
         agent.degraded = vec![DegradedPart {
             part: Part::SendBack,
             read: Part::SendBack.read().into(),
@@ -3538,7 +3538,7 @@ mod tests {
         assert_eq!(
             lines[lines.len() - 2..],
             [
-                "    note: the agent's plugin is another version",
+                "    note: the agent's plugin is of another revision",
                 "    send-back degraded: not offered, so it may go quiet with its deliverable missing",
             ]
         );
