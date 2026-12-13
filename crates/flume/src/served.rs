@@ -2704,6 +2704,69 @@ mod tests {
         });
     }
 
+    /// seam-contracts' "Through flume host's socket": a place's launch and
+    /// its end committed to `local` through flume host's socket are given
+    /// by a `launches` ask naming `local` after 0 with the numbers the store
+    /// gave them, as the open store gives them, with no run of the lead;
+    /// after the launch's number, the end alone; each line reads back
+    /// through the socket's client as the store gave it; and a drive flume
+    /// host does not serve is refused (a-reader-keeps-its-own-position).
+    #[test]
+    fn a_launches_ask_gives_the_stores_launch_and_end_events() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, store) = over_a_store(&kit, &[]);
+            let mut place = a_place(ONE, "fix/one");
+            let launched = place.launched_event();
+            place.ended = Some(flume_seams::EndedFacts {
+                outcome: "dropped".into(),
+                commit: None,
+                ended_at: "2026-11-30T09:25:00Z".into(),
+            });
+            let ended = place.ended_event().expect("its end");
+            let ask = json!({"ask": "commit", "drive": "local", "events": [launched, ended]});
+            assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 2 })));
+            let given = store.launches(0).expect("the open store's launches");
+            assert_eq!(
+                given
+                    .iter()
+                    .map(|numbered| (numbered.number, numbered.event.clone()))
+                    .collect::<Vec<_>>(),
+                vec![(1, launched), (2, ended)],
+                "the store's numbers"
+            );
+            let lines: Vec<Value> = given.iter().map(event_line).collect();
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "launches", "drive": "local", "after": 0})
+                )
+                .await,
+                Some(json!({ "launches": lines }))
+            );
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "launches", "drive": "local", "after": given[0].number})
+                )
+                .await,
+                Some(json!({ "launches": [lines[1]] }))
+            );
+            assert_eq!(
+                lines.iter().map(event_of).collect::<Result<Vec<_>, _>>(),
+                Ok(given),
+                "each line read back as the store gave it"
+            );
+            let refused = answer(
+                &served,
+                &json!({"ask": "launches", "drive": "elsewhere", "after": 0}),
+            )
+            .await
+            .expect("an answer");
+            assert!(refused["error"].is_string(), "{refused}");
+            assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
+        });
+    }
+
     /// seam-contracts' "A claim through the seam" over flume host's socket:
     /// the claims scenario runs through the socket's client, and a claim of
     /// a delivery for `ops` that stands refuses a second, a `claims` ask of
