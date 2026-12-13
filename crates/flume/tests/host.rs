@@ -99,14 +99,54 @@ impl HistoryHarness for Harness {
     fn origin_removed(&self, _repository: &str) {
         self.repository.git(&["remote", "remove", "origin"]);
     }
+
+    /// `origin/HEAD` deleted where it stands, as a repository made by
+    /// `git init` and a push holds it.
+    fn default_unrecorded(&self, _repository: &str) {
+        self.repository
+            .git(&["update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD"]);
+    }
 }
 
 #[test]
 fn the_history_scenarios_pass_against_git() {
-    pass_all("history", &history::scenarios(), || Harness {
-        repository: Repository::new("history"),
-        seam: GitHistory,
+    pass_all("history", &history::scenarios(), || {
+        let repository = Repository::new("history");
+        let seam = GitHistory::new(calls());
+        Harness { repository, seam }
     });
+}
+
+/// The branch at origin as the host's copy holds it makes no call: a
+/// branch origin holds that no fetch brought lacks, and once fetched it
+/// is the fetch's revision, read still with origin out of reach
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn the_branch_at_origin_held_is_the_copys() {
+    let harness = Harness {
+        repository: Repository::new("held"),
+        seam: GitHistory::new(calls()),
+    };
+    let history = &harness.seam;
+    let (name, branch, _) = harness.branch();
+    let ahead = harness.origin_ahead(&name, &branch);
+    assert_eq!(
+        history.origin_held(&name, &branch),
+        OriginBranch::Lacks,
+        "origin's branch that no fetch brought"
+    );
+    assert_eq!(
+        history.origin_branch(&name, &branch),
+        OriginBranch::At {
+            revision: ahead.clone()
+        }
+    );
+    harness.origin_gone(&name);
+    assert_eq!(
+        history.origin_held(&name, &branch),
+        OriginBranch::At { revision: ahead },
+        "the copy, with origin out of reach"
+    );
 }
 
 /// origin's URL as the configuration holds it, where a host's
@@ -130,7 +170,7 @@ fn a_rewritten_origin_is_read_as_configured() {
         "git rewrites the origin it reaches"
     );
     assert_eq!(
-        GitHistory.origin_url(&repository.name()),
+        GitHistory::new(calls()).origin_url(&repository.name()),
         Some(origin.to_string()),
         "the origin as configured"
     );
@@ -141,7 +181,7 @@ fn a_rewritten_origin_is_read_as_configured() {
 /// read, a branch origin holds and the copy does not is lacked, and a
 /// repository with no origin has none (flumes-reads-start-no-git-process).
 #[test]
-fn the_branch_at_origin_held_is_the_copys() {
+fn the_branch_at_origin_held_is_read_with_no_call() {
     let origin = Repository::new("held-origin");
     let remote = origin.bare_remote();
     let holds = Repository::clone_of(&remote, Scratch::new("held-holds"));
@@ -157,19 +197,19 @@ fn the_branch_at_origin_held_is_the_copys() {
     }
     let none = Repository::new("held-none");
     assert_eq!(
-        GitHistory.origin_held(&holds.name(), "main"),
+        GitHistory::new(calls()).origin_held(&holds.name(), "main"),
         OriginBranch::At {
             revision: Revision::new(held)
         },
         "the copy's origin/main"
     );
     assert_eq!(
-        GitHistory.origin_held(&lacks.name(), "feature"),
+        GitHistory::new(calls()).origin_held(&lacks.name(), "feature"),
         OriginBranch::Lacks,
         "a branch origin holds and the copy does not"
     );
     assert_eq!(
-        GitHistory.origin_held(&none.name(), "main"),
+        GitHistory::new(calls()).origin_held(&none.name(), "main"),
         OriginBranch::NoOrigin,
         "a repository with no origin"
     );
@@ -178,16 +218,18 @@ fn the_branch_at_origin_held_is_the_copys() {
 #[test]
 fn a_head_reads_none_for_a_branch_that_does_not_exist() {
     let repository = Repository::new("no-branch");
-    assert_eq!(GitHistory.head(&repository.name(), "fix/none"), None);
+    let history = GitHistory::new(calls());
+    assert_eq!(history.head(&repository.name(), "fix/none"), None);
     let start = Revision::new(repository.head());
-    assert!(!GitHistory.holds_since(&repository.name(), &Revision::new("0".repeat(40)), &start));
+    assert!(!history.holds_since(&repository.name(), &Revision::new("0".repeat(40)), &start));
 }
 
 /// The default branch is the remote's as the host's copy holds it,
 /// `origin/HEAD`, with no call to the remote: none while the copy lacks
-/// it, so the bare repository's `HEAD` naming `master`, a branch never
-/// made, decides nothing; `main` once a fetch set it; and the
-/// repository's own only where it has no remote
+/// it, with words naming the command that records it, so the bare
+/// repository's `HEAD` naming `master`, a branch never made, decides
+/// nothing; `main` once a fetch set it; and the repository's own only
+/// where it has no remote, none with words naming a branch never made
 /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
 /// a-host-fetches-only-for-an-act-even-under-load).
 #[test]
@@ -196,11 +238,14 @@ fn the_default_branch_is_the_remotes() {
     let remote = origin.bare_remote();
     let container = Container::of(&remote, Scratch::new("default"));
     let name = container.name();
+    let history = GitHistory::new(calls());
     container.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
-    assert_eq!(
-        GitHistory.default_branch(&name),
-        None,
-        "no origin/HEAD in the copy, and the remote, out of reach, is not asked"
+    let unset = history
+        .default_branch(&name)
+        .expect_err("no origin/HEAD in the copy, and the remote, out of reach, is not asked");
+    assert!(
+        unset.contains("refs/remotes/origin/HEAD") && unset.contains("remote set-head origin"),
+        "the words of an unset origin/HEAD name no `remote set-head origin`: {unset}"
     );
     assert_eq!(container.origin_head(), "", "origin/HEAD set");
     container.git(&[
@@ -209,20 +254,22 @@ fn the_default_branch_is_the_remotes() {
         "refs/remotes/origin/main",
     ]);
     assert_eq!(
-        GitHistory.default_branch(&name),
-        Some("main".into()),
+        history.default_branch(&name),
+        Ok("main".into()),
         "the remote's, not the master the bare repository's HEAD names"
     );
     container.git(&["remote", "remove", "origin"]);
-    assert_eq!(
-        GitHistory.default_branch(&name),
-        None,
-        "a HEAD naming a branch with no commit"
+    let unmade = history
+        .default_branch(&name)
+        .expect_err("a HEAD naming a branch with no commit");
+    assert!(
+        unmade.contains("master, which holds no commit"),
+        "the words of a HEAD naming a branch never made: {unmade}"
     );
     container.git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
     assert_eq!(
-        GitHistory.default_branch(&name),
-        Some("main".into()),
+        history.default_branch(&name),
+        Ok("main".into()),
         "the repository's own where it has no remote"
     );
 }
@@ -234,9 +281,10 @@ fn the_default_branch_is_the_remotes() {
 #[test]
 fn the_common_git_directory_names_the_repository() {
     let repository = Repository::new("common");
+    let history = GitHistory::new(calls());
     let own = repository.dir.join(".git").canonicalize().unwrap();
     assert_eq!(
-        GitHistory.common_dir(&repository.name()),
+        history.common_dir(&repository.name()),
         Some(own.to_string_lossy().into_owned()),
         "the main worktree's"
     );
@@ -254,7 +302,7 @@ fn the_common_git_directory_names_the_repository() {
         ],
     );
     let bare = bare.canonicalize().unwrap();
-    let from_holder = GitHistory.common_dir(&holder.to_string_lossy());
+    let from_holder = history.common_dir(&holder.to_string_lossy());
     assert_eq!(
         from_holder,
         Some(bare.to_string_lossy().into_owned()),
@@ -266,7 +314,7 @@ fn the_common_git_directory_names_the_repository() {
         "two repositories' ids"
     );
     assert_eq!(
-        GitHistory.common_dir("/"),
+        history.common_dir("/"),
         None,
         "a directory in no repository"
     );
@@ -444,7 +492,7 @@ fn the_newest_commit_touching_a_path_is_gits() {
             for (start_name, start) in &story.commits {
                 cases += 1;
                 let at = format!("{history}, at {head_name} from {start_name}");
-                let read = GitHistory.newest_touching(
+                let read = GitHistory::new(calls()).newest_touching(
                     &repository,
                     &Revision::new(head.clone()),
                     &Revision::new(start.clone()),
@@ -459,7 +507,7 @@ fn the_newest_commit_touching_a_path_is_gits() {
                 if read != gits {
                     wrong.push(format!("{at}: the newest touch {read:?}, git's {gits:?}"));
                 }
-                let since = GitHistory.in_commit_since(
+                let since = GitHistory::new(calls()).in_commit_since(
                     &repository,
                     &Revision::new(head.clone()),
                     &Revision::new(start.clone()),
@@ -2097,8 +2145,8 @@ fn the_modules_sources_read_whole() {
 /// no clone by an address and making nothing.
 #[test]
 fn a_command_finds_its_repository_from_any_worktree_and_no_clone_by_an_address() {
-    use flume::commands::place::repository;
     let clone = Repository::new("repository-of");
+    let repository = flume::commands::place::repository;
     let place = clone.scratch.path("places/fix--one");
     clone.git(&[
         "worktree",

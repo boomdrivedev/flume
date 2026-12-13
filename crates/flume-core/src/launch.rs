@@ -522,18 +522,19 @@ impl Engine {
         )
     }
 
-    /// The base's revision and where it was read, as `read` says: now, as
-    /// a launch reads it, or held, as an offer's decision reads it.
+    /// The base's revision and where it was read, as `resolving` says: held,
+    /// as an offer's decision reads it with no call to a remote; else now,
+    /// as a launch, and a launch from a won take, reads it.
     pub(crate) fn base_read(
         &self,
         repository: &str,
         base: &str,
         queue: Option<&dyn MergeQueue>,
-        read: BaseRead,
+        resolving: Resolving,
     ) -> Result<(Revision, BaseFrom), String> {
-        match read {
-            BaseRead::Now => self.base_now(repository, base, queue),
-            BaseRead::Held => self.base_held(repository, base, queue),
+        match resolving {
+            Resolving::Offered => self.base_held(repository, base, queue),
+            Resolving::Asked | Resolving::Taken => self.base_now(repository, base, queue),
         }
     }
 
@@ -745,33 +746,51 @@ impl Engine {
         checkouts: Option<&[CheckoutHeld]>,
     ) -> Result<HeldState, String> {
         let resolution = self
-            .resolve_launch(
-                launch,
-                role,
-                fix_of,
-                notes_of,
-                checkouts,
-                false,
-                BaseRead::Now,
-            )
+            .resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)
             .map_err(|lacking| lacking.words)?;
         self.make_resolved(launch, resolution, None)
+    }
+
+    /// The repository's default branch for a launch: the one the host's
+    /// copy names, else recorded from `origin` with one call where the
+    /// copy names none, so every later read finds it with no call. Only a
+    /// launch, a person's, a role's or the one from a won take, reads it
+    /// so; an offer's decision takes [`Engine::decided_branch`], and every
+    /// other read [`History::default_branch`] alone
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
+    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
+        self.history
+            .default_branch(repository)
+            .or_else(|_| self.history.record_default_branch(repository))
+    }
+
+    /// The branch an offer's decision reads the repository at, with no
+    /// call to a remote and no git process: the default branch the host's
+    /// copy names, else a branch the copy names, as
+    /// [`History::named_branch`] gives it, so a copy that names no default
+    /// branch is never a lack by itself; refused with the copy's words
+    /// where it names no branch at all (flumes-reads-start-no-git-process).
+    pub(crate) fn decided_branch(&self, repository: &str) -> Result<String, String> {
+        self.history.default_branch(repository).or_else(|reason| {
+            self.history
+                .named_branch(repository)
+                .ok_or_else(|| format!("{reason}, and it holds no branch"))
+        })
     }
 
     /// The launch's own resolution, as a launch makes it before it writes
     /// anything: every refusal a launch makes before its place's first
     /// held state, with the first thing the host lacks that it names, and
     /// otherwise the place's first held state and what its making reads.
-    /// It writes nothing. A launch from an offer, `offered`, names no
-    /// recipient and is not refused for naming none
-    /// (a-place-launched-from-an-offer-names-no-recipient). The order of
-    /// the refusals runs from what lasts to what passes: the repository,
-    /// the kind, then the stream
-    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). Its base is
-    /// read as `base` says: now, as a launch reads it, or held, as an
-    /// offer's decision reads it with no call to a remote
-    /// (flumes-reads-start-no-git-process).
-    #[allow(clippy::too_many_arguments)]
+    /// It writes nothing. A launch from an offer, taken or decided, names
+    /// no recipient and is not refused for naming none
+    /// (a-place-launched-from-an-offer-names-no-recipient); an offer's
+    /// decision reads its base as the host's copy holds it
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process). The order of the refusals runs
+    /// from what lasts to what passes: the repository, the kind, then the
+    /// stream (a-launch-is-offered-only-to-hosts-that-can-take-it).
     pub(crate) fn resolve_launch(
         &self,
         launch: &Launch,
@@ -779,12 +798,34 @@ impl Engine {
         fix_of: Option<&FixOf>,
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
-        offered: bool,
-        base: BaseRead,
+        resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
         let kinds = self.resolver.kinds();
-        let binding = match kinds.read_binding(repository) {
+        let read = match resolving {
+            // A decision records nothing: it reads the binding at the
+            // default branch the copy names, else at a branch the copy
+            // names (flumes-reads-start-no-git-process).
+            Resolving::Offered => match self.history.default_branch(repository) {
+                Ok(_) => kinds.read_binding(repository),
+                Err(_) => match self.decided_branch(repository) {
+                    Ok(branch) => kinds.read_binding_on(repository, &branch),
+                    Err(reason) => BindingRead::CouldNotRead { reason },
+                },
+            },
+            // The default branch the copy lacks is recorded before the
+            // binding is read at it, so a launch never fails only because
+            // the copy names none (a-host-fetches-only-for-an-act-even-under-load).
+            Resolving::Asked | Resolving::Taken => {
+                self.launch_default_branch(repository).map_err(|reason| {
+                    Lack::Repository.of(format!(
+                        "{repository} names no default branch, and a launch could not record it: {reason}"
+                    ))
+                })?;
+                kinds.read_binding(repository)
+            }
+        };
+        let binding = match read {
             BindingRead::Read { binding } => binding,
             BindingRead::CouldNotRead { reason } => {
                 return Err(Lack::Repository.of(format!(
@@ -810,7 +851,7 @@ impl Engine {
                 first.base_from.unwrap_or(BaseFrom::NoOrigin),
             ),
             None => self
-                .base_read(repository, &launch.base, merge_queue.as_deref(), base)
+                .base_read(repository, &launch.base, merge_queue.as_deref(), resolving)
                 .map_err(|words| Lack::Repository.of(words))?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
@@ -1050,7 +1091,7 @@ impl Engine {
             // The drive's members answer an offered place's questions by
             // moves in its store, and its end reaches planning as its
             // `PlaceEnded` (a-place-launched-from-an-offer-names-no-recipient).
-            (None, None) if offered => (vec![], None),
+            (None, None) if resolving != Resolving::Asked => (vec![], None),
             (None, None) => self
                 .recipients_of(launch, role, &stream.name)
                 .map_err(kind_lacks)?,
@@ -1320,6 +1361,21 @@ impl Engine {
     }
 }
 
+/// What a launch's resolution is made for: an act, which reads its base
+/// where the remote holds it, or an offer's decision, which writes
+/// nothing and reads it as the host's copy holds it
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Resolving {
+    /// A launch its caller asks for.
+    Asked,
+    /// A launch from the host's won take of an offer, naming no
+    /// recipient (a-place-launched-from-an-offer-names-no-recipient).
+    Taken,
+    /// The decision of an offer, naming no recipient.
+    Offered,
+}
+
 /// The first thing a host lacks to run a launch, as its decline names it:
 /// its clone of the repository, a kind it can run there, a stream it can
 /// run, or room in the stream, in the order flume host names the first of
@@ -1357,17 +1413,6 @@ impl Lack {
 pub struct Lacking {
     pub lack: Lack,
     pub words: String,
-}
-
-/// How a launch's resolution reads its base.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BaseRead {
-    /// Where it lives now, as a launch reads it, with the call to a remote
-    /// that read makes.
-    Now,
-    /// As the host's copy holds it, with no call to a remote, as an
-    /// offer's decision reads it (flumes-reads-start-no-git-process).
-    Held,
 }
 
 /// What a launch's own resolution makes, with no write: the place's first

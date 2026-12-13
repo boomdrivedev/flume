@@ -13,18 +13,18 @@ pub struct Touch {
 }
 
 /// A branch as the repository's remote `origin` holds it, read after
-/// flume's own fetch of it
+/// flume's own fetch of it, or as the host's copy holds it
 /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginBranch {
-    /// `origin/<branch>` as the fetch left it.
+    /// `origin/<branch>` as the fetch, or the copy, left it.
     At { revision: Revision },
     /// The repository has no remote `origin`.
     NoOrigin,
-    /// `origin` holds no such branch.
+    /// `origin` holds no such branch, or the copy holds none of it.
     Lacks,
-    /// The fetch failed for another cause, in git's words.
+    /// The read failed for another cause, in git's words.
     Refused { reason: String },
 }
 
@@ -93,9 +93,32 @@ pub trait History: Send + Sync {
     fn common_dir(&self, repository: &str) -> Option<String>;
 
     /// The repository's default branch, as the host's copy holds it, with
-    /// no call to a remote; none when git cannot say
+    /// no call to a remote; where git names none, the words saying why, as
+    /// a copy whose `origin/HEAD` is unset gives them
     /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn default_branch(&self, repository: &str) -> Option<String>;
+    fn default_branch(&self, repository: &str) -> Result<String, String>;
+
+    /// A branch the host's copy names, read with no call to a remote and
+    /// no git process: the branch the repository's own `HEAD` names where
+    /// it, or origin's copy of it, holds a commit; else the first by name
+    /// of origin's branches the copy holds; else the first of its own;
+    /// none where the copy holds no branch. What an offer's decision
+    /// reads its binding at where the copy names no default branch
+    /// (flumes-reads-start-no-git-process).
+    fn named_branch(&self, repository: &str) -> Option<String>;
+
+    /// The repository's default branch recorded in the host's copy from
+    /// its `origin`, then read from the copy as
+    /// [`History::default_branch`] reads it: a call to the remote, which
+    /// a launch alone makes, never an offer's decision, and only where
+    /// the copy names no default branch, so every later read finds it
+    /// with no call. Refused with the remote's words and the command that
+    /// records it with no call, `git -C <git directory> remote set-head
+    /// origin <branch>`; a repository with no `origin` makes no call and
+    /// is answered as [`History::default_branch`] answers it
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
+    fn record_default_branch(&self, repository: &str) -> Result<String, String>;
 
     /// Whether `name` is a valid branch name.
     fn valid_branch(&self, name: &str) -> bool;

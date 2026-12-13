@@ -860,7 +860,7 @@ fn pairs(world: &World) {
 
 /// The place launched from the host's settled take of `offer`, its first
 /// stage begun.
-fn launched_from(world: &World, offer: &Offer) -> Result<PlaceId, String> {
+pub(crate) fn launched_from(world: &World, offer: &Offer) -> Result<PlaceId, String> {
     let store = world.offers_drive();
     store.hold_settling();
     world.bring_offer(offer);

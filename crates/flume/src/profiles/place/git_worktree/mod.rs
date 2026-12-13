@@ -56,7 +56,7 @@
 //! gives, the merge queue's own; nothing of the readiness is kept in the
 //! place, its git directory among it.
 
-use crate::git::{Git, Reader, Worktree};
+use crate::git::{ChildCall, Git, Reader, Worktree};
 use crate::shell::tail;
 use flume_seams::{
     BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
@@ -182,13 +182,24 @@ impl Login {
 
 /// The place profile over plain `git worktree`, bound for one repository
 /// with the merge queue's data.
-#[derive(Debug)]
 pub struct GitWorktree {
     data: PlaceData,
     login: Login,
     /// flume's own data directory, `$XDG_DATA_HOME/flume`, where it could
     /// be found.
     own: Option<PathBuf>,
+    /// The child call each git process of the profile starts through.
+    calls: ChildCall,
+}
+
+impl std::fmt::Debug for GitWorktree {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitWorktree")
+            .field("data", &self.data)
+            .field("login", &self.login)
+            .field("own", &self.own)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The name a place profile binding gives this profile.
@@ -227,18 +238,26 @@ pub fn location(repository: &str, place: &str, own: Option<&Path>) -> Result<Str
 
 impl GitWorktree {
     /// The profile bound with `data`, its steps run in the host user's
-    /// login environment.
-    pub fn new(data: PlaceData) -> GitWorktree {
-        GitWorktree::with_login(data, Login::of_host())
+    /// login environment and its git through `calls`.
+    pub fn new(data: PlaceData, calls: &ChildCall) -> GitWorktree {
+        GitWorktree::with_login(data, Login::of_host(), calls)
     }
 
-    /// The profile bound with `data`, its steps run in `login`.
-    pub fn with_login(data: PlaceData, login: Login) -> GitWorktree {
+    /// The profile bound with `data`, its steps run in `login` and its git
+    /// through `calls`.
+    pub fn with_login(data: PlaceData, login: Login, calls: &ChildCall) -> GitWorktree {
         GitWorktree {
             data,
             login,
             own: crate::host::config::flume_data().ok(),
+            calls: calls.clone(),
         }
+    }
+
+    /// The repository `repository` names, its git run through the
+    /// profile's child call.
+    fn git(&self, repository: &str) -> Git {
+        Git::at(repository, &self.calls)
     }
 
     /// The profile with `own` for flume's own data directory.
@@ -355,13 +374,14 @@ impl GitWorktree {
         for (at, checkout) in checkouts.iter().enumerate() {
             let folder = format!("{location}/{}", checkout.folder);
             let added =
-                Git::at(&checkout.repository).add_worktree(&folder, &checkout.revision.0, None);
+                self.git(&checkout.repository)
+                    .add_worktree(&folder, &checkout.revision.0, None);
             if let Err(reason) = added {
                 // All or nothing: every checkout made goes, with what
                 // stands at the location and git's entries of them.
                 let _ = clear(Path::new(location));
                 for made in &checkouts[..=at] {
-                    let _ = Git::at(&made.repository).prune_worktrees();
+                    let _ = self.git(&made.repository).prune_worktrees();
                 }
                 self.ungrouped(Path::new(location));
                 return MakeOutcome::Refused {
@@ -387,7 +407,7 @@ impl GitWorktree {
             Ok(Some(entry)) if !entry.path.is_dir() => return Moved::Gone,
             Ok(Some(_)) => {}
         }
-        match Git::at(&checkout.location).move_checkout(&revision.0) {
+        match self.git(&checkout.location).move_checkout(&revision.0) {
             Ok(()) => Moved::Moved,
             Err(reason) => Moved::Kept { reason },
         }
@@ -423,7 +443,7 @@ impl GitWorktree {
         }
         for checkout in checkouts {
             let folder = format!("{location}/{}", checkout.folder);
-            let git = Git::at(&checkout.repository);
+            let git = self.git(&checkout.repository);
             match self.entry(&checkout.repository, &folder) {
                 Err(reason) => return refused(reason),
                 Ok(None) => continue,
@@ -653,7 +673,7 @@ impl Place for GitWorktree {
         branch: &str,
         location: &str,
     ) -> MakeOutcome {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         let reader = Reader::at(repository);
         let reference = format!("refs/heads/{branch}");
         if reader.commit(&reference).is_ok() {
@@ -731,7 +751,7 @@ impl Place for GitWorktree {
                 // A worktree whose directory is gone leaves git's entry of
                 // it, which goes too, and what stands at its location
                 // once git holds no worktree there goes with the place.
-                let _ = Git::at(&place.repository).prune_worktrees();
+                let _ = self.git(&place.repository).prune_worktrees();
                 return self.left(place);
             }
             PlaceRead::CouldNotRead { reason } => return refused(reason),
@@ -759,7 +779,7 @@ impl Place for GitWorktree {
         // stands going at a later remove as a gone place's, never in this
         // call, while the writer that made git fail may still be writing.
         // What a process wrote after a removal that passed goes now.
-        let removed = Git::at(&place.repository).remove_worktree(&place.location);
+        let removed = self.git(&place.repository).remove_worktree(&place.location);
         match (removed, self.entry(&place.repository, &place.location)) {
             (_, Err(reason)) => refused(reason),
             (Err(words), Ok(Some(_))) => refused(words),
@@ -776,7 +796,7 @@ impl Place for GitWorktree {
     }
 
     fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
-        let git = Git::at(repository);
+        let git = self.git(repository);
         if Reader::at(repository)
             .commit(&format!("refs/heads/{branch}"))
             .is_err()

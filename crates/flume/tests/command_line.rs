@@ -493,6 +493,12 @@ fn a_target_names_an_address_or_a_place() {
     );
 }
 
+/// The child call of a command over the fakes: the kit's scripted call,
+/// which answers no git, since a place named by its location runs none.
+fn no_git() -> Result<flume::git::ChildCall, String> {
+    Ok(std::sync::Arc::new(weir_resident::kit::Scripted::default()))
+}
+
 /// What `flume relay` wrote, line by line as JSON, serving the place
 /// `place` over `world` with `input`, and its exit.
 fn relay(world: &World, place: &str, input: &str) -> (Vec<Value>, u8) {
@@ -923,6 +929,7 @@ fn mcp(world: &World, env: &[(&str, &str)], requests: &[Value]) -> Vec<Value> {
                 .map(|(_, value)| value.to_string())
         },
         &|| Ok(world.engine()),
+        &no_git,
         None,
         // The server and the host each of one release, so no call is
         // refused for its release

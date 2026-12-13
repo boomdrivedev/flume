@@ -94,7 +94,7 @@ fn own(scratch: &Scratch) -> PathBuf {
 /// The profile bound with `data`, its steps run in the scratch's login
 /// environment, and flume's own data directory the scratch's.
 fn profile(data: PlaceData, scratch: &Scratch) -> GitWorktree {
-    GitWorktree::with_login(data, login(scratch)).with_own(&own(scratch))
+    GitWorktree::with_login(data, login(scratch), &calls()).with_own(&own(scratch))
 }
 
 /// The profile bound with data a scenario changes as it goes, as the
@@ -122,6 +122,7 @@ impl Bound {
         GitWorktree::with_login(
             self.data.lock().unwrap().clone(),
             Login::given(&[("HOME", &self.home), ("PATH", &self.path), ("LANG", "C")]),
+            &calls(),
         )
         .with_own(&self.own)
     }
@@ -691,11 +692,14 @@ fn steps(readiness: &Readiness) -> Vec<(&str, bool)> {
 fn resolver(scratch: &Scratch, path: &str) -> BuiltIn {
     let home = scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", path),
-        ("LANG", "C"),
-    ])
+    BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", path),
+            ("LANG", "C"),
+        ],
+    )
 }
 
 /// A binding naming `merge_queue`, the place left to git worktree.
@@ -756,6 +760,7 @@ fn nothing_is_kept_in_the_places_git_directory() {
             ("PATH", &path),
             ("LANG", "C"),
         ]),
+        &calls(),
     )
     .with_own(&own(&repository.scratch));
     let place = made(&profile, &repository, "unkept");

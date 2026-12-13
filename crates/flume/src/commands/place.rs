@@ -6,13 +6,17 @@
 //! (a-place-is-a-git-worktree-under-flumes-own-data-directory). git is no
 //! tool a profile chooses, so nothing here names one
 //! (code-outside-a-profile-names-no-tool). Each is read in flume's own
-//! process, with no git process (flumes-reads-start-no-git-process).
+//! process, with no git process (flumes-reads-start-no-git-process); the
+//! record of a default branch the copy lacks alone runs git, through the
+//! command's child call
+//! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
-use crate::git::Reader;
+use crate::git::{ChildCall, Reader};
 use crate::host::config;
+use crate::host::history::GitHistory;
 use crate::profiles::place::git_worktree;
 use crate::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume_seams::{History, PlaceId, Store};
 use std::path::{Path, PathBuf};
 
 /// The repository the command runs in: `given`'s, or the working
@@ -95,12 +99,20 @@ fn held(place: &PlaceId) -> bool {
 }
 
 /// The base a launch naming none is cut from: the repository's default
-/// branch, the remote's where it has one and its own only where it has
-/// none.
-pub fn default_base(repository: &str) -> Result<String, String> {
-    Reader::at(repository).default_branch().map_err(|reason| {
-        format!("the launch names no base, and {repository} names no default branch: {reason}")
-    })
+/// branch as the host's copy names it, the remote's where it has one and
+/// its own only where it has none, recorded from the remote with one
+/// fetch where the copy names none, so the core's own read finds it with
+/// no call; refused naming git's words and the command that records it
+/// (a-host-fetches-only-for-an-act-even-under-load). Its git runs through
+/// `calls`.
+pub fn default_base(repository: &str, calls: &ChildCall) -> Result<String, String> {
+    let history = GitHistory::new(calls.clone());
+    history
+        .default_branch(repository)
+        .or_else(|_| history.record_default_branch(repository))
+        .map_err(|reason| {
+            format!("the launch names no base, and {repository} names no default branch: {reason}")
+        })
 }
 
 /// `path` from the working directory where it is relative.

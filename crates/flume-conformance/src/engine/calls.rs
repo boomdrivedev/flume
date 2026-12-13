@@ -7,9 +7,10 @@
 //! (a-host-fetches-only-for-an-act-even-under-load,
 //! flumes-reads-start-no-git-process).
 //!
-//! A call to a remote is a call of one of the two reads of the seams that
-//! ask the remote for its state: the history's branch at origin,
-//! `origin_branch`, and the merge queue's base where it lives now,
+//! A call to a remote is a call of one of the three reads of the seams
+//! that ask the remote for its state: the history's branch at origin,
+//! `origin_branch`, its record of a default branch the copy lacks,
+//! `record_default_branch`, and the merge queue's base where it lives now,
 //! `base_revision`. The fakes log each, and the count is of those lines.
 
 use super::base_places::train_on;
@@ -21,20 +22,30 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
-    vec![Scenario {
-        name: "calls: 100 reads of status, settles, wakes and decisions of a drive's offers over ten minutes of the host's clock, with five live bolts, one whose branch cannot be read, a change at work on one, a role's run live and an open offer declined for room, make no call to a remote",
-        cites: &["126", "130", "203", "20"],
-        run: reads_under_load_call_no_remote,
-    }]
+    vec![
+        Scenario {
+            name: "calls: 100 reads of status of every place, of each bolt and of the repository, settles, wakes and decisions of offers over ten minutes of the host's clock, with five live bolts, one whose branch cannot be read, a change at work on one, a role's run live and an offer into a stream with no room, make no call to a remote",
+            cites: &["126", "130", "203", "20"],
+            run: reads_under_load_call_no_remote,
+        },
+        Scenario {
+            name: "calls: 100 decisions of an offer naming no base, where the copy names no default branch, record it with no call; a fix launched there records it with one call, and 100 rounds of a settle, a status of every place and a decision over ten minutes of the host's clock, then a second fix, record it no more",
+            cites: &["126", "20"],
+            run: a_launch_over_a_copy_with_no_default_branch,
+        },
+    ]
 }
 
 /// The bolts the load holds live, each a base place on `main`.
 const BOLTS: [&str; 5] = ["one", "two", "three", "four", "five"];
 
 /// Every call to a remote that the fakes logged: each read of a branch at
-/// origin and each read of a base where the merge queue says it lives now.
+/// origin, each record of a default branch the copy lacks and each read of
+/// a base where the merge queue says it lives now.
 pub fn remote_calls(world: &World) -> usize {
-    world.history.log.count("origin_branch") + world.queue.log.count("base_revision")
+    world.history.log.count("origin_branch")
+        + world.history.log.count("record_default_branch")
+        + world.queue.log.count("base_revision")
 }
 
 fn reads_under_load_call_no_remote(_: &()) -> Outcome {
@@ -63,6 +74,15 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         world.engine.wake(PLANNER).refusal().is_none(),
         "the planner's run was not launched"
     );
+    // An offer of a change on main into a stream with no room, decided
+    // at each round and declined once.
+    world.offers_drive().speak(VERSIONS);
+    world.keep_clone();
+    shared(&world, "full", Some(0), &[]);
+    let mut offer = Offer::new("launch-full", 1, world.host.now() + 3600);
+    offer.kind = "change".into();
+    offer.stream = Some("full".into());
+    world.bring_offer(&offer);
     // The last bolt's branch cannot be read where the merge queue lands it.
     world.queue.set_base(
         REPOSITORY,
@@ -71,15 +91,8 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
             reason: "the copy holds no origin/train/five".into(),
         },
     );
-    // An open offer of the drive's into a stream with no room, which each
-    // decision resolves and declines for room.
-    world.offers_drive().speak(VERSIONS);
-    world.keep_clone();
-    shared(&world, "full", Some(0), &[]);
-    let mut offer = Offer::new("launch-room", 1, world.host.now() + 60 * 60);
-    offer.stream = Some("full".into());
-    world.bring_offer(&offer);
     let before = remote_calls(&world);
+    let held = world.queue.log.count("base_held");
     for _ in 0..100 {
         world.host.advance(6);
         world.engine().settle(None);
@@ -87,13 +100,22 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         for bolt in &bolts {
             world.status(bolt)?;
         }
+        world.engine().status_of(None, &[REPOSITORY.to_string()]);
         world.engine().wake(PLANNER);
         world.decide_offers()?;
     }
     ensure_eq!(
         remote_calls(&world) - before,
         0,
-        "the calls to a remote of 100 reads of status, settles, wakes and decisions of offers"
+        "the calls to a remote of 100 reads of status, settles, wakes and offers"
+    );
+    ensure_eq!(
+        world.queue.log.of("base_held")[held..]
+            .iter()
+            .filter(|read| read.as_str() == format!("base_held {REPOSITORY} main"))
+            .count(),
+        100,
+        "the offer's base, read as the copy holds it at each decision"
     );
     let declined: Vec<(String, String)> = world
         .declines()
@@ -102,8 +124,8 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         .collect();
     ensure_eq!(
         declined,
-        vec![("launch-room".to_string(), "room".to_string())],
-        "the offer declined for room"
+        vec![("launch-full".to_string(), "room".to_string())],
+        "the offer's one decline, for room"
     );
     ensure_eq!(world.takes(), vec![], "the takes");
     let first = world.status(&bolts[0])?;
@@ -120,5 +142,58 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         "the unread bolt's words: {:?}",
         last.cannot_read
     );
+    Ok(())
+}
+
+/// seam-contracts' "The calls of a launch over a copy with no default
+/// branch": decisions of an offer naming no base record nothing, the
+/// first launch records it, and the rounds' reads and decisions and the
+/// second launch find it in the copy with no call
+/// (a-host-fetches-only-for-an-act-even-under-load,
+/// flumes-reads-start-no-git-process).
+fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
+    let world = World::new();
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world.git.set_origin(REPOSITORY, "main", &main);
+    world.git.default_unrecorded(REPOSITORY);
+    // An open offer naming no base into a stream with no room, which each
+    // round decides and declines for room.
+    world.offers_drive().speak(VERSIONS);
+    world.keep_clone();
+    shared(&world, "full", Some(0), &[]);
+    let mut offer = Offer::new("launch-full", 1, world.host.now() + 3600);
+    offer.base = None;
+    offer.stream = Some("full".into());
+    world.bring_offer(&offer);
+    let records = || world.history.log.count("record_default_branch");
+    for _ in 0..100 {
+        world.host.advance(6);
+        world.decide_offers()?;
+    }
+    ensure_eq!(records(), 0, "the records of 100 decisions");
+    let first = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(records(), 1, "the records of the first launch");
+    let before = remote_calls(&world);
+    for _ in 0..100 {
+        world.host.advance(6);
+        world.engine().settle(None);
+        world.engine().status(None);
+        world.status(&first)?;
+        world.decide_offers()?;
+    }
+    ensure_eq!(
+        remote_calls(&world) - before,
+        0,
+        "the calls to a remote of 100 rounds of settles, statuses and decisions"
+    );
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    ensure_eq!(records(), 1, "the records after the second launch");
+    let lacks: Vec<String> = world
+        .declines()
+        .into_iter()
+        .map(|(_, _, _, lack, _)| lack)
+        .collect();
+    ensure_eq!(lacks, vec!["room".to_string()], "the offer's one decline");
     Ok(())
 }

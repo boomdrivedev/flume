@@ -955,6 +955,45 @@ fn the_binding_held_is_read_at_origin_as_last_fetched_and_fetches_nothing() {
     );
 }
 
+/// seam-contracts' "A binding read at a branch the copy names": a clone
+/// whose copy names no default branch of origin reads its binding at
+/// none, and at `main` reads origin's `main` as the copy holds it, with
+/// origin out of reach and no tracking ref moved
+/// (flumes-reads-start-no-git-process).
+#[test]
+fn the_binding_is_read_at_a_branch_the_copy_names() {
+    let origin = Repository::new("named-origin");
+    origin.write(DECLARATION, "[profiles]\nplace = \"git-worktree\"\n");
+    origin.commit("a binding");
+    let remote = origin.bare_remote();
+    let clone = Repository::clone_of(&remote, Scratch::new("named-clone"));
+    clone.git(&["remote", "set-head", "origin", "--delete"]);
+    clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    let fetched = clone.git(&["rev-parse", "origin/main"]);
+    match Weir.read_binding(&clone.name()) {
+        BindingRead::CouldNotRead { reason } => assert!(
+            reason.contains("names no default branch"),
+            "the binding at the default branch the copy lacks: {reason}"
+        ),
+        read => panic!("a copy with no origin/HEAD read its binding as {read:?}"),
+    }
+    assert_eq!(
+        Weir.read_binding_on(&clone.name(), "main"),
+        BindingRead::Read {
+            binding: Binding {
+                place: Some("git-worktree".into()),
+                ..Binding::default()
+            },
+        },
+        "the binding at origin's main as the copy holds it"
+    );
+    assert_eq!(
+        clone.git(&["rev-parse", "origin/main"]),
+        fetched,
+        "the tracking ref moved"
+    );
+}
+
 #[test]
 fn the_binding_held_with_no_origin_is_the_own_branch_and_may_have_no_declaration() {
     let repository = Repository::new("held-local");

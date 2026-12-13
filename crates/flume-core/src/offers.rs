@@ -18,7 +18,7 @@
 //! newer lease (a-host-has-no-runner,
 //! a-launch-granted-again-starts-from-its-base).
 
-use crate::launch::{BaseRead, Lack, Lacking};
+use crate::launch::{Lack, Lacking, Resolving};
 use crate::{lock, Engine, RoomWanted};
 use flume_seams::*;
 use std::collections::BTreeSet;
@@ -276,12 +276,12 @@ impl Engine {
             number: offer.lease,
         };
         let made = self
-            .offered_launch(of, offer)
+            .offered_launch(of, offer, Resolving::Taken)
             .and_then(|launch| {
                 // A launch from a won take reads its base as a launch
                 // does.
                 let resolution =
-                    self.resolve_launch(&launch, None, None, None, None, true, BaseRead::Now)?;
+                    self.resolve_launch(&launch, None, None, None, None, Resolving::Taken)?;
                 Ok((launch, resolution))
             })
             .map_err(|lacking| lacking.words)
@@ -342,7 +342,7 @@ impl Engine {
             .or_else(|| {
                 self.host
                     .clone_of(&offered.repository)
-                    .and_then(|folder| self.history.default_branch(&folder))
+                    .and_then(|folder| self.history.default_branch(&folder).ok())
             })
             .unwrap_or_else(|| "HEAD".to_string());
         let mut facts = PlaceFacts::launched(
@@ -413,8 +413,16 @@ impl Engine {
     /// priority, intent and held submission, and no recipient
     /// (flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
     /// No clone there, or no base the clone gives, is the lack
-    /// `repository`.
-    pub(crate) fn offered_launch(&self, of: &str, offer: &OfferFacts) -> Result<Launch, Lacking> {
+    /// `repository`. A decision, `resolving` [`Resolving::Offered`], reads
+    /// an offer naming no base at the branch [`Engine::decided_branch`]
+    /// gives; the launch from a take records the default branch as every
+    /// launch does.
+    pub(crate) fn offered_launch(
+        &self,
+        of: &str,
+        offer: &OfferFacts,
+        resolving: Resolving,
+    ) -> Result<Launch, Lacking> {
         let offered = &offer.offer;
         let folder = self.host.clone_of(&offered.repository).ok_or_else(|| {
             Lack::Repository.of(format!(
@@ -424,9 +432,19 @@ impl Engine {
         })?;
         let base = match &offered.base {
             Some(base) => base.clone(),
-            None => self.history.default_branch(&folder).ok_or_else(|| {
+            // A decision is a read, and records nothing: it decides at a
+            // branch the copy names (flumes-reads-start-no-git-process).
+            None if resolving == Resolving::Offered => {
+                self.decided_branch(&folder).map_err(|reason| {
+                    Lack::Repository.of(format!(
+                        "the clone of {} at {folder} names no branch, and the offer names no base: {reason}",
+                        offered.repository
+                    ))
+                })?
+            }
+            None => self.launch_default_branch(&folder).map_err(|reason| {
                 Lack::Repository.of(format!(
-                    "the clone of {} at {folder} names no default branch, and the offer names no base",
+                    "the clone of {} at {folder} names no default branch, and the offer names no base: {reason}",
                     offered.repository
                 ))
             })?,
@@ -447,15 +465,22 @@ impl Engine {
     }
 
     /// The launch's own resolution of `offer` in the drive `of`, with no
-    /// write, and its stream's room: nothing, or the first thing the host
-    /// lacks to run it, in the order repository, kind, stream, room
-    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). Its base is
-    /// read as the host's copy holds it, with no call to a remote
-    /// (flumes-reads-start-no-git-process).
+    /// write, its base read as the host's copy holds it, and its stream's
+    /// room: nothing, or the first thing the host lacks to run it, in the
+    /// order repository, kind, stream, room
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it). A decision is
+    /// made at each run of the lead and is a read: it makes no call to a
+    /// remote and starts no git process, and records no default branch.
+    /// Where the host's copy names none, it decides at a branch the copy
+    /// names, and is never declined for that lack alone; the launch from
+    /// the take reads the base where the remote holds it and records the
+    /// default branch as every launch does
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
     fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<(), Lacking> {
-        let launch = self.offered_launch(of, offer)?;
+        let launch = self.offered_launch(of, offer, Resolving::Offered)?;
         let resolution =
-            self.resolve_launch(&launch, None, None, None, None, true, BaseRead::Held)?;
+            self.resolve_launch(&launch, None, None, None, None, Resolving::Offered)?;
         match self.room_lacking(&resolution.held.place) {
             Some(lacking) => Err(lacking),
             None => Ok(()),

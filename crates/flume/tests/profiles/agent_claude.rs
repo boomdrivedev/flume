@@ -1117,11 +1117,14 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
         &scratch.path("state"),
         config,
         None,
-        BuiltIn::with_login(&[
-            ("HOME", &home.to_string_lossy()),
-            ("PATH", &path),
-            ("LANG", "C"),
-        ]),
+        BuiltIn::with_login(
+            calls(),
+            &[
+                ("HOME", &home.to_string_lossy()),
+                ("PATH", &path),
+                ("LANG", "C"),
+            ],
+        ),
     )
     .expect("the core")
     // No flume host runs, so the core reaches a fake of flume's store.
@@ -1492,7 +1495,7 @@ fn the_resolver_binds_the_program_by_name_or_path() {
     // its name, another entry's program to the common profile, and a
     // program no entry names to none (agent-programs' "The resolver binds
     // every entry and nothing else").
-    let resolver = BuiltIn::new();
+    let resolver = BuiltIn::new(calls());
     for program in [DEFAULT_PROGRAM, "/opt/claude/bin/claude"] {
         let claude = resolver
             .agent(program)

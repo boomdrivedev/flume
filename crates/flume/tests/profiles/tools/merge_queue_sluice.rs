@@ -115,7 +115,7 @@ impl Harness {
         fs::write(repository.scratch.path(HOLD), "").expect("the hold");
         let home = repository.scratch.path("home");
         fs::create_dir_all(&home).expect("the scratch home");
-        let mut seam = Sluice::new()
+        let mut seam = Sluice::new(&calls())
             .with_env("HOME", Some(&home.to_string_lossy()))
             .with_env(
                 "XDG_STATE_HOME",
@@ -2103,6 +2103,7 @@ fn what_the_policy_says_of_a_place() {
                 &user_scratch(&harness.repository).to_string_lossy(),
             ),
         ]),
+        &calls(),
     );
     let readiness = profile.ready(&harness.place, &equipping);
     let steps: Vec<(&str, bool)> = readiness

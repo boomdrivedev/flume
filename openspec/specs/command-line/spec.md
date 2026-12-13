@@ -83,14 +83,25 @@ one (C.1; record 0027).
 ### Requirement: A launch naming no base is cut from the default branch
 
 `flume launch` with no `--base` SHALL take the repository's default
-branch as its base, the remote's as the binding's read names it, and
-SHALL be refused, naming why, where the repository names no default
-branch (2, 20).
+branch as its base, the remote's as the host's copy names it, recorded
+by the launch's fetch where the copy names none, and SHALL be refused,
+naming why and the command that records it, where the repository names
+no default branch and none can be recorded (2, 20).
 
 #### Scenario: A bare repository's HEAD on a branch never made
 
 - **WHEN** a repository made by `git init --bare`, its `HEAD` naming `master`, a branch never made, with `origin` fetched and no `origin/HEAD` set, launches fix twice naming no base
 - **THEN** each place's base is `main` and its branch is cut from `origin`'s `main`
+
+#### Scenario: A repository made by git init and a push
+
+- **WHEN** `flume launch` runs fix naming no base in a repository made by `git init`, its `main` pushed to `origin`, with no `origin/HEAD`
+- **THEN** the place's base is `main`, its branch is cut from `origin`'s `main`, and `origin/HEAD` names `origin/main` (2, 20)
+
+#### Scenario: A default branch that cannot be recorded
+
+- **WHEN** `flume launch` runs fix naming no base in such a repository whose `origin` is out of reach
+- **THEN** the launch is refused naming git's words and `git -C <its git directory> remote set-head origin <branch>`, and nothing is made (2, 20)
 
 ### Requirement: launch takes a stream and an intent
 
@@ -898,6 +909,39 @@ flume host's answer to a `read` ask SHALL give, for each open store, each live c
 
 - **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over the store of `local` that holds one place and a `pause` of `work` answered done
 - **THEN** the document's store of `local` gives the place, and the control with its answer
+
+### Requirement: flume host owns the children of its cores
+
+Before it serves, `flume host` SHALL own the children of flume's state
+folder: it ends each leftover group whose owner ended, runs at most
+512 children at one time, the bound of its blocking pool, and ends each
+child with its stop. Each core that it builds SHALL run its git through
+these children
+(`a-resident-ends-its-leftover-worker-groups-when-it-starts`,
+`workers-end-with-their-owner`).
+
+#### Scenario: flume host's git
+
+- **WHEN** the unit test `flume_hosts_cores_run_git_through_its_children` owns flume host's children in weir-resident's kit, and a core built as flume host builds it reads a branch at origin from a remote whose `upload-pack` waits on the test
+- **THEN** the children's count is 1 while the `upload-pack` waits, and the state folder's record names the test's process, and once the test lets it go, the count is 0 and the folder holds no record
+
+#### Scenario: A leftover group
+
+- **WHEN** the unit test `flume_host_ends_a_leftover_group_when_it_starts` writes a record in the kit's `children/` for a `sleep 600` that leads its own group, naming an owner that ended, and owns flume host's children
+- **THEN** the `sleep` no longer runs and its record is gone
+
+### Requirement: Every other command runs its git through a child call of its own
+
+A command, a hook and `flume mcp` SHALL each build their core over a
+child call on flume's state folder, which they make where it does not
+stand. Each git process that they start SHALL run in a group of its
+own, with a record that names the command's process
+(`each-process-a-tool-starts-goes-through-weir-residents-child-call`).
+
+#### Scenario: A command's git
+
+- **WHEN** the unit test `a_commands_core_runs_git_through_its_child_call` builds a command's core with a scratch state folder that does not stand, and the core reads a branch at origin from a remote whose `upload-pack` waits on the test
+- **THEN** the state folder stands, and its `children/` holds one record, which names the test's process, while the `upload-pack` waits, and none once the test lets it go
 
 ### Requirement: launches reads past a reader's position
 

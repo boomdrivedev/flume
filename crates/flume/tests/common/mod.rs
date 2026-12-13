@@ -60,6 +60,40 @@ pub const GIT_ISOLATED: [(&str, &str); 13] = [
     ("GIT_COMMITTER_EMAIL", "tests@flume.invalid"),
 ];
 
+/// The child call of a test: weir-resident's `Direct` on the scratch
+/// state folder `state`, made where it does not stand, as a command makes
+/// its own (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub fn direct(state: &Path) -> flume::git::ChildCall {
+    flume::profiles::direct(state).expect("the test's child call")
+}
+
+/// A test's child call on a scratch state folder of its own: a `Direct`
+/// on it, the folder removed once the last holder of the child call drops
+/// it.
+pub fn calls() -> flume::git::ChildCall {
+    let state = Scratch::new("state");
+    let direct = weir_resident::children::Direct::new(&state.root).expect("the test's child call");
+    std::sync::Arc::new(OwnState {
+        direct,
+        _state: state,
+    })
+}
+
+/// A `Direct` that owns its scratch state folder.
+struct OwnState {
+    direct: weir_resident::children::Direct,
+    _state: Scratch,
+}
+
+impl weir_resident::children::Run for OwnState {
+    fn output(
+        &self,
+        call: weir_resident::children::Call,
+    ) -> std::io::Result<weir_resident::children::Ended> {
+        self.direct.output(call)
+    }
+}
+
 /// A directory of its own under the system's temporary directory,
 /// removed when dropped.
 pub struct Scratch {

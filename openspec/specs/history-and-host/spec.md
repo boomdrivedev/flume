@@ -31,16 +31,17 @@ path is in a commit since a start, and whether a branch name is valid
 ### Requirement: The default branch read in flume's own process
 
 The repository's default branch SHALL be read in flume's own process,
-starting no git process, as the one `origin/HEAD` names in the host's
-copy, with no call to a remote, and as the one its common git
-directory's `HEAD` names only where it has no `origin`, never a branch
-that names no commit. Where `origin/HEAD` is unset, it SHALL be none,
-with words saying so (`sluice-host-alone-fetches-and-only-when-an-act-asks`; 20, 132, C.7).
+with no git process and no call to a remote, as the one `origin/HEAD`
+names in the host's copy, and as the one its common git directory's
+`HEAD` names only where it has no `origin`, never a branch that names no
+commit. Where `origin/HEAD` is unset, it SHALL be none, with words
+naming the command that records it, `remote set-head origin <branch>`
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`; 20, 132, C.7).
 
 #### Scenario: The default branch is the remote's
 
 - **WHEN** a repository made by `git init --bare`, its `HEAD` naming `master`, a branch never made, is given `origin`, whose default branch is `main`, and is fetched with no `origin/HEAD` set, and its default branch is read, then again once `origin/HEAD` names `origin/main`, then again with `origin` removed, then again with its `HEAD` naming `main`
-- **THEN** the first read gives none and runs no `git ls-remote`, leaving `origin/HEAD` unset, the second gives `main`, the third gives none, and the fourth gives `main` (20, 132, C.7)
+- **THEN** the first read gives none, with words naming `refs/remotes/origin/HEAD` and the command that records it, `remote set-head origin`, and runs no `git ls-remote`, leaving `origin/HEAD` unset; the second gives `main`; the third gives none, with words saying that its `HEAD` names `master`, which holds no commit; and the fourth gives `main` (20, 132, C.7)
 
 ### Requirement: The host's facts
 
@@ -139,3 +140,95 @@ its worktrees reading the bare repository's, never rewritten by
 
 - **WHEN** a scratch repository's origin is `git@github.com:acme/acme.git` and its configuration rewrites that URL to a bare remote on the host by `url.<bare>.insteadOf`
 - **THEN** its origin URL reads `git@github.com:acme/acme.git` (143, C.7)
+
+### Requirement: The branch at origin as the copy holds it
+
+The history SHALL give a branch at `origin` as the host's copy holds it,
+`refs/remotes/origin/<branch>` as the last fetch left it, with no call
+to a remote: none where the repository has no `origin`, and lacking
+where the copy holds no such branch. A read that is no act, as an
+offer's decision, SHALL read origin's branch this way
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`,
+`a-host-fetches-only-for-an-act-even-under-load`; 9, 126).
+
+#### Scenario: The history scenarios of the held branch
+
+- **WHEN** the history scenario "a branch at origin as the host's copy holds it" runs over the fakes and over git, reading a repository with no `origin`, then a branch that a fetch read at `origin`, then a branch the copy holds none of
+- **THEN** the first is none, the second the revision the fetch left, and the third lacking
+
+#### Scenario: A branch no fetch brought, and origin out of reach
+
+- **WHEN** the unit test `the_branch_at_origin_held_is_the_copys` gives a repository an `origin` two commits ahead and reads the branch as the copy holds it, fetches it, makes `origin` unreachable and reads it again
+- **THEN** the first read is lacking, and the second gives the revision the fetch left
+
+#### Scenario: The held branch read with no call
+
+- **WHEN** the test `reads_of_status_settles_wakes_and_offers_call_no_remote` reads `main` at `origin` as the copy holds it 100 times in each of three clones whose `origin` counts each `upload-pack`, one of them with `origin` out of reach
+- **THEN** `origin` answers no call, and the clone with its `origin/HEAD` and the clone whose `origin` is out of reach each give `main` as their fetch left it
+
+### Requirement: Each git call goes through the child call
+
+Each git process that flume starts SHALL run through the child call of
+the flume process that starts it: in a process group of its own, with
+its record under `children/` of flume's state folder while it runs. The
+record SHALL be removed once the group has ended
+(`each-process-a-tool-starts-goes-through-weir-residents-child-call`,
+`workers-end-with-their-owner`).
+
+#### Scenario: A git call's group and record
+
+- **WHEN** the unit test `a_git_call_runs_in_its_own_group_with_its_record` reads a branch at origin through a child call on a scratch state folder, from a remote whose `upload-pack` waits on the test, and reads the folder while it waits
+- **THEN** the folder holds one record, which names the test's process and the word `git`, the git process leads a process group of its own, and once the test lets the `upload-pack` go, the read gives the remote's head and the folder holds no record
+
+### Requirement: A call to a remote stops at the family's limit
+
+A `git fetch` and a `git ls-remote` that flume runs SHALL each run for
+weir-bounded's `TRY_FOR`, 30 seconds, at most. Past it, the call's whole
+process group SHALL be ended, and the read SHALL be refused with words
+that name the call, the remote and the limit. A git call that reaches
+no remote SHALL take no limit
+(`weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote`).
+
+#### Scenario: The limit of each call
+
+- **WHEN** the unit test `only_a_call_to_a_remote_has_a_limit` reads a branch at origin that the remote lacks and prunes the repository's worktrees through a child call that records each call
+- **THEN** the `git fetch` and the `git ls-remote` each have the limit `TRY_FOR`, and every other call has no limit
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the unit test `a_fetch_past_its_limit_is_ended_whole` reads a branch at origin with a limit of 1 second, from a remote whose `upload-pack` sleeps 600 seconds
+- **THEN** the read is refused with words that name the fetch, `origin` and `1s`, and no process of the call's group runs once the read is refused
+
+### Requirement: A launch's fetch records the default branch through git
+
+The record of a repository's default branch SHALL be one `git fetch` of
+`origin`, taking each of its branches to `refs/remotes/origin/`, that
+sets `origin/HEAD` where it is unset, then the default branch read from
+the copy. Where the fetch fails, or sets no `origin/HEAD`, it SHALL be
+refused with git's words and the command that records it, the copy's
+`origin/HEAD` left unset (`sluice-host-alone-fetches-and-only-when-an-act-asks`;
+20, 126).
+
+#### Scenario: A repository made by git init and a push
+
+- **WHEN** a repository made by `git init`, its `main` pushed to an `origin` that counts each call, with no `origin/HEAD`, has its default branch recorded, then its default branch and its binding read 100 times
+- **THEN** the record gives `main` with one call to `origin` and leaves `origin/HEAD` naming `origin/main`, and the reads give `main` and the binding at `origin/main` with no call (20, 126)
+
+#### Scenario: Origin out of reach
+
+- **WHEN** such a repository whose `origin` is out of reach has its default branch recorded
+- **THEN** it is refused with git's words and `git -C <its git directory> remote set-head origin <branch>`, and `origin/HEAD` stays unset (20, 126)
+
+### Requirement: The record's fetch stops at the family's limit
+
+The fetch that records the default branch SHALL run through the child
+call, for weir-bounded's `TRY_FOR` at most, as each call to a remote
+does. Past it, the record SHALL be refused with weir-bounded's words
+and the command that records it with no call
+(`each-process-a-tool-starts-goes-through-weir-residents-child-call`,
+`weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote`).
+
+#### Scenario: The record's limit
+
+- **WHEN** the unit test `the_record_of_the_default_branch_is_a_call_to_a_remote` records the default branch of a clone whose copy has no `origin/HEAD`, through a child call that records each call
+- **THEN** the record gives `main`, its one `git fetch` has the limit `TRY_FOR`, and every other call has no limit

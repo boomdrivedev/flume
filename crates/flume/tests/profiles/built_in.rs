@@ -21,11 +21,14 @@ fn built_in(scratch: &Scratch) -> BuiltIn {
     let path = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", &path),
-        ("LANG", "C"),
-    ])
+    BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", &path),
+            ("LANG", "C"),
+        ],
+    )
 }
 
 /// A binding naming `merge_queue`, the place left to the one that needs
@@ -269,11 +272,14 @@ fn a_place_is_readied_as_the_merge_queue_equips_it() {
     );
     let home = repository.scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    let resolver = BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", &path),
-        ("LANG", "C"),
-    ]);
+    let resolver = BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", &path),
+            ("LANG", "C"),
+        ],
+    );
 
     let queued = resolver
         .place(&repository.name(), &binding(Some("sluice")))

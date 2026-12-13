@@ -87,9 +87,11 @@ pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
 }
 
 /// The base `main` of the scratch repository `repository` as the fakes'
-/// history reads it: at the scratch repository's own commit.
+/// history reads it: at the scratch repository's own commit, and its
+/// default branch, as a host's clone names it.
 pub fn base_at(world: &World, repository: &str, commit: &str) {
     world
         .git
         .set_branch(repository, "main", &Revision::new(commit));
+    world.git.set_default_branch(repository, "main");
 }

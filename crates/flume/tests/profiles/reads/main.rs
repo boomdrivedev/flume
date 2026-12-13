@@ -16,6 +16,7 @@
 mod common;
 
 use common::*;
+use flume::git::ChildCall;
 use flume::host::history::GitHistory;
 use flume::profiles::change::openspec::OpenSpec;
 use flume::profiles::kinds::weir::{Weir, DECLARATION};
@@ -192,6 +193,8 @@ struct World {
     profile: GitWorktree,
     openspec: OpenSpec,
     sluice: Sluice,
+    /// The child call the test's acts start git through.
+    calls: ChildCall,
     start: Revision,
     head: Revision,
     nowhere: PathBuf,
@@ -202,7 +205,7 @@ impl World {
     /// make.
     fn round(&self) -> Round {
         let clone = self.clone.name();
-        let history = GitHistory;
+        let history = GitHistory::new(self.calls.clone());
         let missing = Revision::new("0123456789012345678901234567890123456789");
         let nowhere = self.nowhere.to_string_lossy().into_owned();
         let changes = format!("openspec/changes/{CHANGE}/tasks.md");
@@ -223,7 +226,7 @@ impl World {
             ),
             files: history.files(&clone, &self.head),
             common: history.common_dir(&clone),
-            default: history.default_branch(&clone),
+            default: history.default_branch(&clone).ok(),
             valid: (
                 history.valid_branch("fix/work"),
                 history.valid_branch("fix..work"),
@@ -260,7 +263,7 @@ impl World {
                     ChangeRead::CouldNotRead { .. }
                 ),
                 common: history.common_dir(&nowhere),
-                default: history.default_branch(&nowhere),
+                default: history.default_branch(&nowhere).ok(),
                 place: matches!(
                     self.profile.read(&PlaceRef {
                         repository: nowhere.clone(),
@@ -283,9 +286,11 @@ fn main() {
     let start = Revision::new(clone.head());
     let home = scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
+    let calls = common::direct(&scratch.path("child-call"));
     let profile = GitWorktree::with_login(
         PlaceData::default(),
         Login::given(&[("HOME", &home.to_string_lossy()), ("LANG", "C")]),
+        &calls,
     )
     .with_own(&scratch.path("data/flume"));
     let place = PlaceRef {
@@ -331,13 +336,14 @@ fn main() {
     let state = scratch.path("state");
     std::fs::create_dir_all(state.join("sluice")).expect("a state folder no sluice host serves");
     let world = World {
-        sluice: Sluice::new()
+        sluice: Sluice::new(&calls)
             .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
             .with_env(
                 subscription::USER_SCRATCH,
                 Some(&scratch.root.to_string_lossy()),
             ),
         openspec: OpenSpec::cached_in(scratch.path("cache")),
+        calls,
         clone,
         remote,
         place,
