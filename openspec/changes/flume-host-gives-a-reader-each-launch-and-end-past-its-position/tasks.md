@@ -22,4 +22,4 @@
 
 ## 5. The site
 
-- [ ] 5.1 Add `flume launches` to `site/src/content/docs/reference/commands.md`, beside `flume inbox --after`: what it reads, `--after` and `--drive`, its JSON form, `last` for the reader to save with its drive, and that it records nothing. Check: `sluice exec bolt/flume-gives-a-reader-each-launch-and-end -- moon run site:build`.
+- [x] 5.1 Add `flume launches` to `site/src/content/docs/reference/commands.md`, beside `flume inbox --after`: what it reads, `--after` and `--drive`, its JSON form, `last` for the reader to save with its drive, and that it records nothing. Check: `sluice exec bolt/flume-gives-a-reader-each-launch-and-end -- moon run site:build`.
