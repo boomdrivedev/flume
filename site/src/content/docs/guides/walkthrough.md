@@ -60,7 +60,7 @@ launched ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs
   agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 (claude): unknown
     keep_open = 1h (from default)
     program = claude (from default)
-    run: cd ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs && FLUME_AGENT=flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 FLUME_PLACE=~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs FLUME_SECRET=3c1a… FLUME_STAGE=code claude --plugin-dir ~/.local/share/flume/plugins/claude/0.0.0-5d294893e56e 'You are the code stage of the fix the-parser-reads-tabs, …'
+    run: cd ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs && FLUME_AGENT=flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 FLUME_PLACE=~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs FLUME_SECRET=3c1a… FLUME_STAGE=code claude --plugin-dir ~/.local/share/flume/plugins/claude/8d41b7c2e5a09f3b6c1d4e7f8a2b5c9d0e3f6a1b-5d294893e56e 'You are the code stage of the fix the-parser-reads-tabs, …'
   the deliverable is missing
   submission: none, submitted 0 times, sent back 0 times
   recipients: me

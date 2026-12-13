@@ -114,6 +114,18 @@ pub enum Answer {
         deliveries: Vec<DeliveryRead>,
         last: u64,
     },
+    /// A read of launches and ends past a reader's own position in a
+    /// drive's store, `flume launches`: the drive, each `PlaceLaunched` and
+    /// `PlaceEnded` of every writer that its store's settled order holds
+    /// past `after`, in that order, and the number of the last event read,
+    /// or `after` where it read none, for the reader to save with the
+    /// drive; it records nothing (a-reader-keeps-its-own-position).
+    Launches {
+        drive: String,
+        after: u64,
+        launches: Vec<LaunchRead>,
+        last: u64,
+    },
     /// Each delivery key a recipient confirmed, with whether it moved the
     /// recipient's position and when, and the position after the call in
     /// the store of the last key, with its drive and when it moved there;
@@ -201,13 +213,8 @@ pub enum Answer {
 }
 
 /// A drive a host attached to serves: its id, and its name where the cloud
-/// gave one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttachedDrive {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-}
+/// gave one, as the host seam gives each attached drive.
+pub use flume_seams::AttachedDrive;
 
 /// A place's line in the list and its parts: `<kind>--<name>`, the stage
 /// its line names, its state in its line's words, whom it waits on and
@@ -1120,6 +1127,27 @@ pub struct DeliveryRead {
     pub end: Option<EndRead>,
 }
 
+/// A launch or an end that a read of launches gave: its number in the
+/// drive's store's settled order, the id of its place in that store, and
+/// its event's own facts, under `launch` or `end`
+/// (each-event-of-a-place-holds-its-own-facts).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRead {
+    pub number: u64,
+    pub place: String,
+    #[serde(flatten)]
+    pub facts: LaunchOrEnd,
+}
+
+/// The facts of a launch's event or an end's, written under `launch` or
+/// `end`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchOrEnd {
+    Launch(LaunchFacts),
+    End(EndedFacts),
+}
+
 /// An end a read past a position gave whole: the place it is of, by its
 /// location and its kind and name, the drive whose store holds its
 /// delivery, and the end as status gives it.
@@ -1632,7 +1660,12 @@ impl RoomWanted {
 /// not carry, or, for a terminal view, its terminal app naming a window
 /// profile flume does not carry, that last also given alone, since it
 /// refuses the stream's open and none of its stages, none where none
-/// holds; and who stands behind it.
+/// holds; who stands behind it; the pool its agents take their accounts
+/// from, its own or the host's, none where neither names one; and the
+/// threshold it states on that pool's accounts, none where it states
+/// none, with each account of the pool that the stream's threshold alone
+/// holds past, none where none is
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamStatus {
     pub name: String,
@@ -1665,12 +1698,28 @@ pub struct StreamStatus {
     /// where no role does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answerer: Option<StreamAnswerer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<AccountPast>,
     /// Each drive for which a live control paused the stream or drains
     /// it, in order of the drive's id, with each control and since when;
     /// none where no control did
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     #[serde(default)]
     pub controls: Vec<StreamControls>,
+}
+
+/// An account of a stream's pool that the stream's threshold holds past:
+/// the account, the window that holds it, and when it stops holding it
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountPast {
+    pub account: String,
+    pub window: String,
+    pub until: Seconds,
 }
 
 /// A stream's marks for one drive's places: the live control that paused

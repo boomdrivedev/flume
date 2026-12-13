@@ -78,19 +78,33 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
   # The Claude Code marketplace, which spans the plugins: it validates by
-  # the pinned Claude Code, and every plugin it lists has a manifest
-  # (check-marketplace.sh). Each plugin's own checks are its project's.
+  # the pinned Claude Code, over a copy whose entries name the version a
+  # package writes (plugins/validate.sh), and every plugin it lists has a
+  # manifest (check-marketplace.sh). Each plugin's own checks are its
+  # project's.
   marketplace:
     command: 'bash check-marketplace.sh'
-    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # Every file that carries flume's version gives the workspace's, and the
-  # writer the release job runs keeps them so (check-versions.sh,
-  # set-version.sh).
+  # No file of the tree carries flume's version, and nothing of it makes a
+  # version, a tag or a release, which timber's publish names and tags
+  # (no-file-of-a-tree-carries-a-version; check-versions.sh): no Cargo
+  # manifest, Claude Code manifest or marketplace entry gives a version,
+  # the herdr manifest gives `unversioned`, cliff.toml names no bump and no
+  # output, and no workflow line tags or releases.
   versions:
     command: 'sh check-versions.sh'
-    inputs: ['/Cargo.toml', '/Cargo.lock', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/check-versions.sh', '/set-version.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # check-versions.sh's cases, each a scratch copy of the files
+  # root:versions reads with one break of the spec versioning's cases
+  # planted, check its exit and its words, which name the file
+  # (no-file-of-a-tree-carries-a-version; check-versions-cases.sh).
+  versions-cases:
+    command: 'sh check-versions-cases.sh'
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
@@ -130,16 +144,6 @@ tasks:
   try-again:
     command: 'sh check-try-again.sh'
     inputs: ['/try-again.sh', '/check-try-again.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # The next version, computed by next-version.sh on scratch repositories
-  # laid out as the releases lay out flume's: a second push computed once
-  # the first's tag is pushed is the next version, a run its release
-  # already holds releases nothing (check-next-version.sh). git-cliff is
-  # devenv's (tools-at-their-pinned-versions).
-  next-version:
-    command: 'sh check-next-version.sh'
-    inputs: ['/next-version.sh', '/check-next-version.sh', '/cliff.toml', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Each task that builds a binary of the workspace builds it in a target

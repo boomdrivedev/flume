@@ -213,6 +213,42 @@ fn the_boom_profile_names_an_origin() {
     );
 }
 
+/// The claims-profile spec's "A boom whose package names its version" and
+/// "A boom of no version": a boom whose `--version` names its revision is
+/// read by the `boom.version` beside it, and asked no `--version`; with
+/// none beside it, it names no version
+/// (a-tool-reads-its-version-from-the-package-that-installed-it).
+#[test]
+fn the_boom_profile_reads_booms_version_from_its_package() {
+    let stand_in = StandIn::new(
+        "boom revision 0123456789abcdef0123456789abcdef01234567, built by rustc 1.91.0 for aarch64-apple-darwin",
+    );
+    stand_in.answer("query", "query-acme.json", 0);
+    let packaged = stand_in.folder.join("bin/boom.version");
+    fs::write(&packaged, "0.40.0\n").expect("boom's package's version");
+    assert_eq!(
+        stand_in.origin("study--cache"),
+        OriginNamed::Named("elaboration:acme/study--cache".into())
+    );
+    assert_eq!(
+        stand_in.args(),
+        vec!["--drive dev query --json"],
+        "boom is asked no --version"
+    );
+
+    fs::remove_file(&packaged).expect("boom.version gone");
+    let reason = refused(stand_in.origin("study--cache"));
+    assert!(
+        reason.contains("boom names no version") && reason.contains("0.38.0"),
+        "{reason}"
+    );
+    assert_eq!(
+        stand_in.args()[1..],
+        ["--version"],
+        "boom --version read, and boom queried for nothing"
+    );
+}
+
 /// The stand-in's `wait` answered with `fixture` exiting `code`, read
 /// once on `elaboration:acme/study--cache` on the drive `dev`.
 fn read(stand_in: &StandIn, fixture: &str, code: i32) -> RoundRead {

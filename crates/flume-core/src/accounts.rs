@@ -367,6 +367,17 @@ impl AccountRoom {
         })
     }
 
+    /// The account as a stream that states `threshold` on its pool's
+    /// accounts reads it: a copy held past `threshold` by the same rule
+    /// as past its pool's
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    pub fn held_at(&self, threshold: u32) -> AccountRoom {
+        AccountRoom {
+            threshold,
+            ..self.clone()
+        }
+    }
+
     /// When it is back: the latest of the times its spent mark and what
     /// holds it past its threshold next let a start take it, each while it
     /// holds; none where it is only full.
@@ -457,6 +468,22 @@ impl PoolRoom {
 
     pub fn account(&self, name: &str) -> Option<&AccountRoom> {
         self.accounts.iter().find(|room| room.account.name == name)
+    }
+
+    /// The pool as a stream that states `threshold` on its accounts reads
+    /// it: a copy whose threshold, and every account's, is `threshold`,
+    /// so one rule holds an account past either
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    pub fn held_at(&self, threshold: u32) -> PoolRoom {
+        PoolRoom {
+            strategy: self.strategy,
+            threshold,
+            accounts: self
+                .accounts
+                .iter()
+                .map(|room| room.held_at(threshold))
+                .collect(),
+        }
     }
 
     pub fn account_mut(&mut self, name: &str) -> Option<&mut AccountRoom> {
@@ -568,10 +595,10 @@ impl Engine {
         now: Seconds,
     ) -> (Choice, Option<AccountMove>) {
         let stream = &place.stream.name;
-        let Some(pool) = queue.pool_of(stream) else {
+        let Some((pool, room)) = queue.stream_pool(stream) else {
             return (Choice::NoPool, None);
         };
-        let Some(room) = queue.pools.get(pool) else {
+        let Some(room) = room else {
             return (
                 Choice::Undeclared(format!(
                     "the pool {pool} the stream {stream} takes its accounts from is not declared by the host's configuration"
@@ -599,6 +626,7 @@ impl Engine {
                 .and_then(|affinity| affinity.last.clone())
                 .filter(|last| able.contains(last))
         };
+        let room = room.as_ref();
         let kept = last
             .as_ref()
             .zip(affinity)
@@ -758,14 +786,16 @@ impl Engine {
         if from.pool != to.pool || from.name == to.name {
             return None;
         }
-        queue.account(&from.pool, &from.name)?.move_off(
-            MoveOn::Stage {
-                stage: stage.name.clone(),
-            },
-            &to.name,
-            now,
-            carried,
-        )
+        queue
+            .stream_account(&held.place.stream.name, &from.pool, &from.name)?
+            .move_off(
+                MoveOn::Stage {
+                    stage: stage.name.clone(),
+                },
+                &to.name,
+                now,
+                carried,
+            )
     }
 }
 

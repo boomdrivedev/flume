@@ -65,6 +65,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: three_streams_over_the_fake_terminal,
         },
         Scenario {
+            name: "list: an attached drive's stream, vpp, gives `vpp · session vpp · runs` beside the line of default, read by the fake terminal",
+            cites: &["107", "143"],
+            run: an_attached_drives_stream_in_the_list,
+        },
+        Scenario {
             name: "list: work naming work-design for research and release's review, and work for fix, gives `work · session work · runs · session work-design · not running`, read by the one runs `runs work work-design`",
             cites: &["199", "200", "201"],
             run: a_streams_sessions_for_its_kinds_and_stages,
@@ -589,6 +594,32 @@ fn three_streams_over_the_fake_terminal(_: &()) -> Outcome {
             reason: "the terminal did not answer".into(),
         }),
         "the own session's runs, in the terminal's words"
+    );
+    Ok(())
+}
+
+/// the-list's "An attached drive's stream": `drv-a` named `vpp`, no
+/// stream declared, the fake terminal reading `vpp` running.
+fn an_attached_drives_stream_in_the_list(_: &()) -> Outcome {
+    let world = super::launching::attached_to(&["drv-a"]);
+    world.host.name_drive("drv-a", "vpp");
+    world
+        .terminal
+        .runs_as("vpp", SessionRuns::Runs { name: "vpp".into() });
+    world
+        .terminal
+        .runs_as("own", SessionRuns::NotRunning { name: "own".into() });
+    let (_, streams) = list(&world)?;
+    ensure_eq!(
+        streams
+            .iter()
+            .map(|stream| stream.line.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "default · session own · not running",
+            "vpp · session vpp · runs",
+        ],
+        "the streams' lines"
     );
     Ok(())
 }

@@ -692,6 +692,10 @@ impl DriveStore for Moving {
         self.drive.deliveries(after)
     }
 
+    fn launches(&self, after: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+        self.drive.launches(after)
+    }
+
     fn offers(&self) -> Result<Vec<flume_seams::OfferFacts>, String> {
         self.drive.offers()
     }
@@ -763,6 +767,10 @@ impl DriveStore for Shut {
     }
 
     fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        self.refused()
+    }
+
+    fn launches(&self, _: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
         self.refused()
     }
 
@@ -1552,9 +1560,15 @@ pub async fn serves<Q: Subscribes>(
         ));
     }
     let listener = crate::served::bind(socket)?;
+    // flume host names its version where its package names one, and
+    // always its revision
+    // (a-tool-reads-its-version-from-the-package-that-installed-it).
+    let named = match crate::version::own() {
+        Some(version) => format!("flume {version}, revision {}", crate::version::REVISION),
+        None => format!("flume of revision {}", crate::version::REVISION),
+    };
     say(&format!(
-        "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
-        crate::VERSION,
+        "{named} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
         socket.display()
     ));
     match crate::served::watch_state(state, changed.clone()) {
@@ -2117,6 +2131,10 @@ mod tests {
         }
 
         fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+            panic!("a store that panics")
+        }
+
+        fn launches(&self, _: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
             panic!("a store that panics")
         }
 
@@ -3329,6 +3347,10 @@ mod tests {
 
         fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
             self.drive.deliveries(after)
+        }
+
+        fn launches(&self, _: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+            Ok(vec![])
         }
 
         fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {

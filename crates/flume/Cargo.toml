@@ -1,6 +1,5 @@
 [package]
 name = "flume"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "flume's binary: the core built over the profiles built in, each answer written as JSON (61)."
