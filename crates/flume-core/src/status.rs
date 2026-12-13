@@ -24,8 +24,8 @@ use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
     ExpiredEnd, GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus,
-    PlaceStatus, RegionStatus, SessionAnswer, SessionWait, SourceStatus, StageStatus,
-    SubmissionStatus, WaitingOn, Waits,
+    OwnTaskStatus, PlaceStatus, RegionStatus, SessionAnswer, SessionWait, SourceStatus,
+    StageStatus, SubmissionStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -425,6 +425,7 @@ impl Engine {
                     started: reading.started,
                     asking: reading.asking,
                     own_work: reading.own_work,
+                    own_tasks: own_tasks(&reading.own_tasks, self.host.now()),
                     past_limit: start.past_limit,
                     screen: starting.then(|| self.agent_on(start).screen()).flatten(),
                     dialog: start.dialog.as_ref().map(|dialog| dialog.words.clone()),
@@ -1270,4 +1271,20 @@ fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
         since: round.since,
         unread: round.unread.clone(),
     })
+}
+
+/// Each task of an agent's own work as status gives it, with how long it
+/// had run at `now`, by the host's clock: none where its profile gives no
+/// time it began
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn own_tasks(tasks: &[OwnTask], now: Seconds) -> Vec<OwnTaskStatus> {
+    tasks
+        .iter()
+        .map(|task| OwnTaskStatus {
+            id: task.id.clone(),
+            description: task.description.clone(),
+            since: task.since,
+            running: task.since.map(|since| now.saturating_sub(since)),
+        })
+        .collect()
 }
