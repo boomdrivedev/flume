@@ -192,6 +192,7 @@ fn reviewing(name: &str, version: u32, more: &str) -> String {
     )
 }
 
+#[derive(Default)]
 struct Harness {
     seam: Weir,
     kept: RefCell<Vec<Repository>>,
@@ -199,17 +200,6 @@ struct Harness {
     /// Directories made read-only, made writable again before their
     /// scratch is removed.
     locked: RefCell<Vec<PathBuf>>,
-}
-
-impl Default for Harness {
-    fn default() -> Harness {
-        Harness {
-            seam: Weir::new(&calls()),
-            kept: RefCell::default(),
-            scratch: RefCell::default(),
-            locked: RefCell::default(),
-        }
-    }
 }
 
 impl Harness {
@@ -413,7 +403,7 @@ fn spring_through_the_profile(label: &str, landing_fix: &str) -> (Repository, Wo
         recipients: vec!["ops".into()],
         ..launch("train", "spring", None)
     };
-    let answer = engine(&world, Arc::new(Weir::new(&calls()))).launch(&spring);
+    let answer = engine(&world, Arc::new(Weir)).launch(&spring);
     (repository, world, answer)
 }
 
@@ -441,7 +431,7 @@ fn a_base_places_launch_holds_the_landing_fix_the_profile_reads() {
         (Some(DECLARATION), Some(Revision::new(repository.head()))),
         "the repository's declaration at the launch's revision"
     );
-    let places = match engine(&world, Arc::new(Weir::new(&calls()))).status(Some(&id)) {
+    let places = match engine(&world, Arc::new(Weir)).status(Some(&id)) {
         Answer::Status { places, .. } => places,
         other => panic!("status answered {other:?}"),
     };
@@ -519,8 +509,7 @@ fn declaring_repeat(name: &str, declaration: &str) -> (Repository, String) {
 #[test]
 fn a_repeating_stage_is_read_through_weirs_crate() {
     let (repository, head) = declaring_repeat("repeat", &repeating("build", "tasks"));
-    let KindsRead::Read { kinds, .. } =
-        Weir::new(&calls()).read_kinds(&repository.name(), &Revision::new(head))
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &Revision::new(head))
     else {
         panic!("the declaration did not read");
     };
@@ -540,7 +529,7 @@ fn a_repeating_stage_is_read_through_weirs_crate() {
 fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     let (repository, head) = declaring_repeat("repeat-commits", &repeating("build", "commits"));
     let name = repository.name();
-    match Weir::new(&calls()).read_kinds(&name, &Revision::new(head.clone())) {
+    match Weir.read_kinds(&name, &Revision::new(head.clone())) {
         KindsRead::CouldNotRead { reason } => assert!(
             reason.contains("kinds.build.stages[1].repeat"),
             "the read names not the stage's repeat: {reason}"
@@ -551,8 +540,8 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     base_at(&world, &name, &head);
     let mut build = launch("build", "one", Some("x"));
     build.repository = name;
-    let reason = refused(&engine(&world, Arc::new(Weir::new(&calls()))).launch(&build))
-        .expect("the launch refused");
+    let reason =
+        refused(&engine(&world, Arc::new(Weir)).launch(&build)).expect("the launch refused");
     assert!(
         reason.contains("kinds.build.stages[1].repeat"),
         "the refusal names not the stage's repeat: {reason}"
@@ -601,8 +590,7 @@ proposes = ["narrative", "decision"]
         );
     }
     let head = repository.commit("a stage that proposes");
-    let KindsRead::Read { kinds, .. } =
-        Weir::new(&calls()).read_kinds(&repository.name(), &Revision::new(head))
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &Revision::new(head))
     else {
         panic!("the declaration did not read");
     };
@@ -679,9 +667,7 @@ fn a_launchs_declaration_reads_its_settings_file_on_disk() {
         "[kinds.bump.agents.programs.claude]\nfile = \"claude.toml\"\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"prompts/bump-code.md\"\ndeliverables = [\"commits\"]\n",
     )
     .unwrap();
-    let KindsRead::Read { kinds, .. } =
-        Weir::new(&calls()).read_declaration(&file.to_string_lossy())
-    else {
+    let KindsRead::Read { kinds, .. } = Weir.read_declaration(&file.to_string_lossy()) else {
         panic!("the launch's declaration did not read");
     };
     let named = kinds[0].agents.every_stage.programs["claude"]
@@ -750,8 +736,8 @@ fn launch_refused(name: &str, declaration: &str, kind: &str) -> String {
     base_at(&world, &repository.name(), &head);
     let mut given = launch(kind, "one", Some("x"));
     given.repository = repository.name();
-    let reason = refused(&engine(&world, Arc::new(Weir::new(&calls()))).launch(&given))
-        .expect("the launch refused");
+    let reason =
+        refused(&engine(&world, Arc::new(Weir)).launch(&given)).expect("the launch refused");
     assert_eq!(world.place.log.count("make"), 0, "places made");
     assert!(world.store.places().is_empty(), "held state was left");
     reason
@@ -865,7 +851,7 @@ makes = ["preview"]
 "#,
     )
     .expect("the declaration");
-    let read = Weir::new(&calls()).read_declaration(&scratch.path("kinds.toml").to_string_lossy());
+    let read = Weir.read_declaration(&scratch.path("kinds.toml").to_string_lossy());
     let KindsRead::Read { kinds, .. } = read else {
         panic!("an elaboration kind read as {read:?}");
     };
@@ -916,13 +902,13 @@ fn the_binding_is_read_at_origin_as_the_copy_holds_it() {
         },
     };
     assert_eq!(
-        Weir::new(&calls()).read_binding(&clone.name()),
+        Weir.read_binding(&clone.name()),
         copy,
         "the binding at the copy's origin/main, which origin moved past"
     );
     clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
     assert_eq!(
-        Weir::new(&calls()).read_binding(&clone.name()),
+        Weir.read_binding(&clone.name()),
         copy,
         "the same with origin out of reach"
     );
@@ -949,7 +935,7 @@ fn the_binding_held_is_read_at_origin_as_last_fetched_and_fetches_nothing() {
     origin.git(&["push", "--quiet", &remote.to_string_lossy(), "main"]);
     clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
     assert_eq!(
-        Weir::new(&calls()).read_binding_held(&clone.name()),
+        Weir.read_binding_held(&clone.name()),
         BindingHeld::Read {
             branch: "main".into(),
             revision: Revision::new(fetched.clone()),
@@ -969,13 +955,52 @@ fn the_binding_held_is_read_at_origin_as_last_fetched_and_fetches_nothing() {
     );
 }
 
+/// seam-contracts' "A binding read at a branch the copy names": a clone
+/// whose copy names no default branch of origin reads its binding at
+/// none, and at `main` reads origin's `main` as the copy holds it, with
+/// origin out of reach and no tracking ref moved
+/// (flumes-reads-start-no-git-process).
+#[test]
+fn the_binding_is_read_at_a_branch_the_copy_names() {
+    let origin = Repository::new("named-origin");
+    origin.write(DECLARATION, "[profiles]\nplace = \"git-worktree\"\n");
+    origin.commit("a binding");
+    let remote = origin.bare_remote();
+    let clone = Repository::clone_of(&remote, Scratch::new("named-clone"));
+    clone.git(&["remote", "set-head", "origin", "--delete"]);
+    clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    let fetched = clone.git(&["rev-parse", "origin/main"]);
+    match Weir.read_binding(&clone.name()) {
+        BindingRead::CouldNotRead { reason } => assert!(
+            reason.contains("names no default branch"),
+            "the binding at the default branch the copy lacks: {reason}"
+        ),
+        read => panic!("a copy with no origin/HEAD read its binding as {read:?}"),
+    }
+    assert_eq!(
+        Weir.read_binding_on(&clone.name(), "main"),
+        BindingRead::Read {
+            binding: Binding {
+                place: Some("git-worktree".into()),
+                ..Binding::default()
+            },
+        },
+        "the binding at origin's main as the copy holds it"
+    );
+    assert_eq!(
+        clone.git(&["rev-parse", "origin/main"]),
+        fetched,
+        "the tracking ref moved"
+    );
+}
+
 #[test]
 fn the_binding_held_with_no_origin_is_the_own_branch_and_may_have_no_declaration() {
     let repository = Repository::new("held-local");
     repository.write("README", "x\n");
     let head = repository.commit("no declaration");
     assert_eq!(
-        Weir::new(&calls()).read_binding_held(&repository.name()),
+        Weir.read_binding_held(&repository.name()),
         BindingHeld::Read {
             branch: "main".into(),
             revision: Revision::new(head),
@@ -986,7 +1011,7 @@ fn the_binding_held_with_no_origin_is_the_own_branch_and_may_have_no_declaration
     );
     repository.write(DECLARATION, "[profiles]\nmerge_queue = 3\n");
     repository.commit("a binding flume cannot read");
-    match Weir::new(&calls()).read_binding_held(&repository.name()) {
+    match Weir.read_binding_held(&repository.name()) {
         BindingHeld::CouldNotRead { reason } => {
             assert!(
                 reason.contains(DECLARATION) && reason.contains("profiles.merge_queue"),
@@ -1016,7 +1041,7 @@ fn the_binding_is_read_beside_a_bare_repository() {
     );
     git(&holder.join("project.git"), &["remote", "remove", "origin"]);
     assert_eq!(
-        Weir::new(&calls()).read_binding(&holder.to_string_lossy()),
+        Weir.read_binding(&holder.to_string_lossy()),
         BindingRead::Read {
             binding: Binding {
                 change: Some("openspec".into()),
@@ -1040,7 +1065,7 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
     origin.commit("the merge queue bound");
     let remote = origin.bare_remote();
     let container = Container::of(&remote, Scratch::new("container"));
-    match Weir::new(&calls()).read_binding(&container.name()) {
+    match Weir.read_binding(&container.name()) {
         BindingRead::CouldNotRead { reason } => {
             assert!(reason.contains("origin/HEAD"), "{reason}")
         }
@@ -1053,7 +1078,7 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
         "refs/remotes/origin/main",
     ]);
     assert_eq!(
-        Weir::new(&calls()).read_binding(&container.name()),
+        Weir.read_binding(&container.name()),
         BindingRead::Read {
             binding: Binding {
                 merge_queue: Some("sluice".into()),
@@ -1063,7 +1088,7 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
         "the binding at origin's main"
     );
     container.git(&["remote", "remove", "origin"]);
-    match Weir::new(&calls()).read_binding(&container.name()) {
+    match Weir.read_binding(&container.name()) {
         BindingRead::CouldNotRead { reason } => {
             assert!(reason.contains("master"), "{reason}")
         }
@@ -1083,7 +1108,7 @@ fn the_binding_names_a_claims_profile() {
         let repository = Repository::new(name);
         repository.write(DECLARATION, table);
         repository.commit("a binding");
-        Weir::new(&calls()).read_binding(&repository.name())
+        Weir.read_binding(&repository.name())
     };
     assert_eq!(
         read("claims-boom", "[profiles]\nclaims = \"boom\"\n"),
@@ -1268,11 +1293,7 @@ fn flumes_own_kinds_are_built_in() {
 
 /// The kind of each of flume's own packages, as built in.
 fn own_kinds() -> Vec<Kind> {
-    Weir::new(&calls())
-        .flumes_own()
-        .into_iter()
-        .map(|own| own.kind)
-        .collect()
+    Weir.flumes_own().into_iter().map(|own| own.kind).collect()
 }
 
 /// The sentence each prompt of change@4, change@5, chore@2 and fix@2 holds
@@ -1326,7 +1347,7 @@ fn each_versions_prompts_are_its_own() {
     let mut read = vec![];
     for version in &versions {
         let declaration = dir.join(version).join("kind.toml");
-        match Weir::new(&calls()).read_declaration(&declaration.to_string_lossy()) {
+        match Weir.read_declaration(&declaration.to_string_lossy()) {
             KindsRead::Read { kinds, .. } => {
                 let named: Vec<String> = kinds
                     .iter()
@@ -1538,9 +1559,7 @@ fn world_with_own_kinds(version: u32) -> World {
 /// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 fn world_with_every_own_version() -> World {
     let world = World::new();
-    world
-        .kinds
-        .set_own_packages(Weir::new(&calls()).flumes_own());
+    world.kinds.set_own_packages(Weir.flumes_own());
     world.agent.map_mode(Mode::Full, "all");
     world.agent.map_mode(Mode::Edits, "edit-files");
     world
@@ -2520,7 +2539,7 @@ fn change_6_is_read_as_a_statechart_kind() {
     );
     let chart = six.statechart.clone().expect("change@6's statechart");
     assert_eq!(chart.title, "Change");
-    let read = Weir::new(&calls())
+    let read = Weir
         .read_statechart(&chart, flume_core::atoms::TEMPLATES)
         .expect("change@6's statechart reads back");
     assert_eq!(
@@ -2626,10 +2645,10 @@ fn change_7_is_read_as_a_statechart_kind() {
     let chart = seven.statechart.clone().expect("change@7's statechart");
     let sixs = six.statechart.clone().expect("change@6's statechart");
     assert_eq!(chart.title, "Change");
-    let read = Weir::new(&calls())
+    let read = Weir
         .read_statechart(&chart, flume_core::atoms::TEMPLATES)
         .expect("change@7's statechart reads back");
-    let read_six = Weir::new(&calls())
+    let read_six = Weir
         .read_statechart(&sixs, flume_core::atoms::TEMPLATES)
         .expect("change@6's statechart reads back");
     assert_eq!(
@@ -3374,9 +3393,7 @@ fn a_place_launched_at_change_1_keeps_it() {
     // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let world = world_with_own_kinds(1);
     let id = change_code_begun(&world, "old");
-    world
-        .kinds
-        .set_own_packages(Weir::new(&calls()).flumes_own());
+    world.kinds.set_own_packages(Weir.flumes_own());
     world.tick_groups("change/old", "old", GROUPS, 2);
     world.settle(&id);
     let held = world.held(&id).expect("the place");
@@ -3408,9 +3425,7 @@ fn a_place_launched_at_change_2_keeps_it() {
             .collect(),
     );
     let id = change_code_begun(&world, "old");
-    world
-        .kinds
-        .set_own_packages(Weir::new(&calls()).flumes_own());
+    world.kinds.set_own_packages(Weir.flumes_own());
     world.tick_groups("change/old", "old", GROUPS, 2);
     world.settle(&id);
     let held = world.held(&id).expect("the place");
@@ -3454,9 +3469,7 @@ fn a_place_launched_at_change_3_keeps_it() {
             .collect(),
     );
     let id = change_code_begun(&world, "old");
-    world
-        .kinds
-        .set_own_packages(Weir::new(&calls()).flumes_own());
+    world.kinds.set_own_packages(Weir.flumes_own());
     world.tick_groups("change/old", "old", GROUPS, 5);
     world.settle(&id);
     world.settle(&id);
@@ -3518,16 +3531,13 @@ fn a_place_launched_at_change_5_keeps_it() {
     let world = World::new();
     world.agent.map_mode(Mode::Full, "all");
     world.kinds.set_own_packages(
-        Weir::new(&calls())
-            .flumes_own()
+        Weir.flumes_own()
             .into_iter()
             .filter(|own| own.kind.name != "change" || own.kind.version <= 5)
             .collect(),
     );
     let id = change_code_begun(&world, "old");
-    world
-        .kinds
-        .set_own_packages(Weir::new(&calls()).flumes_own());
+    world.kinds.set_own_packages(Weir.flumes_own());
     world.tick_groups("change/old", "old", GROUPS, 5);
     world.settle(&id);
     world.settle(&id);
@@ -3593,8 +3603,7 @@ fn a_place_launched_at_change_6_keeps_it() {
     let world = World::new();
     world.agent.map_mode(Mode::Full, "all");
     world.kinds.set_own_packages(
-        Weir::new(&calls())
-            .flumes_own()
+        Weir.flumes_own()
             .into_iter()
             .filter(|own| own.kind.name != "change" || own.kind.version <= 6)
             .collect(),
@@ -3607,9 +3616,7 @@ fn a_place_launched_at_change_6_keeps_it() {
     .expect("a change launched");
     let id = World::id("change", "old");
     settled_to(&world, &id, "main.propose#1/1");
-    world
-        .kinds
-        .set_own_packages(Weir::new(&calls()).flumes_own());
+    world.kinds.set_own_packages(Weir.flumes_own());
     write_change(&world, "old");
     settled_to(&world, &id, "main.apply#1/1");
     world.tick("change/old", "old", 1, 1);
@@ -3641,7 +3648,7 @@ fn a_place_launched_at_change_6_keeps_it() {
 /// The package `<name>@<version>` of the source `acme` in `kinds_dir`,
 /// read; panics naming why where it could not be.
 fn package_at(kinds_dir: &Path, name: &str, version: u32) -> Packaged {
-    match Weir::new(&calls()).read_package("acme", &kinds_dir.to_string_lossy(), name, version) {
+    match Weir.read_package("acme", &kinds_dir.to_string_lossy(), name, version) {
         PackageRead::Read { package } => *package,
         PackageRead::CouldNotRead { reason } => panic!("{name}@{version} not read: {reason}"),
     }
@@ -3650,7 +3657,7 @@ fn package_at(kinds_dir: &Path, name: &str, version: u32) -> Packaged {
 /// Why the package `<name>@<version>` of the source `acme` in `kinds_dir`
 /// could not be read; panics where it was.
 fn package_refused(kinds_dir: &Path, name: &str, version: u32) -> String {
-    match Weir::new(&calls()).read_package("acme", &kinds_dir.to_string_lossy(), name, version) {
+    match Weir.read_package("acme", &kinds_dir.to_string_lossy(), name, version) {
         PackageRead::CouldNotRead { reason } => reason,
         PackageRead::Read { package } => panic!("{name}@{version} read as {package:?}"),
     }
@@ -3683,11 +3690,10 @@ fn a_statechart_kinds_package_is_read_with_its_statechart() {
         &charting("chart", 1, "commits"),
         &[("prompts/build.md", "Build. {{brief}}")],
     );
-    let package =
-        match Weir::new(&calls()).read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
-            PackageRead::Read { package } => package,
-            PackageRead::CouldNotRead { reason } => panic!("chart@1 could not be read: {reason}"),
-        };
+    let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
+        PackageRead::Read { package } => package,
+        PackageRead::CouldNotRead { reason } => panic!("chart@1 could not be read: {reason}"),
+    };
     assert_eq!(
         (package.kind.name.as_str(), package.kind.version),
         ("chart", 1)
@@ -3711,11 +3717,10 @@ fn a_plan_deliverable_is_read_as_one_flume_cannot_read() {
         &charting("chart", 1, "plan"),
         &[("prompts/build.md", "Plan. {{brief}}")],
     );
-    let package =
-        match Weir::new(&calls()).read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
-            PackageRead::Read { package } => package,
-            PackageRead::CouldNotRead { reason } => panic!("chart@1 could not be read: {reason}"),
-        };
+    let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
+        PackageRead::Read { package } => package,
+        PackageRead::CouldNotRead { reason } => panic!("chart@1 could not be read: {reason}"),
+    };
     let chart = package.kind.statechart.expect("chart@1's statechart");
     assert_eq!(
         chart.stages["stages.build"].deliverables,
@@ -3811,7 +3816,7 @@ fn a_sources_listing() {
     std::fs::create_dir_all(kinds_dir.join("lint@1/prompts")).unwrap();
     std::fs::write(kinds_dir.join("lint@1/prompts/code.md"), "{{brief}}").unwrap();
     std::fs::write(kinds_dir.join("fmt@1"), "a file, which is no package").unwrap();
-    let read = Weir::new(&calls()).read_source("acme", &kinds_dir.to_string_lossy());
+    let read = Weir.read_source("acme", &kinds_dir.to_string_lossy());
     assert_eq!(
         read,
         SourceRead::Read {
@@ -3822,7 +3827,7 @@ fn a_sources_listing() {
         }
     );
     let SourceRead::CouldNotRead { reason } =
-        Weir::new(&calls()).read_source("acme", &scratch.path("kinds/beta").to_string_lossy())
+        Weir.read_source("acme", &scratch.path("kinds/beta").to_string_lossy())
     else {
         panic!("a directory that does not exist read");
     };
@@ -3836,7 +3841,7 @@ fn a_sources_listing() {
 fn the_repositorys_lock_at_a_revision() {
     // `.config/flume.lock` at each revision as git gives it, none at a
     // revision that holds none.
-    let change = Weir::new(&calls())
+    let change = Weir
         .flumes_own()
         .into_iter()
         .find(|own| own.identity.spelled == "flume/change@1")
@@ -3851,17 +3856,14 @@ fn the_repositorys_lock_at_a_revision() {
     std::fs::write(repository.dir.join(LOCK), "not a lock [").unwrap();
     let name = repository.name();
     assert_eq!(
-        Weir::new(&calls()).read_lock_at(&name, &locked),
+        Weir.read_lock_at(&name, &locked),
         LockRead::Read { entries: recorded }
     );
     assert_eq!(
-        Weir::new(&calls()).read_lock_at(&name, &emptied),
+        Weir.read_lock_at(&name, &emptied),
         LockRead::Read { entries: vec![] }
     );
-    assert_eq!(
-        Weir::new(&calls()).read_lock_at(&name, &before),
-        LockRead::None
-    );
+    assert_eq!(Weir.read_lock_at(&name, &before), LockRead::None);
 }
 
 #[test]
@@ -3877,11 +3879,9 @@ fn a_lock_written_and_read_back() {
         entry("acme", "review", 1, &kinds::hash_of('1')),
         entry("acme", "review", 2, &kinds::hash_of('2')),
     ];
-    Weir::new(&calls())
-        .write_lock(&file, &written)
-        .expect("the lock written");
+    Weir.write_lock(&file, &written).expect("the lock written");
     assert_eq!(
-        Weir::new(&calls()).read_lock_file(&file),
+        Weir.read_lock_file(&file),
         LockRead::Read {
             entries: written.clone()
         }
@@ -3898,7 +3898,7 @@ fn a_lock_written_and_read_back() {
     let text = std::fs::read_to_string(&path).unwrap();
     let dir = scratch.path("flume");
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-    let failed = Weir::new(&calls()).write_lock(&file, &written[..1]);
+    let failed = Weir.write_lock(&file, &written[..1]);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     let reason = failed.expect_err("a write into a directory that takes none");
     assert!(reason.contains(&file), "{reason}");
@@ -3911,7 +3911,7 @@ fn a_lock_written_and_read_back() {
         written[0].clone(),
         entry("acme", "review", 1, &kinds::hash_of('3')),
     ];
-    let reason = Weir::new(&calls())
+    let reason = Weir
         .write_lock(&file, &twice)
         .expect_err("one identity at two hashes");
     assert!(reason.contains("acme/review@1"), "{reason}");
@@ -3926,7 +3926,7 @@ fn a_lock_written_and_read_back() {
 fn flumes_own_as_packages() {
     // Each version of flume's own a package at its identity, with its
     // hash.
-    let own: Vec<(String, usize)> = Weir::new(&calls())
+    let own: Vec<(String, usize)> = Weir
         .flumes_own()
         .into_iter()
         .map(|own| {
@@ -4211,17 +4211,13 @@ fn a_held_statechart_reads_back_the_same() {
     // A text holding no statechart kind is refused naming why
     // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let (repository, revision) = declaring_persona("persona-back");
-    let KindsRead::Read { kinds, .. } =
-        Weir::new(&calls()).read_kinds(&repository.name(), &revision)
-    else {
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
         panic!("persona did not read");
     };
     let held = kinds[1].statechart.clone().expect("persona's statechart");
     let templates = flume_core::atoms::TEMPLATES;
-    let first = Weir::new(&calls())
-        .read_statechart(&held, templates)
-        .expect("read back");
-    let second = Weir::new(&calls())
+    let first = Weir.read_statechart(&held, templates).expect("read back");
+    let second = Weir
         .read_statechart(&held, templates)
         .expect("read back again");
     assert_eq!(first, second, "the same texts give the same statechart");
@@ -4232,13 +4228,13 @@ fn a_held_statechart_reads_back_the_same() {
         vec!["command", "stage"]
     );
     let template = flume_core::atoms::STAGE_TEMPLATE;
-    let alone = Weir::new(&calls())
+    let alone = Weir
         .read_statechart(&held, template)
         .expect("read back with the stage template alone");
     assert_eq!(alone.chart, first.chart, "the same statechart");
     assert_eq!(alone.templates.keys().collect::<Vec<_>>(), vec!["stage"]);
     assert_eq!(alone.templates["stage"], first.templates["stage"]);
-    let words = Weir::new(&calls())
+    let words = Weir
         .read_statechart(&held, "[kinds.bump]\nstages = []\nlands = true\n")
         .expect_err("a template that is no statechart kind read");
     assert!(words.contains("templates"), "{words}");
@@ -4246,7 +4242,7 @@ fn a_held_statechart_reads_back_the_same() {
         text: "[kinds.persona".into(),
         ..held
     };
-    let words = Weir::new(&calls())
+    let words = Weir
         .read_statechart(&unreadable, template)
         .expect_err("an unreadable held text read");
     assert!(words.contains("Persona test"), "{words}");
@@ -4283,9 +4279,7 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
     repository.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
     repository.write(".config/bin/move", "#!/bin/sh\nexit 0\n");
     let revision = Revision::new(repository.commit("update@1 with its move"));
-    let KindsRead::Read { kinds, .. } =
-        Weir::new(&calls()).read_kinds(&repository.name(), &revision)
-    else {
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
         panic!("update@1 did not read");
     };
     let chart = kinds[0].statechart.clone().expect("update@1's statechart");
@@ -4340,9 +4334,7 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
     lacking.write(DECLARATION, &updating(r#"["bin/move", "{{params}}"]"#));
     lacking.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
     let revision = Revision::new(lacking.commit("update@1 with no move"));
-    let KindsRead::CouldNotRead { reason } =
-        Weir::new(&calls()).read_kinds(&lacking.name(), &revision)
-    else {
+    let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&lacking.name(), &revision) else {
         panic!("update@1 read with no program");
     };
     assert!(reason.contains(path), "{reason}");
@@ -4353,9 +4345,7 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
     worded.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
     worded.write(".config/bin/move", "#!/bin/sh\nexit 0\n");
     let revision = Revision::new(worded.commit("update@1 with its command in words"));
-    let KindsRead::CouldNotRead { reason } =
-        Weir::new(&calls()).read_kinds(&worded.name(), &revision)
-    else {
+    let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&worded.name(), &revision) else {
         panic!("a command that is no list of words read");
     };
     assert!(reason.contains(path), "{reason}");
@@ -4365,8 +4355,7 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
     named.write(DECLARATION, &updating(r#"["move", "{{params}}"]"#));
     named.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
     let revision = Revision::new(named.commit("update@1 with a named move"));
-    let KindsRead::Read { kinds, .. } = Weir::new(&calls()).read_kinds(&named.name(), &revision)
-    else {
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&named.name(), &revision) else {
         panic!("update@1 did not read");
     };
     let chart = kinds[0].statechart.clone().expect("update@1's statechart");
@@ -4401,9 +4390,7 @@ agents = [{ model = { claude = "opus", codex = "gpt-5.5" } }]
     );
     repository.write(".config/prompts/bump-code.md", "{{brief}}");
     let revision = Revision::new(repository.commit("a model for bump and a table for its code"));
-    let KindsRead::Read { kinds, .. } =
-        Weir::new(&calls()).read_kinds(&repository.name(), &revision)
-    else {
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
         panic!("the declaration did not read");
     };
     let bump = &kinds[0];
@@ -4434,9 +4421,7 @@ agents = [{ model = { claude = 3 } }]
     );
     repository.write(".config/prompts/bump-code.md", "{{brief}}");
     let revision = Revision::new(repository.commit("models that are neither"));
-    let KindsRead::CouldNotRead { reason } =
-        Weir::new(&calls()).read_kinds(&repository.name(), &revision)
-    else {
+    let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&repository.name(), &revision) else {
         panic!("models that are neither were read");
     };
     for field in [

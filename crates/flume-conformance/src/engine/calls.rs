@@ -1,10 +1,11 @@
 //! The calls to a remote that flume's reads make under load, counted on
-//! the fake host's clock: none. Status of every place, of each bolt and of
-//! a repository, each settle, each wake and each decision of an offer read
-//! the host's copy of a repository, so they make no call to a remote and
-//! no head ask; an act alone, a launch, a launch from a take, a move of a
-//! checkout, a submit or a take, reads its base where the remote holds it
-//! (a-host-fetches-only-for-an-act-even-under-load).
+//! the fake host's clock: none. Status, each settle, each wake and each
+//! decision of a drive's offers read the host's copy of a repository, so
+//! they make no call to a remote and no head ask; an act alone, a launch,
+//! a launch from a won take, a move of a checkout, a submit or a take,
+//! reads its base where the remote holds it
+//! (a-host-fetches-only-for-an-act-even-under-load,
+//! flumes-reads-start-no-git-process).
 //!
 //! A call to a remote is a call of one of the three reads of the seams
 //! that ask the remote for its state: the history's branch at origin,
@@ -28,7 +29,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: reads_under_load_call_no_remote,
         },
         Scenario {
-            name: "calls: a fix launched where the copy names no default branch records it with one call, and 100 rounds of a settle and a status of every place over ten minutes of the host's clock, then a second fix, record it no more",
+            name: "calls: 100 decisions of an offer naming no base, where the copy names no default branch, record it with no call; a fix launched there records it with one call, and 100 rounds of a settle, a status of every place and a decision over ten minutes of the host's clock, then a second fix, record it no more",
             cites: &["126", "20"],
             run: a_launch_over_a_copy_with_no_default_branch,
         },
@@ -116,12 +117,17 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         100,
         "the offer's base, read as the copy holds it at each decision"
     );
-    let lacks: Vec<String> = world
+    let declined: Vec<(String, String)> = world
         .declines()
         .into_iter()
-        .map(|(_, _, _, lack, _)| lack)
+        .map(|(launch, _, _, lack, _)| (launch, lack))
         .collect();
-    ensure_eq!(lacks, vec!["room".to_string()], "the offer's one decline");
+    ensure_eq!(
+        declined,
+        vec![("launch-full".to_string(), "room".to_string())],
+        "the offer's one decline, for room"
+    );
+    ensure_eq!(world.takes(), vec![], "the takes");
     let first = world.status(&bolts[0])?;
     ensure_eq!(
         first.head,
@@ -140,15 +146,31 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
 }
 
 /// seam-contracts' "The calls of a launch over a copy with no default
-/// branch": the first launch records it, and the rounds' reads and the
+/// branch": decisions of an offer naming no base record nothing, the
+/// first launch records it, and the rounds' reads and decisions and the
 /// second launch find it in the copy with no call
-/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+/// (a-host-fetches-only-for-an-act-even-under-load,
+/// flumes-reads-start-no-git-process).
 fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
     let world = World::new();
     let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     world.git.set_origin(REPOSITORY, "main", &main);
     world.git.default_unrecorded(REPOSITORY);
+    // An open offer naming no base into a stream with no room, which each
+    // round decides and declines for room.
+    world.offers_drive().speak(VERSIONS);
+    world.keep_clone();
+    shared(&world, "full", Some(0), &[]);
+    let mut offer = Offer::new("launch-full", 1, world.host.now() + 3600);
+    offer.base = None;
+    offer.stream = Some("full".into());
+    world.bring_offer(&offer);
     let records = || world.history.log.count("record_default_branch");
+    for _ in 0..100 {
+        world.host.advance(6);
+        world.decide_offers()?;
+    }
+    ensure_eq!(records(), 0, "the records of 100 decisions");
     let first = World::id("fix", "one");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure_eq!(records(), 1, "the records of the first launch");
@@ -158,13 +180,20 @@ fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
         world.engine().settle(None);
         world.engine().status(None);
         world.status(&first)?;
+        world.decide_offers()?;
     }
     ensure_eq!(
         remote_calls(&world) - before,
         0,
-        "the calls to a remote of 100 rounds of settles and statuses"
+        "the calls to a remote of 100 rounds of settles, statuses and decisions"
     );
     launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
     ensure_eq!(records(), 1, "the records after the second launch");
+    let lacks: Vec<String> = world
+        .declines()
+        .into_iter()
+        .map(|(_, _, _, lack, _)| lack)
+        .collect();
+    ensure_eq!(lacks, vec!["room".to_string()], "the offer's one decline");
     Ok(())
 }

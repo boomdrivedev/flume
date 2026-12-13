@@ -70,7 +70,7 @@ fn flume_host_takes_the_launches_the_cloud_offers() {
 
 /// A launch that records the default branch its copy lacks, run alone as
 /// the drive store's scenarios are
-/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+/// (a-host-fetches-only-for-an-act-even-under-load).
 #[test]
 fn a_launch_records_the_default_branch_its_copy_lacks() {
     pass_all(

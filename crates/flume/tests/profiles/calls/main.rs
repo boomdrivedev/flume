@@ -176,7 +176,7 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
     );
     let calls = counted.calls();
     let history = GitHistory::new(calls.clone());
-    let weir = Weir::new(&calls);
+    let weir = Weir;
     let sluice = Sluice::new(&calls);
     counted.reset();
     for _ in 0..100 {
@@ -186,7 +186,7 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
             weir.read_binding_held(repository);
             sluice.lands_on(repository, "main");
             sluice.base_held(repository, "main");
-            history.origin_branch_held(repository, "main");
+            history.origin_held(repository, "main");
         }
         for bolt in BOLTS {
             sluice.base_held(&held, &format!("train/{bolt}"));
@@ -220,7 +220,7 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
     let main = Revision::new(git(&remote, &["rev-parse", "main"]));
     for repository in [&held, &unreached] {
         assert_eq!(
-            history.origin_branch_held(repository, "main"),
+            history.origin_held(repository, "main"),
             OriginBranch::At {
                 revision: main.clone()
             },
@@ -320,7 +320,7 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
     let name = repository.name();
     let calls = counted.calls();
     let history = GitHistory::new(calls.clone());
-    let weir = Weir::new(&calls);
+    let weir = Weir;
     counted.reset();
     assert!(
         history.default_branch(&name).is_err(),

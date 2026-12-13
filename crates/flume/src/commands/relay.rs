@@ -34,12 +34,9 @@ pub fn serve(
     input: impl Read + Send + 'static,
     mut output: impl Write,
     build: &dyn Fn() -> Result<Engine, String>,
-    calls: &super::Calls<'_>,
     repository: Option<&Path>,
 ) -> u8 {
-    let reached = calls()
-        .and_then(|calls| place::place(named, repository, &calls))
-        .and_then(|place| Ok((place, build()?)));
+    let reached = place::place(named, repository).and_then(|place| Ok((place, build()?)));
     let answer = match reached {
         Ok((place, core)) => {
             let mut link = CommandLink::new(input, &mut output);

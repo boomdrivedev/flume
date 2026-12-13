@@ -17,7 +17,9 @@
 #                 hooks against the built binary; the herdr plugin's
 #                 manifest, its lint and its scripts against stand-in
 #                 herdr and flume; the conformance suite's clause
-#                 coverage; the root's format, toolchain, specs,
+#                 coverage; the root's format, lint (the licence of each
+#                 crate the workspace's build resolves) and its cases,
+#                 toolchain, specs,
 #                 changes and their check's cases, hooks, layers,
 #                 target folders and versions; the flake's format, lint, evaluation and
 #                 tests. CI runs it on Linux and macOS

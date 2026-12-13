@@ -508,7 +508,6 @@ fn relay(world: &World, place: &str, input: &str) -> (Vec<Value>, u8) {
         std::io::Cursor::new(input.as_bytes().to_vec()),
         &mut output,
         &|| Ok(world.engine()),
-        &no_git,
         None,
     );
     let text = String::from_utf8(output).expect("the relay writes text");

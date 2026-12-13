@@ -519,6 +519,59 @@ impl Engine {
         )
     }
 
+    /// The base's revision and where it was read, as `resolving` says: held,
+    /// as an offer's decision reads it with no call to a remote; else now,
+    /// as a launch, and a launch from a won take, reads it.
+    pub(crate) fn base_read(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        resolving: Resolving,
+    ) -> Result<(Revision, BaseFrom), String> {
+        match resolving {
+            Resolving::Offered => self.base_held(repository, base, queue),
+            Resolving::Asked | Resolving::Taken => self.base_now(repository, base, queue),
+        }
+    }
+
+    /// The base's revision and where it was read as the host's copy holds
+    /// it, with no call to a remote and no git process, as an offer's
+    /// decision reads it: where the merge queue lands it, its `base_held`;
+    /// else `origin/<base>` as the copy holds it; else the host's own
+    /// branch, when the repository has no `origin` or the copy holds no
+    /// `origin/<base>` (flumes-reads-start-no-git-process,
+    /// a-host-fetches-only-for-an-act-even-under-load). A launch from a won
+    /// take reads its base now, so a decision the copy got wrong is a take
+    /// its launch refuses or a decline the next run of the lead decides
+    /// again.
+    fn base_held(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+    ) -> Result<(Revision, BaseFrom), String> {
+        let unread =
+            |reason: String| format!("the base {base}'s revision could not be read: {reason}");
+        if let Some(queue) = queue {
+            match queue.base_held(repository, base) {
+                BaseRevision::At { revision } => return Ok((revision, BaseFrom::MergeQueue)),
+                BaseRevision::Refused { reason } => return Err(unread(reason)),
+                BaseRevision::Unlanded => {}
+            }
+        }
+        let from = match self.history.origin_held(repository, base) {
+            OriginBranch::At { revision } => return Ok((revision, BaseFrom::Origin)),
+            OriginBranch::Refused { reason } => return Err(unread(reason)),
+            OriginBranch::NoOrigin => BaseFrom::NoOrigin,
+            OriginBranch::Lacks => BaseFrom::OriginLacks,
+        };
+        self.history
+            .head(repository, base)
+            .map(|revision| (revision, from))
+            .ok_or_else(|| format!("{repository} has no base {base}"))
+    }
+
     /// The base's current revision and where it was read
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     /// When the merge queue's profile says where the base lives, it is read
@@ -533,44 +586,17 @@ impl Engine {
         base: &str,
         queue: Option<&dyn MergeQueue>,
     ) -> Result<(Revision, BaseFrom), String> {
-        self.base_read(repository, base, queue, Resolving::Asked)
-    }
-
-    /// The base's revision and where it was read, as [`Engine::base_now`]
-    /// reads it for an act; for an offer's decision, `resolving`
-    /// [`Resolving::Offered`], as the host's copy holds it, where its
-    /// merge queue lands it, else at `origin/<base>` as the last fetch
-    /// left it, else the host's own branch, with no call to a remote
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn base_read(
-        &self,
-        repository: &str,
-        base: &str,
-        queue: Option<&dyn MergeQueue>,
-        resolving: Resolving,
-    ) -> Result<(Revision, BaseFrom), String> {
-        let held = resolving == Resolving::Offered;
         let unread = |reason: String| {
             format!("the base {base}'s current revision could not be read: {reason}")
         };
         if let Some(queue) = queue {
-            let read = if held {
-                queue.base_held(repository, base)
-            } else {
-                queue.base_revision(repository, base)
-            };
-            match read {
+            match queue.base_revision(repository, base) {
                 BaseRevision::At { revision } => return Ok((revision, BaseFrom::MergeQueue)),
                 BaseRevision::Refused { reason } => return Err(unread(reason)),
                 BaseRevision::Unlanded => {}
             }
         }
-        let read = if held {
-            self.history.origin_branch_held(repository, base)
-        } else {
-            self.history.origin_branch(repository, base)
-        };
-        let from = match read {
+        let from = match self.history.origin_branch(repository, base) {
             OriginBranch::At { revision } => return Ok((revision, BaseFrom::Origin)),
             OriginBranch::Refused { reason } => return Err(unread(reason)),
             OriginBranch::NoOrigin => BaseFrom::NoOrigin,
@@ -725,15 +751,29 @@ impl Engine {
     /// The repository's default branch for a launch: the one the host's
     /// copy names, else recorded from `origin` with one call where the
     /// copy names none, so every later read finds it with no call. Only a
-    /// launch, a host's decision of an offer to launch and a wake that
-    /// launches read it so; every other read takes
-    /// [`History::default_branch`] alone
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
-    /// a-host-fetches-only-for-an-act-even-under-load).
+    /// launch, a person's, a role's or the one from a won take, reads it
+    /// so; an offer's decision takes [`Engine::decided_branch`], and every
+    /// other read [`History::default_branch`] alone
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
     pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
         self.history
             .default_branch(repository)
             .or_else(|_| self.history.record_default_branch(repository))
+    }
+
+    /// The branch an offer's decision reads the repository at, with no
+    /// call to a remote and no git process: the default branch the host's
+    /// copy names, else a branch the copy names, as
+    /// [`History::named_branch`] gives it, so a copy that names no default
+    /// branch is never a lack by itself; refused with the copy's words
+    /// where it names no branch at all (flumes-reads-start-no-git-process).
+    pub(crate) fn decided_branch(&self, repository: &str) -> Result<String, String> {
+        self.history.default_branch(repository).or_else(|reason| {
+            self.history
+                .named_branch(repository)
+                .ok_or_else(|| format!("{reason}, and it holds no branch"))
+        })
     }
 
     /// The launch's own resolution, as a launch makes it before it writes
@@ -744,10 +784,10 @@ impl Engine {
     /// no recipient and is not refused for naming none
     /// (a-place-launched-from-an-offer-names-no-recipient); an offer's
     /// decision reads its base as the host's copy holds it
-    /// (a-host-fetches-only-for-an-act-even-under-load). The order of
-    /// the refusals runs from what lasts to what passes: the repository,
-    /// the kind, then the stream
-    /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process). The order of the refusals runs
+    /// from what lasts to what passes: the repository, the kind, then the
+    /// stream (a-launch-is-offered-only-to-hosts-that-can-take-it).
     pub(crate) fn resolve_launch(
         &self,
         launch: &Launch,
@@ -758,16 +798,31 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
-        // The default branch the copy lacks is recorded before the binding
-        // is read at it, so a launch never fails only because the copy
-        // names none (sluice-host-alone-fetches-and-only-when-an-act-asks).
-        self.launch_default_branch(repository).map_err(|reason| {
-            Lack::Repository.of(format!(
-                "{repository} names no default branch, and a launch could not record it: {reason}"
-            ))
-        })?;
         let kinds = self.resolver.kinds();
-        let binding = match kinds.read_binding(repository) {
+        let read = match resolving {
+            // A decision records nothing: it reads the binding at the
+            // default branch the copy names, else at a branch the copy
+            // names (flumes-reads-start-no-git-process).
+            Resolving::Offered => match self.history.default_branch(repository) {
+                Ok(_) => kinds.read_binding(repository),
+                Err(_) => match self.decided_branch(repository) {
+                    Ok(branch) => kinds.read_binding_on(repository, &branch),
+                    Err(reason) => BindingRead::CouldNotRead { reason },
+                },
+            },
+            // The default branch the copy lacks is recorded before the
+            // binding is read at it, so a launch never fails only because
+            // the copy names none (a-host-fetches-only-for-an-act-even-under-load).
+            Resolving::Asked | Resolving::Taken => {
+                self.launch_default_branch(repository).map_err(|reason| {
+                    Lack::Repository.of(format!(
+                        "{repository} names no default branch, and a launch could not record it: {reason}"
+                    ))
+                })?;
+                kinds.read_binding(repository)
+            }
+        };
+        let binding = match read {
             BindingRead::Read { binding } => binding,
             BindingRead::CouldNotRead { reason } => {
                 return Err(Lack::Repository.of(format!(

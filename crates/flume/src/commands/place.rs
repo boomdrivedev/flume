@@ -5,11 +5,13 @@
 //! of that repository, at the location the one place profile makes it at
 //! (a-place-is-a-git-worktree-under-flumes-own-data-directory). git is no
 //! tool a profile chooses, so nothing here names one
-//! (code-outside-a-profile-names-no-tool). Each read runs its git through
-//! the command's child call
+//! (code-outside-a-profile-names-no-tool). Each is read in flume's own
+//! process, with no git process (flumes-reads-start-no-git-process); the
+//! record of a default branch the copy lacks alone runs git, through the
+//! command's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
-use crate::git::{self, ChildCall, Git};
+use crate::git::{ChildCall, Reader};
 use crate::host::config;
 use crate::host::history::GitHistory;
 use crate::profiles::place::git_worktree;
@@ -21,7 +23,7 @@ use std::path::{Path, PathBuf};
 /// directory's. From inside any of its worktrees, a place's included, it
 /// is the main worktree, or the directory beside the bare repository
 /// they share.
-pub fn repository(given: Option<&Path>, calls: &ChildCall) -> Result<String, String> {
+pub fn repository(given: Option<&Path>) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
         None => std::env::current_dir()
@@ -30,20 +32,18 @@ pub fn repository(given: Option<&Path>, calls: &ChildCall) -> Result<String, Str
     let directory = directory
         .canonicalize()
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    if git::path(&directory.to_string_lossy()) != directory {
+    let reader = Reader::at(&directory.to_string_lossy());
+    if reader.path() != directory {
         // The directory holds the bare repository its worktrees share.
         return Ok(directory.to_string_lossy().into_owned());
     }
-    let common = Git::at(&directory.to_string_lossy(), calls)
-        .text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .map_err(|_| {
-            format!(
-                "{} is in no repository, and holds none beside its worktrees",
-                directory.display()
-            )
-        })?;
-    let common = PathBuf::from(common.trim());
-    let common = common.canonicalize().unwrap_or(common);
+    let common = reader.common_dir().map_err(|_| {
+        format!(
+            "{} is in no repository, and holds none beside its worktrees",
+            directory.display()
+        )
+    })?;
+    let common = PathBuf::from(common);
     // The repository's own git directory, or the bare one its worktrees
     // share: either way the repository is the directory above it.
     let holder = common.parent();
@@ -55,15 +55,14 @@ pub fn repository(given: Option<&Path>, calls: &ChildCall) -> Result<String, Str
 /// The working copy the command runs in, `given` or the working
 /// directory, by the directory at its top: the one whose
 /// `.config/flume.lock` `flume kinds lock` writes.
-pub fn working_copy(given: Option<&Path>, calls: &ChildCall) -> Result<String, String> {
+pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
         None => std::env::current_dir()
             .map_err(|error| format!("the working directory cannot be read: {error}"))?,
     };
-    Git::at(&directory.to_string_lossy(), calls)
-        .text(&["rev-parse", "--show-toplevel"])
-        .map(|top| top.trim().to_string())
+    Reader::at(&directory.to_string_lossy())
+        .top()
         .map_err(|reason| {
             format!(
                 "{} is in no working copy, whose lock flume kinds lock writes; --host writes the host's: {reason}",
@@ -79,23 +78,14 @@ pub fn working_copy(given: Option<&Path>, calls: &ChildCall) -> Result<String, S
 /// place made inside a clone's main worktree or beside a bare repository's
 /// worktrees, before places were made under flume's own data directory,
 /// which is read and tidied where it stands.
-pub fn place(
-    named: &str,
-    repository_given: Option<&Path>,
-    calls: &ChildCall,
-) -> Result<PlaceId, String> {
+pub fn place(named: &str, repository_given: Option<&Path>) -> Result<PlaceId, String> {
     if named.contains('/') {
         let path = absolute(Path::new(named))?;
         return Ok(PlaceId::new(settled(&path).to_string_lossy().into_owned()));
     }
-    let repository = repository(repository_given, calls)?;
+    let repository = repository(repository_given)?;
     let own = config::flume_data().ok();
-    let place = PlaceId::new(git_worktree::location(
-        &repository,
-        named,
-        own.as_deref(),
-        calls,
-    )?);
+    let place = PlaceId::new(git_worktree::location(&repository, named, own.as_deref())?);
     let inside = PlaceId::new(format!("{repository}/places/{named}"));
     if place != inside && !held(&place) && held(&inside) {
         return Ok(inside);
@@ -113,8 +103,8 @@ fn held(place: &PlaceId) -> bool {
 /// its own only where it has none, recorded from the remote with one
 /// fetch where the copy names none, so the core's own read finds it with
 /// no call; refused naming git's words and the command that records it
-/// (sluice-host-alone-fetches-and-only-when-an-act-asks). Its git runs
-/// through `calls`.
+/// (a-host-fetches-only-for-an-act-even-under-load). Its git runs through
+/// `calls`.
 pub fn default_base(repository: &str, calls: &ChildCall) -> Result<String, String> {
     let history = GitHistory::new(calls.clone());
     history
