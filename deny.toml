@@ -2,7 +2,8 @@
 # resolves, which root:lint checks with `cargo deny check licenses` over
 # the workspace (a-tools-dependencies-leave-its-license-free;
 # the-gates-use-cargo-deny-ast-grep-and-gitleaks). A crate passes when its
-# licence, or one side of an OR in it, is on the list below; a crate with
+# licence, or one side of an OR in it, is on the list below, or is a
+# licence an exception below allows that crate by name; a crate with
 # no licence, or with only a licence that is not on the list, such as
 # GPL-3.0 or LGPL-2.1, fails the lint. Each licence on the list leaves
 # flume free to be MIT OR Apache-2.0 (each-tool-is-licensed-mit-or-apache-2-0).
@@ -35,6 +36,19 @@ allow = [
 # A licence read from a file, where a crate names none, counts only when
 # the reader is sure of it.
 confidence-threshold = 0.93
+
+# uluru, which gix-pack takes for the pack cache that gix's
+# max-performance-safe feature turns on, is MPL-2.0 alone. flume takes gix
+# with sluice's features, as sluice host reads the same clones
+# (flumes-reads-start-no-git-process), and allows uluru as sluice's
+# deny.toml does: MPL-2.0's copyleft holds each of its own files and lets a
+# larger work carry its own licence (its section 3.3), so it leaves flume
+# free. It is allowed for this crate alone, so a second crate under it
+# fails until a change names it here
+# (sluices-license-check-allows-mpl-2-0-only-for-a-crate-it-names).
+[[licenses.exceptions]]
+crate = "uluru"
+allow = ["MPL-2.0"]
 
 # LiveStore's crates, from afterthought/livestore-contrib at the revision
 # that Cargo.lock names, name no licence in their manifests. The
