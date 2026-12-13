@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 30,
+  "branch": "bolt/a-submission-is-sent-once",
+  "head": "020d3ea3f0cfc7a97ffab013464a55639ac037c4",
+  "from": {
+    "agent": "change/an-open-submission-is-read-again-and-never-submitted-anew",
+    "worktree": "change/an-open-submission-is-read-again-and-never-submitted-anew",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--an-open-submission-is-read-again-and-never-submitted-anew",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T19:03:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0949b0c714c5642291af61576384ee511d930e74",
+    "on": "9af0b930955e447234908d0e03f41bc208eaa699",
+    "submissions": [
+      30
+    ]
+  },
+  "result": "passed",
+  "landed_as": "204d8b1a6fc5c9b68b2322198b069e2cff1def5a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 153000,
+  "span": "00-7e0931cf36cfc625216d6714b301d23a-e3996eec74b951d7-01"
+}

@@ -1,0 +1,17 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-submission-is-sent-once",
+  "log": "sluice/log@1",
+  "base": "1c9d1cdfc16865ed5dddfef79a6d0a81052c1a6c",
+  "verified": false,
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "1c9d1cdfc16865ed5dddfef79a6d0a81052c1a6c",
+  "kept": "2026-12-13T19:26:41Z"
+}
