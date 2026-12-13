@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 105,
+  "branch": "bolt/flume-is-released-by-timbers-publish",
+  "head": "4b8e0b329f74c40d832aa6dfbcb7962911b665e5",
+  "from": {
+    "agent": "change/flume-is-versioned-by-timbers-publish",
+    "worktree": "change/flume-is-versioned-by-timbers-publish",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-is-versioned-by-timbers-publish",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T23:20:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "637faf60b675a9f6978e441942d2f1f9eab302d3",
+    "on": "0e0e1f0bd7b6103ccaacde4298274a2993f5e1e5",
+    "submissions": [
+      105
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2af2fc289888f2be9f0073cbeb93311b870740b5",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 147000,
+  "span": "00-7cc34b95aac3d6bd6e3ae5027836be54-05c141d11f9828d8-01"
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-is-released-by-timbers-publish",
+  "log": "sluice/log@1",
+  "base": "0d2e9aaaf53aa83d23b0279c887ae9cbde6c6a03",
+  "verified": true,
+  "covered_by": {
+    "at": "d8185115efc9ded4e214cbed3235e0a8f65e9808",
+    "result": "passed",
+    "ran": 26,
+    "replayed": 0
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "0d2e9aaaf53aa83d23b0279c887ae9cbde6c6a03",
+  "kept": "2026-12-13T03:01:09Z"
+}
