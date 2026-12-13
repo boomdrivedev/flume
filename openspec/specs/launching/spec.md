@@ -666,8 +666,8 @@ nothing made (`sluice-host-alone-fetches-and-only-when-an-act-asks`;
 
 #### Scenario: An offer naming no base
 
-- **WHEN** a host takes an offer that names no base, of a repository whose clone's copy names no default branch
-- **THEN** the place is cut from `main`, recorded by one call (20, 126)
+- **WHEN** a host decides an offer that names no base, of a repository whose clone's copy names no default branch, and its take settles
+- **THEN** the decision records nothing and takes the offer, and the take's launch cuts the place from `main`, recorded by one call (20, 126)
 
 #### Scenario: A role naming no base
 
