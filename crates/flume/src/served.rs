@@ -88,6 +88,11 @@
 //!   committed after the number, each with its number in the store's
 //!   settled order, read from the open store
 //!   (a-reader-keeps-its-own-position).
+//! - `{"ask":"launches","drive":<id>,"after":<n>}`: flume host answers
+//!   `{"launches": [{"number": <n>, "name": "v<N>.<Name>", "args": {...}}, ...]}`,
+//!   each `PlaceLaunched` and `PlaceEnded` of every writer that the store's
+//!   settled order holds after the number, each with its number there,
+//!   read from the open store (a-reader-keeps-its-own-position).
 //! - `{"ask":"claims","op":"claim"|"read"|"answered"|"release",...}`: one
 //!   call of the claims of the hand-overs in flight, which flume host holds
 //!   in its memory alone. `claim` takes `"claims": [...]` and answers
@@ -110,8 +115,8 @@
 //! its hello, as the merge queue's check of which process serves the
 //! socket does, asked nothing, and flume host says nothing of it.
 //!
-//! flume host reads `place` and `places` from the open store, with no run of
-//! the lead. The lead is the task that brings flume's stores into line. A
+//! flume host reads `place`, `places`, `deliveries` and `launches` from the
+//! open store, with no run of the lead. The lead is the task that brings flume's stores into line. A
 //! `place`, `places` or `commit` ask must name its drive, and flume host
 //! does not read a line that names none. Where the drive's store is not
 //! open, flume host opens it if flume host serves the drive. Otherwise it
@@ -165,9 +170,9 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// Each open store's `sync` in the document of a `read` came after it too.
 /// The document only gains that field, so the protocol stays at 4
 /// (flume-store-gives-each-open-stores-sync-read-at-the-ask). The
-/// `deliveries`, `claims` and `submitter` asks came after it too: an older
-/// client asks none of them and reads no answer that changed, so the
-/// protocol stays at 4
+/// `deliveries`, `claims`, `submitter` and `launches` asks came after it
+/// too: an older client asks none of them and reads no answer that
+/// changed, so the protocol stays at 4
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub const PROTOCOL: u32 = 4;
 
@@ -204,6 +209,10 @@ pub enum Ask {
     /// The delivery events of the store of the drive after the number
     /// `after`, read from the open store. Then the connection closes.
     Deliveries { drive: String, after: u64 },
+    /// The launch and end events of the store of the drive after the
+    /// number `after`, read from the open store. Then the connection
+    /// closes.
+    Launches { drive: String, after: u64 },
     /// One call of the claims of the hand-overs in flight that flume host
     /// holds. Then the connection closes.
     Claims(ClaimsAsk),
@@ -520,6 +529,21 @@ impl DriveStore for SocketDrive {
         deliveries.iter().map(numbered_of).collect()
     }
 
+    /// The store's launch and end events after `after`, from flume host's
+    /// open store of the drive, each written `{"number", "name", "args"}`
+    /// and read back as flume's event.
+    fn launches(&self, after: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+        let answer = self.ask(&Ask::Launches {
+            drive: self.drive.clone(),
+            after,
+        })?;
+        let launches = answer
+            .get("launches")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("flume host gave no launches: {answer}"))?;
+        launches.iter().map(event_of).collect()
+    }
+
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         let answer = self.ask(&Ask::Commit {
             drive: self.drive.clone(),
@@ -569,6 +593,35 @@ fn numbered_of(line: &Value) -> Result<weir_delivery::Numbered, String> {
     let event = weir_delivery::json::read(&args.to_string())
         .map_err(|refused| format!("flume host gave a delivery event weir refuses, {refused}"))?;
     Ok(weir_delivery::Numbered { number, event })
+}
+
+/// An event of flume's store with its number, as flume host's socket writes
+/// it: `{"number": <n>, "name": "v<N>.<Name>", "args": {...}}`.
+pub fn event_line(numbered: &flume_seams::NumberedEvent) -> Value {
+    json!({
+        "number": numbered.number,
+        "name": numbered.event.name(),
+        "args": numbered.event.args(),
+    })
+}
+
+/// The event of flume's store that a line of flume host's `launches` answer
+/// holds, with its number, or why it is not one.
+fn event_of(line: &Value) -> Result<flume_seams::NumberedEvent, String> {
+    let number = line
+        .get("number")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("flume host gave an event with no number: {line}"))?;
+    let name = line
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("flume host gave an event with no name: {line}"))?;
+    let args = line
+        .get("args")
+        .ok_or_else(|| format!("flume host gave an event with no args: {line}"))?;
+    let event = Event::read(name, args.clone())
+        .map_err(|refused| format!("flume host gave an event flume's store refuses, {refused}"))?;
+    Ok(flume_seams::NumberedEvent { number, event })
 }
 
 /// The claims seam over flume host's socket: each call asks flume host,
@@ -951,6 +1004,14 @@ pub trait Drives: Send + Sync + 'static {
         drive: &str,
         after: u64,
     ) -> impl Future<Output = Result<Vec<weir_delivery::Numbered>, String>> + Send;
+    /// The launch and end events of the open store of `drive` after
+    /// `after`, of every writer, or the words that say why the store cannot
+    /// be read (a-reader-keeps-its-own-position).
+    fn launches(
+        &self,
+        drive: &str,
+        after: u64,
+    ) -> impl Future<Output = Result<Vec<flume_seams::NumberedEvent>, String>> + Send;
     /// The claims of the hand-overs in flight that flume host holds in its
     /// memory (flume-host-holds-the-claims-of-hand-overs-in-flight).
     fn claims(&self) -> Arc<dyn flume_seams::Claims>;
@@ -1088,6 +1149,15 @@ impl Drives for CoreReads {
     ) -> Result<Vec<weir_delivery::Numbered>, String> {
         let drive = self.store_of(drive).await?;
         crate::resident::core(&self.tasks, move || drive.deliveries(after)).await?
+    }
+
+    async fn launches(
+        &self,
+        drive: &str,
+        after: u64,
+    ) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+        let drive = self.store_of(drive).await?;
+        crate::resident::core(&self.tasks, move || drive.launches(after)).await?
     }
 
     fn claims(&self) -> Arc<dyn flume_seams::Claims> {
@@ -1487,6 +1557,13 @@ async fn connection<R: Reads + Settles + Drives>(
             }
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
+        Ask::Launches { drive, after } => match reads.launches(&drive, after).await {
+            Ok(launches) => {
+                let lines: Vec<Value> = launches.iter().map(event_line).collect();
+                send(&mut writer, &json!({ "launches": lines })).await
+            }
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
         Ask::Claims(ask) => match claims_answer(&*reads.claims(), ask) {
             Ok(answer) => send(&mut writer, &answer).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
@@ -1709,6 +1786,14 @@ mod tests {
             after: u64,
         ) -> Result<Vec<weir_delivery::Numbered>, String> {
             self.open(drive)?.deliveries(after)
+        }
+
+        async fn launches(
+            &self,
+            drive: &str,
+            after: u64,
+        ) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+            self.open(drive)?.launches(after)
         }
 
         fn claims(&self) -> Arc<dyn flume_seams::Claims> {
@@ -2683,6 +2768,69 @@ mod tests {
             .await
             .expect("an answer");
             assert!(refused["error"].is_string(), "{refused}");
+        });
+    }
+
+    /// seam-contracts' "Through flume host's socket": a place's launch and
+    /// its end committed to `local` through flume host's socket are given
+    /// by a `launches` ask naming `local` after 0 with the numbers the store
+    /// gave them, as the open store gives them, with no run of the lead;
+    /// after the launch's number, the end alone; each line reads back
+    /// through the socket's client as the store gave it; and a drive flume
+    /// host does not serve is refused (a-reader-keeps-its-own-position).
+    #[test]
+    fn a_launches_ask_gives_the_stores_launch_and_end_events() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, store) = over_a_store(&kit, &[]);
+            let mut place = a_place(ONE, "fix/one");
+            let launched = place.launched_event();
+            place.ended = Some(flume_seams::EndedFacts {
+                outcome: "dropped".into(),
+                commit: None,
+                ended_at: "2026-11-30T09:25:00Z".into(),
+            });
+            let ended = place.ended_event().expect("its end");
+            let ask = json!({"ask": "commit", "drive": "local", "events": [launched, ended]});
+            assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 2 })));
+            let given = store.launches(0).expect("the open store's launches");
+            assert_eq!(
+                given
+                    .iter()
+                    .map(|numbered| (numbered.number, numbered.event.clone()))
+                    .collect::<Vec<_>>(),
+                vec![(1, launched), (2, ended)],
+                "the store's numbers"
+            );
+            let lines: Vec<Value> = given.iter().map(event_line).collect();
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "launches", "drive": "local", "after": 0})
+                )
+                .await,
+                Some(json!({ "launches": lines }))
+            );
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "launches", "drive": "local", "after": given[0].number})
+                )
+                .await,
+                Some(json!({ "launches": [lines[1]] }))
+            );
+            assert_eq!(
+                lines.iter().map(event_of).collect::<Result<Vec<_>, _>>(),
+                Ok(given),
+                "each line read back as the store gave it"
+            );
+            let refused = answer(
+                &served,
+                &json!({"ask": "launches", "drive": "elsewhere", "after": 0}),
+            )
+            .await
+            .expect("an answer");
+            assert!(refused["error"].is_string(), "{refused}");
+            assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
         });
     }
 

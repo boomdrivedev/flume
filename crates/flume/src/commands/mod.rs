@@ -389,6 +389,23 @@ enum Command {
         #[arg(long, value_name = "DRIVE", requires = "after")]
         drive: Option<String>,
     },
+    /// Read each launch and end past a reader's own position in a drive's
+    /// store: every place's launch and end, of every host, whose number in
+    /// the store's order lies past `--after`, in that order, each with its
+    /// number, its place and its facts, and the number of the last one
+    /// read, for the reader to save with the drive as its position. It
+    /// records nothing. For a reader that keeps its own position.
+    Launches {
+        /// The reader's position: the number of the last event it read in
+        /// the drive's store, 0 for its first read.
+        #[arg(long, value_name = "NUMBER")]
+        after: u64,
+        /// The drive whose store is read; it may be left out on a host that
+        /// serves one drive, and is refused naming each drive where the host
+        /// serves more.
+        #[arg(long, value_name = "DRIVE")]
+        drive: Option<String>,
+    },
     /// Confirm, as a recipient, each delivery key given: a notice, a wait,
     /// the inbox and a session's start hand an end or a message over, and
     /// a hand-over delivers nothing until its recipient confirms it by its
@@ -1186,6 +1203,7 @@ fn act(
             let recipient = recipient_of(&core, env, recipient)?;
             core.inbox(&recipient, place.as_ref(), *confirm)
         }
+        Command::Launches { after, drive } => build()?.launches(drive.as_deref(), *after),
         Command::Confirm { keys, recipient } => {
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;

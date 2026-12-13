@@ -686,6 +686,10 @@ impl DriveStore for Moving {
         self.drive.deliveries(after)
     }
 
+    fn launches(&self, after: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+        self.drive.launches(after)
+    }
+
     fn offers(&self) -> Result<Vec<flume_seams::OfferFacts>, String> {
         self.drive.offers()
     }
@@ -757,6 +761,10 @@ impl DriveStore for Shut {
     }
 
     fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        self.refused()
+    }
+
+    fn launches(&self, _: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
         self.refused()
     }
 
@@ -2081,6 +2089,10 @@ mod tests {
             panic!("a store that panics")
         }
 
+        fn launches(&self, _: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+            panic!("a store that panics")
+        }
+
         fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
             panic!("a store that panics")
         }
@@ -3142,6 +3154,10 @@ mod tests {
 
         fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
             self.drive.deliveries(after)
+        }
+
+        fn launches(&self, _: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
+            Ok(vec![])
         }
 
         fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {

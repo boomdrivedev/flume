@@ -1296,6 +1296,39 @@ pub fn full() -> Vec<(&'static str, Answer)> {
             },
         ),
         (
+            "launches",
+            Answer::Launches {
+                drive: "local".into(),
+                after: 2,
+                launches: vec![
+                    LaunchRead {
+                        number: 3,
+                        place: "0af7651916cd43dd8448eb211c80319c".into(),
+                        facts: LaunchOrEnd::Launch(LaunchFacts {
+                            name: "one".into(),
+                            kind: "flume/fix@2".into(),
+                            repository: Some("madswan/atlas".into()),
+                            branch: "fix/one".into(),
+                            base: "main".into(),
+                            launched_at: "2026-12-12T09:15:00Z".into(),
+                            stream: Some("work".into()),
+                            priority: Some(5),
+                        }),
+                    },
+                    LaunchRead {
+                        number: 9,
+                        place: "0af7651916cd43dd8448eb211c80319c".into(),
+                        facts: LaunchOrEnd::End(EndedFacts {
+                            outcome: "landed".into(),
+                            commit: Some("c9".into()),
+                            ended_at: "2026-12-12T10:15:00Z".into(),
+                        }),
+                    },
+                ],
+                last: 9,
+            },
+        ),
+        (
             "confirmed",
             Answer::Confirmed {
                 recipient: "operator".into(),
@@ -3019,6 +3052,31 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "read_after.deliveries[].end.end.owed",
             "read_after.deliveries[].end.end.own",
             "read_after.last",
+        ],
+    ),
+    (
+        "launches",
+        &[
+            "launches",
+            "launches.drive",
+            "launches.after",
+            "launches.launches",
+            "launches.launches[].number",
+            "launches.launches[].place",
+            "launches.launches[].launch",
+            "launches.launches[].launch.name",
+            "launches.launches[].launch.kind",
+            "launches.launches[].launch.repository",
+            "launches.launches[].launch.branch",
+            "launches.launches[].launch.base",
+            "launches.launches[].launch.launched_at",
+            "launches.launches[].launch.stream",
+            "launches.launches[].launch.priority",
+            "launches.launches[].end",
+            "launches.launches[].end.outcome",
+            "launches.launches[].end.commit",
+            "launches.launches[].end.ended_at",
+            "launches.last",
         ],
     ),
     (
