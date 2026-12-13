@@ -12,6 +12,7 @@
 //! and its outcome is read from the merge queue's record of its branch.
 
 use crate::fixes::{decide, Found};
+use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
 
@@ -39,6 +40,28 @@ fn same_forecast(was: &Forecast, now: &Forecast) -> bool {
 /// or a request opened for it, and no outcome read.
 pub(crate) fn submission_open(held: &HeldState) -> bool {
     held.submission.submits > 0 && held.submission.verdict.is_none()
+}
+
+/// Whether a place waits on its caller after the merge queue refused its
+/// submission: live, its verdict the refusal and its wait standing,
+/// nothing due and no start live. A caller's retry of a stage ends the
+/// wait and keeps the verdict, so a place whose stages run again is not
+/// read so
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+pub(crate) fn waits_after_refusal(held: &HeldState) -> bool {
+    let ours = &held.submission;
+    held.phase == Phase::Live
+        && matches!(ours.verdict, Some(Verdict::Refused { .. }))
+        && ours.waiting.is_some()
+        && !ours.due
+        && held.live_start().is_none()
+}
+
+/// Whether a place's submission is in flight: open, or refused while the
+/// base's records may still decide it, the place waiting on its caller
+/// (a-settle-reads-only-the-places-where-something-is-pending).
+pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
+    submission_open(held) || waits_after_refusal(held)
 }
 
 impl Engine {

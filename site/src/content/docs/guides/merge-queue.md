@@ -131,8 +131,9 @@ those settles. A caller keeping watch over the host runs them: `flume
 settle --every <time>`, run on that bound from a timer of the host's or
 whatever else keeps time there, settles the places where something is
 pending, an agent in them or none, a place whose submission is in flight
-among them. So every submitted place has its outcome read within the
-bound
+among them, and a place that waits on you after sluice refused its
+submission, since sluice's records may still decide it. So every
+submitted place has its outcome read within the bound
 ([keeping watch over the host](/flume/guides/places-and-herdr/#keeping-watch-over-the-host)).
 A place that waits only on its caller is not read by the watch: a
 branch landed by hand while its place held its submission is read at
@@ -193,7 +194,12 @@ reads that place's outcome.
 - **Withdrawn** or **refused.** A pull request closed without landing
   counts as refused. flume records the outcome and delivers
   it, and the place waits for you: `flume retry <place> --submission`
-  submits it again, and `flume drop <place>` gives it up.
+  submits it again, and `flume drop <place>` gives it up. While the
+  place waits on you after a refusal, flume reads sluice's records of
+  its branch at each settle, a watch's among them. A landing there ends
+  the work, and an open entry there becomes the place's submission and
+  ends the wait. So a submit whose answer flume could not read is
+  followed to its landing.
 
 Each fix round counts toward the kind's bound, three goings-back unless
 the last stage sets `max_send_backs`, together with found work from
