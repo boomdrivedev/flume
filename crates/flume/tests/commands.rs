@@ -1019,10 +1019,10 @@ fn status_over_mcp() {
     // calls `status`: the tool's result is the JSON `flume status --json`
     // gives over the same state, and nothing is written
     // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-    // The server and the test's flume host are each of the tree's release,
-    // so the release each call reads from flume host's hello refuses none:
-    // the requirement "An MCP server not older answers as before"
-    // (an-older-flume-mcp-server-refuses-each-call).
+    // The server and the test's flume host are each of no version, as a
+    // build in a checkout is, so the release each call reads from flume
+    // host's hello refuses none: the requirement "An MCP server not older
+    // answers as before" (an-older-flume-mcp-server-refuses-each-call).
     let host = Host::new("mcp");
     let repository = repository("mcp", None);
     let kinds = kinds_file(&host, false);
@@ -1076,9 +1076,8 @@ fn status_over_mcp() {
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "flume");
     assert_eq!(
-        replies[0]["result"]["serverInfo"]["version"],
-        env!("CARGO_PKG_VERSION"),
-        "the server is of the tree's release"
+        replies[0]["result"]["serverInfo"]["version"], "",
+        "the server's package names no version"
     );
     let tools = replies[1]["result"]["tools"].as_array().expect("the tools");
     assert_eq!(tools[0]["name"], "status");
@@ -1094,6 +1093,56 @@ fn status_over_mcp() {
     assert_eq!(replies[4]["result"]["isError"], true);
     assert_eq!(replies[5]["error"]["code"], -32601);
     assert_eq!(files_under(&host.state()), before, "status over MCP wrote");
+}
+
+#[test]
+fn a_flume_reads_its_version_beside_its_executable() {
+    // A copy of the built flume beside a `flume.version` of 9.8.7 answers
+    // `initialize` naming 9.8.7, run directly and through a link in
+    // another folder; a copy beside no `flume.version`, and beside one of
+    // 9.8, names none (a-tool-reads-its-version-from-the-package-that-installed-it).
+    let host = Host::new("version");
+    let served = |flume: &Path| -> Value {
+        let mut child = host
+            .command(flume, &host.scratch.root, &[])
+            .arg("mcp")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("flume mcp runs");
+        let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}});
+        child
+            .stdin
+            .take()
+            .expect("its input")
+            .write_all(format!("{initialize}\n").as_bytes())
+            .expect("the session written");
+        let output = child.wait_with_output().expect("flume mcp ends");
+        assert!(output.status.success(), "{output:?}");
+        let reply: Value = serde_json::from_slice(&output.stdout).expect("a JSON-RPC reply");
+        reply["result"]["serverInfo"]["version"].clone()
+    };
+    let copy = |folder: &str| -> PathBuf {
+        let package = host.scratch.path(folder);
+        std::fs::create_dir_all(&package).expect("the package's folder");
+        let flume = package.join("flume");
+        std::fs::copy(env!("CARGO_BIN_EXE_flume"), &flume).expect("the binary copied");
+        flume
+    };
+
+    let flume = copy("package");
+    std::fs::write(flume.with_file_name("flume.version"), "9.8.7\n").expect("the version");
+    assert_eq!(served(&flume), "9.8.7", "run directly");
+
+    let bin = host.scratch.path("bin");
+    std::fs::create_dir_all(&bin).expect("the link's folder");
+    std::os::unix::fs::symlink(&flume, bin.join("flume")).expect("the link");
+    assert_eq!(served(&bin.join("flume")), "9.8.7", "run through a link");
+
+    let bare = copy("bare");
+    assert_eq!(served(&bare), "", "no flume.version");
+    std::fs::write(bare.with_file_name("flume.version"), "9.8\n").expect("the version");
+    assert_eq!(served(&bare), "", "a flume.version of 9.8");
 }
 
 /// A host holding the fix named one, launched under the printed command
@@ -2101,6 +2150,110 @@ fn a_read_after_a_position_through_the_binary() {
     assert!(
         !host.state().join("deliveries.json").exists(),
         "a document of deliveries in the state directory"
+    );
+}
+
+#[test]
+fn a_read_of_launches_and_ends_through_the_binary() {
+    // command-line's "A read of launches and ends through the binary": a fix
+    // launched over a scratch repository and dropped, and `flume launches
+    // --after 0 --json` run twice on a host that serves `local` alone, each
+    // giving the drive `local`, the fix's launch with its kind, branch and
+    // base, then its end `dropped` with no commit, each with its number in
+    // `local`'s store, the end's number as `last`, and exiting 0; the second
+    // answer the first's (a-reader-keeps-its-own-position).
+    let host = Host::new("launches");
+    let repository = repository("launches", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let store = host.drives().store(LOCAL_DRIVE);
+    let held = store.launches(0).expect("the store's launches and ends");
+    let numbers: Vec<u64> = held.iter().map(|numbered| numbered.number).collect();
+    assert_eq!(numbers.len(), 2, "the store's launches and ends: {held:?}");
+    let facts = store
+        .places()
+        .expect("the store's places")
+        .into_iter()
+        .find(|facts| facts.launch.name == "one")
+        .expect("the fix's place in the store");
+    let read = || {
+        answered(
+            &host.stand_in(dir, &["launches", "--after", "0", "--json"], &[]),
+            0,
+        )
+    };
+    let first = read();
+    let answer = &first["launches"];
+    assert_eq!(answer["drive"], "local", "{first}");
+    assert_eq!(answer["after"], 0, "{first}");
+    assert_eq!(
+        answer["launches"],
+        json!([
+            {
+                "number": numbers[0],
+                "place": facts.id,
+                "launch": serde_json::to_value(&facts.launch).expect("the launch's JSON"),
+            },
+            {
+                "number": numbers[1],
+                "place": facts.id,
+                "end": {
+                    "outcome": "dropped",
+                    "commit": null,
+                    "ended_at": facts.ended.as_ref().expect("the fix's end").ended_at,
+                },
+            },
+        ]),
+        "{first}"
+    );
+    assert!(
+        facts.launch.kind.contains("fix") && facts.launch.branch.ends_with("one"),
+        "{facts:?}"
+    );
+    assert!(!facts.launch.base.is_empty(), "{facts:?}");
+    assert_eq!(answer["last"], numbers[1], "{first}");
+    assert_eq!(read(), first, "the second read");
+}
+
+#[test]
+fn launches_help_names_after_and_drive() {
+    // command-line's "The help, and no --after": `flume launches --help`
+    // names `--after` and `--drive` and says that the read records nothing;
+    // `flume launches` with no `--after` is refused naming `--after`,
+    // exiting non-zero and reading nothing.
+    let host = Host::new("launches-help");
+    let repository = repository("launches-help", None);
+    let dir = &repository.dir;
+    let help = host.stand_in(dir, &["launches", "--help"], &[]);
+    assert_eq!(help.code, 0, "{}", help.text);
+    let words = help.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in [
+        "--after <NUMBER>",
+        "--drive <DRIVE>",
+        "past a reader's own position in a drive's store",
+        "It records nothing",
+    ] {
+        assert!(words.contains(said), "the help says no {said}: {words}");
+    }
+    let refused = host.stand_in(dir, &["launches", "--json"], &[]);
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(refused.text.contains("--after"), "{}", refused.text);
+    assert!(
+        !refused.text.contains("\"launches\""),
+        "a read answered: {}",
+        refused.text
     );
 }
 
@@ -3241,10 +3394,49 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
         assert_eq!(launched.code, 0, "{}", launched.text);
         host.place_of(&repository, &format!("moving--{name}"))
     };
+    let store_id = |place: &str| {
+        let status = host.flume(&repository.dir, &["status", place, "--json"], &[]);
+        assert_eq!(status.code, 0, "{}", status.text);
+        status.json()["status"]["places"][0]["store_id"]
+            .as_str()
+            .expect("status gives the place's store_id")
+            .to_string()
+    };
+    // The run's environment file of `place`, its line of `variable` given
+    // `value`.
+    let change_variable = |place: &str, variable: &str, value: &str| {
+        let env_file = Path::new(&host.folder(place))
+            .join("printed")
+            .read_dir()
+            .expect("the printed marks")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.to_string_lossy().ends_with(".env"))
+            .expect("the run's environment file");
+        let text = std::fs::read_to_string(&env_file).expect("the environment");
+        let prefix = format!("{variable}=");
+        assert!(
+            text.lines().any(|line| line.starts_with(&prefix)),
+            "the run's environment gives no {variable}: {text}"
+        );
+        let changed: String = text
+            .lines()
+            .map(|line| {
+                if line.starts_with(&prefix) {
+                    format!("{variable}='{value}'")
+                } else {
+                    line.to_string()
+                }
+            })
+            .map(|line| format!("{line}\n"))
+            .collect();
+        std::fs::write(&env_file, changed).expect("the environment changed");
+    };
 
     // The start matched: the program runs as the launcher's own process,
     // its parent the run script's shell, with no FLUME_AGENT and no
-    // FLUME_SECRET, and exits 3. The program writes its process id and its
+    // FLUME_SECRET, its FLUME_PLACE_ID the place's store_id as status
+    // gives it (command-stages' "The command's environment"), and exits 3. The program writes its process id and its
     // parent's and waits, so the test reads its parent's file from the
     // process table while it lives, as flume reads a process, and runs no
     // `ps`, which a sandbox that refuses a setuid program refuses.
@@ -3287,6 +3479,12 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
             .any(|line| line.starts_with("FLUME_AGENT=") || line.starts_with("FLUME_SECRET=")),
         "the program saw its start's identity or secret: {env}"
     );
+    let matched_id = store_id(&place);
+    assert!(
+        env.lines()
+            .any(|line| line == format!("FLUME_PLACE_ID={matched_id}")),
+        "the program read not its place's id {matched_id}: {env}"
+    );
     let parent_runs = parent_runs.expect("the file the program's parent runs");
     assert!(
         parent_runs
@@ -3313,27 +3511,7 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     std::fs::create_dir_all(&seen).expect("the seen folder");
     let place = launch("b");
     let line = printed_line(&host, &place, "main.move#1/1");
-    let env_file = Path::new(&host.folder(&place))
-        .join("printed")
-        .read_dir()
-        .expect("the printed marks")
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.to_string_lossy().ends_with(".env"))
-        .expect("the run's environment file");
-    let text = std::fs::read_to_string(&env_file).expect("the environment");
-    let changed: String = text
-        .lines()
-        .map(|line| {
-            if line.starts_with("FLUME_STAGE=") {
-                "FLUME_STAGE='another-stage'".to_string()
-            } else {
-                line.to_string()
-            }
-        })
-        .map(|line| format!("{line}\n"))
-        .collect();
-    std::fs::write(&env_file, changed).expect("the environment changed");
+    change_variable(&place, "FLUME_STAGE", "another-stage");
     run_as_a_person(&host, &repository.dir, &line);
     assert!(!seen.join("env").exists(), "the program ran");
     let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
@@ -3345,6 +3523,30 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     assert_eq!(word["matched"], json!(false), "{word}");
     assert_eq!(word["differed"], json!(["FLUME_STAGE"]), "{word}");
     assert!(!word_text.contains("another-stage"), "{word_text}");
+
+    // Another place's id: the run's FLUME_PLACE_ID changed to the matched
+    // place's, no program runs, the launcher exits non-zero, and its word
+    // names FLUME_PLACE_ID and holds neither id (command-stages' "Another
+    // place's id").
+    let place = launch("c");
+    let own_id = store_id(&place);
+    assert_ne!(own_id, matched_id, "two places share an id");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    change_variable(&place, "FLUME_PLACE_ID", &matched_id);
+    run_as_a_person(&host, &repository.dir, &line);
+    assert!(!seen.join("env").exists(), "the program ran");
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    let code = std::fs::read_to_string(ran_in.join("code")).expect("the code kept");
+    assert_ne!(code.trim(), "0", "the launcher exited 0");
+    let word_text =
+        std::fs::read_to_string(ran_in.join("launched.json")).expect("the launcher's word");
+    let word: Value = serde_json::from_str(&word_text).expect("the word's JSON");
+    assert_eq!(word["matched"], json!(false), "{word}");
+    assert_eq!(word["differed"], json!(["FLUME_PLACE_ID"]), "{word}");
+    assert!(
+        !word_text.contains(&own_id) && !word_text.contains(&matched_id),
+        "{word_text}"
+    );
 }
 
 /// A scratch `amp` in `bin` that writes its arguments, its environment

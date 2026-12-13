@@ -1,7 +1,7 @@
 //! What the sluice profile asks of sluice host on its socket
 //! (flume-reads-sluices-records-on-sluice-hosts-socket;
 //! residents-ask-each-other-by-socket): one connection for each ask, never
-//! a sluice command. flume says `{"hello":"flume/<version>"}`, reads
+//! a sluice command. flume says its hello ([`crate::version::hello`]), reads
 //! sluice host's answer, whose `version` names its release, and asks one
 //! thing. A read, `overview`, `status`, `inbox` or `forecast`, names the
 //! folder the profile's commands run in, and its `output`'s `stdout` is
@@ -72,7 +72,7 @@ impl Host {
             writer,
             version: None,
         };
-        host.send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
+        host.send(&crate::version::hello())?;
         let named = host.next("its hello")?;
         host.version = named
             .get("version")

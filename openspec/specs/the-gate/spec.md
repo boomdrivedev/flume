@@ -37,14 +37,21 @@ check-fast layer (core.21).
 ### Requirement: The tree's tools are the versions it pins
 
 Every tool a gate task runs SHALL be the version `devenv.nix` or
-`.prototools` pins, Claude Code, OpenSpec, herdr and sluice among them,
-and `root:toolchain` SHALL fail when rustc, cargo, clippy or rustfmt is
-not the build `.prototools` pins (core.22).
+`.prototools` pins, Claude Code, OpenSpec, herdr, sluice and git-cliff
+among them, and `root:toolchain` SHALL fail when rustc, cargo, clippy or
+rustfmt is not the build `.prototools` pins, and when git-cliff is not
+the version `devenv.nix` pins (core.22).
 
 #### Scenario: A toolchain from outside the pin
 
 - **WHEN** `root:toolchain` runs with a rustc on PATH other than the pinned one first
 - **THEN** it fails naming the tool and both versions
+
+#### Scenario: git-cliff at its pin
+
+- **WHEN** `root:toolchain` runs in the devenv shell
+- **THEN** it names git-cliff at the version that `devenv.nix` pins
+- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
 
 ### Requirement: Three layers, the gate and CI
 
@@ -254,7 +261,7 @@ refusal.
 #### Scenario: The workflow's downloads from GitHub
 
 - **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** every step of the jobs `fast` and `flake` that enters the devenv shell, the job `conventional`'s `nix shell` of convco and the job `binaries`' `cargo build` each run through `sh try-again.sh`
+- **THEN** every step of the jobs `fast` and `flake` that enters the devenv shell and the job `conventional`'s `nix shell` of convco each run through `sh try-again.sh`, and the workflow holds no job `version`, `binaries` or `release`
 
 ### Requirement: The tools layer runs its tests all at once
 
@@ -291,48 +298,6 @@ folder, and SHALL name the tasks and the folder (core.21).
 
 - **WHEN** `root:targets` reads the tree
 - **THEN** it passes, and `flume:tools`, `flume:live`, `flume:cloud`, `plugin-claude:test` and `conformance:coverage` each build in a folder of their own under `target/`
-
-### Requirement: Releases take turns and read their version as they start
-
-The runs of `ci.yml` for pushes to main SHALL take turns in the
-concurrency group `release`, and none SHALL cancel a run in progress.
-No job SHALL name a group of its own. The job `version` SHALL run
-`next-version.sh` on the tags present as its run starts. It gives the
-next version after each release, or nothing where a release already
-holds each commit of the run.
-
-#### Scenario: One push
-
-- **WHEN** `root:next-version` runs `next-version.sh` at a fix since the release `v0.1.0`
-- **THEN** it prints `v0.1.1`
-
-#### Scenario: Two pushes
-
-- **WHEN** `root:next-version` runs `next-version.sh` at a second fix, after the release of the first fix pushed `v0.1.1`
-- **THEN** it prints `v0.1.2`
-
-#### Scenario: A late run
-
-- **WHEN** `root:next-version` runs `next-version.sh` at the first fix, after the release of the second fix pushed `v0.1.2`
-- **THEN** it prints nothing
-
-#### Scenario: No bump
-
-- **WHEN** `root:next-version` runs `next-version.sh` at a chore since the newest release
-- **THEN** it prints nothing
-
-#### Scenario: The group of the workflow
-
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the group of the workflow is `release` for a push and one for each run of a pull request, with `cancel-in-progress: false`
-- **AND** no job names a group of its own
-- **AND** the job `version` runs `sh next-version.sh` under the git-cliff of the nixpkgs that `devenv.lock` pins
-
-#### Scenario: git-cliff at its pin
-
-- **WHEN** `root:toolchain` runs in the devenv shell
-- **THEN** it names git-cliff at the version that `devenv.nix` pins
-- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
 
 ### Requirement: The gate counts the calls to a remote
 

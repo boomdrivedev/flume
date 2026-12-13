@@ -80,12 +80,14 @@ marked an error (7, 53, 57, 60, 132, section 9).
 
 The repository SHALL hold a marketplace listing the plugin, so a
 session installs it, and the binary SHALL write the same plugin for the
-agents it starts, once per version of flume.
+agents it starts, once per revision of flume and binary, its manifest
+naming the binary's revision as the plugin's version
+(`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
 
 #### Scenario: The plugin an agent loads
 
-- **WHEN** the binary gives an agent's command twice in one version
-- **THEN** both name one plugin directory, written once, whose files equal `plugins/claude`
+- **WHEN** the binary gives an agent's command twice
+- **THEN** both name one plugin directory, written once, whose files equal `plugins/claude` but for the manifest, which names the binary's revision as its version
 
 ### Requirement: SessionStart compares the start's record before it acks
 
@@ -498,16 +500,22 @@ runs in.
 ### Requirement: An older MCP server refuses each call
 
 At each tool call, `flume mcp` SHALL read the host's release from flume
-host's hello. Where its own release and the host's each name a release
-and its own is the older, it SHALL refuse the call, marked an error,
-naming both releases and saying to reconnect the server or start a new
-session, and SHALL read and write nothing of the host's state
-(an-older-flume-mcp-server-refuses-each-call).
+host's hello. Where the host's names a release and its own names none or
+an older one, it SHALL refuse the call, marked an error, naming both,
+its own as no version with its revision, and saying to reconnect the
+server or start a new session, and SHALL read and write nothing of the
+host's state (an-older-flume-mcp-server-refuses-each-call;
+`a-tool-reads-its-version-from-the-package-that-installed-it`).
 
 #### Scenario: Each tool called while flume host is newer
 
 - **WHEN** a server of release 0.47.0 is called with each of `status`, `message`, `launch`, `wake`, `hibernate` and `resume`, while flume host's hello names 0.48.0
 - **THEN** each call's result is a refusal marked an error that names 0.47.0 and 0.48.0 and says to reconnect the server or start a new session, and the server builds no core and asks flume host nothing past its hello
+
+#### Scenario: A server of no version while flume host names a release
+
+- **WHEN** a server of no version is called with `status` while flume host's hello names 0.48.0
+- **THEN** the call's result is a refusal marked an error that says the server is a flume of no version, names its revision and 0.48.0, and says to reconnect the server or start a new session, and the server builds no core
 
 #### Scenario: The session's start and the tools listed while older
 
@@ -518,9 +526,9 @@ session, and SHALL read and write nothing of the host's state
 
 `flume mcp` SHALL answer a tool call as it does without the host's
 release where its own release and the host's are the same, where its
-own is the newer, where either names no release (`0.0.0`, which a build
-of main names, or a version that is not three parts of digits), and
-where no flume host answers its hello.
+own is the newer, where the host's names no release (an empty version,
+`0.0.0`, or a version that is not three parts of digits) whatever its
+own names, and where no flume host answers its hello.
 
 #### Scenario: The host's release
 
@@ -529,5 +537,5 @@ where no flume host answers its hello.
 
 #### Scenario: A newer server, a release of none, and no flume host
 
-- **WHEN** a server of 0.48.0 is called while flume host's hello names 0.47.0, a server of 0.0.0 while it names 0.48.0, a server of 0.47.0 while it names 0.0.0 or `dev`, and a server of 0.47.0 while no flume host answers
+- **WHEN** a server of 0.48.0 is called while flume host's hello names 0.47.0, a server of 0.47.0 while it names an empty version, 0.0.0 or `dev`, a server of no version while it names an empty version, and a server of 0.47.0 while no flume host answers
 - **THEN** none of the calls is refused for its release, and each goes on to the tool's own answer

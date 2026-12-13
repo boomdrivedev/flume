@@ -279,6 +279,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_moved_off_a_threshold,
         },
         Scenario {
+            name: "account pools: Past the stream's threshold, and under it: on a fill-first pool at 90, work-1's five_hour window 65% used takes a stage of willdan, stating none, and not one of vpp, stating 60, which starts on work-2; at 59% vpp's starts on work-1",
+            cites: &["143", "145", "185"],
+            run: past_the_streams_threshold,
+        },
+        Scenario {
+            name: "account pools: Its agents run on and its intent moves: two agents of vpp on work-1 work on once its reading passes vpp's 60, an intent of vpp whose affinity is work-1 starts its next stage on work-2, its move saying work-1 is past its threshold in five_hour until 17:00, and after 17:00 a place of another intent of vpp starts on work-1",
+            cites: &["143", "145", "147", "185"],
+            run: its_agents_run_on_and_its_intent_moves,
+        },
+        Scenario {
+            name: "streams: A threshold with no pool: a stream stating a threshold of 60, with no pool named anywhere, starts its agent under no account",
+            cites: &["143", "144"],
+            run: a_threshold_with_no_pool,
+        },
+        Scenario {
+            name: "account pools: Every account past the stream's threshold: vpp at 20 stating 60 and willdan at 10 stating none on a fill-first pool at 90, work-1 65% used until 17:00 and work-2 70% until 16:00; vpp's stage waits for room on the host, 16:00 its pool's soonest time, willdan's starts on work-1 though vpp's stands before it, and the first settle after 16:00 starts vpp's on work-2",
+            cites: &["143", "70", "145", "185"],
+            run: every_account_past_the_streams_threshold,
+        },
+        Scenario {
+            name: "streams: A stream's threshold in status: vpp stating 60 and willdan stating none on a pool at 90, work-1 65% used until 17:00 and work-2 40%; status's JSON form gives vpp its threshold 60 and work-1 past it in five_hour until 17:00, willdan neither, and the pool's work-1 nothing past its threshold",
+            cites: &["143", "185"],
+            run: a_streams_threshold_in_status,
+        },
+        Scenario {
+            name: "account pools: The pool's threshold still holds: vpp stating 95 on a pool at 90, work-1 92% used, starts its stage on work-2, and status gives vpp its threshold 95 and no account past it",
+            cites: &["143", "145", "185"],
+            run: the_pools_threshold_still_holds,
+        },
+        Scenario {
             name: "account pools: a most-left pool's account reading 40% and 80% used two minutes ago has 20 left, taking a start before one with 19 left and after one with 21",
             cites: &["184", "145"],
             run: a_fresh_reading,
@@ -2137,6 +2167,12 @@ fn read_pool(world: &World, strategy: Strategy, names: &[&str]) {
 /// The fix `name`'s code stage waits for room on the pool `work`, its
 /// want naming `until` as the pool's soonest time, and not on its caller.
 fn waits_on_the_pool(world: &World, id: &PlaceId, until: Option<Seconds>) -> Outcome {
+    waits_on_pool(world, id, "work", until)
+}
+
+/// The fix `name`'s code stage waits for room on `pool`, its want naming
+/// `until` as the pool's soonest time, and not on its caller.
+fn waits_on_pool(world: &World, id: &PlaceId, pool: &str, until: Option<Seconds>) -> Outcome {
     ensure_eq!(
         world.stage_state(id, "code"),
         Some(StageState::WaitingForRoom),
@@ -2150,7 +2186,7 @@ fn waits_on_the_pool(world: &World, id: &PlaceId, until: Option<Seconds>) -> Out
     ensure_eq!(
         queued.wants,
         RoomWanted::Pool {
-            pool: "work".into(),
+            pool: pool.into(),
             until
         },
         format!("what {id}'s code waits on")
@@ -4606,5 +4642,320 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
             format!("{id}'s account")
         );
     }
+    Ok(())
+}
+
+/// A fill-first pool `willdan` at 90 of `work-1` and `work-2`, each at its
+/// [`home`], taken by `vpp` at `priority` stating `threshold` and by
+/// `willdan` at `own` stating none
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
+pub fn vpp_beside_willdan(world: &World, threshold: Option<u32>, priority: i64, own: i64) {
+    world.host.set_pool(
+        "willdan",
+        Some(Pool {
+            strategy: Strategy::FillFirst,
+            threshold: Some(90),
+            accounts: vec![account_at_home("work-1"), account_at_home("work-2")],
+        }),
+    );
+    for (name, threshold, priority) in [("vpp", threshold, priority), ("willdan", None, own)] {
+        world.host.set_stream(
+            name,
+            Some(Stream {
+                priority,
+                pool: Some("willdan".into()),
+                threshold,
+                ..Stream::default()
+            }),
+        );
+    }
+}
+
+fn past_the_streams_threshold(_: &()) -> Outcome {
+    for (used, vpp_on) in [(6_500, "work-2"), (5_900, "work-1")] {
+        let world = World::new();
+        let now = world.host.now();
+        let seventeen = now + 2 * 3600;
+        vpp_beside_willdan(&world, Some(60), 0, 0);
+        reads_in(
+            &world,
+            "willdan",
+            "work-1",
+            now,
+            vec![window("five_hour", used, Some(seventeen))],
+        );
+        let vpp = fix_in(&world, Some("vpp"), "vpp")?;
+        let willdan = fix_in(&world, Some("willdan"), "willdan")?;
+        ensure_eq!(
+            account_of(&world, &vpp, "code"),
+            on("willdan", vpp_on),
+            format!("vpp's stage, work-1 {used} hundredths used")
+        );
+        ensure_eq!(
+            account_of(&world, &willdan, "code"),
+            on("willdan", "work-1"),
+            format!("willdan's stage, work-1 {used} hundredths used")
+        );
+    }
+    Ok(())
+}
+
+fn its_agents_run_on_and_its_intent_moves(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 0, 0);
+    let first = fix_of(&world, Some("vpp"), "a", Some("the-surfaces"))?;
+    let other = fix_of(&world, Some("vpp"), "b", Some("another"))?;
+    for id in [&first, &other] {
+        ensure_eq!(
+            account_of(&world, id, "code"),
+            on("willdan", "work-1"),
+            format!("{id}'s account")
+        );
+    }
+    let intent = intent_of(&world, &first)?;
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_200, Some(seventeen))],
+    );
+    let next = fix_of(&world, Some("vpp"), "c", Some("the-surfaces"))?;
+    ensure_eq!(
+        chosen(&world, &next, "code"),
+        by("work-2", AccountFrom::Strategy),
+        "the intent's next stage, work-1 past vpp's threshold"
+    );
+    for id in [&first, &other] {
+        world.settle(id);
+        ensure_eq!(
+            (
+                world.stage_state(id, "code"),
+                account_of(&world, id, "code")
+            ),
+            (Some(StageState::Begun), on("willdan", "work-1")),
+            format!("{id}'s agent on work-1")
+        );
+    }
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        0,
+        "agents ended for vpp's threshold"
+    );
+    let moved = world
+        .status(&next)?
+        .moves
+        .into_iter()
+        .map(|status| status.moved)
+        .find(|moved| {
+            moved.on
+                == MoveOn::Intent {
+                    program: Some("agent".into()),
+                }
+        })
+        .ok_or("status gives no move of the intent")?;
+    ensure_eq!(
+        (
+            moved.from.as_str(),
+            moved.to.as_str(),
+            moved.why,
+            moved.window.as_deref(),
+            moved.until
+        ),
+        (
+            "work-1",
+            "work-2",
+            MoveWhy::Threshold,
+            Some("five_hour"),
+            Some(seventeen)
+        ),
+        "the intent's move, work-1 past its threshold in five_hour until 17:00"
+    );
+    ensure_eq!(
+        kept(&world, &intent, "agent"),
+        on("willdan", "work-2"),
+        "the intent's affinity for agent"
+    );
+    world.host.advance(seventeen + 1 - world.host.now());
+    let another = fix_of(&world, Some("vpp"), "d", Some("a-third"))?;
+    ensure_eq!(
+        account_of(&world, &another, "code"),
+        on("willdan", "work-1"),
+        "a place of another intent of vpp after 17:00, no newer reading written"
+    );
+    Ok(())
+}
+
+fn a_threshold_with_no_pool(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream(
+        "vpp",
+        Some(Stream {
+            threshold: Some(60),
+            ..Stream::default()
+        }),
+    );
+    let id = fix_in(&world, Some("vpp"), "one")?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            account_of(&world, &id, "code")
+        ),
+        (Some(StageState::Begun), None),
+        "vpp's stage, under no account"
+    );
+    Ok(())
+}
+
+fn every_account_past_the_streams_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let sixteen = now + 3600;
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 20, 10);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    reads_in(
+        &world,
+        "willdan",
+        "work-2",
+        now,
+        vec![window("five_hour", 7_000, Some(sixteen))],
+    );
+    let vpp = fix_in(&world, Some("vpp"), "vpp")?;
+    waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    let willdan = fix_in(&world, Some("willdan"), "willdan")?;
+    ensure_eq!(
+        account_of(&world, &willdan, "code"),
+        on("willdan", "work-1"),
+        "willdan's stage, though vpp's stands before it"
+    );
+    let streams: Vec<(String, i64, usize)> = host(&world)?
+        .streams
+        .into_iter()
+        .map(|stream| (stream.name, stream.priority, stream.queue.len()))
+        .filter(|(name, _, _)| name == "vpp" || name == "willdan")
+        .collect();
+    ensure_eq!(
+        streams,
+        vec![("vpp".to_string(), 20, 1), ("willdan".to_string(), 10, 0)],
+        "vpp before willdan in the order stages start, its stage waiting"
+    );
+    waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    // work-1's reading is renewed at 15:59, so it stays fresh at 16:00
+    // and holds work-1 until 17:00: an hour-old one would let one start
+    // take it (an-account-past-its-threshold-takes-no-new-start).
+    world.host.advance(sixteen - 60 - world.host.now());
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        world.host.now(),
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    world.host.advance(sixteen + 1 - world.host.now());
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &vpp, "code"),
+        on("willdan", "work-2"),
+        "vpp's stage at the first settle after 16:00"
+    );
+    Ok(())
+}
+
+/// The stream `name` in status's JSON form.
+fn stream_json(world: &World, name: &str) -> Result<serde_json::Value, String> {
+    let json: serde_json::Value = serde_json::from_str(&world.engine().status(None).to_json())
+        .map_err(|error| error.to_string())?;
+    json["status"]["host"]["streams"]
+        .as_array()
+        .and_then(|streams| streams.iter().find(|stream| stream["name"] == name))
+        .cloned()
+        .ok_or_else(|| format!("status's JSON form gives no stream {name}"))
+}
+
+fn a_streams_threshold_in_status(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 0, 0);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    reads_in(
+        &world,
+        "willdan",
+        "work-2",
+        now,
+        vec![window("five_hour", 4_000, Some(seventeen))],
+    );
+    let vpp = stream_json(&world, "vpp")?;
+    ensure_eq!(
+        (&vpp["threshold"], &vpp["past"]),
+        (
+            &serde_json::json!(60),
+            &serde_json::json!([
+                {"account": "work-1", "window": "five_hour", "until": seventeen}
+            ])
+        ),
+        "vpp's threshold and the accounts past it"
+    );
+    let willdan = stream_json(&world, "willdan")?;
+    ensure!(
+        willdan.get("threshold").is_none() && willdan.get("past").is_none(),
+        "willdan gives a threshold or accounts past it: {willdan}"
+    );
+    let pool = host(&world)?
+        .pools
+        .into_iter()
+        .find(|pool| pool.name == "willdan")
+        .ok_or("status gives no pool willdan")?;
+    let past: Vec<(String, bool)> = pool
+        .accounts
+        .into_iter()
+        .map(|account| (account.name, account.past.is_some()))
+        .collect();
+    ensure_eq!(
+        past,
+        vec![("work-1".to_string(), false), ("work-2".to_string(), false)],
+        "the pool's accounts past its threshold of 90"
+    );
+    Ok(())
+}
+
+fn the_pools_threshold_still_holds(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    vpp_beside_willdan(&world, Some(95), 0, 0);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 9_200, Some(now + 2 * 3600))],
+    );
+    let id = fix_in(&world, Some("vpp"), "vpp")?;
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        on("willdan", "work-2"),
+        "vpp's stage, work-1 past the pool's 90"
+    );
+    let vpp = stream_json(&world, "vpp")?;
+    ensure_eq!(
+        (&vpp["threshold"], vpp.get("past")),
+        (&serde_json::json!(95), None),
+        "vpp's threshold, and no account past it"
+    );
     Ok(())
 }

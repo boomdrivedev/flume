@@ -1,8 +1,8 @@
 //! What release a version names, read one way wherever flume compares
 //! one: the version, trimmed, is three parts joined by `.`, each of ASCII
 //! digits alone, read as numbers so that releases compare part by part.
-//! Anything else names none, and so does `0.0.0`, the version a build of
-//! main names (main-names-version-0-0-0). A merge-queue profile reads
+//! Anything else names none, and so does `0.0.0`, the version an older
+//! build of a tool's main names. A merge-queue profile reads
 //! the version its tool names through it
 //! (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself),
 //! and `flume mcp` reads its own release and flume host's through it
@@ -35,8 +35,8 @@ mod tests {
     fn a_version_names_a_release_of_three_parts_of_digits() {
         assert_eq!(of("0.47.0"), Some((0, 47, 0)));
         assert_eq!(of(" 0.10.2 "), Some((0, 10, 2)));
-        // A build of main, a pre-release, a word, too few or too many
-        // parts, an empty part and nothing name no release.
+        // An older build of a tool's main, a pre-release, a word, too few
+        // or too many parts, an empty part and nothing name no release.
         for none in ["0.0.0", "0.114.0-rc.1", "dev", "1.2", "1.2.3.4", "1..3", ""] {
             assert_eq!(of(none), None, "{none:?} names no release");
         }

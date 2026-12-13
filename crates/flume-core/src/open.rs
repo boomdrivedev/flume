@@ -37,7 +37,7 @@ impl Engine {
     /// a multiplexer or a terminal app naming no profile, and a
     /// terminal's attach or a window's show refused in its own words.
     pub fn open_session(&self, session: Option<&str>) -> Answer {
-        let declared = self.host.streams();
+        let declared = self.host_streams();
         let streams: BTreeMap<String, StreamRoom> = declared
             .iter()
             .map(|(name, stream)| (name.clone(), StreamRoom::of(name, stream.clone())))

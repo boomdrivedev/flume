@@ -102,7 +102,12 @@ impl Engine {
         held: impl IntoIterator<Item = &'a HeldState>,
     ) -> BTreeMap<String, DriveControls> {
         let mut drives: BTreeSet<String> = BTreeSet::from([crate::drive::LOCAL_DRIVE.to_string()]);
-        drives.extend(self.host.attached_drives());
+        drives.extend(
+            self.host
+                .attached_drives()
+                .into_iter()
+                .map(|drive| drive.id),
+        );
         drives.extend(
             held.into_iter()
                 .map(|held| crate::drive::drive_of(&held.place).to_string()),
@@ -310,7 +315,7 @@ impl Engine {
             return not_done(format!("the live control {} names no stream", control.id));
         };
         let act = control.act.word();
-        let runs = self.host.streams().contains_key(stream);
+        let runs = self.host_streams().contains_key(stream);
         let now = self.host.now();
         let written = self.update_controls(of, |controls| {
             if let Some(record) = controls.done_of(&control.id) {
