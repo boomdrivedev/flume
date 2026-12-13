@@ -98,6 +98,11 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             run: the_default_branch_recorded::<H>,
         },
         Scenario {
+            name: "history: a branch the copy names where it names no default branch of origin: the branch its own HEAD names, read with no call",
+            cites: &["20", "126"],
+            run: a_branch_the_copy_names::<H>,
+        },
+        Scenario {
             name: "history: a branch at origin as the host's copy holds it: none with no origin, the revision the fetch left, and lacking where the copy holds none of it",
             cites: &["9", "126"],
             run: a_branch_at_origin_held::<H>,
@@ -109,7 +114,7 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
 /// makes: it gives origin's default branch and leaves the copy naming
 /// it; with origin out of reach it is refused naming the command that
 /// records it with no call, and the copy still names none
-/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+/// (a-host-fetches-only-for-an-act-even-under-load).
 fn the_default_branch_recorded<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, branch, _) = harness.branch();
     let made = harness.made_default();
@@ -143,6 +148,28 @@ fn the_default_branch_recorded<H: HistoryHarness>(harness: &H) -> Outcome {
         harness.seam().default_branch(&repository).ok(),
         None,
         "the default branch after a refused record"
+    );
+    Ok(())
+}
+
+/// A branch the copy names, as an offer's decision reads it where the
+/// copy names no default branch: the one its own `HEAD` names, the
+/// default branch it was made with, with no call
+/// (flumes-reads-start-no-git-process).
+fn a_branch_the_copy_names<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, _) = harness.branch();
+    let made = harness.made_default();
+    harness.origin_ahead(&repository, &branch);
+    harness.default_unrecorded(&repository);
+    ensure_eq!(
+        harness.seam().default_branch(&repository).ok(),
+        None,
+        "the default branch the copy names"
+    );
+    ensure_eq!(
+        harness.seam().named_branch(&repository),
+        Some(made),
+        "the branch the copy names"
     );
     Ok(())
 }

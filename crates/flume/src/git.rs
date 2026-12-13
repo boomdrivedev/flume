@@ -353,7 +353,7 @@ impl Git {
     /// `origin/HEAD`, each with the command that records it with no call; a
     /// repository with no remote makes no call and is answered as
     /// [`Reader::default_branch`] answers it
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// (a-host-fetches-only-for-an-act-even-under-load).
     pub fn record_default_branch(&self) -> Result<String, String> {
         let reader = self.reader();
         if !reader.remotes()?.iter().any(|remote| remote == REMOTE) {
@@ -706,6 +706,30 @@ impl Reader {
         })
     }
 
+    /// A branch the copy names, read with no call to a remote: the branch
+    /// the repository's own `HEAD` names where it, or origin's copy of it,
+    /// holds a commit; else the first by name of origin's branches the
+    /// copy holds; else the first of its own; why where it holds none.
+    /// What an offer's decision reads at where the copy names no default
+    /// branch (flumes-reads-start-no-git-process).
+    pub fn named_branch(&self) -> Result<String, String> {
+        let repo = self.open()?;
+        let held = |branch: &str| {
+            commit_of(&repo, &format!("refs/heads/{branch}")).is_ok()
+                || commit_of(&repo, &format!("refs/remotes/{REMOTE}/{branch}")).is_ok()
+        };
+        if let Ok(Some(name)) = repo.head_name() {
+            let branch = name.shorten().to_str_lossy().into_owned();
+            if held(&branch) {
+                return Ok(branch);
+            }
+        }
+        [format!("refs/remotes/{REMOTE}/"), "refs/heads/".to_string()]
+            .iter()
+            .find_map(|prefix| branches(&repo, prefix).into_iter().next())
+            .ok_or_else(|| format!("{} holds no branch", self.path().display()))
+    }
+
     /// The command that records the remote's default branch in the copy
     /// with no call to it, `git -C <git directory> remote set-head origin
     /// <branch>`, the git directory the common one, which serves a bare
@@ -1013,6 +1037,27 @@ fn remotes(repo: &gix::Repository) -> Vec<String> {
         .iter()
         .map(|name| name.to_str_lossy().into_owned())
         .collect()
+}
+
+/// The branches under `prefix`, `refs/heads/` or a remote's, each that
+/// names a commit, `HEAD` left out, in the order of their names.
+fn branches(repo: &gix::Repository, prefix: &str) -> Vec<String> {
+    let Ok(platform) = repo.references() else {
+        return vec![];
+    };
+    let Ok(all) = platform.all() else {
+        return vec![];
+    };
+    let mut found: Vec<String> = all
+        .filter_map(Result::ok)
+        .filter_map(|reference| {
+            let name = reference.name().as_bstr().to_str().ok()?.to_string();
+            let branch = name.strip_prefix(prefix)?.to_string();
+            (branch != "HEAD" && commit_of(repo, &name).is_ok()).then_some(branch)
+        })
+        .collect();
+    found.sort();
+    found
 }
 
 /// The branch `refs/remotes/origin/HEAD` names, where it is set and
@@ -1614,6 +1659,49 @@ pub(crate) mod tests {
             "the upload-pack's sleep {slept} still runs"
         );
         assert_eq!(records(&folder), vec![], "the records once it is refused");
+    }
+
+    /// seam-contracts' "A branch the copy names": a bare clone made by
+    /// `git init --bare` and a fetch, its `HEAD` naming `master`, which it
+    /// never made, and its copy naming no default branch, names origin's
+    /// first branch by name; once its `HEAD` names `train`, which origin's
+    /// copy holds, it names `train`; a repository that holds no branch
+    /// names none.
+    #[test]
+    fn a_named_branch_is_heads_else_origins_first() {
+        let scratch = Scratch::new("named");
+        std::fs::create_dir_all(scratch.path("source")).expect("the source");
+        std::fs::create_dir_all(scratch.path("clone.git")).expect("the clone");
+        std::fs::create_dir_all(scratch.path("empty.git")).expect("the empty");
+        scratch.make("source", &["init", "--quiet", "--initial-branch=main"]);
+        scratch.commit("source", &[("README.md", "x\n")], "one");
+        scratch.make("source", &["branch", "train"]);
+        scratch.make(
+            "clone.git",
+            &["init", "--quiet", "--bare", "--initial-branch=master"],
+        );
+        let source = scratch.path("source").to_string_lossy().into_owned();
+        scratch.make("clone.git", &["remote", "add", REMOTE, &source]);
+        scratch.make(
+            "clone.git",
+            &[
+                "fetch",
+                "--quiet",
+                REMOTE,
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
+        );
+        let clone = Reader::at(&scratch.path("clone.git").to_string_lossy());
+        assert!(
+            clone.default_branch().is_err(),
+            "a copy with no origin/HEAD"
+        );
+        assert_eq!(clone.named_branch(), Ok("main".to_string()));
+        scratch.make("clone.git", &["symbolic-ref", "HEAD", "refs/heads/train"]);
+        assert_eq!(clone.named_branch(), Ok("train".to_string()));
+        scratch.make("empty.git", &["init", "--quiet", "--bare"]);
+        let empty = Reader::at(&scratch.path("empty.git").to_string_lossy());
+        assert!(empty.named_branch().is_err(), "a repository with no branch");
     }
 
     #[test]

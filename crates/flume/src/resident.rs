@@ -1645,10 +1645,10 @@ pub async fn serves<Q: Subscribes>(
 /// (workers-end-with-their-owner, nothing-detached). It gives them and the
 /// build that flume host's tasks share: `over` bound to them, so that each
 /// core flume host builds runs its git through them. No setting of the
-/// host gives their bound, as no setting gives sluice host's for its git:
-/// a departure from workers-within-their-tools-limit and
-/// one-worker-limit-per-tool. Otherwise it answers the words that name the
-/// folder.
+/// host gives their bound, as no setting gives the merge queue's resident
+/// its bound for its git: a departure from workers-within-their-tools-limit
+/// and one-worker-limit-per-tool. Otherwise it answers the words that name
+/// the folder.
 pub async fn children(
     over: BuildOver,
     state: &std::path::Path,

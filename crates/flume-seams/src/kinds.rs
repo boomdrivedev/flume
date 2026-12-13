@@ -1068,6 +1068,18 @@ pub trait Kinds: Send + Sync {
     /// a-host-fetches-only-for-an-act-even-under-load).
     fn read_binding(&self, repository: &str) -> BindingRead;
 
+    /// The repository's binding read at `branch` as the host's copy holds
+    /// it, `origin/<branch>` as the last fetch left it, else the
+    /// repository's own branch, with no call to a remote: what an offer's
+    /// decision reads where the copy names no default branch
+    /// (flumes-reads-start-no-git-process). A profile that reads none
+    /// refuses.
+    fn read_binding_on(&self, _repository: &str, branch: &str) -> BindingRead {
+        BindingRead::CouldNotRead {
+            reason: format!("its kinds profile reads no binding at a branch, {branch} among them"),
+        }
+    }
+
     /// The repository's binding as it holds its default branch, fetching
     /// nothing
     /// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).

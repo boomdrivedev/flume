@@ -103,8 +103,8 @@ fn held(place: &PlaceId) -> bool {
 /// its own only where it has none, recorded from the remote with one
 /// fetch where the copy names none, so the core's own read finds it with
 /// no call; refused naming git's words and the command that records it
-/// (sluice-host-alone-fetches-and-only-when-an-act-asks). Its git runs
-/// through `calls`.
+/// (a-host-fetches-only-for-an-act-even-under-load). Its git runs through
+/// `calls`.
 pub fn default_base(repository: &str, calls: &ChildCall) -> Result<String, String> {
     let history = GitHistory::new(calls.clone());
     history

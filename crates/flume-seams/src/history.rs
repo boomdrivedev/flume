@@ -98,16 +98,26 @@ pub trait History: Send + Sync {
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn default_branch(&self, repository: &str) -> Result<String, String>;
 
+    /// A branch the host's copy names, read with no call to a remote and
+    /// no git process: the branch the repository's own `HEAD` names where
+    /// it, or origin's copy of it, holds a commit; else the first by name
+    /// of origin's branches the copy holds; else the first of its own;
+    /// none where the copy holds no branch. What an offer's decision
+    /// reads its binding at where the copy names no default branch
+    /// (flumes-reads-start-no-git-process).
+    fn named_branch(&self, repository: &str) -> Option<String>;
+
     /// The repository's default branch recorded in the host's copy from
     /// its `origin`, then read from the copy as
     /// [`History::default_branch`] reads it: a call to the remote, which
-    /// a launch, or a host's decision of an offer to launch, alone makes,
-    /// and only where the copy names no default branch, so every later
-    /// read finds it with no call. Refused with the
-    /// remote's words and the command that records it with no call,
-    /// `git -C <git directory> remote set-head origin <branch>`
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
-    /// a-host-fetches-only-for-an-act-even-under-load).
+    /// a launch alone makes, never an offer's decision, and only where
+    /// the copy names no default branch, so every later read finds it
+    /// with no call. Refused with the remote's words and the command that
+    /// records it with no call, `git -C <git directory> remote set-head
+    /// origin <branch>`; a repository with no `origin` makes no call and
+    /// is answered as [`History::default_branch`] answers it
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
     fn record_default_branch(&self, repository: &str) -> Result<String, String>;
 
     /// Whether `name` is a valid branch name.

@@ -412,6 +412,19 @@ impl Kinds for Weir {
         }
     }
 
+    /// `.config/flume.toml`'s `[profiles]` at `branch` as the host's copy
+    /// holds it, `origin/<branch>` as the last fetch left it, else the
+    /// repository's own branch, with no call to a remote
+    /// (flumes-reads-start-no-git-process).
+    fn read_binding_on(&self, repository: &str, branch: &str) -> BindingRead {
+        match binding_on(&git::Reader::at(repository), branch.to_string()) {
+            Ok(BindingHeld::Read { binding, .. }) => BindingRead::Read { binding },
+            Ok(BindingHeld::CouldNotRead { reason }) | Err(reason) => {
+                BindingRead::CouldNotRead { reason }
+            }
+        }
+    }
+
     /// `.config/flume.toml`'s `[profiles]` at the default branch as the
     /// repository holds it, fetching nothing: `origin/<branch>` as the
     /// last fetch left it, else the repository's own branch
@@ -771,6 +784,13 @@ fn binding_held(repository: &str) -> Result<BindingHeld, String> {
     let branch = reader
         .default_branch()
         .map_err(|reason| format!("{repository} names no default branch: {reason}"))?;
+    binding_on(&reader, branch)
+}
+
+/// `.config/flume.toml`'s `[profiles]` read at `branch` as the copy holds
+/// it: `origin`'s as the copy last fetched it, else the repository's own
+/// branch, with no call to a remote.
+fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, String> {
     let tracking = format!("refs/remotes/{REMOTE}/{branch}");
     let origin = reader.remotes()?.iter().any(|remote| remote == REMOTE);
     let (revision, from) = match reader.commit(&tracking) {

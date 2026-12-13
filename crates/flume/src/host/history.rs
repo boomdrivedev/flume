@@ -185,11 +185,18 @@ impl History for GitHistory {
         Reader::at(&common).default_branch()
     }
 
+    /// A branch the copy names, read in the common git directory as the
+    /// default branch is, with no git process.
+    fn named_branch(&self, repository: &str) -> Option<String> {
+        let common = Reader::at(repository).common_dir().ok()?;
+        Reader::at(&common).named_branch().ok()
+    }
+
     /// `git fetch origin` of each of its branches with
     /// `followRemoteHEAD=create`, in the common git directory, which sets
     /// `origin/HEAD` where the copy lacks it; then the default branch read
     /// as [`GitHistory::default_branch`] reads it
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// (a-host-fetches-only-for-an-act-even-under-load).
     fn record_default_branch(&self, repository: &str) -> Result<String, String> {
         let common = Reader::at(repository).common_dir()?;
         self.git(&common).record_default_branch()

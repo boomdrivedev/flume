@@ -29,7 +29,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: reads_under_load_call_no_remote,
         },
         Scenario {
-            name: "calls: a fix launched where the copy names no default branch records it with one call, and 100 rounds of a settle and a status of every place over ten minutes of the host's clock, then a second fix, record it no more",
+            name: "calls: 100 decisions of an offer naming no base, where the copy names no default branch, record it with no call; a fix launched there records it with one call, and 100 rounds of a settle, a status of every place and a decision over ten minutes of the host's clock, then a second fix, record it no more",
             cites: &["126", "20"],
             run: a_launch_over_a_copy_with_no_default_branch,
         },
@@ -146,15 +146,31 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
 }
 
 /// seam-contracts' "The calls of a launch over a copy with no default
-/// branch": the first launch records it, and the rounds' reads and the
+/// branch": decisions of an offer naming no base record nothing, the
+/// first launch records it, and the rounds' reads and decisions and the
 /// second launch find it in the copy with no call
-/// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+/// (a-host-fetches-only-for-an-act-even-under-load,
+/// flumes-reads-start-no-git-process).
 fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
     let world = World::new();
     let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     world.git.set_origin(REPOSITORY, "main", &main);
     world.git.default_unrecorded(REPOSITORY);
+    // An open offer naming no base into a stream with no room, which each
+    // round decides and declines for room.
+    world.offers_drive().speak(VERSIONS);
+    world.keep_clone();
+    shared(&world, "full", Some(0), &[]);
+    let mut offer = Offer::new("launch-full", 1, world.host.now() + 3600);
+    offer.base = None;
+    offer.stream = Some("full".into());
+    world.bring_offer(&offer);
     let records = || world.history.log.count("record_default_branch");
+    for _ in 0..100 {
+        world.host.advance(6);
+        world.decide_offers()?;
+    }
+    ensure_eq!(records(), 0, "the records of 100 decisions");
     let first = World::id("fix", "one");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure_eq!(records(), 1, "the records of the first launch");
@@ -164,13 +180,20 @@ fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
         world.engine().settle(None);
         world.engine().status(None);
         world.status(&first)?;
+        world.decide_offers()?;
     }
     ensure_eq!(
         remote_calls(&world) - before,
         0,
-        "the calls to a remote of 100 rounds of settles and statuses"
+        "the calls to a remote of 100 rounds of settles, statuses and decisions"
     );
     launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
     ensure_eq!(records(), 1, "the records after the second launch");
+    let lacks: Vec<String> = world
+        .declines()
+        .into_iter()
+        .map(|(_, _, _, lack, _)| lack)
+        .collect();
+    ensure_eq!(lacks, vec!["room".to_string()], "the offer's one decline");
     Ok(())
 }

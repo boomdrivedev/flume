@@ -1728,7 +1728,7 @@ fn a_launch_naming_no_base_records_the_default_branch() {
     // branch that cannot be recorded": a launch naming no base records the
     // default branch the copy lacks, and is refused naming the command
     // that records it where it cannot
-    // (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    // (a-host-fetches-only-for-an-act-even-under-load).
     let host = Host::new("default-base");
     let kinds = kinds_file(&host, false);
     let program = format!("program={UNSTARTED}");

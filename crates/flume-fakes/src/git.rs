@@ -94,6 +94,21 @@ impl FakeGit {
         state.defaults.get(repository).cloned()
     }
 
+    /// A branch the repository's copy names, as git's history reads it
+    /// with no process: the branch its own `HEAD` names, the one it was
+    /// made with, whether or not its copy names a default branch of
+    /// `origin`; else the first by name of its branches.
+    pub fn named_branch(&self, repository: &str) -> Option<String> {
+        let state = lock(&self.state);
+        state.defaults.get(repository).cloned().or_else(|| {
+            state
+                .branches
+                .keys()
+                .find(|(named, _)| named == repository)
+                .map(|(_, branch)| branch.clone())
+        })
+    }
+
     /// The repository's copy made to name no default branch of its
     /// `origin`, as a repository made by `git init` and a push holds it;
     /// the repository is given an `origin` holding no branch where it has
@@ -112,8 +127,9 @@ impl FakeGit {
     /// with, the copy holding each of origin's branches as the fetch found
     /// it. Refused, the copy left naming none, where a fetch of `origin`
     /// fails, with the reason [`FakeGit::origin_fails`] gave and the
-    /// command that records it with no call; refused as git's default
-    /// branch refuses where the repository has no `origin`.
+    /// command that records it with no call. A repository with no
+    /// `origin` makes no call and is answered as git's history answers it,
+    /// the branch its `HEAD` names, where it was made with one.
     pub fn record_default_branch(&self, repository: &str) -> Result<String, String> {
         let mut state = lock(&self.state);
         let unrecorded = |reason: &str| {
@@ -122,7 +138,13 @@ impl FakeGit {
             )
         };
         let fetched = match state.origins.get(repository) {
-            None => return Err("it has no remote, and its HEAD names no branch".into()),
+            None => {
+                return state
+                    .defaults
+                    .get(repository)
+                    .cloned()
+                    .ok_or_else(|| "it has no remote, and its HEAD names no branch".into())
+            }
             Some(Err(reason)) => return Err(unrecorded(reason)),
             Some(Ok(branches)) => branches.clone(),
         };
@@ -515,6 +537,11 @@ impl History for FakeHistory {
         self.git
             .default_branch(repository)
             .ok_or_else(|| format!("no default branch of {repository} was made"))
+    }
+
+    fn named_branch(&self, repository: &str) -> Option<String> {
+        self.log.push(format!("named_branch {repository}"));
+        self.git.named_branch(repository)
     }
 
     fn record_default_branch(&self, repository: &str) -> Result<String, String> {
