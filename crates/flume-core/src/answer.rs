@@ -2001,6 +2001,18 @@ pub struct GroupStatus {
     pub title: Option<String>,
 }
 
+/// A task of an agent's own work as status gives it: its `id`, its
+/// `description`, `since` when it began by the host's clock, and `running`,
+/// how long it had run when status read the place, each of the last three
+/// none where its profile gives none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnTaskStatus {
+    pub id: String,
+    pub description: Option<String>,
+    pub since: Option<Seconds>,
+    pub running: Option<Seconds>,
+}
+
 /// The current stage's agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentStatus {
@@ -2017,6 +2029,12 @@ pub struct AgentStatus {
     pub started: Reading,
     pub asking: Reading,
     pub own_work: Reading,
+    /// Each task of its own work that runs, as its profile names it, with
+    /// how long it had run when status read the place; none where its
+    /// profile names none or its own work does not run
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    #[serde(default)]
+    pub own_tasks: Vec<OwnTaskStatus>,
     /// Working past its stage's limit.
     pub past_limit: bool,
     /// While the start is starting, what the terminal shows of the agent.

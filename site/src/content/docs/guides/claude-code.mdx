@@ -231,7 +231,7 @@ The state is the first that holds of these:
 | `stuck` | the agent is quiet past its stage's limit with nothing delivered |
 | `in conversation` | the agent works in a conversation stage |
 | `agent unread` | flume could not read the agent at the last settle, so it is not quiet and its stage is not read stuck; `flume status` names what flume could not read, and past the stage's working limit the place's recipients get one report of it, `unread/<stage>/<start>` |
-| `working` | the agent works, or waits on work of its own |
+| `working` | the agent works, or waits on work of its own; `flume status` says `waiting, its own work running` of an agent waiting on its own work, with a line for each task, and past the stage's working limit, counted from the wait, the place's recipients get one report of it, `own-work/<stage>/<start>`, naming each task |
 | `submitted` | flume submitted the place, and no settle has read the merge queue's outcome yet |
 
 A session that outlived its start, such as a repetition's earlier agent
@@ -397,7 +397,13 @@ the part registers no clock and runs nothing.
 | `unknown` | flume cannot read it, as under the printed command |
 
 with `started`, `asking` and `own_work`, whether background shells or
-tasks the transcript shows are still running. Each start reads only its
+tasks the transcript shows are still running. Status names each one,
+`own work: the task <id> (<description>), running <age>`: its task's
+id, the description of the call that started it, and how long it has
+run since that call. A shell Claude Code moved into the background once
+it passed its bound counts as one started there, so an agent whose
+shell hangs is read waiting on its own work, not quiet, until the shell
+ends or is stopped. Each start reads only its
 own part of the transcript, what follows the length its first started
 ack recorded. So a carried agent never reads the spent agent's turns,
 background tasks or last words as its own. A stage whose agent

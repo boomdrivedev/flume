@@ -35,9 +35,9 @@ pub mod withheld;
 pub mod wrapper;
 
 use flume_seams::{
-    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, Part,
-    Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent, Unsettled,
-    Windows,
+    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, OwnTask,
+    Part, Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent,
+    Unsettled, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -600,6 +600,22 @@ impl Agent for Claude {
             }
             transcript::Read::NotWritten => Reading::No,
             transcript::Read::Unreadable => Reading::Unknown,
+        }
+    }
+
+    /// Each background shell and task that [`Claude::own_work`] reads
+    /// running, from the same part of the same transcript, by its task's
+    /// id, with the description and time of the call that started it; none
+    /// where the record or the transcript cannot be read.
+    fn own_tasks(&self, folder: &str, agent: &Identity) -> Vec<OwnTask> {
+        let record = Record::at(folder, agent);
+        let Some((transcript, from)) = record.readable().then(|| record.transcript()).flatten()
+        else {
+            return vec![];
+        };
+        match transcript::Transcript::read_from(Path::new(&transcript), from) {
+            transcript::Read::Read(transcript) => transcript.background_tasks(),
+            transcript::Read::NotWritten | transcript::Read::Unreadable => vec![],
         }
     }
 
