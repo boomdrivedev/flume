@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "flume"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "backon",
  "base64 0.22.1",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "flume-conformance"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "flume-core",
  "flume-fakes",
@@ -985,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "flume-core"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "chrono",
  "flume-fakes",
@@ -1003,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "flume-events"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "livestore-schema",
  "serde",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "flume-fakes"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "flume-events",
  "flume-seams",
@@ -1026,7 +1026,7 @@ dependencies = [
 
 [[package]]
 name = "flume-host-socket"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "livestore-schema",
  "serde",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "flume-seams"
-version = "0.0.0"
+version = "0.54.0"
 dependencies = [
  "chrono",
  "flume-events",
