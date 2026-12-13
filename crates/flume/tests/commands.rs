@@ -217,7 +217,7 @@ impl MergeQueue for StandInQueue {
         Stepped::MovesOnItsOwn
     }
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        match flume::git::Git::at(repository).commit(base) {
+        match flume::git::Reader::at(repository).commit(base) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },

@@ -75,6 +75,16 @@ expect "a crate with no licence" "cargo-deny passed it" [ "$status" -ne 0 ]
 expect "a crate with no licence" "cargo-deny did not name the crate" \
   says "$out" "dep = 0.1.0"
 
+# deny.toml allows MPL-2.0 for the crate it names alone, uluru, and for
+# no other.
+try 'license = "MPL-2.0"' "$taken"
+expect "a crate under MPL-2.0 that deny.toml does not name" "cargo-deny passed it" \
+  [ "$status" -ne 0 ]
+expect "a crate under MPL-2.0 that deny.toml does not name" \
+  "cargo-deny named neither the crate nor MPL-2.0" says "$out" "dep v0.1.0"
+expect "a crate under MPL-2.0 that deny.toml does not name" \
+  "cargo-deny did not name MPL-2.0" says "$out" "MPL-2.0"
+
 try 'license = "LGPL-2.1-only"' '[dependencies]
 dep = { path = "../dep", optional = true }
 
