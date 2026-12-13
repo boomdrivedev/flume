@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# The marketplace validates by the pinned Claude Code, and every plugin it
-# lists has a manifest. Each plugin's own manifest is validated by its
-# project's `validate` task (one-task-per-check).
+# The marketplace validates by the pinned Claude Code, over a copy whose
+# entries and manifests name the version a package writes, since the
+# tree's name none (plugins/validate.sh), and every plugin it lists has a
+# manifest. Each plugin's own manifest is validated by its project's
+# `validate` task (one-task-per-check).
 
 set -u
 root=$(cd "$(dirname "$0")" && pwd)
 cd "$root" || exit 1
 
 status=0
-"$root/plugins/claude.sh" plugin validate --strict . || {
+"$root/plugins/validate.sh" . || {
   echo "marketplace: the marketplace failed claude plugin validate --strict" >&2
   status=1
 }

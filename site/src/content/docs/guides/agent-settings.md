@@ -1,6 +1,6 @@
 ---
 title: Agent settings
-description: The settings each agent starts with and the eight layers they come from; how long an agent is kept open for an answer; the mode an agent may act in; its program's own settings, a people's settings file and a commit's tagline among them; the streams a host runs its places in, the pools of accounts its agents run under, each account's reading of its allowance and its pool's threshold, and how a start is checked against what it was given.
+description: The settings each agent starts with and the eight layers they come from; how long an agent is kept open for an answer; the mode an agent may act in; its program's own settings, a people's settings file and a commit's tagline among them; the streams a host runs its places in, the pools of accounts its agents run under, each account's reading of its allowance, its pool's threshold and a stream's, and how a start is checked against what it was given.
 sidebar:
   order: 6
 ---
@@ -647,8 +647,8 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4`, `change@5`,
-`change@6`, `chore@2` and `fix@2`, give each stage's agent `full` in the kind's
+The newest versions of flume's own kinds, `change@4` to `change@7`,
+`chore@2` and `fix@2`, give each stage's agent `full` in the kind's
 layer, the last of the eight. So an agent of a bare `change`, `chore` or `fix` acts without
 asking wherever no other layer gives a mode, passed to Claude Code as
 `--permission-mode bypassPermissions`. A host that wants their agents to
@@ -1084,9 +1084,18 @@ A place's stream is fixed at its launch, from the first of:
 | `stream` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
 | `stream` in the host's `[repos."<repository>"]` | `host-repository` |
 | `stream` in the host's `[kinds.<kind>]` | `host-kind` |
+| the place's drive's own stream, where an attachment of the host names the drive | `drive` |
 | `default` | `default` |
 
-A launch whose stream the host does not declare is refused, naming the
+Each drive that an attachment of the host names has a stream of its own,
+named by the drive's name, else by its id where the drive has no name or
+another attached drive has the same name. A host's `[streams.<name>]`
+under that name gives the stream its settings. Without one, the stream
+takes the host's bound, pool, multiplexer, view and terminal app, runs
+at priority zero, and opens its agents in a session named by the stream.
+A place of `local` runs in `default`.
+
+A launch whose stream is none of the host's streams is refused, naming the
 stream, with nothing made. A role's run runs in its address's stream,
 `east` for `east/ops` ([roles and wake](/flume/guides/roles-and-wake/#the-run-that-serves-a-role)).
 
@@ -1389,9 +1398,10 @@ accounts = [
   host writes for it.
 
 An account flume runs no agent on keeps its last reading as it ages: it
-goes stale after fifteen minutes, but a window it gives past the
-threshold holds the account until that window resets ([a
-threshold](#a-threshold)). An account no session of flume's has
+goes stale after fifteen minutes, and a window it gives past the
+threshold holds the account until that window resets or for an hour,
+whichever comes first; then one start tries the account, and its
+session's report renews the reading ([a threshold](#a-threshold)). An account no session of flume's has
 reported for has no reading, and status says `no session flume started
 has reported its windows`. An account whose program's profile gives no
 windows has none either, and status says `its program's profile gives
@@ -1422,8 +1432,9 @@ its limit.
 
 ### A threshold
 
-A pool's `threshold` is a whole percentage of a window, 90 where the
-pool states none:
+A pool's `threshold` is a whole percentage of a window, 100 where the
+pool states none, so an account is used to its limit unless its pool
+says less:
 
 ```toml
 [pools.work]
@@ -1433,12 +1444,19 @@ threshold = 85
 
 An account whose reading gives any of its windows used to the threshold
 or past it is **past its threshold**. It takes no new start, under any
-strategy or by the intent's affinity, until that window resets. So
-under `fill-first` and `least-busy` too, an account near its limit
-takes no new work wherever it gives a reading. A window's use only
-grows until it resets, so an account stays past its threshold until the
-window's `resets_at`, however old the reading. A window that names no
-reset holds the account only while the reading is fresh.
+strategy or by the intent's affinity, until that window resets, or
+until the reading is one hour old, whichever comes first. So under
+`fill-first` and `least-busy` too, an account near its limit takes no
+new work wherever it gives a reading. A window's use can fall before
+its `resets_at`, as when you reset an account's weekly window by hand,
+so an old reading does not hold an account: once the reading is an
+hour old, one start may take the account. While that start's agent
+runs and has not reported, the account takes no other. Its report
+renews the reading: a window still past the threshold holds the
+account for the next hour, and one under it frees the account. A start
+that ends without a report leaves the account to its next one start. A
+window that names no reset holds the account only while the reading
+is fresh.
 
 Its agents running work on where they are: flume ends and moves none of
 them for the threshold. One whose turn stops at the account's usage
@@ -1448,12 +1466,56 @@ threshold moves to another account of the program, never back, and
 status says which window held the account and until when.
 
 A reading neither shortens nor lengthens a spent account's pause. An
-account spent until 15:00 stays spent until then, though a reading at
-14:00 gives it 10% used, and flume records no account spent from a
-reading. Each holds the account on its own, so it takes a start again
-only once its pause has passed and no window holds it past its
-threshold. A threshold leaves the last of each window unspent: set it
-higher, up to 100, to spend more of each before new work moves on.
+account spent at 13:00 until 15:00 stays spent until 14:00, though a
+reading at 13:30 gives it 10% used, and flume records no account spent
+from a reading. Each holds the account on its own, so it takes a start
+again only once neither holds it. A threshold under 100 leaves the last
+of each window unspent, for agents running there to finish in.
+
+A stream can also state a `threshold` on its pool's accounts, a whole
+percentage from 1 to 100 of any window, so its work leaves more of each
+window to the pool's other streams. Only the managed `config.toml` sets
+it, as it sets a pool's:
+
+```toml
+[streams.vpp]
+pool = "willdan"
+threshold = 60
+```
+
+An account whose reading holds it past the stream's threshold, as a
+reading holds an account past its pool's, takes no new start of that
+stream's agents, under any strategy, by the intent's affinity or for a
+lost conversation, until the window stops holding it. A start of
+another stream on the same pool reads the account by that stream's own
+threshold and the pool's. The pool's threshold still holds every
+stream's starts, so a stream's threshold at or above its pool's changes
+nothing, and a stream that states none starts as the pool allows.
+
+Its agents running work on: flume ends and moves none of them for the
+stream's threshold. An intent of the stream whose account is past it
+moves to another account, and status says which window held the account
+and until when. A stage of the stream that no account of its pool can
+take waits for room on the host, and status gives as the pool's soonest
+time the earliest an account is spent no longer and past neither
+threshold. It holds back no stage of another stream that the pool can
+start.
+
+Status gives the stream's threshold among its lines, after its display,
+and under it each account of its pool past it, with the window and the
+time it resets:
+
+```text
+  stream vpp, priority 20: 1 agents running of 2, room for 1
+    its agents open in the session vpp, the stream's name
+    multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the default), title "vpp" (the stream's name)
+    threshold 60% on the pool willdan
+      work-1 past it in five_hour until 61200
+```
+
+A stream that states a threshold and has no pool runs its agents under
+no account, and status says so: `threshold 60%, its agents under no
+account`.
 
 ### A pool that cannot run a stage
 
@@ -1536,7 +1598,13 @@ year after the day where it is not this year's. A limit on a budget
 names its plan limit's reset, `your weekly limit resets Nov 8 at 12am
 (America/New_York)`. Each is read in the zone the words name. The record
 is a document of the host's own, so every flume process on the host
-skips the account until then.
+skips the account until then, or for an hour from when flume recorded
+it, whichever comes first. A limit can reset before the time its words
+name, as when you reset a weekly window by hand, so once the account
+has been spent for an hour, one start may take it, and no other while
+that start's agent runs. That agent's own record says whether the
+account is still spent: where its turn fails at the limit again, the
+account is spent again from then, for another hour at most.
 
 Where the words name a reset in a form flume does not read, the account
 is spent for an hour, as where they name none, and status gives the
@@ -1547,8 +1615,8 @@ Once the spent agent is quiet, flume ends it and starts its stage again
 on the account its pool chooses, or the stage waits for one. No
 caller's word is needed, and the start counts as no send-back. Other
 agents on the spent account work on until their own turn fails. flume
-asks no one whether a limit has reset: the next settle after the reset
-finds the account usable.
+asks no one whether a limit has reset: the next settle after the reset,
+or after the hour, finds the account usable.
 
 ### The conversation carried
 
@@ -1845,26 +1913,34 @@ reads the account's `env`; an account whose `env` gives none shows
 none, and one whose value names a variable your login environment
 lacks says `no configuration home:` and why. A reading gives each
 window's use and reset, then when flume took it and from which agent,
-`stale` where it is no longer fresh. A window whose reset has passed
+`stale` where it is no longer fresh, and how long ago. A window whose reset has passed
 reads as nothing used, as a start reads it, so status gives it as
 `reset at` that time, `no reading since`, and not its old use. An
 account with no reading says `no reading:` and why. An account past its
-threshold says which window holds it and until when. Status gives no
-path but each account's configuration home.
+threshold says which window holds it and until when, and when its one
+start is due where the reading turns an hour old first. A spent account
+says when its one start is due beside its spent time. Once that start
+has gone, the account says `one start out since` its time, and takes no
+other until that agent reports or ends. Status gives no path but each
+account's configuration home.
 
 ```text
   pool work, most-left, threshold 90%:
     work-1 (claude): 2 agents running of 4
       configuration home /home/op/.claude-work-1
-      five_hour 93% (resets 1793304000) · seven_day 55% (resets 1793520000) · taken at 1793291300 from flume:b3e4c15d5ebe:fix--parser:code:1
-      past its threshold in five_hour until 1793304000
+      five_hour 93% (resets 1793304000) · seven_day 55% (resets 1793520000) · taken at 1793291300 from flume:b3e4c15d5ebe:fix--parser:code:1, 40s ago
+      past its threshold in five_hour until 1793304000, its one start due at 1793294900
     work-2 (claude): 1 agents running, no bound of its own
       configuration home /home/op/.claude-work-2
-      five_hour 40% (resets 1793304000) · seven_day 35% (resets 1793520000) · stale, taken at 1793290280 from flume:b3e4c15d5ebe:fix--lexer:code:1
+      five_hour 40% (resets 1793304000) · seven_day 35% (resets 1793520000) · stale, taken at 1793290280 from flume:b3e4c15d5ebe:fix--lexer:code:1, 17m ago
     work-3 (claude): 0 agents running, no bound of its own
-      five_hour reset at 1793286000, no reading since · seven_day reset at 1793289600, no reading since · stale, taken at 1793280000 from flume:b3e4c15d5ebe:fix--docs:code:1
-    work-4 (claude): 0 agents running, no bound of its own
+      five_hour reset at 1793286000, no reading since · seven_day reset at 1793289600, no reading since · stale, taken at 1793280000 from flume:b3e4c15d5ebe:fix--docs:code:1, 3h 9m ago
+    work-4 (claude): 0 agents running, no bound of its own, spent until 1793520000, its one start due at 1793292100
       no reading: no session flume started has reported its windows
+    work-5 (claude): 1 agents running, no bound of its own
+      seven_day 96% (resets 1793520000) · stale, taken at 1793280000 from flume:b3e4c15d5ebe:fix--docs:code:1, 3h 9m ago
+      past its threshold in seven_day until 1793520000, its one start due at 1793283600
+      one start out since 1793291000: it takes no other until that agent reports or ends
 ```
 
 A move off an account past its threshold names the window and its
@@ -1875,7 +1951,8 @@ reset:
 ```
 
 A stage waiting for an account of its pool names the soonest time an
-account of the pool is back, neither spent nor past its threshold:
+account of the pool is back, neither spent nor past its threshold, or
+due its one start:
 `short of a usable account of the pool work, the soonest back at
 1793304000`.
 

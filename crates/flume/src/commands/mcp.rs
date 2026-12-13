@@ -13,12 +13,16 @@
 //! Each call builds the core afresh, as each command does.
 //!
 //! Before each tool call the server reads the host's release from flume
-//! host's hello. Where its own release and the host's each name one and
-//! its own is the older, it refuses the call, marked an error, naming both
-//! releases and how to reconnect, and builds no core and asks flume host
-//! nothing more, so it reads and writes nothing of the host's state
-//! (an-older-flume-mcp-server-refuses-each-call). The session's start and
-//! the tools listed read nothing of that state, so they pass no gate.
+//! host's hello. Where the host's names a release and its own names none
+//! or an older one, it refuses the call, marked an error, naming both and
+//! how to reconnect, and builds no core and asks flume host nothing more,
+//! so it reads and writes nothing of the host's state
+//! (an-older-flume-mcp-server-refuses-each-call). A server of no version
+//! counts older than every release, so a build in a place never writes a
+//! released host's state
+//! (`a-tool-reads-its-version-from-the-package-that-installed-it`). The
+//! session's start and the tools listed read nothing of that state, so
+//! they pass no gate.
 
 use super::place;
 use flume_core::{Answer, Engine};
@@ -275,20 +279,32 @@ fn status(arguments: &Value, repository: Option<&Path>) -> Value {
 /// ([`crate::served::version`]).
 pub type HostRelease<'a> = dyn Fn() -> Result<String, String> + 'a;
 
-/// The refusal of a tool call where the server's own release, `own`, is
-/// older than the host's, which `host` reads; none where both are the
-/// same, where `own` is the newer, where either names no release, as a
-/// build of main names none ([`crate::release::of`]), or where no flume
-/// host answers, since each tool then refuses as it does without the gate
-/// (an-older-flume-mcp-server-refuses-each-call).
-fn older(own: &str, host: &HostRelease<'_>) -> Option<Value> {
+/// The refusal of a tool call where the host's version, which `host`
+/// reads, names a release, and the server's own, `own`, names none or an
+/// older one; none where both are the same, where `own` is the newer,
+/// where the host's names no release ([`crate::release::of`]), whatever
+/// `own` names, or where no flume host answers, since each tool then
+/// refuses as it does without the gate
+/// (an-older-flume-mcp-server-refuses-each-call). A server of no version
+/// counts older than every release, and names its revision
+/// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+fn older(own: Option<&str>, host: &HostRelease<'_>) -> Option<Value> {
     let hosts = host().ok()?;
-    let (own, hosts) = (own.trim(), hosts.trim());
-    if crate::release::of(own)? >= crate::release::of(hosts)? {
-        return None;
-    }
+    let hosts = hosts.trim();
+    let theirs = crate::release::of(hosts)?;
+    let own = own
+        .map(str::trim)
+        .filter(|own| crate::release::of(own).is_some());
+    let runs = match own {
+        Some(own) if crate::release::of(own) >= Some(theirs) => return None,
+        Some(own) => format!("flume {own}"),
+        None => format!(
+            "a flume of no version, revision {}",
+            crate::version::REVISION
+        ),
+    };
     let answer = Answer::refused(format!(
-        "this flume MCP server runs flume {own}, older than the host's flume {hosts}, so it refuses each call and reads and writes nothing of the host's state: reconnect the server, or start a new session, and the host's flume {hosts} answers"
+        "this flume MCP server runs {runs}, older than the host's flume {hosts}, so it refuses each call and reads and writes nothing of the host's state: reconnect the server, or start a new session, and the host's flume {hosts} answers"
     ));
     Some(json!({
         "content": [{ "type": "text", "text": answer.to_json() }],
@@ -306,7 +322,7 @@ fn act_named(name: &Value) -> bool {
 }
 
 /// The answer to one request, none for a notification. A tool call is
-/// first held to the server's own release, `own`, against the host's,
+/// first held to the server's own version, `own`, against the host's,
 /// which `host` reads afresh for each call, since the host moves during a
 /// session.
 fn answer(
@@ -314,7 +330,7 @@ fn answer(
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     repository: Option<&Path>,
-    own: &str,
+    own: Option<&str>,
     host: &HostRelease<'_>,
 ) -> Option<Value> {
     let id = request.get("id")?.clone();
@@ -325,7 +341,7 @@ fn answer(
                 .as_str()
                 .unwrap_or(PROTOCOL),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "flume", "version": crate::VERSION },
+            "serverInfo": { "name": "flume", "version": own.unwrap_or("") },
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -359,15 +375,16 @@ fn answer(
 }
 
 /// Serves requests read from `input`, one a line, answering each on
-/// `output`, until `input` ends: a server of release `own`, which reads
-/// the host's release through `host` at each tool call.
+/// `output`, until `input` ends: a server of version `own`, none where its
+/// package names none, which reads the host's release through `host` at
+/// each tool call.
 pub fn serve(
     input: impl BufRead,
     mut output: impl Write,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     repository: Option<&Path>,
-    own: &str,
+    own: Option<&str>,
     host: &HostRelease<'_>,
 ) {
     for line in input.lines() {
@@ -401,12 +418,12 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
-    /// The replies a server of release `own` gives `requests`, one a line,
+    /// The replies a server of version `own` gives `requests`, one a line,
     /// flume host's release read through `host` and the core built by
     /// `build`, in an environment that names nothing.
     fn session(
         requests: &[Value],
-        own: &str,
+        own: Option<&str>,
         host: &HostRelease<'_>,
         build: &dyn Fn() -> Result<Engine, String>,
     ) -> Vec<Value> {
@@ -488,10 +505,10 @@ mod tests {
             built.set(built.get() + 1);
             Err("this test builds no core".into())
         };
-        let replies = session(&requests, "0.47.0", &host, &build);
+        let replies = session(&requests, Some("0.47.0"), &host, &build);
         assert_eq!(replies.len(), 3 + calls.len(), "one reply a request");
 
-        let same = session(&start, "0.47.0", &|| Ok("0.47.0".to_string()), &build);
+        let same = session(&start, Some("0.47.0"), &|| Ok("0.47.0".to_string()), &build);
         assert_eq!(
             replies[..3],
             same[..],
@@ -526,11 +543,40 @@ mod tests {
     }
 
     #[test]
+    fn a_server_of_no_version_refuses_each_call_while_the_host_names_a_release() {
+        // A server whose package names no version, while flume host's hello
+        // names 0.48.0: it counts older, so its call is refused, marked an
+        // error, calling it a flume of no version and naming its revision,
+        // the host's release and how to reconnect, and no core is built
+        // (an-older-flume-mcp-server-refuses-each-call,
+        // a-tool-reads-its-version-from-the-package-that-installed-it).
+        let status = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "status", "arguments": {}}}),
+        ];
+        let built = Cell::new(0);
+        let build = || -> Result<Engine, String> {
+            built.set(built.get() + 1);
+            Err("this test builds no core".into())
+        };
+        let replies = session(&status, None, &|| Ok("0.48.0".to_string()), &build);
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
+        assert_eq!(
+            refusal(&replies[0]),
+            format!(
+                "this flume MCP server runs a flume of no version, revision {}, older than the host's flume 0.48.0, so it refuses each call and reads and writes nothing of the host's state: reconnect the server, or start a new session, and the host's flume 0.48.0 answers",
+                crate::version::REVISION
+            )
+        );
+        assert_eq!(built.get(), 0, "no core built");
+    }
+
+    #[test]
     fn a_server_not_older_goes_on_to_the_tool() {
-        // A newer server, a release of none on either side, the same
-        // release, and no flume host answering: no call is refused for its
-        // release, and each goes on to the tool, here a build that refuses
-        // with the test's own words.
+        // A newer server, a host's release of none, whatever the server's
+        // own, the same release, and no flume host answering: no call is
+        // refused for its release, and each goes on to the tool, here a
+        // build that refuses with the test's own words.
         let built = Cell::new(0);
         let build = || -> Result<Engine, String> {
             built.set(built.get() + 1);
@@ -544,20 +590,25 @@ mod tests {
             .join("host.sock");
         let unanswered = || crate::served::version_at(&nowhere);
         assert!(unanswered().is_err(), "no flume host answers there");
-        let hosts: Vec<(&str, Box<HostRelease<'_>>)> = vec![
-            ("0.48.0", Box::new(|| Ok("0.47.0".to_string()))),
-            ("0.0.0", Box::new(|| Ok("0.48.0".to_string()))),
-            ("0.47.0", Box::new(|| Ok("0.0.0".to_string()))),
-            ("0.47.0", Box::new(|| Ok("dev".to_string()))),
-            ("0.47.0", Box::new(|| Ok("0.47.0".to_string()))),
-            ("0.47.0", Box::new(unanswered)),
+        let hosts: Vec<(Option<&str>, Box<HostRelease<'_>>)> = vec![
+            (Some("0.48.0"), Box::new(|| Ok("0.47.0".to_string()))),
+            (Some("0.47.0"), Box::new(|| Ok(String::new()))),
+            (Some("0.47.0"), Box::new(|| Ok("0.0.0".to_string()))),
+            (Some("0.47.0"), Box::new(|| Ok("dev".to_string()))),
+            (None, Box::new(|| Ok(String::new()))),
+            (Some("0.47.0"), Box::new(|| Ok("0.47.0".to_string()))),
+            (Some("0.47.0"), Box::new(unanswered)),
         ];
         for (calls, (own, host)) in (1..).zip(&hosts) {
-            let replies = session(&wake, own, &**host, &build);
+            let replies = session(&wake, *own, &**host, &build);
             assert_eq!(replies.len(), 1);
             assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
-            assert_eq!(refusal(&replies[0]), "the test's own core refuses", "{own}");
-            assert_eq!(built.get(), calls, "{own}: the call went on to the tool");
+            assert_eq!(
+                refusal(&replies[0]),
+                "the test's own core refuses",
+                "{own:?}"
+            );
+            assert_eq!(built.get(), calls, "{own:?}: the call went on to the tool");
         }
     }
 

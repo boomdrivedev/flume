@@ -189,7 +189,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: nothing_asked_of_the_program,
         },
         Scenario {
-            name: "account pools: an account flume runs no agent on keeps its reading three hours old, stale in status, and its 7-day window 95% used holds it until Monday at 08:00",
+            name: "account pools: an account flume runs no agent on keeps its reading three hours old, stale and three hours old in status, and its 7-day window 95% used under a threshold of 90 lets one start take it, a second waiting on that start's agent",
             cites: &["184", "185"],
             run: an_account_flume_runs_no_agent_on,
         },
@@ -209,7 +209,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_account_or_another_secret,
         },
         Scenario {
-            name: "account pools: work-1 spent until 15:00, then its reading of 10% taken, then a later limit naming 16:00, holds both in its document, and takes no start before 16:00",
+            name: "account pools: work-1 spent until 13:30, then its reading of 10% taken, then a later limit naming 13:50, holds both in its document, and takes no start before 13:50",
             cites: &["146", "185", "153"],
             run: a_spent_time_and_a_reading,
         },
@@ -219,7 +219,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s87_past_ninety_percent,
         },
         Scenario {
-            name: "account pools: a reading three hours old whose 7-day window is 95% used holds its account until that window resets, the stage waiting with that time as its pool's soonest",
+            name: "account pools: a reading whose 7-day window is 95% used under a threshold of 90, resetting Monday, holds its account for an hour, the stage waiting with that hour as its pool's soonest, and lets one start take it then",
             cites: &["185", "145"],
             run: an_old_reading_holds,
         },
@@ -239,12 +239,32 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_threshold_the_pool_states,
         },
         Scenario {
-            name: "account pools: a most-left pool whose one account is past its threshold until Monday and whose other is spent until 15:00 though its reading gives 50% holds the stage waiting for room, not on its caller, 15:00 its pool's soonest time, a reading of 10% at 14:00 leaving the pause, and the first settle after 15:00 starts it on the spent one",
+            name: "account pools: a pool stating no threshold holds an account at 100% and not at 99%, and status gives its threshold as 100",
+            cites: &["185"],
+            run: a_pool_stating_no_threshold,
+        },
+        Scenario {
+            name: "account pools: an account at 91% in seven_day under a threshold of 90, its reset days away, takes no start while its reading is under an hour old and one start once it is an hour old; a second start waits on that agent's report, a report of 91% holds it again for the next hour, and a report of 0% frees it",
+            cites: &["185", "145"],
+            run: a_seat_past_its_threshold_takes_one_start_an_hour_on,
+        },
+        Scenario {
+            name: "account pools: a spent account whose record names a reset days away takes one start an hour after it was marked, a second start waiting on that agent, and that agent's record saying it is still spent marks it again for another hour",
+            cites: &["146", "145"],
+            run: a_spent_seat_takes_one_start_an_hour_on,
+        },
+        Scenario {
+            name: "account pools: status gives each reading's age, and for an account past its threshold or spent the window, until when, when its one start is due and when that start went, in the JSON form",
+            cites: &["184", "185", "146"],
+            run: status_gives_a_holds_age_and_its_one_start,
+        },
+        Scenario {
+            name: "account pools: a most-left pool whose one account is past its threshold until Monday by a reading of 13:00 and whose other is spent until 13:45 though its reading gives 50% holds the stage waiting for room, not on its caller, 13:45 its pool's soonest time, a reading of 10% at 13:30 leaving the pause, and the first settle after 13:45 starts it on the spent one",
             cites: &["S88", "70", "130", "145", "146", "185"],
             run: s88_every_account_past_its_threshold_or_spent,
         },
         Scenario {
-            name: "account pools: a spent account whose reading written before its reset gives it 10% used takes no start until its reset",
+            name: "account pools: a spent account whose reading written before its reset gives it 10% used takes no start until it has been spent for an hour",
             cites: &["146", "185"],
             run: a_reading_under_the_threshold_while_spent,
         },
@@ -257,6 +277,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "account pools: a stage started again once its account is past its threshold moves to another, its move and its intent's saying the window and when it resets",
             cites: &["185", "145", "147", "56"],
             run: a_stage_moved_off_a_threshold,
+        },
+        Scenario {
+            name: "account pools: Past the stream's threshold, and under it: on a fill-first pool at 90, work-1's five_hour window 65% used takes a stage of willdan, stating none, and not one of vpp, stating 60, which starts on work-2; at 59% vpp's starts on work-1",
+            cites: &["143", "145", "185"],
+            run: past_the_streams_threshold,
+        },
+        Scenario {
+            name: "account pools: Its agents run on and its intent moves: two agents of vpp on work-1 work on once its reading passes vpp's 60, an intent of vpp whose affinity is work-1 starts its next stage on work-2, its move saying work-1 is past its threshold in five_hour until 17:00, and after 17:00 a place of another intent of vpp starts on work-1",
+            cites: &["143", "145", "147", "185"],
+            run: its_agents_run_on_and_its_intent_moves,
+        },
+        Scenario {
+            name: "streams: A threshold with no pool: a stream stating a threshold of 60, with no pool named anywhere, starts its agent under no account",
+            cites: &["143", "144"],
+            run: a_threshold_with_no_pool,
+        },
+        Scenario {
+            name: "account pools: Every account past the stream's threshold: vpp at 20 stating 60 and willdan at 10 stating none on a fill-first pool at 90, work-1 65% used until 17:00 and work-2 70% until 16:00; vpp's stage waits for room on the host, 16:00 its pool's soonest time, willdan's starts on work-1 though vpp's stands before it, and the first settle after 16:00 starts vpp's on work-2",
+            cites: &["143", "70", "145", "185"],
+            run: every_account_past_the_streams_threshold,
+        },
+        Scenario {
+            name: "streams: A stream's threshold in status: vpp stating 60 and willdan stating none on a pool at 90, work-1 65% used until 17:00 and work-2 40%; status's JSON form gives vpp its threshold 60 and work-1 past it in five_hour until 17:00, willdan neither, and the pool's work-1 nothing past its threshold",
+            cites: &["143", "185"],
+            run: a_streams_threshold_in_status,
+        },
+        Scenario {
+            name: "account pools: The pool's threshold still holds: vpp stating 95 on a pool at 90, work-1 92% used, starts its stage on work-2, and status gives vpp its threshold 95 and no account past it",
+            cites: &["143", "145", "185"],
+            run: the_pools_threshold_still_holds,
         },
         Scenario {
             name: "account pools: a most-left pool's account reading 40% and 80% used two minutes ago has 20 left, taking a start before one with 19 left and after one with 21",
@@ -835,8 +885,8 @@ fn nothing_usable(_: &()) -> Outcome {
     );
     world.host.set_host_pool(Some("work"));
     let now = world.host.now();
-    let fifteen = now + 2 * 3600;
-    spent(&world, "work", "work-1", now + 3 * 3600);
+    let fifteen = now + 40 * 60;
+    spent(&world, "work", "work-1", now + 50 * 60);
     spent(&world, "work", "work-2", fifteen);
     let id = fix_in(&world, None, "one")?;
     ensure_eq!(
@@ -857,7 +907,7 @@ fn nothing_usable(_: &()) -> Outcome {
         world.status(&id)?.waiting_on.is_none(),
         "the stage waiting for an account waits on its caller"
     );
-    world.host.advance(2 * 3600 + 1);
+    world.host.advance(40 * 60 + 1);
     world.engine().settle(None);
     ensure_eq!(
         account_of(&world, &id, "code"),
@@ -996,7 +1046,10 @@ pub fn affinity(world: &World, intent: &IntentKey) -> Option<Affinity> {
         digest: intent.digest().to_string(),
     })? {
         HostDocument::Intent(affinity) => Some(affinity),
-        HostDocument::Account(_) | HostDocument::Watch(_) | HostDocument::Notes(_) => None,
+        HostDocument::Account(_)
+        | HostDocument::Watch(_)
+        | HostDocument::Notes(_)
+        | HostDocument::Controls(_) => None,
     }
 }
 
@@ -1580,7 +1633,10 @@ fn spent_until(world: &World, pool: &str, account: &str) -> Option<AccountSpent>
         account: account.into(),
     })? {
         HostDocument::Account(document) => document.spent,
-        HostDocument::Intent(_) | HostDocument::Watch(_) | HostDocument::Notes(_) => None,
+        HostDocument::Intent(_)
+        | HostDocument::Watch(_)
+        | HostDocument::Notes(_)
+        | HostDocument::Controls(_) => None,
     }
 }
 
@@ -2096,14 +2152,14 @@ pub fn pool_at(
     world.host.set_host_pool(Some(name));
 }
 
-/// A pool `work` of `strategy` of the accounts `names`, unbounded, the
-/// host's own.
+/// A pool `work` of `strategy` and a threshold of 90 of the accounts
+/// `names`, unbounded, the host's own.
 fn read_pool(world: &World, strategy: Strategy, names: &[&str]) {
     pool_at(
         world,
         "work",
         strategy,
-        None,
+        Some(90),
         names.iter().map(|name| account(name, None)).collect(),
     );
 }
@@ -2111,6 +2167,12 @@ fn read_pool(world: &World, strategy: Strategy, names: &[&str]) {
 /// The fix `name`'s code stage waits for room on the pool `work`, its
 /// want naming `until` as the pool's soonest time, and not on its caller.
 fn waits_on_the_pool(world: &World, id: &PlaceId, until: Option<Seconds>) -> Outcome {
+    waits_on_pool(world, id, "work", until)
+}
+
+/// The fix `name`'s code stage waits for room on `pool`, its want naming
+/// `until` as the pool's soonest time, and not on its caller.
+fn waits_on_pool(world: &World, id: &PlaceId, pool: &str, until: Option<Seconds>) -> Outcome {
     ensure_eq!(
         world.stage_state(id, "code"),
         Some(StageState::WaitingForRoom),
@@ -2124,7 +2186,7 @@ fn waits_on_the_pool(world: &World, id: &PlaceId, until: Option<Seconds>) -> Out
     ensure_eq!(
         queued.wants,
         RoomWanted::Pool {
-            pool: "work".into(),
+            pool: pool.into(),
             until
         },
         format!("what {id}'s code waits on")
@@ -2541,9 +2603,9 @@ fn no_account_or_another_secret(_: &()) -> Outcome {
     Ok(())
 }
 
-/// work-1 spent until a time, then its reading taken, then a later limit
-/// naming a later time: its document holds both, and it takes no start
-/// before the later time.
+/// work-1 spent until a time within the hour, then its reading taken,
+/// then a later limit naming a later time within the hour: its document
+/// holds both, and it takes no start before the later time.
 fn a_spent_time_and_a_reading(_: &()) -> Outcome {
     let world = World::new();
     pool(
@@ -2553,8 +2615,8 @@ fn a_spent_time_and_a_reading(_: &()) -> Outcome {
         vec![account("work-1", None)],
     );
     world.host.set_host_pool(Some("work"));
-    let fifteen = world.host.now() + 3600;
-    let sixteen = fifteen + 3600;
+    let fifteen = world.host.now() + 1800;
+    let sixteen = fifteen + 1200;
     let first = begun_fix(&world, "one")?;
     let who = stops_at_limit(&world, "one", 1, Some(fifteen));
     world.agent.set_own_work(&who, Reading::Yes);
@@ -2596,8 +2658,8 @@ fn a_spent_time_and_a_reading(_: &()) -> Outcome {
 }
 
 /// An account flume runs no agent on keeps its reading three hours old,
-/// stale in status, and its 7-day window 95% used holds it until that
-/// window resets.
+/// stale and three hours old in status, and its 7-day window 95% used
+/// lets one start take it, a second waiting on that start's agent.
 fn an_account_flume_runs_no_agent_on(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
@@ -2612,24 +2674,23 @@ fn an_account_flume_runs_no_agent_on(_: &()) -> Outcome {
     ensure!(
         matches!(
             account_status(&world, "work-2")?.reading,
-            Some(ReadingStatus::Read { fresh: false, .. })
+            Some(ReadingStatus::Read {
+                fresh: false,
+                age: 10_800,
+                ..
+            })
         ),
-        "work-2's reading not stale: {:?}",
+        "work-2's reading not stale and three hours old: {:?}",
         account_status(&world, "work-2")?.reading
     );
     let id = fix_in(&world, None, "one")?;
-    waits_on_the_pool(&world, &id, Some(monday))?;
-    world.host.advance(monday - 1 - world.host.now());
-    world.engine().settle(None);
-    waits_on_the_pool(&world, &id, Some(monday))?;
-    world.host.advance(1);
-    world.engine().settle(None);
     ensure_eq!(
         account_of(&world, &id, "code"),
         on("work", "work-2"),
-        "the start once the 7-day window reset"
+        "the one start on a reading three hours old"
     );
-    Ok(())
+    let second = fix_in(&world, None, "two")?;
+    waits_on_the_pool(&world, &second, Some(monday))
 }
 
 fn s87_past_ninety_percent(_: &()) -> Outcome {
@@ -2640,7 +2701,7 @@ fn s87_past_ninety_percent(_: &()) -> Outcome {
         &world,
         "work",
         Strategy::FillFirst,
-        None,
+        Some(90),
         vec![account_at_home("work-1"), account_at_home("work-2")],
     );
     let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
@@ -2752,20 +2813,21 @@ fn an_old_reading_holds(_: &()) -> Outcome {
     reads(
         &world,
         "work-1",
-        now - 3 * 3600,
+        now,
         vec![window("7-day", 9_500, Some(monday))],
     );
+    let hour = now + flume_core::TRIED_AFTER;
     let id = fix_in(&world, None, "one")?;
-    waits_on_the_pool(&world, &id, Some(monday))?;
-    world.host.advance(monday - 1 - world.host.now());
+    waits_on_the_pool(&world, &id, Some(hour))?;
+    world.host.advance(hour - 1 - world.host.now());
     world.engine().settle(None);
-    waits_on_the_pool(&world, &id, Some(monday))?;
+    waits_on_the_pool(&world, &id, Some(hour))?;
     world.host.advance(1);
     world.engine().settle(None);
     ensure_eq!(
         account_of(&world, &id, "code"),
         on("work", "work-1"),
-        "the start once the 7-day window reset"
+        "the one start once the reading is an hour old"
     );
     Ok(())
 }
@@ -2861,10 +2923,253 @@ fn a_threshold_the_pool_states(_: &()) -> Outcome {
     Ok(())
 }
 
+fn a_pool_stating_no_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        None,
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    let resets = Some(now + 3600);
+    reads(&world, "work-1", now, vec![window("5-hour", 9_900, resets)]);
+    let first = fix_in(&world, None, "one")?;
+    ensure_eq!(
+        account_of(&world, &first, "code"),
+        on("work", "work-1"),
+        "the first start, work-1 at 99% on a pool stating no threshold"
+    );
+    reads(
+        &world,
+        "work-1",
+        now,
+        vec![window("5-hour", 10_000, resets)],
+    );
+    let second = fix_in(&world, None, "two")?;
+    ensure_eq!(
+        account_of(&world, &second, "code"),
+        on("work", "work-2"),
+        "the second start, work-1 at 100% on a pool stating no threshold"
+    );
+    let json = serde_json::to_value(host(&world)?).map_err(|error| error.to_string())?;
+    ensure_eq!(
+        json["pools"][0]["threshold"],
+        serde_json::json!(100),
+        "the threshold status gives a pool stating none"
+    );
+    Ok(())
+}
+
+/// The first code agent of the fix `name`, the place `id`, reports
+/// `windows` taken at the host's clock, and the report is taken as its
+/// account's reading with its start's secret.
+fn reports(world: &World, id: &PlaceId, name: &str, windows: &[UsageWindow]) -> Outcome {
+    let who = World::identity("fix", name, "code", 1);
+    world.agent.report_windows(&who, world.host.now(), windows);
+    world
+        .engine()
+        .take_reading(&who.to_string(), &secret_of(world, id)?)
+}
+
+fn a_seat_past_its_threshold_takes_one_start_an_hour_on(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let monday = now + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        Some(90),
+        vec![account("work-1", None)],
+    );
+    let past = vec![window("seven_day", 9_100, Some(monday))];
+    reads(&world, "work-1", now, past.clone());
+    let due = now + 3600;
+    let one = fix_in(&world, None, "one")?;
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(due - 1 - world.host.now());
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &one, "code"),
+        on("work", "work-1"),
+        "the one start once work-1's reading is an hour old"
+    );
+    let two = fix_in(&world, None, "two")?;
+    waits_on_the_pool(&world, &two, Some(monday))?;
+    reports(&world, &one, "one", &past)?;
+    let again = world.host.now() + 3600;
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &two, Some(again))?;
+    world.host.advance(again - 1 - world.host.now());
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &two, Some(again))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &two, "code"),
+        on("work", "work-1"),
+        "the one start an hour after one's report of 91%"
+    );
+    let three = fix_in(&world, None, "three")?;
+    waits_on_the_pool(&world, &three, Some(monday))?;
+    reports(&world, &two, "two", &[window("seven_day", 0, Some(monday))])?;
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &three, "code"),
+        on("work", "work-1"),
+        "the start after two's report of 0%"
+    );
+    let four = fix_in(&world, None, "four")?;
+    ensure_eq!(
+        account_of(&world, &four, "code"),
+        on("work", "work-1"),
+        "a start beside it, work-1 freed"
+    );
+    Ok(())
+}
+
+fn a_spent_seat_takes_one_start_an_hour_on(_: &()) -> Outcome {
+    let world = World::new();
+    let marked = world.host.now();
+    let monday = marked + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        None,
+        vec![account("work-1", None)],
+    );
+    spent(&world, "work", "work-1", monday);
+    let due = marked + 3600;
+    let one = fix_in(&world, None, "one")?;
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(due - 1 - world.host.now());
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &one, Some(due))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &one, "code"),
+        on("work", "work-1"),
+        "the one start an hour after work-1 was marked spent"
+    );
+    let two = fix_in(&world, None, "two")?;
+    waits_on_the_pool(&world, &two, Some(monday))?;
+    world.host.advance(60);
+    let again = world.host.now();
+    stops_at_limit(&world, "one", 1, Some(monday));
+    world.settle(&one);
+    ensure_eq!(
+        spent_until(&world, "work", "work-1").map(|spent| (spent.until, spent.recorded_at)),
+        Some((monday, again)),
+        "work-1 marked spent again by its one start's record"
+    );
+    waits_on_the_pool(&world, &two, Some(again + 3600))?;
+    world.host.advance(3600 - 1);
+    world.engine().settle(None);
+    waits_on_the_pool(&world, &two, Some(again + 3600))?;
+    world.host.advance(1);
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &two, "code"),
+        on("work", "work-1"),
+        "the one start an hour after work-1 was marked spent again"
+    );
+    Ok(())
+}
+
+/// A pool `work` of threshold 90, its work-1's reading taken twenty
+/// minutes ago giving its `seven_day` window 91% used, resetting Monday,
+/// and its work-2 marked spent until Monday now: the world, now, and
+/// Monday.
+pub fn a_held_seat_and_a_spent_one() -> Result<(World, Seconds, Seconds), String> {
+    let world = World::new();
+    let now = world.host.now();
+    let monday = now + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        Some(90),
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    reads(
+        &world,
+        "work-1",
+        now - 20 * 60,
+        vec![window("seven_day", 9_100, Some(monday))],
+    );
+    spent(&world, "work", "work-2", monday);
+    Ok((world, now, monday))
+}
+
+/// The world of [`a_held_seat_and_a_spent_one`] once work-1's reading
+/// is an hour old, and a fix `one` launched then, which takes work-1 as
+/// its one start: the place.
+pub fn the_held_seats_one_start(world: &World, now: Seconds) -> Result<PlaceId, String> {
+    world.host.advance(now - 20 * 60 + 3600 - world.host.now());
+    let id = fix_in(world, None, "one")?;
+    ensure_eq!(
+        account_of(world, &id, "code"),
+        on("work", "work-1"),
+        "the one start once work-1's reading is an hour old"
+    );
+    Ok(id)
+}
+
+fn status_gives_a_holds_age_and_its_one_start(_: &()) -> Outcome {
+    let (world, now, monday) = a_held_seat_and_a_spent_one()?;
+    let taken = now - 20 * 60;
+    let accounts = |world: &World| -> Result<serde_json::Value, String> {
+        let json = serde_json::to_value(host(world)?).map_err(|error| error.to_string())?;
+        Ok(json["pools"][0]["accounts"].clone())
+    };
+    let held = accounts(&world)?;
+    ensure_eq!(
+        (
+            &held[0]["reading"]["age"],
+            &held[0]["past"],
+            held[0].get("tried_at")
+        ),
+        (
+            &serde_json::json!(20 * 60),
+            &serde_json::json!({"window": "seven_day", "until": monday, "due": taken + 3600}),
+            None
+        ),
+        "work-1's reading's age, what holds it past its threshold and when its one start is due"
+    );
+    ensure_eq!(
+        (&held[1]["spent_until"], &held[1]["spent_due"]),
+        (&serde_json::json!(monday), &serde_json::json!(now + 3600)),
+        "work-2's spent time and when its one start is due"
+    );
+    the_held_seats_one_start(&world, now)?;
+    let out = accounts(&world)?;
+    ensure_eq!(
+        (
+            &out[0]["reading"]["age"],
+            &out[0]["tried_at"],
+            &out[0]["past"]
+        ),
+        (
+            &serde_json::json!(3600),
+            &serde_json::json!(taken + 3600),
+            &serde_json::json!({"window": "seven_day", "until": monday, "due": taken + 3600})
+        ),
+        "work-1's reading's age, when its one start went, and what holds it"
+    );
+    Ok(())
+}
+
 fn s88_every_account_past_its_threshold_or_spent(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
-    let fifteen = now + 2 * 3600;
+    let quarter_to = now + 45 * 60;
     let monday = now + 3 * 24 * 3600;
     read_pool(&world, Strategy::MostLeft, &["work-1", "work-2"]);
     reads(
@@ -2879,10 +3184,10 @@ fn s88_every_account_past_its_threshold_or_spent(_: &()) -> Outcome {
         now,
         vec![window("5-hour", 5_000, Some(now + 4 * 3600))],
     );
-    spent(&world, "work", "work-2", fifteen);
+    spent(&world, "work", "work-2", quarter_to);
     let id = fix_in(&world, None, "one")?;
-    waits_on_the_pool(&world, &id, Some(fifteen))?;
-    world.host.advance(3600);
+    waits_on_the_pool(&world, &id, Some(quarter_to))?;
+    world.host.advance(30 * 60);
     reads(
         &world,
         "work-2",
@@ -2890,13 +3195,13 @@ fn s88_every_account_past_its_threshold_or_spent(_: &()) -> Outcome {
         vec![window("5-hour", 1_000, Some(now + 4 * 3600))],
     );
     world.engine().settle(None);
-    waits_on_the_pool(&world, &id, Some(fifteen))?;
-    world.host.advance(fifteen + 1 - world.host.now());
+    waits_on_the_pool(&world, &id, Some(quarter_to))?;
+    world.host.advance(quarter_to + 1 - world.host.now());
     world.engine().settle(None);
     ensure_eq!(
         account_of(&world, &id, "code"),
         on("work", "work-2"),
-        "the start at the first settle after 15:00"
+        "the start at the first settle after 13:45"
     );
     Ok(())
 }
@@ -2905,9 +3210,10 @@ fn a_reading_under_the_threshold_while_spent(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
     let fifteen = now + 2 * 3600;
+    let hour = now + flume_core::TRIED_AFTER;
     read_pool(&world, Strategy::FillFirst, &["work-2"]);
     spent(&world, "work", "work-2", fifteen);
-    world.host.advance(3600);
+    world.host.advance(30 * 60);
     reads(
         &world,
         "work-2",
@@ -2915,16 +3221,16 @@ fn a_reading_under_the_threshold_while_spent(_: &()) -> Outcome {
         vec![window("5-hour", 1_000, Some(now + 4 * 3600))],
     );
     let id = fix_in(&world, None, "one")?;
-    waits_on_the_pool(&world, &id, Some(fifteen))?;
-    world.host.advance(fifteen - 1 - world.host.now());
+    waits_on_the_pool(&world, &id, Some(hour))?;
+    world.host.advance(hour - 1 - world.host.now());
     world.engine().settle(None);
-    waits_on_the_pool(&world, &id, Some(fifteen))?;
+    waits_on_the_pool(&world, &id, Some(hour))?;
     world.host.advance(1);
     world.engine().settle(None);
     ensure_eq!(
         account_of(&world, &id, "code"),
         on("work", "work-2"),
-        "the start once 15:00 passed"
+        "the one start once work-2 has been spent for an hour"
     );
     Ok(())
 }
@@ -4087,7 +4393,7 @@ fn the_only_account_that_can_run_it_is_spent(_: &()) -> Outcome {
         edits_for_agent_alone(),
     );
     world.agent.map_mode(Mode::Edits, "edit-files");
-    let fifteen = world.host.now() + 2 * 3600;
+    let fifteen = world.host.now() + 40 * 60;
     spent(&world, "work", "agent-1", fifteen);
     let id = of_the_surfaces(&world, "review", "a", None)?;
     ensure_eq!(
@@ -4111,7 +4417,7 @@ fn the_only_account_that_can_run_it_is_spent(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "the review at the next settle"
     );
-    world.host.advance(2 * 3600 + 1);
+    world.host.advance(40 * 60 + 1);
     world.engine().settle(None);
     ensure_eq!(
         account_of(&world, &id, "review"),
@@ -4336,5 +4642,320 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
             format!("{id}'s account")
         );
     }
+    Ok(())
+}
+
+/// A fill-first pool `willdan` at 90 of `work-1` and `work-2`, each at its
+/// [`home`], taken by `vpp` at `priority` stating `threshold` and by
+/// `willdan` at `own` stating none
+/// (a-stream-may-hold-its-own-threshold-below-its-pools).
+pub fn vpp_beside_willdan(world: &World, threshold: Option<u32>, priority: i64, own: i64) {
+    world.host.set_pool(
+        "willdan",
+        Some(Pool {
+            strategy: Strategy::FillFirst,
+            threshold: Some(90),
+            accounts: vec![account_at_home("work-1"), account_at_home("work-2")],
+        }),
+    );
+    for (name, threshold, priority) in [("vpp", threshold, priority), ("willdan", None, own)] {
+        world.host.set_stream(
+            name,
+            Some(Stream {
+                priority,
+                pool: Some("willdan".into()),
+                threshold,
+                ..Stream::default()
+            }),
+        );
+    }
+}
+
+fn past_the_streams_threshold(_: &()) -> Outcome {
+    for (used, vpp_on) in [(6_500, "work-2"), (5_900, "work-1")] {
+        let world = World::new();
+        let now = world.host.now();
+        let seventeen = now + 2 * 3600;
+        vpp_beside_willdan(&world, Some(60), 0, 0);
+        reads_in(
+            &world,
+            "willdan",
+            "work-1",
+            now,
+            vec![window("five_hour", used, Some(seventeen))],
+        );
+        let vpp = fix_in(&world, Some("vpp"), "vpp")?;
+        let willdan = fix_in(&world, Some("willdan"), "willdan")?;
+        ensure_eq!(
+            account_of(&world, &vpp, "code"),
+            on("willdan", vpp_on),
+            format!("vpp's stage, work-1 {used} hundredths used")
+        );
+        ensure_eq!(
+            account_of(&world, &willdan, "code"),
+            on("willdan", "work-1"),
+            format!("willdan's stage, work-1 {used} hundredths used")
+        );
+    }
+    Ok(())
+}
+
+fn its_agents_run_on_and_its_intent_moves(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 0, 0);
+    let first = fix_of(&world, Some("vpp"), "a", Some("the-surfaces"))?;
+    let other = fix_of(&world, Some("vpp"), "b", Some("another"))?;
+    for id in [&first, &other] {
+        ensure_eq!(
+            account_of(&world, id, "code"),
+            on("willdan", "work-1"),
+            format!("{id}'s account")
+        );
+    }
+    let intent = intent_of(&world, &first)?;
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_200, Some(seventeen))],
+    );
+    let next = fix_of(&world, Some("vpp"), "c", Some("the-surfaces"))?;
+    ensure_eq!(
+        chosen(&world, &next, "code"),
+        by("work-2", AccountFrom::Strategy),
+        "the intent's next stage, work-1 past vpp's threshold"
+    );
+    for id in [&first, &other] {
+        world.settle(id);
+        ensure_eq!(
+            (
+                world.stage_state(id, "code"),
+                account_of(&world, id, "code")
+            ),
+            (Some(StageState::Begun), on("willdan", "work-1")),
+            format!("{id}'s agent on work-1")
+        );
+    }
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        0,
+        "agents ended for vpp's threshold"
+    );
+    let moved = world
+        .status(&next)?
+        .moves
+        .into_iter()
+        .map(|status| status.moved)
+        .find(|moved| {
+            moved.on
+                == MoveOn::Intent {
+                    program: Some("agent".into()),
+                }
+        })
+        .ok_or("status gives no move of the intent")?;
+    ensure_eq!(
+        (
+            moved.from.as_str(),
+            moved.to.as_str(),
+            moved.why,
+            moved.window.as_deref(),
+            moved.until
+        ),
+        (
+            "work-1",
+            "work-2",
+            MoveWhy::Threshold,
+            Some("five_hour"),
+            Some(seventeen)
+        ),
+        "the intent's move, work-1 past its threshold in five_hour until 17:00"
+    );
+    ensure_eq!(
+        kept(&world, &intent, "agent"),
+        on("willdan", "work-2"),
+        "the intent's affinity for agent"
+    );
+    world.host.advance(seventeen + 1 - world.host.now());
+    let another = fix_of(&world, Some("vpp"), "d", Some("a-third"))?;
+    ensure_eq!(
+        account_of(&world, &another, "code"),
+        on("willdan", "work-1"),
+        "a place of another intent of vpp after 17:00, no newer reading written"
+    );
+    Ok(())
+}
+
+fn a_threshold_with_no_pool(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream(
+        "vpp",
+        Some(Stream {
+            threshold: Some(60),
+            ..Stream::default()
+        }),
+    );
+    let id = fix_in(&world, Some("vpp"), "one")?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            account_of(&world, &id, "code")
+        ),
+        (Some(StageState::Begun), None),
+        "vpp's stage, under no account"
+    );
+    Ok(())
+}
+
+fn every_account_past_the_streams_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let sixteen = now + 3600;
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 20, 10);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    reads_in(
+        &world,
+        "willdan",
+        "work-2",
+        now,
+        vec![window("five_hour", 7_000, Some(sixteen))],
+    );
+    let vpp = fix_in(&world, Some("vpp"), "vpp")?;
+    waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    let willdan = fix_in(&world, Some("willdan"), "willdan")?;
+    ensure_eq!(
+        account_of(&world, &willdan, "code"),
+        on("willdan", "work-1"),
+        "willdan's stage, though vpp's stands before it"
+    );
+    let streams: Vec<(String, i64, usize)> = host(&world)?
+        .streams
+        .into_iter()
+        .map(|stream| (stream.name, stream.priority, stream.queue.len()))
+        .filter(|(name, _, _)| name == "vpp" || name == "willdan")
+        .collect();
+    ensure_eq!(
+        streams,
+        vec![("vpp".to_string(), 20, 1), ("willdan".to_string(), 10, 0)],
+        "vpp before willdan in the order stages start, its stage waiting"
+    );
+    waits_on_pool(&world, &vpp, "willdan", Some(sixteen))?;
+    // work-1's reading is renewed at 15:59, so it stays fresh at 16:00
+    // and holds work-1 until 17:00: an hour-old one would let one start
+    // take it (an-account-past-its-threshold-takes-no-new-start).
+    world.host.advance(sixteen - 60 - world.host.now());
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        world.host.now(),
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    world.host.advance(sixteen + 1 - world.host.now());
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &vpp, "code"),
+        on("willdan", "work-2"),
+        "vpp's stage at the first settle after 16:00"
+    );
+    Ok(())
+}
+
+/// The stream `name` in status's JSON form.
+fn stream_json(world: &World, name: &str) -> Result<serde_json::Value, String> {
+    let json: serde_json::Value = serde_json::from_str(&world.engine().status(None).to_json())
+        .map_err(|error| error.to_string())?;
+    json["status"]["host"]["streams"]
+        .as_array()
+        .and_then(|streams| streams.iter().find(|stream| stream["name"] == name))
+        .cloned()
+        .ok_or_else(|| format!("status's JSON form gives no stream {name}"))
+}
+
+fn a_streams_threshold_in_status(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    vpp_beside_willdan(&world, Some(60), 0, 0);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 6_500, Some(seventeen))],
+    );
+    reads_in(
+        &world,
+        "willdan",
+        "work-2",
+        now,
+        vec![window("five_hour", 4_000, Some(seventeen))],
+    );
+    let vpp = stream_json(&world, "vpp")?;
+    ensure_eq!(
+        (&vpp["threshold"], &vpp["past"]),
+        (
+            &serde_json::json!(60),
+            &serde_json::json!([
+                {"account": "work-1", "window": "five_hour", "until": seventeen}
+            ])
+        ),
+        "vpp's threshold and the accounts past it"
+    );
+    let willdan = stream_json(&world, "willdan")?;
+    ensure!(
+        willdan.get("threshold").is_none() && willdan.get("past").is_none(),
+        "willdan gives a threshold or accounts past it: {willdan}"
+    );
+    let pool = host(&world)?
+        .pools
+        .into_iter()
+        .find(|pool| pool.name == "willdan")
+        .ok_or("status gives no pool willdan")?;
+    let past: Vec<(String, bool)> = pool
+        .accounts
+        .into_iter()
+        .map(|account| (account.name, account.past.is_some()))
+        .collect();
+    ensure_eq!(
+        past,
+        vec![("work-1".to_string(), false), ("work-2".to_string(), false)],
+        "the pool's accounts past its threshold of 90"
+    );
+    Ok(())
+}
+
+fn the_pools_threshold_still_holds(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    vpp_beside_willdan(&world, Some(95), 0, 0);
+    reads_in(
+        &world,
+        "willdan",
+        "work-1",
+        now,
+        vec![window("five_hour", 9_200, Some(now + 2 * 3600))],
+    );
+    let id = fix_in(&world, Some("vpp"), "vpp")?;
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        on("willdan", "work-2"),
+        "vpp's stage, work-1 past the pool's 90"
+    );
+    let vpp = stream_json(&world, "vpp")?;
+    ensure_eq!(
+        (&vpp["threshold"], vpp.get("past")),
+        (&serde_json::json!(95), None),
+        "vpp's threshold, and no account past it"
+    );
     Ok(())
 }

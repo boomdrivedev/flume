@@ -46,7 +46,8 @@ its identity, secret, the plugin's version and the session, and
 received from the start's received ack, carrying the submitted prompt's
 digest; only where no ack can come SHALL it read received from the
 transcript's user turn or queued `enqueue` record (38, 77, 89, 135;
-record 0016).
+record 0016). The plugin's version SHALL be the revision of the binary
+that wrote the plugin.
 
 #### Scenario: A bare resume
 
@@ -60,8 +61,8 @@ record 0016).
 
 #### Scenario: A plugin of another version
 
-- **WHEN** the started ack names a plugin version other than the binary's
-- **THEN** status reports the difference with the agent
+- **WHEN** the started ack names a plugin version other than the binary's revision
+- **THEN** status reports the difference with the agent, naming the plugin's revision and the binary's
 
 ### Requirement: The stop check, the guard and on-quiet through hooks
 
@@ -804,3 +805,12 @@ The PreToolUse hook SHALL refuse a submit, merge or push only in a session whose
 
 - **WHEN** the hooks test `an_agent_tries_to_push` runs the PreToolUse hook for a fix's agent with `git add -A && git push origin HEAD`
 - **THEN** it refuses the command, and status lists the refused act
+
+### Requirement: The Claude Code profile names each task of its own work
+
+The Claude Code profile SHALL give each task of its own work that runs, read from the start's own part of the transcript: a shell or an agent started in the background and not finished, a shell Claude Code moved there at its bound among them, by its task's id, with the `description` of the call that started it and that call's time by the host's clock, each none where the transcript gives none (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
+
+#### Scenario: A shell moved into the background at its bound
+
+- **WHEN** the unit test `a_shell_moved_into_the_background_is_named` reads a transcript whose Bash call `Pin resvg and add export`, made at `2026-12-11T23:42:03.770Z`, timed out after 120 000 milliseconds into the background task `bxkqrt10o`, with no notification of its end
+- **THEN** own work reads yes and its one task is `bxkqrt10o`, described `Pin resvg and add export`, since `2026-12-11T23:42:03Z`; once the transcript holds the task's notification, it names none

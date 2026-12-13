@@ -16,17 +16,21 @@
 //! (a-label-is-a-share-of-its-streams-agents-and-nothing-more). A place's
 //! priority is its caller's, given at the launch and changed after, and a
 //! stream's priority is the host's. A host that states no bound, in a
-//! stream that states none, has no queue.
+//! stream that states none, has no queue. A stage of a place whose stream
+//! a live control paused for the place's drive waits for its resume, and
+//! the queue passes over it as over a stage whose stream has no room
+//! (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
 
-use crate::accounts::{AccountRoom, PoolRoom, Programs, Reading, Usable, THRESHOLD};
+use crate::accounts::{AccountRoom, Hold, PoolRoom, Programs, Reading, Usable, THRESHOLD};
 use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
-    AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued, Reserves,
-    RoomWanted, Step, StreamStatus, TitleFrom, TitleHeld,
+    AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
+    Reserves, RoomWanted, Step, StreamControls, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How a claim admits a start, with the queue as the room lock found it.
@@ -62,10 +66,15 @@ pub(crate) struct Queue {
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
+    /// Each drive's live controls on this host, by the drive's id: the
+    /// drives whose places stand on the host, the host's own and those it
+    /// is attached to, each that holds a mark or a record.
+    pub controls: BTreeMap<String, DriveControls>,
 }
 
 /// A stream's agents running, its bound, its priority among streams, the
-/// session it names, the sessions it names for kinds and their stages,
+/// threshold it states on its pool's accounts, none where it states none,
+/// the session it names, the sessions it names for kinds and their stages,
 /// its labels' shares, whether what they are owed is held, and why its
 /// labels refuse its starts. A stream that a live place runs in and that
 /// the host's configuration no longer declares states no bound, ranks at
@@ -75,6 +84,7 @@ pub(crate) struct StreamRoom {
     pub running: u32,
     pub bound: Option<u32>,
     pub priority: i64,
+    pub threshold: Option<u32>,
     pub session: Option<String>,
     pub kinds: BTreeMap<String, KindSessions>,
     pub labels: BTreeMap<String, LabelRoom>,
@@ -118,6 +128,7 @@ impl StreamRoom {
             held: stream.agents.is_some() && fault.is_none(),
             bound: stream.agents,
             priority: stream.priority,
+            threshold: stream.threshold,
             session: stream.session,
             kinds: stream.kinds,
             labels: stream
@@ -652,13 +663,17 @@ impl Waiting {
             && stream.uncarried.is_none()
     }
 
-    /// The room it is short of now, none when it could start.
+    /// The room it is short of now, none when it could start: its
+    /// stream's resume first, where a live control paused the stream for
+    /// its place's drive.
     fn wants(&self, queue: &Queue) -> Option<RoomWanted> {
-        queue.wants(
-            &self.stream,
-            self.label.as_deref(),
-            self.programs.as_deref(),
-        )
+        queue.paused(&self.stream, &self.drive).or_else(|| {
+            queue.wants(
+                &self.stream,
+                self.label.as_deref(),
+                self.programs.as_deref(),
+            )
+        })
     }
 }
 
@@ -667,6 +682,35 @@ impl Queue {
     /// bound.
     pub fn room(&self) -> Option<u32> {
         self.bound.map(|bound| bound.saturating_sub(self.running))
+    }
+
+    /// The want of a stage of `drive`'s places in `stream`, where a live
+    /// control paused the stream for that drive on this host: the stream,
+    /// the drive and the control
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    pub fn paused(&self, stream: &str, drive: &str) -> Option<RoomWanted> {
+        let mark = self.controls.get(drive)?.paused(stream)?;
+        Some(RoomWanted::Paused {
+            stream: stream.to_string(),
+            drive: drive.to_string(),
+            control: mark.control.clone(),
+        })
+    }
+
+    /// Each drive's marks on the stream `stream`, in order of the drive's
+    /// id, none for a drive that holds neither mark on it.
+    pub fn stream_controls(&self, stream: &str) -> Vec<StreamControls> {
+        self.controls
+            .iter()
+            .filter_map(|(drive, controls)| {
+                let marks = controls.marks(stream).filter(|marks| !marks.is_empty())?;
+                Some(StreamControls {
+                    drive: drive.clone(),
+                    paused: marks.paused.clone(),
+                    draining: marks.draining.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The stream `name` as the queue reads it.
@@ -715,8 +759,84 @@ impl Queue {
         self.pools.get(pool)?.account(name)
     }
 
+    /// The threshold `stream` holds the accounts of `pool` past, where it
+    /// is its pool and the stream states one below the pool's; none where
+    /// the pool's alone holds
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    fn held_below(&self, stream: &str, pool: &str) -> Option<u32> {
+        if self.pool_of(stream) != Some(pool) {
+            return None;
+        }
+        let own = self.pools.get(pool)?.threshold;
+        self.streams
+            .get(stream)?
+            .threshold
+            .filter(|threshold| *threshold < own)
+    }
+
+    /// The pool a stage of `stream` takes its account from, by its name,
+    /// and its room as the stream reads it: the pool's own where the
+    /// stream states no threshold or one at or above the pool's, else a
+    /// copy whose every account's threshold is the stream's; none where
+    /// neither the stream nor the host names a pool, and no room where
+    /// the host does not declare it. A start counts on the pool's own room
+    /// ([`Queue::take_account`]), so every stream reads it
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    pub fn stream_pool(&self, stream: &str) -> Option<(&str, Option<Cow<'_, PoolRoom>>)> {
+        let pool = self.pool_of(stream)?;
+        let room = self
+            .pools
+            .get(pool)
+            .map(|room| match self.held_below(stream, pool) {
+                Some(threshold) => Cow::Owned(room.held_at(threshold)),
+                None => Cow::Borrowed(room),
+            });
+        Some((pool, room))
+    }
+
+    /// Each account of `stream`'s pool that the stream's threshold alone
+    /// holds past, whatever the pool's, with the window and until when,
+    /// in the pool's order; none where the stream states no threshold or
+    /// has no pool the host declares
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    pub fn past_for(&self, stream: &str) -> Vec<AccountPast> {
+        let threshold = self.streams.get(stream).and_then(|of| of.threshold);
+        let room = self.pool_of(stream).and_then(|pool| self.pools.get(pool));
+        let (Some(threshold), Some(room)) = (threshold, room) else {
+            return vec![];
+        };
+        room.accounts
+            .iter()
+            .filter_map(|account| {
+                account.held_at(threshold).past().map(|past| AccountPast {
+                    account: account.account.name.clone(),
+                    window: past.window,
+                    until: past.until,
+                })
+            })
+            .collect()
+    }
+
+    /// The account `name` of the pool `pool` as `stream` reads it, as
+    /// [`Queue::stream_pool`] reads the stream's pool
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    pub fn stream_account(
+        &self,
+        stream: &str,
+        pool: &str,
+        name: &str,
+    ) -> Option<Cow<'_, AccountRoom>> {
+        let room = self.account(pool, name)?;
+        Some(match self.held_below(stream, pool) {
+            Some(threshold) => Cow::Owned(room.held_at(threshold)),
+            None => Cow::Borrowed(room),
+        })
+    }
+
     /// One more of flume's agents running on the account `name` of
-    /// `pool`, as a start the queue admits takes it.
+    /// `pool`, started at the queue's clock, as a start the queue admits
+    /// takes it: a start the account takes on an hour-old hold is its one
+    /// start, and the next stage the queue reads finds it out.
     pub fn take_account(&mut self, pool: &str, name: &str) {
         if let Some(room) = self
             .pools
@@ -724,6 +844,7 @@ impl Queue {
             .and_then(|room| room.account_mut(name))
         {
             room.running = room.running.saturating_add(1);
+            room.latest = room.latest.max(Some(room.now));
         }
     }
 
@@ -733,7 +854,7 @@ impl Queue {
     /// with no pool, a pool the host does not declare, or no programs
     /// read, can.
     pub fn runs(&self, stream: &str, programs: Option<&[String]>) -> bool {
-        let pool = self.pool_of(stream).and_then(|pool| self.pools.get(pool));
+        let pool = self.stream_pool(stream).and_then(|(_, room)| room);
         match (pool, programs) {
             (Some(pool), Some(programs)) => pool.runs(programs),
             _ => true,
@@ -742,10 +863,12 @@ impl Queue {
 
     /// The room a stage of `stream` and `label` that `programs` can run is
     /// short of now, none where the host and the stream have room and an
-    /// account of one of them in its pool is usable: its stream's bound
-    /// first, then its stream's room past what its other labels hold
-    /// reserved, then its pool's accounts, the soonest time one is back
-    /// counting only accounts of them, then the host's. A pool that holds
+    /// account of one of them in its pool is usable for the stream: its
+    /// stream's bound first, then its stream's room past what its other
+    /// labels hold reserved, then its pool's accounts as the stream reads
+    /// them, the soonest time one is back counting only accounts of them,
+    /// then the host's
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools). A pool that holds
     /// no account of any of `programs` gives no want: no room could start
     /// the stage, and its claim refuses it.
     pub fn wants(
@@ -769,10 +892,8 @@ impl Queue {
                 });
             }
         }
-        if let (Some(pool), Some(programs)) = (self.pool_of(stream), programs) {
-            if let Some(Usable::None(until)) =
-                self.pools.get(pool).map(|room| room.usable(programs))
-            {
+        if let (Some((pool, room)), Some(programs)) = (self.stream_pool(stream), programs) {
+            if let Some(Usable::None(until)) = room.map(|room| room.usable(programs)) {
                 return Some(RoomWanted::Pool {
                     pool: pool.to_string(),
                     until,
@@ -782,8 +903,9 @@ impl Queue {
         (self.room() == Some(0)).then_some(RoomWanted::Host)
     }
 
-    /// Whether a stage of `place` in `stream` and `label` that `programs`
-    /// can run at `priority` due to start waits: the host or its stream
+    /// Whether a stage of `place` of `drive` in `stream` and `label` that
+    /// `programs` can run at `priority` due to start waits: a live control
+    /// paused its stream for its drive, the host or its stream
     /// is full, the room its stream's other labels hold reserved is all it has
     /// left, its pool has no usable account of them, or a stage of another
     /// place waits that stands before it in the order stages start and
@@ -793,12 +915,13 @@ impl Queue {
     pub fn must_wait(
         &self,
         place: &PlaceId,
+        drive: &str,
         stream: &str,
         label: Option<&str>,
         programs: Option<&[String]>,
         priority: i64,
     ) -> bool {
-        if self.wants(stream, label, programs).is_some() {
+        if self.paused(stream, drive).is_some() || self.wants(stream, label, programs).is_some() {
             return true;
         }
         let others: Vec<&Waiting> = self
@@ -898,8 +1021,7 @@ impl Engine {
     pub(crate) fn queue(&self) -> Queue {
         let every = self.store.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
-            .host
-            .streams()
+            .host_streams()
             .into_iter()
             .map(|(name, stream)| {
                 let room = StreamRoom {
@@ -910,7 +1032,9 @@ impl Engine {
             })
             .collect();
         let mut running = 0u32;
-        let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
+        // Each account's agents running, and when the latest of them
+        // started, which tells an hour-old hold's one start out.
+        let mut on_accounts: BTreeMap<(String, String), (u32, Option<Seconds>)> = BTreeMap::new();
         for held in every.iter().map(|read| &read.state) {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
@@ -934,11 +1058,15 @@ impl Engine {
                     room.running = room.running.saturating_add(1);
                 }
             }
-            for account in live.iter().filter_map(|start| start.account.as_ref()) {
-                let on = on_accounts
+            for start in &live {
+                let Some(account) = start.account.as_ref() else {
+                    continue;
+                };
+                let (count, latest) = on_accounts
                     .entry((account.pool.clone(), account.name.clone()))
                     .or_default();
-                *on = on.saturating_add(1);
+                *count = count.saturating_add(1);
+                *latest = (*latest).max(Some(start.started_at));
             }
         }
         let stream_pools: BTreeMap<String, Option<String>> = streams
@@ -967,25 +1095,27 @@ impl Engine {
                         account: account.name.clone(),
                     };
                     let document = account_document(self.store.read_host(&key).as_ref());
-                    let (spent_until, spent_unread) = match document.spent {
-                        Some(spent) if spent.until > now => {
-                            (Some(spent.until), spent.words.filter(|_| spent.unread))
-                        }
+                    let (spent, spent_unread) = match document.spent {
+                        Some(spent) if spent.until > now => (
+                            Some(Hold::of(spent.recorded_at, spent.until, now)),
+                            spent.words.filter(|_| spent.unread),
+                        ),
                         _ => (None, None),
                     };
                     let reading = match document.reading {
                         Some(reading) => Reading::Taken(reading),
                         None => Reading::None(self.no_reading(&account)),
                     };
-                    let running = on_accounts
+                    let (running, latest) = on_accounts
                         .get(&(name.clone(), account.name.clone()))
                         .copied()
-                        .unwrap_or(0);
+                        .unwrap_or_default();
                     AccountRoom {
                         reading,
                         account,
                         running,
-                        spent_until,
+                        latest,
+                        spent,
                         spent_unread,
                         threshold,
                         now,
@@ -1008,6 +1138,7 @@ impl Engine {
             stream_pools,
             pools,
             waiting: vec![],
+            controls: self.controls_on_host(every.iter().map(|read| &read.state)),
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
@@ -1030,9 +1161,7 @@ impl Engine {
                         // default does, its pool's that can run it; none
                         // where its settings cannot be read, its claim
                         // refusing it.
-                        let pool = as_read
-                            .pool_of(&stream)
-                            .and_then(|pool| as_read.pools.get(pool));
+                        let pool = as_read.stream_pool(&stream).and_then(|(_, room)| room);
                         let programs = match (pool, &resolved) {
                             (None, _) | (_, None) => None,
                             (Some(_), Some(resolved)) if resolved.names_program() => resolved
@@ -1169,7 +1298,7 @@ impl Engine {
         owing: &Owing,
     ) -> HostStatus {
         let queue = self.queue();
-        let declared = self.host.streams();
+        let declared = self.host_streams();
         let configuration = self.host.configuration();
         // The sources' roles are read once for the whole status.
         let roles = self.host.roles();
@@ -1211,6 +1340,7 @@ impl Engine {
                 refused: self.stream_refused(name, stream.fault.as_ref(), &display),
                 view_refused: self.view_refused(name, &display),
                 answerer: roles.answerer(name),
+                controls: queue.stream_controls(name),
                 multiplexer: display.multiplexer,
                 view: display.view,
                 terminal_app: display.terminal_app,
@@ -1249,6 +1379,9 @@ impl Engine {
                     (false, None) => Reserves::PassedOver,
                     (false, Some(_)) => Reserves::Held,
                 },
+                pool: queue.pool_of(name).map(str::to_string),
+                threshold: stream.threshold,
+                past: queue.past_for(name),
             })
             .collect();
         streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
@@ -1269,10 +1402,12 @@ impl Engine {
                             program: room.account.program.clone(),
                             running: room.running,
                             bound: room.account.agents,
-                            spent_until: room.spent_until,
+                            spent_until: room.spent.map(|spent| spent.until),
+                            spent_due: room.spent_due(),
                             spent_unread: room.spent_unread.clone(),
                             reading: room.reading_status(),
                             past: room.past(),
+                            tried_at: room.tried(),
                             home,
                             home_unread,
                         }
@@ -1363,30 +1498,63 @@ impl Engine {
     /// flumes-store-records-each-wait-for-room-and-each-priority).
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
+        match self.set_priority(place, priority, None) {
+            Ok(_) => self.acted(Act::Priority, place),
+            Err(why) => Answer::refused(why),
+        }
+    }
+
+    /// The act of [`Engine::priority`], the live control `control` doing it
+    /// where one does: it sets the place's priority as that act does, and
+    /// records the control in `done_controls` in the write that sets it,
+    /// also where the priority stands as asked, which writes nothing else.
+    /// A control the place records already is done, and nothing is set
+    /// again. It answers the words of what it did, or why not
+    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    pub(crate) fn set_priority(
+        &self,
+        place: &PlaceId,
+        priority: i64,
+        control: Option<&str>,
+    ) -> Result<String, String> {
+        let over = || format!("the work of the place {place} is over");
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Err(format!("no place {place} stands on this host"));
         };
         if read.state.phase != Phase::Live {
-            return Answer::refused(format!("the work of the place {place} is over"));
+            return Err(over());
         }
         let set = self.update(place, |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(Err(format!("the work of the place {place} is over")));
+                return Step::Keep(Err(over()));
             }
-            if held.priority == priority {
-                return Step::Keep(Ok(()));
+            let name = crate::live_controls::place_named(held);
+            if let Some(record) = control.and_then(|id| crate::live_controls::recorded(held, id)) {
+                return Step::Keep(Ok(record.words.clone()));
             }
-            if let Err(why) = self.commit_priority(held, priority) {
-                return Step::Keep(Err(why));
+            let words = if held.priority == priority {
+                if control.is_none() {
+                    return Step::Keep(Ok(String::new()));
+                }
+                format!(
+                    "the place {name}'s priority stood at {priority} already, so nothing changed"
+                )
+            } else {
+                if let Err(why) = self.commit_priority(held, priority) {
+                    return Step::Keep(Err(why));
+                }
+                held.priority = priority;
+                format!("the place {name}'s priority is {priority} now")
+            };
+            if let Some(id) = control {
+                held.done_controls.push(ControlDone {
+                    id: id.to_string(),
+                    words: words.clone(),
+                });
             }
-            held.priority = priority;
-            Step::Write(Ok(()))
+            Step::Write(Ok(words))
         });
-        match set {
-            Some(Ok(())) => self.acted(Act::Priority, place),
-            Some(Err(why)) => Answer::refused(why),
-            None => Answer::refused(format!("the work of the place {place} is over")),
-        }
+        set.unwrap_or_else(|| Err(over()))
     }
 
     /// Commits `PlacePriorityChanged` of the place `held` to `priority`, at
@@ -1404,12 +1572,119 @@ impl Engine {
         else {
             return Ok(());
         };
-        drive.commit(&[changed]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![changed]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused the priority of the place {}: {why}",
                 drive.id(),
                 held.place.id
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 16:00 and 17:00 of the host's first day.
+    const NOW: Seconds = 16 * 3600;
+    const FIVE: Seconds = 17 * 3600;
+    /// The pool `willdan`'s threshold, below the 100 that holds where a
+    /// pool states none.
+    const POOL: u32 = 90;
+
+    /// The fill-first pool `willdan` at 90 holding work-1, whose fresh
+    /// reading gives its `five_hour` window 65% used, resetting at 17:00,
+    /// taken by `vpp` at `threshold` and by `willdan` stating none.
+    fn queue(threshold: u32) -> Queue {
+        let account = AccountRoom {
+            account: Account {
+                name: "work-1".into(),
+                program: "agent".into(),
+                env: BTreeMap::new(),
+                agents: None,
+            },
+            running: 0,
+            latest: None,
+            spent: None,
+            spent_unread: None,
+            reading: Reading::Taken(AccountReading {
+                taken_at: NOW,
+                agent: "flume:r:fix--one:code:1".into(),
+                session: None,
+                windows: vec![UsageWindow {
+                    name: "five_hour".into(),
+                    used: 6_500,
+                    resets_at: Some(FIVE),
+                }],
+            }),
+            threshold: POOL,
+            now: NOW,
+        };
+        let stream = |threshold| StreamRoom {
+            threshold,
+            ..StreamRoom::default()
+        };
+        Queue {
+            running: 0,
+            bound: None,
+            streams: BTreeMap::from([
+                ("vpp".into(), stream(Some(threshold))),
+                ("willdan".into(), stream(None)),
+            ]),
+            stream_pools: BTreeMap::from([
+                ("vpp".into(), Some("willdan".into())),
+                ("willdan".into(), Some("willdan".into())),
+            ]),
+            pools: BTreeMap::from([(
+                "willdan".into(),
+                PoolRoom {
+                    strategy: Strategy::FillFirst,
+                    threshold: POOL,
+                    accounts: vec![account],
+                },
+            )]),
+            waiting: vec![],
+            controls: BTreeMap::new(),
+        }
+    }
+
+    /// A stream's threshold below its pool's holds the stream's own
+    /// starts, the pool's own room untouched; one at or above the pool's
+    /// reads the pool's own room
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold_holds_its_own_starts() {
+        let agent = vec!["agent".to_string()];
+        let queue = queue(60);
+        let (pool, room) = queue.stream_pool("vpp").unwrap();
+        assert_eq!(pool, "willdan");
+        let room = room.unwrap();
+        assert!(matches!(room, Cow::Owned(_)));
+        let held = room.account("work-1").unwrap();
+        assert!(!held.usable(&agent), "past vpp's 60");
+        assert_eq!(held.back(), Some(FIVE));
+        assert!(matches!(
+            room.usable(&agent),
+            Usable::None(Some(until)) if until == FIVE
+        ));
+        let account = queue.stream_account("vpp", "willdan", "work-1").unwrap();
+        assert!(!account.usable(&agent));
+        assert_eq!(account.back(), Some(FIVE));
+        assert!(
+            queue.account("willdan", "work-1").unwrap().usable(&agent),
+            "the pool's own room, at 90"
+        );
+        let (_, room) = queue.stream_pool("willdan").unwrap();
+        assert!(matches!(room, Some(Cow::Borrowed(_))));
+        assert!(queue
+            .stream_account("willdan", "willdan", "work-1")
+            .unwrap()
+            .usable(&agent));
+        let queue = self::queue(95);
+        let (_, room) = queue.stream_pool("vpp").unwrap();
+        assert!(matches!(room, Some(Cow::Borrowed(_))), "95 over 90");
+        assert!(room.unwrap().account("work-1").unwrap().usable(&agent));
     }
 }

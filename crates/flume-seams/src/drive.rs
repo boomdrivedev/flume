@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::Seconds;
 
 pub use flume_events::{
-    unanswered_of, AnswerFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
-    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts,
-    RunFacts, StageFacts, DELIVERIES, SPOKEN, VERSIONS,
+    launch_declined_event, lease_taken_event, unanswered_of, AnswerFacts, ControlActFacts,
+    ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event, HoldFacts,
+    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts,
+    Offers, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts,
+    TakeFacts, DECLINES, DELIVERIES, SPOKEN, VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -38,6 +40,13 @@ pub trait DriveStore: Send + Sync {
     /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String>;
 
+    /// Each live control that the store holds, in the store's settled
+    /// order, each with its id, its act and its time, and each host's answer
+    /// of it, as [`Controls`] folds them. It answers why when the store
+    /// cannot be read (a-live-control-is-the-clouds-on-every-host,
+    /// flume-host-does-each-live-control-and-each-host-answers-it).
+    fn controls(&self) -> Result<Vec<ControlFacts>, String>;
+
     /// The events of version 4, a delivery's, that the host's own copy of
     /// the store committed after the number `after`, in the store's
     /// settled order, each read through weir-delivery's JSON with its
@@ -50,8 +59,43 @@ pub trait DriveStore: Send + Sync {
     /// client asks flume host for it (each-command-of-flume-asks-flume-host).
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
 
-    /// Commits `events` in order, all or none. The guard against a repeated
-    /// commit ([`Places::admit`]) chooses which events the store takes. It
+    /// The events of [`LAUNCH_AND_END_EVENTS`], a place's launch and its
+    /// end, that the store's settled order holds after the number `after`,
+    /// each with its number in that order, the numbers rising
+    /// (a-reader-keeps-its-own-position). They are of every writer that the
+    /// store's sync brought, and none of the host's own that waits for the
+    /// cloud to confirm it, so a reader's position never passes an event
+    /// that a rebase puts before it. It answers why when the store cannot be
+    /// read. A store that wraps another forwards it, and the socket's client
+    /// asks flume host for it (each-command-of-flume-asks-flume-host).
+    fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String>;
+
+    /// Each launch that the store's settled events offer, as
+    /// [`Offers`] folds `v1.LaunchOffered`, `v1.LeaseTaken` and
+    /// `v5.LaunchDeclined` in the store's settled order: its newest
+    /// offer's facts, its newest lease's number and the newest expiry
+    /// offered at each number, each take of each lease in that order with
+    /// its place, host and time, and each decline with its host, lack,
+    /// words and time. The events are of every writer that the store's
+    /// sync brought, planning's and each host's as well as the host's own,
+    /// and none of the host's that waits for the cloud to confirm it, so
+    /// every host of the drive reads one order of takes
+    /// (a-launch-is-offered-only-to-hosts-that-can-take-it,
+    /// one-host-at-a-time-holds-a-launchs-numbered-lease,
+    /// a-reader-keeps-its-own-position). It answers why when the store
+    /// cannot be read. A store that wraps another forwards it. flume host
+    /// alone decides offers, so by default, and for the socket's client,
+    /// it refuses, naming the store.
+    fn offers(&self) -> Result<Vec<OfferFacts>, String> {
+        Err(format!(
+            "the store {} gives no offers: flume host alone reads a drive's offers",
+            self.id()
+        ))
+    }
+
+    /// Commits `events` in order, all or none. The guards against a
+    /// repeated commit ([`Places::admit`] and, for the answers of live
+    /// controls, [`Controls::admit`]) choose which events the store takes. It
     /// answers how many events the store took
     /// (every-act-of-flume-is-safe-to-repeat). When the store refuses, it
     /// answers why. The answer names the place whose launch, end or run the
@@ -76,6 +120,21 @@ pub trait DriveStore: Send + Sync {
     /// cannot give its sync. Each store answers on its own, so a store that
     /// wraps another forwards it.
     fn sync(&self) -> Result<StoreSync, String>;
+}
+
+/// The names of the events that [`DriveStore::launches`] gives: a place's
+/// launch, of version 1 or 3, and its end
+/// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
+pub const LAUNCH_AND_END_EVENTS: [&str; 3] =
+    ["v1.PlaceLaunched", "v3.PlaceLaunched", "v1.PlaceEnded"];
+
+/// One event of flume's store with its number in the store's settled
+/// order, which a reader saves as its position
+/// (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumberedEvent {
+    pub number: u64,
+    pub event: Event,
 }
 
 /// The delivery event that `event` holds, read through weir-delivery's
@@ -167,6 +226,48 @@ pub struct SyncFailure {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A store that gives only what every store must.
+    struct Bare;
+
+    impl DriveStore for Bare {
+        fn id(&self) -> &str {
+            "flume_drv-a"
+        }
+        fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+            Ok(vec![])
+        }
+        fn place(&self, _id: &str) -> Result<Option<PlaceFacts>, String> {
+            Ok(None)
+        }
+        fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
+            Ok(vec![])
+        }
+        fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+            Ok(vec![])
+        }
+        fn deliveries(&self, _after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+            Ok(vec![])
+        }
+        fn launches(&self, _after: u64) -> Result<Vec<NumberedEvent>, String> {
+            Ok(vec![])
+        }
+        fn commit(&self, _events: &[Event]) -> Result<u64, String> {
+            Ok(0)
+        }
+        fn sync(&self) -> Result<StoreSync, String> {
+            Ok(StoreSync::NoBackend)
+        }
+    }
+
+    /// A store that gives no offers of its own refuses them, naming the
+    /// store and that flume host alone reads them.
+    #[test]
+    fn a_store_gives_no_offers_by_default() {
+        let refused = Bare.offers().expect_err("no offers by default");
+        assert!(refused.contains("flume_drv-a"), "{refused}");
+        assert!(refused.contains("flume host alone"), "{refused}");
+    }
 
     /// Each form of a store's sync, written to its JSON and read back.
     #[test]

@@ -238,7 +238,7 @@ impl Engine {
             profile: None,
             terminal: self.terminal.clone(),
         }];
-        for stream in self.host.streams().keys() {
+        for stream in self.host_streams().keys() {
             let Ok((terminal, named)) = self.stream_terminal(stream) else {
                 continue;
             };

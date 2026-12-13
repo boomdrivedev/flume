@@ -18,8 +18,8 @@ tidies the place.
 - **The design book:** https://boomdrivedev.github.io/blueprints/flume/
 - **The statement**, flume's invariants as numbered clauses, is
   `design/flume/requirements.md` in boomdrivedev/blueprints.
-- **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#release`,
-  then `/plugin install flume@flume`.
+- **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#v<version>`,
+  at the tag of the flume you run, then `/plugin install flume@flume`.
 
 ## What it does
 
@@ -116,6 +116,9 @@ gives them.
 | `docs/diagrams/` | the README's diagram, generated from the site's |
 | `devenv.nix` | the shell: moon through proto, Vale, bun, and Playwright with its Chromium |
 | `styles/Flume` | the prose rules, the design books' voice in Vale, for the pages' writers to run |
+| `LICENSE-MIT`, `LICENSE-APACHE` | flume's two licenses, of which each user takes one |
+| `deny.toml` | the licenses that a crate of flume's build may carry, which `root:lint` reads each crate's license against with cargo-deny |
+| `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
 moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
 branch requires `check-static` alone: each project's format, lint and
@@ -138,4 +141,13 @@ devenv shell -- prose        # the prose, through Vale, for its writers
 
 ## License
 
-MIT
+flume is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Copyright (c) 2026 MadSwan LLC.
+
+A contribution comes in under the same two licenses, with a Developer
+Certificate of Origin sign-off on each of its commits
+([CONTRIBUTING.md](CONTRIBUTING.md)).

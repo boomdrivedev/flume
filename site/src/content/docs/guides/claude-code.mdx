@@ -16,9 +16,10 @@ hooks do nothing there.
 
 ## The plugin flume hands its agents
 
-flume writes the plugin itself, once per version of flume and binary,
-under `$XDG_DATA_HOME/flume/plugins/claude/<version>-<digest>`, and
-starts each agent with it:
+flume writes the plugin itself, once per revision of flume and binary,
+under `$XDG_DATA_HOME/flume/plugins/claude/<revision>-<digest>`, its
+manifest naming the binary's revision as its version, and starts each
+agent with it:
 
 ```sh
 claude --plugin-dir <plugin> [--settings <file>] [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] [--append-system-prompt-file <file>] '<prompt>'
@@ -231,7 +232,7 @@ The state is the first that holds of these:
 | `stuck` | the agent is quiet past its stage's limit with nothing delivered |
 | `in conversation` | the agent works in a conversation stage |
 | `agent unread` | flume could not read the agent at the last settle, so it is not quiet and its stage is not read stuck; `flume status` names what flume could not read, and past the stage's working limit the place's recipients get one report of it, `unread/<stage>/<start>` |
-| `working` | the agent works, or waits on work of its own |
+| `working` | the agent works, or waits on work of its own; `flume status` says `waiting, its own work running` of an agent waiting on its own work, with a line for each task, and past the stage's working limit, counted from the wait, the place's recipients get one report of it, `own-work/<stage>/<start>`, naming each task |
 | `submitted` | flume submitted the place, and no settle has read the merge queue's outcome yet |
 
 A session that outlived its start, such as a repetition's earlier agent
@@ -273,7 +274,8 @@ beside the start's record and has flume take it as the reading of the
 account the start runs under ([an account's
 reading](/flume/guides/agent-settings/#an-accounts-reading)). A
 `most-left` pool chooses by those readings, and a pool's threshold
-holds an account near its limit.
+holds an account at its limit, or near it where the pool states less,
+for an hour at most before one start tries it again.
 
 **What it passes.** The module passes a report only where the windows
 moved and it holds one. A session off a subscription, or before its
@@ -396,7 +398,13 @@ the part registers no clock and runs nothing.
 | `unknown` | flume cannot read it, as under the printed command |
 
 with `started`, `asking` and `own_work`, whether background shells or
-tasks the transcript shows are still running. Each start reads only its
+tasks the transcript shows are still running. Status names each one,
+`own work: the task <id> (<description>), running <age>`: its task's
+id, the description of the call that started it, and how long it has
+run since that call. A shell Claude Code moved into the background once
+it passed its bound counts as one started there, so an agent whose
+shell hangs is read waiting on its own work, not quiet, until the shell
+ends or is stopped. Each start reads only its
 own part of the transcript, what follows the length its first started
 ack recorded. So a carried agent never reads the spent agent's turns,
 background tasks or last words as its own. A stage whose agent
@@ -455,13 +463,13 @@ For `/launch` and status in your own Claude Code sessions, add flume's
 marketplace and install the plugin from it:
 
 ```text
-/plugin marketplace add boomdrivedev/flume#release
+/plugin marketplace add boomdrivedev/flume#v<version>
 /plugin install flume@flume
 ```
 
-The `release` branch holds each release's commit, so the plugin carries
-the release's version: `/plugin marketplace update flume`, then
-`/plugin update flume@flume`, takes a new one.
+Add it at the tag of the flume you run. To take a new release, remove
+the marketplace, add it at the new tag, then
+`/plugin update flume@flume`.
 
 - **`/launch <brief>`** chooses a kind and a name with you, runs
   `flume launch --kind <kind> --name <name> --brief "<brief>" --json`

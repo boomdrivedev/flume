@@ -37,31 +37,38 @@ check-fast layer (core.21).
 ### Requirement: The tree's tools are the versions it pins
 
 Every tool a gate task runs SHALL be the version `devenv.nix` or
-`.prototools` pins, Claude Code, OpenSpec, herdr and sluice among them,
-and `root:toolchain` SHALL fail when rustc, cargo, clippy or rustfmt is
-not the build `.prototools` pins (core.22).
+`.prototools` pins, Claude Code, OpenSpec, herdr, sluice and git-cliff
+among them, and `root:toolchain` SHALL fail when rustc, cargo, clippy or
+rustfmt is not the build `.prototools` pins, and when git-cliff is not
+the version `devenv.nix` pins (core.22).
 
 #### Scenario: A toolchain from outside the pin
 
 - **WHEN** `root:toolchain` runs with a rustc on PATH other than the pinned one first
 - **THEN** it fails naming the tool and both versions
 
+#### Scenario: git-cliff at its pin
+
+- **WHEN** `root:toolchain` runs in the devenv shell
+- **THEN** it names git-cliff at the version that `devenv.nix` pins
+- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
+
 ### Requirement: Three layers, the gate and CI
 
 The checks SHALL be tagged `check-fast`, `check-tools` or `check-live`,
-and each format, lint, typecheck and schema-generated task
+and each format, lint, typecheck, schema-generated and calls task
 `check-static` beside its layer's tag. `.config/sluice.toml` SHALL
 require `#check-static` alone of every branch, under the sandboxed
-executor, so no test and no nix or site build runs in a gate, and cargo
-builds no program there but the one `events:schema-generated` runs. CI
-SHALL run `:#check-fast` on Linux and macOS in the devenv shell
-(core.21, core.22).
+executor, so the one test a gate runs is the count of the calls to a
+remote. CI SHALL run `:#check-fast` on Linux and macOS in the devenv
+shell (`a-host-fetches-only-for-an-act-even-under-load`; core.21,
+core.22).
 
 #### Scenario: The layers each task is in
 
 - **WHEN** `root:layers` reads every project's tasks
 - **THEN** every task carries exactly one of the three layer tags, or none with a comment saying why the gate cannot run it
-- **AND** each task named `format`, `lint`, `typecheck` or `schema-generated` carries `check-static` beside a layer tag, and no other task carries it
+- **AND** each task named `format`, `lint`, `typecheck`, `schema-generated` or `calls` carries `check-static` beside a layer tag, and no other task carries it
 
 #### Scenario: flume's policy
 
@@ -254,7 +261,7 @@ refusal.
 #### Scenario: The workflow's downloads from GitHub
 
 - **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** every step of the jobs `fast` and `flake` that enters the devenv shell, the job `conventional`'s `nix shell` of convco and the job `binaries`' `cargo build` each run through `sh try-again.sh`
+- **THEN** every step of the jobs `fast` and `flake` that enters the devenv shell and the job `conventional`'s `nix shell` of convco each run through `sh try-again.sh`, and the workflow holds no job `version`, `binaries` or `release`
 
 ### Requirement: The tools layer runs its tests all at once
 
@@ -292,44 +299,15 @@ folder, and SHALL name the tasks and the folder (core.21).
 - **WHEN** `root:targets` reads the tree
 - **THEN** it passes, and `flume:tools`, `flume:live`, `flume:cloud`, `plugin-claude:test` and `conformance:coverage` each build in a folder of their own under `target/`
 
-### Requirement: Releases take turns and read their version as they start
+### Requirement: The gate counts the calls to a remote
 
-The runs of `ci.yml` for pushes to main SHALL take turns in the
-concurrency group `release`, and none SHALL cancel a run in progress.
-No job SHALL name a group of its own. The job `version` SHALL run
-`next-version.sh` on the tags present as its run starts. It gives the
-next version after each release, or nothing where a release already
-holds each commit of the run.
+The tasks `conformance:calls` and `flume:calls` SHALL run the count of
+the calls to a remote under load, over the fakes on the fake host's
+clock and over real git with an `origin` that counts each
+`upload-pack`, each in `target/calls`, each tagged `check-static`
+beside `check-fast` (`a-host-fetches-only-for-an-act-even-under-load`).
 
-#### Scenario: One push
+#### Scenario: The counts in the gate
 
-- **WHEN** `root:next-version` runs `next-version.sh` at a fix since the release `v0.1.0`
-- **THEN** it prints `v0.1.1`
-
-#### Scenario: Two pushes
-
-- **WHEN** `root:next-version` runs `next-version.sh` at a second fix, after the release of the first fix pushed `v0.1.1`
-- **THEN** it prints `v0.1.2`
-
-#### Scenario: A late run
-
-- **WHEN** `root:next-version` runs `next-version.sh` at the first fix, after the release of the second fix pushed `v0.1.2`
-- **THEN** it prints nothing
-
-#### Scenario: No bump
-
-- **WHEN** `root:next-version` runs `next-version.sh` at a chore since the newest release
-- **THEN** it prints nothing
-
-#### Scenario: The group of the workflow
-
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the group of the workflow is `release` for a push and one for each run of a pull request, with `cancel-in-progress: false`
-- **AND** no job names a group of its own
-- **AND** the job `version` runs `sh next-version.sh` under the git-cliff of the nixpkgs that `devenv.lock` pins
-
-#### Scenario: git-cliff at its pin
-
-- **WHEN** `root:toolchain` runs in the devenv shell
-- **THEN** it names git-cliff at the version that `devenv.nix` pins
-- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
+- **WHEN** `moon run :#check-static` runs
+- **THEN** it runs `conformance:calls` and `flume:calls`, and each passes with a count of 0

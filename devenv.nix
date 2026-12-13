@@ -305,13 +305,19 @@ let
   statixVersion = "0.5.8-unstable-2026-07-17";
   deadnixVersion = "1.3.2";
 
-  # git-cliff, which reads the next version and the release notes from the
-  # conventional commits (cliff.toml, next-version.sh): nixpkgs' build as
+  # git-cliff, for a person's preview of the notes that timber's publish
+  # renders under cliff.toml, `git cliff --unreleased`: nixpkgs' build as
   # devenv.lock gives it, asserted to be this version on the shell's
-  # packages (tools-at-their-pinned-versions). The release workflow adds
-  # the same build (.github/workflows/release.yml), and root:next-version
-  # runs it.
+  # packages and by root:toolchain (tools-at-their-pinned-versions).
   gitCliffVersion = "2.14.1";
+
+  # cargo-deny, which root:lint runs over the licence of each crate that
+  # the workspace's build resolves, by deny.toml
+  # (a-tools-dependencies-leave-its-license-free;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks): nixpkgs' build as
+  # devenv.lock gives it, asserted to be this version on the shell's
+  # packages (tools-at-their-pinned-versions).
+  cargoDenyVersion = "0.20.2";
 
   # The flake's inputs as flake.lock locks them, fetched by this shell
   # outside the gate's sandbox (nix/inputs.nix).
@@ -495,8 +501,8 @@ in
   # shellcheck and dash are the herdr plugin's lint and its second shell. The
   # site's tools are bun, and Playwright with the one browser it drives,
   # from Nix, for the site's screenshots (site/scripts/shots.mjs). nix,
-  # nixfmt, statix and deadnix are the nix project's, each asserted to its
-  # pin above.
+  # nixfmt, statix and deadnix are the nix project's, and cargo-deny
+  # root:lint's, each asserted to its pin above.
   packages = [
     pkgs.git
     pkgs.jq
@@ -530,6 +536,11 @@ in
       assert lib.assertMsg (pkgs.git-cliff.version == gitCliffVersion)
         "devenv.lock's nixpkgs gives git-cliff ${pkgs.git-cliff.version}, devenv.nix pins ${gitCliffVersion}";
       pkgs.git-cliff
+    )
+    (
+      assert lib.assertMsg (pkgs.cargo-deny.version == cargoDenyVersion)
+        "devenv.lock's nixpkgs gives cargo-deny ${pkgs.cargo-deny.version}, devenv.nix pins ${cargoDenyVersion}";
+      pkgs.cargo-deny
     )
     proto
     vale

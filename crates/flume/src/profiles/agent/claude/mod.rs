@@ -1,8 +1,10 @@
 //! The agent profile for Claude Code: the command starts `claude` in the
 //! place with flume's own plugin loaded by `--plugin-dir`, the plugin
-//! written once per version of flume under
-//! `$XDG_DATA_HOME/flume/plugins/claude/`, its hooks naming the binary
-//! that wrote it by its absolute path
+//! written once per revision of flume and binary under
+//! `$XDG_DATA_HOME/flume/plugins/claude/`, its manifest naming the
+//! binary's revision as its version
+//! (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`)
+//! and its hooks naming the binary that wrote it by its absolute path
 //! (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up);
 //! every reading reads the start's record in the place's own folder,
 //! which the plugin's hooks write (`flume hook <event>`, [`hook`]), and
@@ -35,9 +37,9 @@ pub mod withheld;
 pub mod wrapper;
 
 use flume_seams::{
-    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, Part,
-    Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent, Unsettled,
-    Windows,
+    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, OwnTask,
+    Part, Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent,
+    Unsettled, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -58,9 +60,13 @@ pub const KIND: &str = "claude";
 /// does not list it (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own).
 pub const STANDING_PROMPT_FLAG: &str = "--append-system-prompt-file";
 
-/// The version of flume, which the plugin it writes carries, so a hook
-/// run by a binary of another version is reported.
-pub const VERSION: &str = crate::VERSION;
+/// The revision of flume's binary, which the plugin it writes names as its
+/// version, so an agent that loaded a plugin of another revision is
+/// reported.
+pub const REVISION: &str = crate::version::REVISION;
+
+/// The plugin's manifest, whose version the binary writes.
+const MANIFEST: &str = ".claude-plugin/plugin.json";
 
 /// A line of the folder-trust dialog Claude Code 2.1.322 shows in a
 /// folder new to it, with or without its warning that the folder's
@@ -186,16 +192,25 @@ pub const PLUGIN: [(&str, &str); 7] = [
     ),
 ];
 
-/// A file of the plugin as the binary writes it for the agents it
-/// starts: each command naming `flume`, a hook's or a module's, names the
-/// binary by its absolute path instead
-/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
-/// The manifest carries the binary's version as `plugins/claude` holds
-/// it, the workspace's.
-pub fn written(text: &str, binary: &Path) -> String {
-    let path = serde_json::to_string(&binary.to_string_lossy()).expect("a path as JSON");
-    text.replace("\"command\": \"flume\"", &format!("\"command\": {path}"))
-        .replace(MODULE_FLUME, &format!("const FLUME = {path};"))
+/// The file at `path` of the plugin, `text` in `plugins/claude`, as the
+/// binary writes it for the agents it starts: each command naming
+/// `flume`, a hook's or a module's, names the binary by its absolute path
+/// instead
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up),
+/// and the manifest, which names no version in `plugins/claude`, names
+/// the binary's revision as its version
+/// (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
+pub fn written(path: &str, text: &str, binary: &Path) -> String {
+    if path == MANIFEST {
+        if let Ok(serde_json::Value::Object(mut manifest)) = serde_json::from_str(text) {
+            manifest.insert("version".into(), REVISION.into());
+            let text = serde_json::to_string_pretty(&manifest).expect("a manifest as JSON");
+            return format!("{text}\n");
+        }
+    }
+    let binary = serde_json::to_string(&binary.to_string_lossy()).expect("a path as JSON");
+    text.replace("\"command\": \"flume\"", &format!("\"command\": {binary}"))
+        .replace(MODULE_FLUME, &format!("const FLUME = {binary};"))
 }
 
 /// How the module names the binary in `plugins/claude`, as a JavaScript
@@ -322,9 +337,9 @@ impl Claude {
         }
     }
 
-    /// The plugin's directory for this version of flume and this binary:
-    /// the version, then a digest of the binary's path and the files, so
-    /// two binaries of one version never share a plugin whose hooks name
+    /// The plugin's directory for this revision of flume and this binary:
+    /// the revision, then a digest of the binary's path and the files, so
+    /// two binaries of one revision never share a plugin whose hooks name
     /// the other.
     pub fn plugin_dir(&self) -> PathBuf {
         let mut text = self.binary.to_string_lossy().into_owned();
@@ -335,10 +350,10 @@ impl Claude {
             text.push_str(file);
         }
         self.plugins
-            .join(format!("{VERSION}-{}", &digest(&text)[..12]))
+            .join(format!("{REVISION}-{}", &digest(&text)[..12]))
     }
 
-    /// The plugin, written once for this version and binary: a directory
+    /// The plugin, written once for this revision and binary: a directory
     /// already written is kept as it is, and one is written whole beside
     /// it and moved into place, so no agent loads half a plugin.
     pub fn plugin(&self) -> Result<PathBuf, String> {
@@ -353,7 +368,7 @@ impl Claude {
                 if let Some(parent) = file.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                fs::write(file, written(text, &self.binary))?;
+                fs::write(file, written(path, text, &self.binary))?;
             }
             Ok(())
         };
@@ -603,6 +618,22 @@ impl Agent for Claude {
         }
     }
 
+    /// Each background shell and task that [`Claude::own_work`] reads
+    /// running, from the same part of the same transcript, by its task's
+    /// id, with the description and time of the call that started it; none
+    /// where the record or the transcript cannot be read.
+    fn own_tasks(&self, folder: &str, agent: &Identity) -> Vec<OwnTask> {
+        let record = Record::at(folder, agent);
+        let Some((transcript, from)) = record.readable().then(|| record.transcript()).flatten()
+        else {
+            return vec![];
+        };
+        match transcript::Transcript::read_from(Path::new(&transcript), from) {
+            transcript::Read::Read(transcript) => transcript.background_tasks(),
+            transcript::Read::NotWritten | transcript::Read::Unreadable => vec![],
+        }
+    }
+
     /// The SessionEnd hook's mark.
     fn ended(&self, folder: &str, agent: &Identity) -> Reading {
         let record = Record::at(folder, agent);
@@ -797,13 +828,13 @@ impl Agent for Claude {
         record.unsettled().map(|unsettled| unsettled.unsettled)
     }
 
-    /// A plugin of another version than this flume's, as the started ack
-    /// named it.
+    /// A plugin of another revision than this flume's, as the started ack
+    /// named the version its manifest gives.
     fn notes(&self, folder: &str, agent: &Identity) -> Vec<String> {
         let record = Record::at(folder, agent);
         match record.started() {
-            Some(started) if started.plugin_version != VERSION => vec![format!(
-                "the agent runs flume's plugin version {}, and this flume is version {VERSION}",
+            Some(started) if started.plugin_version != REVISION => vec![format!(
+                "the agent runs flume's plugin of revision {}, and this flume is revision {REVISION}",
                 if started.plugin_version.is_empty() {
                     "unknown"
                 } else {

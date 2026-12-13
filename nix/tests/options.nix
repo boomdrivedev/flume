@@ -5,7 +5,9 @@
 # (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 # An undeclared key passes as written, two modules' tables merge into one
 # file, and a string shaped as a credential fails, naming its path and
-# never its value. A source of `sources` passes an undeclared key to its
+# never its value. `host.clones`, the root of the host's clones, is
+# written under `[host]` where set and left out where unset, and a root
+# flume refuses fails. A source of `sources` passes an undeclared key to its
 # file as written, and a token in it fails the same way, and a source's
 # name flume would refuse fails, naming its option and why. A mistyped
 # key's failure is read by its words in nix/tests/scripts.sh.
@@ -103,6 +105,11 @@ let
       words = [ "from 0" ];
     }
     {
+      name = "a stream's threshold";
+      option = streamKeys.threshold;
+      words = [ "1 to 100" ];
+    }
+    {
       name = "a pool's threshold";
       option = poolKeys.threshold;
       words = [ "1 to 100" ];
@@ -134,6 +141,19 @@ let
   merged = [
     { repos."acme/acme".stream = "work"; }
     { streams.work.agents = 5; }
+  ];
+
+  # The root of the host's clones, named under the home and absolute, and
+  # a `[host]` that names none.
+  homed = t.rooted.settings.host.clones;
+  rooted = given: text [ { host.clones = given; } ];
+  unrooted = builtins.fromTOML (text [ { host.agents = 4; } ]);
+  # Each root flume refuses, as nix/tests/fails.nix's clonesUnderNoHome
+  # reads one's failure by its words.
+  unrootable = [
+    "repositories"
+    "~other/repositories"
+    3
   ];
 
   token = "sk-ant-oat01-a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8i9J0";
@@ -216,11 +236,25 @@ in
       !(builtins.tryEval (text [ { streams.work.agents = 0; } ])).success
     ) "settings.streams.work.agents = 0 evaluates";
 
+  "A stream's threshold out of range" =
+    t.expect (
+      !(builtins.tryEval (text [ { streams.vpp.threshold = 0; } ])).success
+    ) "settings.streams.vpp.threshold = 0 evaluates"
+    ++ t.expect (
+      !(builtins.tryEval (text [ { streams.vpp.threshold = 101; } ])).success
+    ) "settings.streams.vpp.threshold = 101 evaluates"
+    ++
+      t.expect (lib.hasInfix "[streams.vpp]\nthreshold = 60\n" (text [ { streams.vpp.threshold = 60; } ]))
+        "settings.streams.vpp.threshold = 60 renders ${
+          builtins.toJSON (text [ { streams.vpp.threshold = 60; } ])
+        }";
+
   "Each number says its unit, range and default" = lib.concatMap says numbers;
 
   "Only the keys flume reads are declared" =
     t.expect (hostKeys ? multiplexer) "host declares no multiplexer"
     ++ t.expect (hostKeys ? ends_expire) "host declares no ends_expire"
+    ++ t.expect (hostKeys ? clones) "host declares no clones"
     ++ t.expect (!(hostKeys ? terminal)) "host declares terminal, the word written before multiplexer"
     ++ t.expect (labelKeys ? owed) "a label declares no owed"
     ++ t.expect (labelKeys ? reserved) "a label declares no reserved"
@@ -246,6 +280,27 @@ in
           ]
         )
         "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env and agents and refuses usage";
+
+  "The root of the host's clones" =
+    t.expect (failures [ { host.clones = homed; } ] == [ ])
+      "settings.host.clones = ${builtins.toJSON homed} fails: ${
+        toString (failures [ { host.clones = homed; } ])
+      }"
+    ++ t.expect (
+      rooted homed == t.rooted.text
+    ) "settings.host.clones = ${builtins.toJSON homed} renders ${builtins.toJSON (rooted homed)}"
+    ++
+      t.expect ((builtins.fromTOML (rooted "/srv/repositories")).host.clones == "/srv/repositories")
+        "settings.host.clones = \"/srv/repositories\" renders ${builtins.toJSON (rooted "/srv/repositories")}"
+    ++ t.expect (
+      !(unrooted.host ? clones)
+    ) "a [host] that sets no clones renders one: ${builtins.toJSON unrooted}"
+    ++ lib.concatMap (
+      given:
+      t.expect (
+        !(builtins.tryEval (rooted given)).success
+      ) "settings.host.clones = ${builtins.toJSON given} evaluates"
+    ) unrootable;
 
   "A key the module does not declare" =
     t.expect (failures undeclared == [ ]) "the undeclared keys fail: ${toString (failures undeclared)}"

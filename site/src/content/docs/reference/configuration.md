@@ -105,6 +105,7 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `pool` | a pool's name | The pool of a place whose stream names none. With none, such a place's agents run under no account. |
 | `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/flume/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
 | `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/flume/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
+| `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/flume/reference/state/)). flume makes no folder of its own there and clones nothing. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
 
 ### `[streams.<stream>]`
@@ -119,6 +120,7 @@ for; a `[streams.default]` table gives it keys of its own.
 | `agents` | a whole number from 1 | the bound on the stream's agents running at once, within the host's | the host's bound alone |
 | `priority` | a whole number, negative allowed | the stream's priority among streams, higher starting first: waiting stages start by it first, then by their place's | `0` |
 | `pool` | a pool's name | the pool its places' agents take accounts from | `[host] pool` |
+| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/flume/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
 | `session` | a string herdr takes as a session's name | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/flume/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
 | `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | the multiplexer its agents run in, read at each start; an agent stays in the one it opened in ([a stream's multiplexer](/flume/guides/agent-settings/#a-streams-multiplexer-and-view)); under Rex each of its sessions is a Rex server of flume's own at `<state>/terminal/rex/<session>.sock` ([places under Rex](/flume/guides/places-and-herdr/#places-under-rex)) | `[host] multiplexer` |
 | `view` | `"terminal"`, `"app"` | how `flume open` shows its agents | `[host] view` |
@@ -128,7 +130,8 @@ for; a `[streams.default]` table gives it keys of its own.
 The local layer may set a stream's `agents`, `priority`, `session` and
 `multiplexer`, and the `session` of its tables for its kinds and their
 stages, so you can try a multiplexer on one stream of your host.
-Its `pool`, `view`, `terminal_app` and `title` are the managed layer's.
+Its `pool`, `threshold`, `view`, `terminal_app` and `title` are the
+managed layer's.
 A stream whose `multiplexer` names no terminal profile flume carries
 refuses each launch and each start on it, naming the stream, the name
 and the profiles there are, and every other stream runs. One whose
@@ -511,7 +514,8 @@ values.
 flume refuses the file, naming the key, for:
 
 - a `strategy` other than `fill-first`, `least-busy` and `most-left`;
-- a `threshold` that is not a whole number from 1 to 100;
+- a pool's or a stream's `threshold` that is not a whole number from 1
+  to 100;
 - an account naming a key other than `name`, `program`, `env` and
   `agents`, such as `usage`, refused as `[pools.<pool>.accounts[<n>]]
   usage is no word of an account`;
@@ -539,6 +543,8 @@ flume refuses the file, naming the key, for:
   `host.ends_expire`;
 - a `[host] readers_with_storage` that is not a list of non-empty names,
   naming `host.readers_with_storage`;
+- a `[host] clones` that is no absolute path and does not begin with `~`,
+  or is not a string, naming `host.clones`;
 - a `[telemetry]` whose `send` is `true` with no `collector`, a
   `collector` that is not `http://`, a host of the loopback and a port,
   a key `[telemetry]` does not read, a value its key does not take, or

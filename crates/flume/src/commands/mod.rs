@@ -36,7 +36,7 @@ pub const PLACE: &str = "FLUME_PLACE";
 #[derive(Debug, Parser)]
 #[command(
     name = "flume",
-    version = crate::VERSION,
+    version = crate::version::LINE,
     about = "One launch carried into one worktree of its own and worked through its kind's stages."
 )]
 struct Cli {
@@ -389,6 +389,23 @@ enum Command {
         #[arg(long, value_name = "DRIVE", requires = "after")]
         drive: Option<String>,
     },
+    /// Read each launch and end past a reader's own position in a drive's
+    /// store: every place's launch and end, of every host, whose number in
+    /// the store's order lies past `--after`, in that order, each with its
+    /// number, its place and its facts, and the number of the last one
+    /// read, for the reader to save with the drive as its position. It
+    /// records nothing. For a reader that keeps its own position.
+    Launches {
+        /// The reader's position: the number of the last event it read in
+        /// the drive's store, 0 for its first read.
+        #[arg(long, value_name = "NUMBER")]
+        after: u64,
+        /// The drive whose store is read; it may be left out on a host that
+        /// serves one drive, and is refused naming each drive where the host
+        /// serves more.
+        #[arg(long, value_name = "DRIVE")]
+        drive: Option<String>,
+    },
     /// Confirm, as a recipient, each delivery key given: a notice, a wait,
     /// the inbox and a session's start hand an end or a message over, and
     /// a hand-over delivers nothing until its recipient confirms it by its
@@ -515,7 +532,8 @@ enum Ack {
         /// How the session began.
         #[arg(long, default_value = "startup")]
         source: String,
-        /// The version of flume's plugin the agent loaded.
+        /// The version the manifest of flume's plugin the agent loaded
+        /// gives: the revision of the binary that wrote it.
         #[arg(long)]
         plugin_version: String,
     },
@@ -915,7 +933,7 @@ where
                 env,
                 build,
                 cli.repository.as_deref(),
-                crate::VERSION,
+                crate::version::own(),
                 &crate::served::version,
             );
             return Outcome {
@@ -1185,6 +1203,7 @@ fn act(
             let recipient = recipient_of(&core, env, recipient)?;
             core.inbox(&recipient, place.as_ref(), *confirm)
         }
+        Command::Launches { after, drive } => build()?.launches(drive.as_deref(), *after),
         Command::Confirm { keys, recipient } => {
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;
@@ -1308,7 +1327,10 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
 /// becomes the program, its arguments whole: for a command, `FLUME_AGENT`
 /// and `FLUME_SECRET` unset, so no process of flume's runs it and it
 /// cannot speak as its start
-/// (a-commands-run-script-keeps-its-output-and-tells-its-exit); for an
+/// (a-commands-run-script-keeps-its-output-and-tells-its-exit), and
+/// `FLUME_PLACE_ID`, its place's id in flume's store, kept with
+/// `FLUME_PLACE` and `FLUME_STAGE`, so the command and each process it
+/// starts read them (a-place-is-named-in-flumes-store-by-its-trace); for an
 /// agent, both kept, so it stops short through flume
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 /// Otherwise nothing runs, an agent's place is settled through flume host,

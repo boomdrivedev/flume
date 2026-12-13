@@ -62,8 +62,8 @@ let
   # A span as flume reads `ends_expire`: `<n>`, `<n>s`, `<n>m` or `<n>h`,
   # `<n>` from 1.
   span = types.strMatching "0*[1-9][0-9]*[smh]?";
-  # A path on the host as a source's file names one: absolute, or under
-  # `~`.
+  # A path on the host as a source's file and `host.clones` name one, and
+  # as flume reads it: absolute, or under `~`.
   located = types.strMatching "/.*|~|~/.*";
   view = types.enum [
     "terminal"
@@ -79,6 +79,7 @@ let
     agents = unset positive "The stream's agents running at once, within the host's bound, a whole number from 1; the host's bound alone where unset (70, 143).";
     priority = unset types.int "The stream's priority among streams, a whole number, negative allowed, a stream of higher priority starting first; flume's 0 where unset (143).";
     pool = unset types.str "The pool the stream's agents start under; the host's where unset.";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of the usage windows of an account of the stream's pool, past which the account takes no new start of the stream's agents until that window resets; the pool's threshold alone holds where unset (185).";
     session = unset types.str "The terminal session the stream's agents open in; the stream's name where unset.";
     multiplexer = unset types.str "The terminal profile the stream binds; the host's where unset.";
     terminal_app = unset types.str "The window profile the stream binds; the host's where unset.";
@@ -109,7 +110,7 @@ let
       "least-busy"
       "most-left"
     ]) "How the pool chooses an account for a start.";
-    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets; flume's 90 where unset (185).";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets or its reading is an hour old, when one start may try it; flume's 100 where unset (185).";
     accounts = unset (types.listOf (table account)) "The pool's accounts, in order.";
   };
 
@@ -178,6 +179,7 @@ in
           terminal_app = unset types.str "The window profile the host binds; the printed window where unset (188).";
           view = unset view "How the host's streams are shown, `terminal` or `app` (186).";
           pin = unset (types.listOf types.str) "The keys the local layer may not set, each a dotted key (C.7).";
+          clones = unset located "The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`, an absolute path or one beginning `~`, the home; flume host finds the repository of a launch the cloud offers there alone. None where unset, and the host then lacks the repository of every offer. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
         }) "`[host]`.";
         streams = unset (tables stream) "The host's streams, `[streams.<stream>]` (143).";
         pools = unset (tables pool) "The host's pools, `[pools.<pool>]` (144).";

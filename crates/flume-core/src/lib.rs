@@ -34,11 +34,14 @@ mod holds;
 mod joined;
 mod kinds_lock;
 mod launch;
+mod launches;
 mod line;
 mod list;
 mod live;
+mod live_controls;
 pub mod message;
 mod notes;
+mod offers;
 mod open;
 mod open_sessions;
 mod own;
@@ -70,7 +73,7 @@ mod wait;
 mod wake;
 mod worktree_claims;
 
-pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, THRESHOLD};
+pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, THRESHOLD, TRIED_AFTER};
 pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
@@ -78,8 +81,10 @@ pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
 pub use kinds_lock::{KindsLock, LockOf};
-pub use launch::PARAMS_FILE;
+pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
+pub use live_controls::ControlsDone;
+pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use question_moves::{MemberMove, MovesDone};
@@ -87,7 +92,8 @@ pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use start_record::{
-    variable_digest, AGENT_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
+    variable_digest, AGENT_VARIABLE, PLACE_ID_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE,
+    TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
@@ -195,6 +201,10 @@ pub struct Engine {
     /// remembers it: flume host's one memory, which it gives every engine
     /// it builds, or the engine's own.
     worktree_claims: Arc<WorktreeClaims>,
+    /// Each lease's expiry flume host said a place waits on: flume host's
+    /// one memory, which it gives every engine it builds, or the engine's
+    /// own.
+    lapses: Arc<LeaseLapses>,
 }
 
 /// A repository's id from its common git directory's path: the first
@@ -300,6 +310,7 @@ impl Engine {
             claims: Arc::new(HeldClaims::default()),
             submitter: None,
             worktree_claims: Arc::default(),
+            lapses: Arc::default(),
         }
     }
 
@@ -331,6 +342,12 @@ impl Engine {
             worktree_claims,
             ..self
         }
+    }
+
+    /// The engine keeping each lease's expiry it said a place waits on in
+    /// `lapses`, flume host's one memory, shared by every engine it builds.
+    pub fn with_lease_lapses(self, lapses: Arc<LeaseLapses>) -> Engine {
+        Engine { lapses, ..self }
     }
 
     /// The engine reaching the claims of the hand-overs in flight through

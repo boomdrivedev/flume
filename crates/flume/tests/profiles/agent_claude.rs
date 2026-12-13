@@ -28,8 +28,8 @@ use flume::host::config::HostConfig;
 use flume::host::process::Listed;
 use flume::profiles::agent::claude::record::{self, Asking, Failure, Record, Started};
 use flume::profiles::agent::claude::{
-    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, STANDING_PROMPT_FLAG,
-    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT, TRUST_QUESTION, VERSION,
+    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, STANDING_PROMPT_FLAG,
+    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT, TRUST_QUESTION,
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
 use flume::profiles::{core_over, BuiltIn, DEFAULT_PROGRAM};
@@ -275,7 +275,7 @@ impl Harness {
                 session_id: SESSION.into(),
                 transcript_path: path.to_string_lossy().into(),
                 source: "resume".into(),
-                plugin_version: VERSION.into(),
+                plugin_version: REVISION.into(),
                 from: transcript::length(&path),
             })
             .expect("the started ack");
@@ -358,7 +358,7 @@ impl AgentHarness for Harness {
                 session_id: SESSION.into(),
                 transcript_path: transcript.to_string_lossy().into(),
                 source: "startup".into(),
-                plugin_version: VERSION.into(),
+                plugin_version: REVISION.into(),
                 from: 0,
             })
             .expect("the started ack");
@@ -1564,7 +1564,7 @@ fn the_plugin_an_agent_loads() {
         let source = std::fs::read_to_string(plugin_source().join(path)).expect(path);
         assert_eq!(text, source, "{path} is not the repository's");
         let on_disk = std::fs::read_to_string(dir.join(path)).expect(path);
-        assert_eq!(on_disk, written(&source, binary), "{path} as written");
+        assert_eq!(on_disk, written(path, &source, binary), "{path} as written");
     }
     let hooks = std::fs::read_to_string(dir.join("hooks/hooks.json")).expect("the hooks");
     assert!(
@@ -1584,13 +1584,17 @@ fn the_plugin_an_agent_loads() {
             "{module}: {text}"
         );
     }
-    // The manifest carries the binary's version, a release's where the
-    // repository's says the workspace's, which the started ack reports
-    // back.
+    // The manifest names the binary's revision as its version, which the
+    // started ack reports back, and is otherwise the repository's
+    // (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&manifest).expect("the manifest"))
             .expect("the manifest as JSON");
-    assert_eq!(manifest["version"], flume::VERSION, "{manifest}");
+    assert_eq!(manifest["version"], flume::version::REVISION, "{manifest}");
+    let mut source: serde_json::Value =
+        serde_json::from_str(PLUGIN[0].1).expect("the repository's manifest");
+    source["version"] = flume::version::REVISION.into();
+    assert_eq!(manifest, source, "the manifest but for its version");
 
     // Every file of the plugin is one the binary writes: only the
     // project's own files are left out, its tasks, its tests, the engine
@@ -1634,10 +1638,13 @@ fn the_plugin_an_agent_loads() {
 }
 
 #[test]
-fn the_plugin_carries_flumes_version() {
+fn the_plugin_carries_flumes_revision() {
+    let (path, text) = PLUGIN[0];
+    assert_eq!(path, ".claude-plugin/plugin.json");
     let manifest: serde_json::Value =
-        serde_json::from_str(PLUGIN[0].1).expect("the plugin's manifest");
-    assert_eq!(manifest["version"], VERSION);
+        serde_json::from_str(&written(path, text, Path::new("/opt/flume/bin/flume")))
+            .expect("the plugin's manifest");
+    assert_eq!(manifest["version"], REVISION);
     assert_eq!(manifest["name"], "flume");
 }
 
@@ -1834,6 +1841,58 @@ fn own_work_ends_with_its_tasks_notification() {
         &fixture("background-finished.jsonl"),
     );
     assert_eq!(harness.seam.own_work(&folder, &who), Reading::No);
+}
+
+/// agent-profile's "A shell moved into the background at its bound": a
+/// Bash call Claude Code moved into the background when it passed its
+/// two-minute bound, as a change@6 apply agent's did on deneb on
+/// 2026-12-11, is own work named by its task's id, with the call's
+/// description and time, until the transcript holds its notification.
+#[test]
+fn a_shell_moved_into_the_background_is_named() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    assert_eq!(harness.seam.own_tasks(&folder, &who), vec![]);
+    append(
+        &harness.transcript(&who),
+        &fixture("background-timed-out.jsonl"),
+    );
+    assert_eq!(harness.seam.own_work(&folder, &who), Reading::Yes);
+    assert_eq!(
+        harness.seam.own_tasks(&folder, &who),
+        vec![OwnTask {
+            id: "bxkqrt10o".into(),
+            description: Some("Pin resvg and add export".into()),
+            since: flume_seams::rfc3339_read("2026-12-11T23:42:03Z"),
+        }]
+    );
+    append(
+        &harness.transcript(&who),
+        &fixture("background-killed.jsonl"),
+    );
+    assert_eq!(harness.seam.own_work(&folder, &who), Reading::No);
+    assert_eq!(harness.seam.own_tasks(&folder, &who), vec![]);
+}
+
+/// A shell started in the background is named by its task's id, with the
+/// description and time of the call that started it.
+#[test]
+fn a_shell_started_in_the_background_is_named() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    harness.start_own_work(&who);
+    assert_eq!(
+        harness.seam.own_tasks(&folder, &who),
+        vec![OwnTask {
+            id: "bqfr9yv77".into(),
+            description: Some("Run the tests".into()),
+            since: flume_seams::rfc3339_read("2026-10-29T00:58:00Z"),
+        }]
+    );
 }
 
 #[test]

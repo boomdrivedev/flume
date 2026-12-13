@@ -1,6 +1,5 @@
 [package]
 name = "flume"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "flume's binary: the core built over the profiles built in, each answer written as JSON (61)."
@@ -22,6 +21,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sha1.workspace = true
+# The reader of a repository in flume's own process, beside `Git`, which
+# keeps the acts and the calls to a remote
+# (flumes-reads-start-no-git-process).
+gix.workspace = true
 notify.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -121,6 +124,21 @@ name = "flume-stand-in"
 path = "tests/profiles/stand-in/claude.rs"
 test = false
 required-features = ["tools"]
+
+# The count of the calls to a remote under load over real git, which the
+# gate runs alone (a-host-fetches-only-for-an-act-even-under-load).
+[[test]]
+name = "calls"
+path = "tests/profiles/calls/main.rs"
+
+# The count of the git processes that flume's reads start over real git,
+# with no libtest harness, so its counting `git` is first on its path
+# before any thread starts; `flume:test` runs it
+# (flumes-reads-start-no-git-process).
+[[test]]
+name = "reads"
+path = "tests/profiles/reads/main.rs"
+harness = false
 
 [[test]]
 name = "tools"

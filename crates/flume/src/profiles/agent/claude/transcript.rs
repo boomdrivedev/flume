@@ -2,8 +2,11 @@
 //! record a line: `user` turns, whose `message.content` is the prompt's
 //! text or blocks, a tool's result among them with its
 //! `toolUseResult.backgroundTaskId` where it started work in the
-//! background; `assistant` messages, whose content blocks hold text and
-//! `tool_use` calls; and `queue-operation` records, an `enqueue` holding a
+//! background, a shell Claude Code moved there once it passed its bound
+//! among them, which carries `timedOutAfterMs` beside it; `assistant`
+//! messages, whose content blocks hold text and `tool_use` calls, each
+//! with its `input`'s `description`, and whose record holds its
+//! `timestamp`; and `queue-operation` records, an `enqueue` holding a
 //! prompt queued while the agent worked. A slash command's turn holds
 //! `<command-name>` and `<command-args>`, and the end of work started in
 //! the background a `<task-notification>` naming its `<task-id>`. A
@@ -13,8 +16,9 @@
 
 use super::record::Asking;
 use super::{as_received, as_sent, collapsed};
+use flume_seams::OwnTask;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -221,6 +225,63 @@ impl Transcript {
             }
         }
         started.difference(&finished).cloned().collect()
+    }
+
+    /// Each task of the work the agent started in the background that the
+    /// transcript does not show finished, in the order it started: its
+    /// task's id, the `description` of the call that started it, and that
+    /// call's time by the host's clock, each none where the transcript
+    /// gives none
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    pub fn background_tasks(&self) -> Vec<OwnTask> {
+        let running = self.background_running();
+        let mut calls: BTreeMap<&str, (Option<String>, Option<flume_seams::Seconds>)> =
+            BTreeMap::new();
+        for record in self.of_type("assistant") {
+            let at = record["timestamp"]
+                .as_str()
+                .and_then(flume_seams::rfc3339_read);
+            for block in record["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|block| block["type"] == "tool_use")
+            {
+                if let Some(id) = block["id"].as_str() {
+                    let description = block["input"]["description"].as_str().map(str::to_string);
+                    calls.insert(id, (description, at));
+                }
+            }
+        }
+        let mut tasks: Vec<OwnTask> = vec![];
+        for record in self.of_type("user") {
+            let result = &record["toolUseResult"];
+            let id = result["backgroundTaskId"].as_str().or_else(|| {
+                (result["status"] == "async_launched")
+                    .then(|| result["agentId"].as_str())
+                    .flatten()
+            });
+            let Some(id) = id.filter(|id| running.contains(*id)) else {
+                continue;
+            };
+            if tasks.iter().any(|task| task.id == id) {
+                continue;
+            }
+            let call = record["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|block| block["type"] == "tool_result")
+                .and_then(|block| block["tool_use_id"].as_str())
+                .and_then(|call| calls.get(call));
+            let (description, since) = call.cloned().unwrap_or_default();
+            tasks.push(OwnTask {
+                id: id.to_string(),
+                description,
+                since,
+            });
+        }
+        tasks
     }
 
     /// The text of every tool result.

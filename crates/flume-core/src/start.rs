@@ -32,7 +32,8 @@ pub(crate) enum Claim {
 }
 
 /// A command stage's run written as live, its script still to run: its
-/// identity and secret, the place, the command's words, the terminal of
+/// identity and secret, the place and its id in flume's store, which the
+/// run reads as `FLUME_PLACE_ID`, the command's words, the terminal of
 /// its stream and the session it runs in.
 pub(crate) struct RunClaim {
     identity: Identity,
@@ -40,6 +41,9 @@ pub(crate) struct RunClaim {
     /// The words of its hold, which its terminal runs its program after.
     hold: Vec<String>,
     place: PlaceRef,
+    /// The place's id in flume's store, the `store_id` status gives it
+    /// (a-place-is-named-in-flumes-store-by-its-trace).
+    place_id: String,
     words: Vec<String>,
     terminal: Arc<dyn Terminal>,
     opens_in: Option<SessionHeld>,
@@ -116,6 +120,11 @@ pub(crate) enum Start {
     /// the next settle, its words kept
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
+    /// The place's lease is past its expiry by the host's clock, with the
+    /// words that say so: nothing is written and nothing opened, and the
+    /// stage starts at a settle once a renewal moves the expiry
+    /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+    Lapsed(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks.
     Unresolved(String),
@@ -377,7 +386,15 @@ impl Engine {
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
-        let change = self.bound(place).ok().and_then(|bound| bound.change);
+        let bound = self.bound(place).ok();
+        let change = bound.as_ref().and_then(|bound| bound.change.clone());
+        // The place's checks are its bound merge queue's, formed and never
+        // run; a place with no branch, a standing role's, has none
+        // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+        let checks = bound
+            .and_then(|bound| bound.merge_queue)
+            .filter(|_| !place.branch.is_empty())
+            .map(|merge_queue| merge_queue.checks(&place.place_ref()));
         // A stage that proposes is told its origin and its wait on the
         // person's round just before the way to stop short, wherever its
         // template puts that way
@@ -420,6 +437,7 @@ impl Engine {
                 PromptPart::Session | PromptPart::File => {
                     session_part(part, held.stages[index].session.as_ref())
                 }
+                PromptPart::Checks => checks.clone(),
             }
         };
         let mut text = render(&stage.prompt, fill)?;
@@ -534,6 +552,9 @@ impl Engine {
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace);
         };
+        if let Some(words) = self.lease_lapsed(&read.state) {
+            return Err(Start::Lapsed(words));
+        }
         // A command stage's session is no agent's: its run takes a path of
         // its own.
         if read.state.stages[index]
@@ -558,8 +579,8 @@ impl Engine {
         // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
         let stage = read.state.declared(index);
         let pool_room = queue
-            .pool_of(&place.stream.name)
-            .and_then(|pool| queue.pools.get(pool));
+            .stream_pool(&place.stream.name)
+            .and_then(|(_, room)| room);
         let reading = match (
             queue.stream(&place.stream.name).fault,
             self.stream_terminal(&place.stream.name),
@@ -970,6 +991,7 @@ impl Engine {
                 if matches!(chosen, Choice::Wait)
                     || queue.must_wait(
                         id,
+                        crate::drive::drive_of(&held.place),
                         &held.place.stream.name,
                         label.as_ref().map(|label| label.name.as_str()),
                         Some(&programs.able),
@@ -1176,6 +1198,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
@@ -1227,11 +1250,13 @@ impl Engine {
     /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     /// It resolves no settings, chooses no account and asks no room, since
     /// a run is no agent and counts against no bound. It fills no prompt.
-    /// It takes the next identity and a fresh secret, and a start's record
-    /// that names the command's program, no account, and the digests of
-    /// `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`. It commits its
-    /// `StageStarted` before the start is written, and marks the start a
-    /// command's. A stream whose multiplexer names a terminal profile the
+    /// It reads the place's id in flume's store from its trace, which the
+    /// run's `StageStarted` names as its place. It takes the next identity
+    /// and a fresh secret, and a start's record that names the command's
+    /// program, no account, and the digests of `FLUME_AGENT`,
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, its one resolved
+    /// variable the place's id. It commits its `StageStarted` before the
+    /// start is written, and marks the start a command's. A stream whose multiplexer names a terminal profile the
     /// resolver does not carry refuses it, as it refuses an agent's start.
     fn claim_run(
         &self,
@@ -1288,6 +1313,12 @@ impl Engine {
                 .history
                 .head(&held.place.repository, &held.place.branch)
                 .unwrap_or_else(|| held.place.base_revision.clone());
+            let Some(place_id) = crate::drive::store_id(held.trace.as_ref()) else {
+                return Step::Keep(Err(Start::Unrecorded(format!(
+                    "the place {} names no trace; the run starts again at the next settle",
+                    held.place.id
+                ))));
+            };
             let identity = self.next_identity(held, index);
             if let Err(why) = self.commit_run(held, index, identity.start, now) {
                 return Step::Keep(Err(Start::Unrecorded(format!(
@@ -1300,7 +1331,10 @@ impl Engine {
             let start_record = start_record(
                 &program,
                 None,
-                &BTreeMap::new(),
+                &BTreeMap::from([(
+                    crate::start_record::PLACE_ID_VARIABLE.to_string(),
+                    place_id.clone(),
+                )]),
                 &[],
                 &identity,
                 &held.place.location,
@@ -1365,6 +1399,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
@@ -1380,6 +1415,7 @@ impl Engine {
                 secret,
                 hold: hold.words,
                 place: held.place.place_ref(),
+                place_id,
                 words,
                 terminal: terminal.clone(),
                 opens_in: opens_in.clone(),
@@ -1395,7 +1431,8 @@ impl Engine {
     }
 
     /// Commits `StageStarted` of the stage's run `run` under a new run id,
-    /// taken at `at`; or the store's words, naming the place. A run the
+    /// taken at `at`, under the lease that the store's launch of the place
+    /// names; or the store's words, naming the place. A run the
     /// store holds is a repeat, which it takes nothing of
     /// (every-act-of-flume-is-safe-to-repeat).
     fn commit_run(
@@ -1409,7 +1446,8 @@ impl Engine {
         let started = crate::drive::started_of(held, stage, run, &self.new_run_id(), at)
             .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
         let drive = self.drive_of(&held.place);
-        drive.commit(&[started]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![started]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
                 drive.id(),
@@ -1548,7 +1586,8 @@ impl Engine {
     /// command's one file in the place's own folder, readable by the
     /// host's user alone. It asks the stream's terminal to run `/bin/sh`
     /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
-    /// `FLUME_PLACE` and `FLUME_STAGE`, with no prompt and no kind, and
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID`, the place's id in flume's store,
+    /// and `FLUME_STAGE`, with no prompt and no kind, and
     /// builds nothing through the agent seam. A terminal that refuses the
     /// run, or a run that never comes up, fails it with the terminal's
     /// words, since the command stopped with no exit recorded.
@@ -1558,6 +1597,7 @@ impl Engine {
             secret,
             hold,
             place,
+            place_id,
             words,
             terminal,
             opens_in,
@@ -1579,6 +1619,7 @@ impl Engine {
                     crate::start_record::PLACE_VARIABLE.to_string(),
                     place.location.clone(),
                 ),
+                (crate::start_record::PLACE_ID_VARIABLE.to_string(), place_id),
                 (
                     crate::start_record::STAGE_VARIABLE.to_string(),
                     identity.stage.clone(),
@@ -1820,5 +1861,78 @@ impl Starts for HeldState {
                 .filter(|start| start.live)
                 .map(|start| (index, start))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flume_fakes::*;
+
+    /// An engine over fakes whose resolver binds the fake merge queue
+    /// `queue`, with that merge queue and an agent to give the way to
+    /// stop short.
+    fn engine() -> (Engine, Arc<FakeMergeQueue>, FakeAgent) {
+        let git = FakeGit::new();
+        let host = Arc::new(FakeHost::default());
+        let resolver = Arc::new(FakeResolver::new(Arc::new(FakeKinds::default())));
+        resolver.bind_no_tool_place(Arc::new(FakePlace::new(git.clone())));
+        let queue = Arc::new(FakeMergeQueue::new(git.clone()));
+        resolver.bind_merge_queue("queue", queue.clone());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        let agent = FakeAgent::new(terminal.clone());
+        let engine = Engine::new(
+            resolver,
+            terminal,
+            Arc::new(FakeStore::default()),
+            Arc::new(FakeDriveStores::default()),
+            Arc::new(FakeHistory::new(git)),
+            host,
+            crate::Defaults::default(),
+        );
+        (engine, queue, agent)
+    }
+
+    #[test]
+    fn a_prompts_checks_are_its_merge_queues() {
+        // `{{checks}}` fills with the bound merge queue's checks for the
+        // place, formed and never run, and nothing fills it where the
+        // binding names no merge queue
+        // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command,
+        // a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        let (engine, queue, agent) = engine();
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.stages[0].prompt = "run {{checks}} once\n\n{{needs}}".into();
+        let identity = Identity {
+            repository: "0a1b2c3d4e5f".into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        let fill = |held: &HeldState| {
+            engine.fill(
+                held,
+                0,
+                &identity,
+                None,
+                Some(&agent),
+                None,
+                &[],
+                &BTreeMap::new(),
+                None,
+            )
+        };
+        held.place.binding = Binding {
+            merge_queue: Some("queue".into()),
+            ..Binding::default()
+        };
+        assert_eq!(held.place.base, "main");
+        let text = fill(&held).expect("the prompt filled");
+        assert!(text.starts_with("run queue-checks main once\n\n"), "{text}");
+        assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+        held.place.binding = Binding::default();
+        assert_eq!(fill(&held), Err(PromptPart::Checks), "no merge queue bound");
+        assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
     }
 }

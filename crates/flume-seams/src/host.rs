@@ -21,7 +21,10 @@ pub const DEFAULT_STREAM: &str = "default";
 /// its bound on agents running, none when it states none and the host's
 /// bound alone holds it; its priority among streams, zero when it gives
 /// none; the pool its agents' accounts come from, none when the host's
-/// own pool stands; the terminal session its agents open in, none when it
+/// own pool stands; the whole percentage of a window past which an
+/// account of that pool takes no new start of its agents, none when it
+/// states none and its pool's alone holds
+/// (a-stream-may-hold-its-own-threshold-below-its-pools); the terminal session its agents open in, none when it
 /// names none and its name, or the terminal's own for the default stream,
 /// stands; the sessions it names for kinds and their stages, by the
 /// kind's name, none when it names none; its labels' shares of its
@@ -38,6 +41,8 @@ pub struct Stream {
     pub priority: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -341,7 +346,7 @@ pub struct Account {
 
 /// A pool of accounts, in order, the strategy by which one is chosen at
 /// each start, and the whole percentage of a window past which an account
-/// takes no new start, none when the pool states none and 90 holds
+/// takes no new start, none when the pool states none and 100 holds
 /// (an-account-past-its-threshold-takes-no-new-start).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {
@@ -512,8 +517,21 @@ pub enum StreamFrom {
     HostRepository,
     /// The host's configuration for the kind.
     HostKind,
+    /// The place's drive's own stream, where an attachment of the host
+    /// names the drive
+    /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own).
+    Drive,
     /// Nothing named one.
     Default,
+}
+
+/// A drive that an attachment of the host names: its id, and its name
+/// where the attachment gives one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedDrive {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A stream by its name and where it came from.
@@ -1147,12 +1165,29 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// Each drive that an attachment of the host names, by its id, in
-    /// order of the id, as the attachments stand now; none on a host that
-    /// is not attached or whose attachments cannot be read, and none by
-    /// default (a-places-drive-is-the-one-its-launch-names).
-    fn attached_drives(&self) -> Vec<String> {
+    /// Each drive that an attachment of the host names, by its id with
+    /// the name the attachment gives it, in order of the id, as the
+    /// attachments stand now; none on a host that is not attached or whose
+    /// attachments cannot be read, and none by default
+    /// (a-places-drive-is-the-one-its-launch-names). A drive that two
+    /// attachments name takes the name the first gives, in the order of
+    /// the accounts' ids.
+    fn attached_drives(&self) -> Vec<AttachedDrive> {
         Vec::new()
+    }
+
+    /// The folder of the host's one clone of the repository whose address
+    /// is `repository`, `<owner>/<name>`: the folder that holds the clone's
+    /// bare repository under the root of clones that the host's
+    /// configuration names, as it stands now. None where no bare
+    /// repository stands there, where the configuration names no root, and
+    /// by default, a host that keeps no clone. flume finds an offer's
+    /// repository by its address here alone, makes no folder of its own
+    /// and clones nothing
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+    /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    fn clone_of(&self, _repository: &str) -> Option<String> {
+        None
     }
 
     /// The hold of the start whose secret is `secret`: the words its

@@ -195,7 +195,7 @@ impl Engine {
         let stream = stream_of(address).to_string();
         let declared = standing
             .streams
-            .get_or_insert_with(|| self.host.streams())
+            .get_or_insert_with(|| self.host_streams())
             .get(&stream)
             .cloned();
         let session = match &entry.session {
@@ -268,7 +268,7 @@ impl Engine {
             let stream = stream_of(&address);
             if !standing
                 .streams
-                .get_or_insert_with(|| self.host.streams())
+                .get_or_insert_with(|| self.host_streams())
                 .contains_key(stream)
             {
                 continue;

@@ -14,21 +14,27 @@ use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
-use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended};
+use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended, train_on};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
+use super::settling::deliver_fix;
 use super::statecharts::persona;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
-    AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, DegradedPart, EffortStatus,
-    ModeStatus, ModelStatus, MoveStatus, PlaceStatus, PoolStatus, ReadingStatus, Retry,
-    SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
+    DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus, PlaceStatus,
+    PoolStatus, ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
+        Scenario {
+            name: "status: An agent waiting on a background task: status of a fix whose code agent delivered and waits on its own work, the task b1 described run the suite since 16 hours and 8 minutes before, gives the agent's own_tasks b1 with its description, its since and running 58 080; once its own work ends, own_tasks is empty",
+            cites: &["56", "31"],
+            run: an_agent_waiting_on_a_background_task,
+        },
         Scenario {
             name: "status: A hibernating conversation: status of a place whose talk hibernated idle under the host's hibernate_after 30m gives talk hibernating since then, why idle, its hibernate_after from host and no live agent",
             cites: &["56", "212", "S124"],
@@ -175,7 +181,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_pool_with_a_spent_account,
         },
         Scenario {
-            name: "status: a most-left pool stating no threshold gives most-left and 90, an account's fresh reading with its window's use as a percentage and its reset, when flume took it and from which agent's session, another's stale reading, and a third's none with why, in the JSON form, and no path",
+            name: "status: a most-left pool stating no threshold gives most-left and 100, an account's fresh reading with its window's use as a percentage and its reset, when flume took it, its age and from which agent's session, another's stale reading, and a third's none with why, in the JSON form, and no path",
             cites: &["56", "184", "185"],
             run: a_pool_with_readings,
         },
@@ -195,7 +201,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_home_given_and_its_variable_masked,
         },
         Scenario {
-            name: "status: an account whose 7-day window reads 95% used gives what holds it past its threshold, 7-day until its reset, and that window past, in the JSON form",
+            name: "status: an account whose 7-day window reads 95% used under a threshold of 90 gives what holds it past its threshold, 7-day until its reset with its one start due when the reading is an hour old, and that window past, in the JSON form",
             cites: &["56", "185"],
             run: an_account_past_its_threshold,
         },
@@ -464,7 +470,131 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "173"],
             run: a_review_on_the_accounts_program,
         },
+        Scenario {
+            name: "status: A bolt's copy and its age: with origin's copy begun at 1,000 seconds and ended at 1,002, status of every place at 1,060 gives each of two bolts that copy with an age of 60, asking the merge queue for its copies once",
+            cites: &["56", "203"],
+            run: a_bolts_copy_and_its_age,
+        },
+        Scenario {
+            name: "status: Copies that could not be read: each place of a repository whose merge queue cannot give its copies gives them as could not read, with its words, and its head as before",
+            cites: &["56", "203"],
+            run: copies_that_could_not_be_read,
+        },
+        Scenario {
+            name: "status: A repository's copy: a repository status names gives the copy its merge queue keeps beside its binding, with its age",
+            cites: &["56", "20"],
+            run: a_repositorys_copy,
+        },
     ]
+}
+
+/// The copy of `origin` the fake merge queue keeps, begun at `began` and
+/// ended two seconds on, by the clock's seconds since the epoch.
+fn origin_copy(began: Seconds) -> RemoteCopy {
+    RemoteCopy {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began + 2)),
+        refused: None,
+    }
+}
+
+/// place-status' "A bolt's copy and its age".
+fn a_bolts_copy_and_its_age(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let one = train_on(&world, "one", "main")?;
+    let two = train_on(&world, "two", "main")?;
+    let began = world.host.now();
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    world.host.advance(60);
+    world.queue.log.clear();
+    let places = match world.engine().status(None) {
+        Answer::Status { places, .. } => places,
+        other => return Err(format!("status answered {other:?}")),
+    };
+    let copy = CopiesStatus::Read(vec![CopyStatus {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began + 2)),
+        refused: None,
+        age: Some(60),
+    }]);
+    for bolt in [&one, &two] {
+        let status = places
+            .iter()
+            .find(|place| &place.place == bolt)
+            .ok_or(format!("no status of {bolt}"))?;
+        ensure_eq!(status.copies, Some(copy.clone()), "{bolt}'s copies");
+    }
+    ensure_eq!(
+        world.queue.log.count("copies"),
+        1,
+        "the asks of the merge queue's copies"
+    );
+    Ok(())
+}
+
+/// place-status' "Copies that could not be read".
+fn copies_that_could_not_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let one = train_on(&world, "one", "main")?;
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::CouldNotRead {
+            reason: "the merge queue's host is down".into(),
+        },
+    );
+    let status = world.status(&one)?;
+    ensure_eq!(
+        status.copies,
+        Some(CopiesStatus::CouldNotRead(
+            "the merge queue's host is down".into()
+        )),
+        "the copies"
+    );
+    ensure_eq!(
+        status.head,
+        world.git.branch_head(REPOSITORY, "train/one"),
+        "the head"
+    );
+    Ok(())
+}
+
+/// place-status' "A repository's copy".
+fn a_repositorys_copy(_: &()) -> Outcome {
+    let world = World::new();
+    let began = world.host.now();
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    world.host.advance(90);
+    let repositories = match world.engine().status_of(None, &[REPOSITORY.to_string()]) {
+        Answer::Status { repositories, .. } => repositories,
+        other => return Err(format!("status answered {other:?}")),
+    };
+    let repository = repositories.first().ok_or("no repository")?;
+    ensure_eq!(
+        repository.copies,
+        Some(CopiesStatus::Read(vec![CopyStatus {
+            remote: "origin".into(),
+            began: Some(rfc3339_of(began)),
+            ended: Some(rfc3339_of(began + 2)),
+            refused: None,
+            age: Some(90),
+        }])),
+        "the repository's copies"
+    );
+    Ok(())
 }
 
 /// place-status' "A launched place's id".
@@ -513,6 +643,14 @@ fn a_place_of_an_attached_drive(_: &()) -> Outcome {
     );
     let status = world.status(&id)?;
     ensure_eq!(status.drive, "drv-a", "the drive");
+    ensure_eq!(
+        status.stream,
+        StreamHeld {
+            name: "drv-a".into(),
+            from: StreamFrom::Drive,
+        },
+        "the stream of the drive, which has no name"
+    );
     let store_id = status.store_id.ok_or("status gives no store_id")?;
     ensure!(
         attached.place(&store_id)?.is_some(),
@@ -1594,6 +1732,64 @@ fn a_change_ticked_between_asks(_: &()) -> Outcome {
     Ok(())
 }
 
+/// Status names each task of an agent's own work that its profile names,
+/// with how long it had run when status read the place, and none once
+/// its own work ends
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn an_agent_waiting_on_a_background_task(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("mend it"))))?;
+    world.settle(&id);
+    let code = World::identity("fix", "one", "code", 1);
+    let since = world.host.now();
+    world.agent.set_own_work(&code, Reading::Yes);
+    world.agent.set_own_tasks(
+        &code,
+        vec![OwnTask {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(since),
+        }],
+    );
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(16 * 3600 + 8 * 60);
+    let status = world.status(&id)?;
+    let agent = status.agent.clone().ok_or("status gives no agent")?;
+    ensure_eq!(
+        (agent.state, agent.own_work),
+        (AgentState::Waiting, Reading::Yes),
+        "the agent's state and own work"
+    );
+    ensure_eq!(
+        agent.own_tasks,
+        vec![OwnTaskStatus {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(since),
+            running: Some(58_080),
+        }],
+        "the agent's own tasks"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, its agent not quiet"
+    );
+    world.agent.set_own_work(&code, Reading::No);
+    world.agent.set_own_tasks(&code, vec![]);
+    let status = world.status(&id)?;
+    let agent = status.agent.clone().ok_or("status gives no agent")?;
+    ensure_eq!(
+        agent.own_tasks,
+        Vec::<OwnTaskStatus>::new(),
+        "the agent's own tasks once its own work ends"
+    );
+    Ok(())
+}
+
 fn every_fact_of_every_place(_: &()) -> Outcome {
     let world = World::new();
     let mut fix = launch("fix", "one", Some("x"));
@@ -2084,7 +2280,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
         vec![PoolStatus {
             name: "work".into(),
             strategy: Strategy::FillFirst,
-            threshold: 90,
+            threshold: 100,
             accounts: vec![
                 AccountStatus {
                     name: "work-1".into(),
@@ -2092,11 +2288,13 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     running: 2,
                     bound: Some(4),
                     spent_until: None,
+                    spent_due: None,
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
                     past: None,
+                    tried_at: None,
                     home: None,
                     home_unread: None,
                 },
@@ -2106,11 +2304,13 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     running: 0,
                     bound: None,
                     spent_until: Some(until),
+                    spent_due: Some(until - 3600),
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
                     past: None,
+                    tried_at: None,
                     home: None,
                     home_unread: None,
                 },
@@ -2169,10 +2369,11 @@ fn a_pool_with_readings(_: &()) -> Outcome {
         serde_json::json!([{
             "name": "work",
             "strategy": "most-left",
-            "threshold": 90,
+            "threshold": 100,
             "accounts": [
                 unbound("work-1", serde_json::json!({
                     "read_at": now - 120,
+                    "age": 120,
                     "agent": READER,
                     "session": READER_SESSION,
                     "fresh": true,
@@ -2180,6 +2381,7 @@ fn a_pool_with_readings(_: &()) -> Outcome {
                 })),
                 unbound("work-2", serde_json::json!({
                     "read_at": now - 20 * 60,
+                    "age": 20 * 60,
                     "agent": READER,
                     "session": READER_SESSION,
                     "fresh": false,
@@ -2383,7 +2585,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
         &world,
         "work",
         Strategy::FillFirst,
-        None,
+        Some(90),
         vec![account("work-1", None), account("work-2", None)],
     );
     reads(
@@ -2399,7 +2601,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
     let accounts = &json["pools"][0]["accounts"];
     ensure_eq!(
         accounts[0]["past"],
-        serde_json::json!({"window": "7-day", "until": monday}),
+        serde_json::json!({"window": "7-day", "until": monday, "due": now + 3600}),
         "what holds work-1 past its threshold"
     );
     ensure_eq!(
@@ -2429,7 +2631,7 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         &world,
         "work",
         Strategy::FillFirst,
-        None,
+        Some(90),
         vec![account("work-1", None), account("work-2", None)],
     );
     let first = fix_of(&world, None, "a", Some("the-surfaces"))?;

@@ -28,7 +28,9 @@ base from `origin` and cuts from `origin/<base>`, so a local copy that
 lags origin is never read. It cuts from the local base only where the
 repository has no `origin`, or `origin` holds no such branch. A launch
 whose fetch fails otherwise is refused. `flume status` says beside each
-place's base where its revision was read.
+place's base where its revision was read, and how old the host's copy of
+the repository is, as sluice host keeps it. Status, a settle and a wake
+read that copy and fetch nothing.
 
 The repository is the directory git finds one in, a clone's main
 worktree, or, in a bare layout, `project/project.git` with its
@@ -575,11 +577,14 @@ raises or closes one.
 flume's herdr plugin shows flume's places in herdr: a popup of every
 place, and the rows flume gives the sidebar. It keeps no process and
 runs no settle. Install it at the tag of the flume you run, so the
-plugin and the binary are one version:
+plugin and the binary are of one tree:
 
 ```sh
 herdr plugin install boomdrivedev/flume/plugins/herdr --ref v<version>
 ```
+
+Its manifest names no version of flume's: herdr lists it as
+`unversioned`.
 
 It needs `flume` and `jq` on the `PATH` herdr's server runs with, and
 herdr as the host's multiplexer or a stream's. It brings:
