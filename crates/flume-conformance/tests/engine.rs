@@ -68,6 +68,14 @@ fn flume_host_takes_the_launches_the_cloud_offers() {
     pass_all("launch offers", &engine::launch_offers::scenarios(), || ());
 }
 
+/// flume host's read of each launch and end past a reader's own position
+/// in a drive's store, run alone as the drive store's scenarios are
+/// (a-reader-keeps-its-own-position).
+#[test]
+fn flume_host_gives_each_launch_and_end_past_a_number() {
+    pass_all("launches", &engine::launches::scenarios(), || ());
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone, the fake a scenario of one store reads, and its
 /// fake host names no attached drive.

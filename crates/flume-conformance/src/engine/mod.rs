@@ -28,6 +28,7 @@ pub mod host_queue;
 pub mod kind_sources;
 pub mod labels;
 pub mod launch_offers;
+pub mod launches;
 pub mod launching;
 pub mod list;
 pub mod live_controls;

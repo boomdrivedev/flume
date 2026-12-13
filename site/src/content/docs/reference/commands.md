@@ -24,6 +24,7 @@ sidebar:
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |
 | `flume wait <place>` | Wait on a stage's end or the submission's outcome, as a recipient; `--confirm` confirms the end as it is answered. |
 | `flume inbox [<place>]` | Collect every end and every message pending for a recipient, on every place of the host, or the ends of the place named alone; `--confirm` confirms on receipt what it gave from the recipient's position in each store; `--after <number> [--drive <drive>]` reads past a reader's own position in a drive's store, recording nothing. |
+| `flume launches --after <number>` | Each place's launch and end past a reader's own position in a drive's store, of every host, recording nothing; `--drive <drive>` names the drive. |
 | `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
@@ -77,8 +78,8 @@ places on the host where something is pending first, unless a caller
 keeps watch over the host with `flume settle --every`. A place that
 waits only on an answer, its caller's word or a drop is not read then;
 the command that acts on it settles it.
-`flume status`, `flume list`, `flume prompt`, `flume store` and
-`flume mcp` only read, `flume status --line` and `flume hook status-line` among
+`flume status`, `flume list`, `flume prompt`, `flume store`,
+`flume launches` and `flume mcp` only read, `flume status --line` and `flume hook status-line` among
 them. `flume open` and `flume relay` settle nothing, and `flume kinds
 lock` writes its lock and settles nothing.
 
@@ -1172,6 +1173,79 @@ line, the move and since when, the stop-short's words, key and the
 role it asked, and a hold on the move that still holds. The inbox marks
 nothing for these
 ([flume inbox](/flume/guides/callers-and-holds/#flume-inbox)).
+
+## `flume launches`
+
+```sh
+flume launches --after <number> [--drive <drive>]
+```
+
+Each place's launch and end past a reader's own position in a drive's
+store, for a reader that keeps its own position, as
+[`flume inbox --after`](#flume-inbox) reads deliveries. Under
+`launches`: its `drive`; `after`, the number given; `launches`, every
+launch and end of the store of the drive whose number lies past `after`
+in the store's order, of every host, in that order; and `last`, the
+number of the last one read, or `after` where it read none, for the
+reader to save with the drive as its position with what it did with
+them.
+
+Each launch and end comes with its `number` in the store, its `place`,
+the place's id there, and either `launch`, with its `name`, `kind`,
+`repository`, `branch`, `base`, `launched_at`, `stream` and
+`priority`, the last two null for a launch that holds neither, or
+`end`, with its `outcome`, its `commit`, null where nothing landed, and
+`ended_at`. A launch or an end of this host's own that waits for the
+cloud to confirm it is not read until the cloud confirms it, so a
+position never passes one that the cloud puts before it.
+
+`--after` is required, and a first read names `0`. The read records
+nothing: no event, no hand-over, no position and no record. `--drive`
+may be left out on a host that serves one drive; where the host serves
+more, a read naming none is refused, naming `--drive` and each drive. A
+read of a store that cannot be read is refused, saying why.
+
+```console
+$ flume launches --after 0
+3 launched 0af7651916cd43dd8448eb211c80319c fix/one from main
+9 ended 0af7651916cd43dd8448eb211c80319c dropped, no commit
+the last number of the store of local: 9; save it with local as the reader's position
+```
+
+```json
+{
+  "launches": {
+    "drive": "local",
+    "after": 0,
+    "launches": [
+      {
+        "number": 3,
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "launch": {
+          "name": "one",
+          "kind": "acme/fix@2",
+          "repository": "acme/atlas",
+          "branch": "fix/one",
+          "base": "main",
+          "launched_at": "2026-12-12T09:15:00Z",
+          "stream": null,
+          "priority": null
+        }
+      },
+      {
+        "number": 9,
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "end": {
+          "outcome": "dropped",
+          "commit": null,
+          "ended_at": "2026-12-12T10:15:00Z"
+        }
+      }
+    ],
+    "last": 9
+  }
+}
+```
 
 ## `flume confirm`
 

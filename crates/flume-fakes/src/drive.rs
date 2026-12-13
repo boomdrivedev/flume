@@ -1,7 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
     delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, MoveFacts,
-    OfferFacts, Offers, PlaceFacts, Places, StoreSync, LOCAL_DRIVE,
+    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, LAUNCH_AND_END_EVENTS,
+    LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -32,6 +33,11 @@ const LOCAL: &str = "flume_local";
 /// offers and its numbers, until the test lets it settle, when they are
 /// numbered after every other writer's event taken meanwhile, as a sync's
 /// rebase orders them (one-host-at-a-time-holds-a-launchs-numbered-lease).
+///
+/// It gives each launch and end of its settled events after a number, its
+/// own and every other writer's, with those numbers, and none of its own
+/// unsettled commits until the test lets them settle
+/// (a-reader-keeps-its-own-position).
 pub struct FakeDriveStore {
     id: String,
     state: Mutex<DriveState>,
@@ -291,6 +297,30 @@ impl DriveStore for FakeDriveStore {
         self.delivery_events(after)
     }
 
+    /// Each launch and end of the settled log after `after`, of every
+    /// writer, numbered by its place there; none of its own unsettled
+    /// commits.
+    fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String> {
+        self.log.push(format!("launches {after}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(state
+            .events
+            .iter()
+            .enumerate()
+            .map(|(at, event)| (at as u64 + 1, event))
+            .filter(|(number, event)| {
+                *number > after && LAUNCH_AND_END_EVENTS.contains(&event.name())
+            })
+            .map(|(number, event)| NumberedEvent {
+                number,
+                event: event.clone(),
+            })
+            .collect())
+    }
+
     /// The offers that the store's settled events make, of every writer,
     /// in its numbered order; none of its own unsettled commits.
     fn offers(&self) -> Result<Vec<OfferFacts>, String> {
@@ -521,6 +551,10 @@ impl DriveStore for Unopened {
     }
 
     fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        self.refused()
+    }
+
+    fn launches(&self, _: u64) -> Result<Vec<NumberedEvent>, String> {
         self.refused()
     }
 
