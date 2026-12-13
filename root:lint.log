@@ -1,0 +1,27 @@
+--- stderr ---
+2026-12-13 04:08:49 [ERROR] failed to fetch crates:  Downloading crates ...
+warning: spurious network error (3 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (3 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (2 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (2 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (1 try remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (1 try remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+error: failed to download from `https://static.crates.io/crates/redox_syscall/0.9.5/download`
+
+Caused by:
+  [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+
+2026-12-13 04:08:49 [ERROR] `cargo metadata` exited with an error:     Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+ Downloading crates ...
+warning: spurious network error (3 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (3 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (2 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (2 tries remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (1 try remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+warning: spurious network error (1 try remaining): [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+error: failed to download from `https://static.crates.io/crates/winreg/0.56.0/download`
+
+Caused by:
+  [6] Couldn't resolve host name (Could not resolve host: static.crates.io)
+
