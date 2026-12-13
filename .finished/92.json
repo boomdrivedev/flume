@@ -1,0 +1,37 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 92,
+  "branch": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+  "head": "80847da3f4cec414c36b459df2c35bd125116ead",
+  "from": {
+    "agent": "change/flumes-git-calls-go-through-the-child-call",
+    "worktree": "change/flumes-git-calls-go-through-the-child-call",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-git-calls-go-through-the-child-call",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T17:28:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume/src/host/history.rs",
+      "crates/flume/src/profiles/merge_queue/sluice/mod.rs",
+      "crates/flume/tests/host.rs",
+      "crates/flume/tests/profiles/calls/main.rs",
+      "openspec/specs/history-and-host/spec.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-12T17:56:21Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-c993a05e6a43e3ae768845519a02c3ab-dc6f841d738225ac-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-12T17:28:53Z"
+  }
+}

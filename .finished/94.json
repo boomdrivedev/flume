@@ -1,0 +1,40 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 94,
+  "branch": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+  "head": "64c259ffd91007a34abd4d042b41028c31bc9bfb",
+  "from": {
+    "agent": "change/a-launch-never-fails-only-because-the-copy-names-no-default-branch",
+    "worktree": "change/a-launch-never-fails-only-because-the-copy-names-no-default-branch",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-launch-never-fails-only-because-the-copy-names-no-default-branch",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T17:52:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-conformance/src/engine/calls.rs",
+      "crates/flume-conformance/src/seams/history.rs",
+      "crates/flume-core/src/offers.rs",
+      "crates/flume-core/src/standing_role.rs",
+      "crates/flume-core/src/wake.rs",
+      "crates/flume/tests/host.rs",
+      "openspec/specs/history-and-host/spec.md",
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-12T18:29:54Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-1e72bb8da212c00743b62b9d2170d79a-e8a01db2bf269a31-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-12T17:52:30Z"
+  }
+}

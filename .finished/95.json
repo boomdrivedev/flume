@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 95,
+  "branch": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+  "head": "41964a7975048a979e8767025686d23ea4f08f5a",
+  "from": {
+    "agent": "change/flumes-git-calls-go-through-the-child-call",
+    "worktree": "change/flumes-git-calls-go-through-the-child-call",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-git-calls-go-through-the-child-call",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T17:56:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "77b2c99135755b18e2c57d03deb5491d72049920",
+    "on": "468a9b17057825396844dadb572b0b8c019356ea",
+    "submissions": [
+      95
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3c435793e8dd57043287d1c47afbb23f10b2ff56",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 250000,
+  "span": "00-1aa5e05107d3531a06aa3353a1ffe2bc-fa35661e0e55e6ec-01"
+}
