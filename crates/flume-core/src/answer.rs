@@ -114,6 +114,18 @@ pub enum Answer {
         deliveries: Vec<DeliveryRead>,
         last: u64,
     },
+    /// A read of launches and ends past a reader's own position in a
+    /// drive's store, `flume launches`: the drive, each `PlaceLaunched` and
+    /// `PlaceEnded` of every writer that its store's settled order holds
+    /// past `after`, in that order, and the number of the last event read,
+    /// or `after` where it read none, for the reader to save with the
+    /// drive; it records nothing (a-reader-keeps-its-own-position).
+    Launches {
+        drive: String,
+        after: u64,
+        launches: Vec<LaunchRead>,
+        last: u64,
+    },
     /// Each delivery key a recipient confirmed, with whether it moved the
     /// recipient's position and when, and the position after the call in
     /// the store of the last key, with its drive and when it moved there;
@@ -1118,6 +1130,27 @@ pub struct DeliveryRead {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<EndRead>,
+}
+
+/// A launch or an end that a read of launches gave: its number in the
+/// drive's store's settled order, the id of its place in that store, and
+/// its event's own facts, under `launch` or `end`
+/// (each-event-of-a-place-holds-its-own-facts).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRead {
+    pub number: u64,
+    pub place: String,
+    #[serde(flatten)]
+    pub facts: LaunchOrEnd,
+}
+
+/// The facts of a launch's event or an end's, written under `launch` or
+/// `end`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchOrEnd {
+    Launch(LaunchFacts),
+    End(EndedFacts),
 }
 
 /// An end a read past a position gave whole: the place it is of, by its

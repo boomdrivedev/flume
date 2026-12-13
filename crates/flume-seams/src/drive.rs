@@ -59,6 +59,17 @@ pub trait DriveStore: Send + Sync {
     /// client asks flume host for it (each-command-of-flume-asks-flume-host).
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
 
+    /// The events of [`LAUNCH_AND_END_EVENTS`], a place's launch and its
+    /// end, that the store's settled order holds after the number `after`,
+    /// each with its number in that order, the numbers rising
+    /// (a-reader-keeps-its-own-position). They are of every writer that the
+    /// store's sync brought, and none of the host's own that waits for the
+    /// cloud to confirm it, so a reader's position never passes an event
+    /// that a rebase puts before it. It answers why when the store cannot be
+    /// read. A store that wraps another forwards it, and the socket's client
+    /// asks flume host for it (each-command-of-flume-asks-flume-host).
+    fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String>;
+
     /// Each launch that the store's settled events offer, as
     /// [`Offers`] folds `v1.LaunchOffered`, `v1.LeaseTaken` and
     /// `v5.LaunchDeclined` in the store's settled order: its newest
@@ -109,6 +120,21 @@ pub trait DriveStore: Send + Sync {
     /// cannot give its sync. Each store answers on its own, so a store that
     /// wraps another forwards it.
     fn sync(&self) -> Result<StoreSync, String>;
+}
+
+/// The names of the events that [`DriveStore::launches`] gives: a place's
+/// launch, of version 1 or 3, and its end
+/// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
+pub const LAUNCH_AND_END_EVENTS: [&str; 3] =
+    ["v1.PlaceLaunched", "v3.PlaceLaunched", "v1.PlaceEnded"];
+
+/// One event of flume's store with its number in the store's settled
+/// order, which a reader saves as its position
+/// (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumberedEvent {
+    pub number: u64,
+    pub event: Event,
 }
 
 /// The delivery event that `event` holds, read through weir-delivery's
@@ -221,6 +247,9 @@ mod tests {
             Ok(vec![])
         }
         fn deliveries(&self, _after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+            Ok(vec![])
+        }
+        fn launches(&self, _after: u64) -> Result<Vec<NumberedEvent>, String> {
             Ok(vec![])
         }
         fn commit(&self, _events: &[Event]) -> Result<u64, String> {

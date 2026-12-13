@@ -6,10 +6,10 @@
 
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, CopiesStatus,
-    DriveNotesStatus, Found, HostStatus, OwnStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus,
-    RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus,
-    StandingFound, StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied,
-    TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, PlaceStatus, PoolStatus, Queued,
+    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
+    SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls, StreamOpened,
+    StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
@@ -204,6 +204,39 @@ pub fn person(answer: &Answer) -> String {
             lines.push(format!(
                 "the last number of the store of {drive}: {last}; save it with {drive} as \
                  {recipient}'s position"
+            ));
+        }
+        Answer::Launches {
+            drive,
+            after,
+            launches,
+            last,
+        } => {
+            if launches.is_empty() {
+                lines.push(format!(
+                    "no launch or end past {after} in the store of {drive}"
+                ));
+            }
+            for read in launches {
+                lines.push(match &read.facts {
+                    LaunchOrEnd::Launch(launch) => format!(
+                        "{} launched {} {} from {}",
+                        read.number, read.place, launch.branch, launch.base
+                    ),
+                    LaunchOrEnd::End(end) => format!(
+                        "{} ended {} {}, {}",
+                        read.number,
+                        read.place,
+                        end.outcome,
+                        end.commit
+                            .as_deref()
+                            .map_or("no commit".to_string(), |commit| format!("commit {commit}"))
+                    ),
+                });
+            }
+            lines.push(format!(
+                "the last number of the store of {drive}: {last}; save it with {drive} as the \
+                 reader's position"
             ));
         }
         Answer::Confirmed {

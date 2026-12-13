@@ -10,9 +10,9 @@
 //! with nothing, before a commit and after it, the versions a store speaks,
 //! a wait for room's begin and end and a change of priority committed
 //! twice, out of turn, and ended with their place, a live control and its
-//! answers read back, answered twice and answered of no control, and each
-//! launch's offers, takes and declines in the store's settled order. A
-//! place's facts in the store
+//! answers read back, answered twice and answered of no control, each
+//! launch's offers, takes and declines in the store's settled order, and
+//! the launch and end events after a number. A place's facts in the store
 //! are its held state's, so each scenario cites the clauses of a place's
 //! held state.
 
@@ -189,6 +189,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a place's launch and 250 v4.Delivery events committed, the delivery events read after 0 are all 250 in order, and read after the 120th's number the 130 after it, so one read gives every delivery event past a number, however many",
             cites: &["43", "102", "103"],
             run: every_delivery_event_after_a_number::<H>,
+        },
+        Scenario {
+            name: "drive store: launch_and_end_events_after_a_number: a place's launch, a run's start, a v4.Delivery, the place's end and a second place's launch committed, the launch and end events read after 0 are the two launches and the end in the order committed with rising numbers and no run and no delivery, and read after the end's number the second place's launch alone",
+            cites: &["43", "102", "103"],
+            run: launch_and_end_events_after_a_number::<H>,
         },
         Scenario {
             name: "drive store: flume's store of deliveries over the drive store passes every delivery case of weir's pack, over a fresh store per case (weir 87, 112, 113)",
@@ -1355,6 +1360,52 @@ fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome 
         }
         other => return Err(format!("the second event read: {other:?}")),
     }
+    Ok(())
+}
+
+/// seam-contracts' "The drive store's launch and end events over the fake
+/// and the profile": the store gives the launches and ends that its settled
+/// order holds after a number, each with its number there, the numbers
+/// rising, and no run and no delivery (a-reader-keeps-its-own-position).
+fn launch_and_end_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    harness.speak_every_version();
+    let store = harness.seam();
+    let first = place(PLACE, "fix/store-drives");
+    let second = place_v3(OTHER, "fix/other-drives");
+    let started = run(first.clone(), RUN, &[]);
+    let dropped = ended(started.clone(), "dropped", "2026-11-30T09:50:00Z");
+    store.commit(&[first.launched_event()])?;
+    store.commit(&runs_of(&started))?;
+    store.commit(&[a_delivery(
+        "fix--store-drives/0a1b2c3d/stage/code/1/delivered",
+        "2026-11-30T09:40:00Z",
+    )?])?;
+    store.commit(&[end_of(&dropped)?])?;
+    store.commit(&[second.launched_event()])?;
+    let read = store.launches(0)?;
+    let events: Vec<Event> = read.iter().map(|numbered| numbered.event.clone()).collect();
+    ensure_eq!(
+        events,
+        vec![
+            first.launched_event(),
+            end_of(&dropped)?,
+            second.launched_event()
+        ],
+        "the launch and end events read after 0"
+    );
+    let numbers: Vec<u64> = read.iter().map(|numbered| numbered.number).collect();
+    ensure!(
+        numbers.windows(2).all(|pair| pair[0] < pair[1]),
+        "the numbers do not rise: {numbers:?}"
+    );
+    ensure_eq!(
+        store.launches(numbers[1])?,
+        vec![NumberedEvent {
+            number: numbers[2],
+            event: second.launched_event(),
+        }],
+        "the launch and end events read after the end's number"
+    );
     Ok(())
 }
 

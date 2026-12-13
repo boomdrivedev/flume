@@ -34,6 +34,7 @@ mod holds;
 mod joined;
 mod kinds_lock;
 mod launch;
+mod launches;
 mod line;
 mod list;
 mod live;

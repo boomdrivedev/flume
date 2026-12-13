@@ -284,6 +284,85 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
     });
 }
 
+/// drive-store-profile's "Launch and end events of a store of local" and
+/// "Read again after an opening": a store of `local` opened speaking every
+/// version gives the launch and end events of every writer after a number,
+/// each with its number in the store's settled order, the numbers rising,
+/// and no delivery; read after the end's number, the second place's launch
+/// alone; and once shut and opened again, the same three with the same
+/// numbers (a-reader-keeps-its-own-position).
+#[test]
+fn the_profile_reads_its_launch_and_end_events_after_a_number() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let weir_delivery::Recorded::Add(delivery) = weir_delivery::record(
+            &[],
+            "fix--store-drives/0a1b2c3d/stage/code/1/delivered",
+            "fix--store-drives delivered",
+            &["ops"],
+            "2026-11-30T09:20:00Z",
+            604_800,
+        )
+        .expect("recorded") else {
+            panic!("a first record held its key");
+        };
+        let mut place = a_place(PLACE);
+        place.ended = Some(EndedFacts {
+            outcome: "dropped".into(),
+            commit: None,
+            ended_at: "2026-11-30T09:25:00Z".into(),
+        });
+        let mut second = launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other-drives");
+        second.launch.stream = Some("work".into());
+        second.launch.priority = Some(5);
+        let launches = vec![
+            place.launched_event(),
+            place.ended_event().expect("its end"),
+            second.launched_event(),
+        ];
+        assert_eq!(launches[2].name(), "v3.PlaceLaunched");
+        let events = vec![
+            launches[0].clone(),
+            delivery_event(delivery.into()),
+            launches[1].clone(),
+            launches[2].clone(),
+        ];
+        let drive = opened.drive.clone();
+        let (first, after) = kit
+            .tasks()
+            .core(move || {
+                for event in &events {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                let first = drive.launches(0).expect("read after 0");
+                let after = drive.launches(first[1].number).expect("read after the end");
+                (first, after)
+            })
+            .await;
+        let read: Vec<Event> = first
+            .iter()
+            .map(|numbered| numbered.event.clone())
+            .collect();
+        assert_eq!(read, launches, "read after 0");
+        assert!(
+            first.windows(2).all(|pair| pair[0].number < pair[1].number),
+            "{first:?}"
+        );
+        assert_eq!(after, first[2..].to_vec(), "read after the end's number");
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let drive = again.drive.clone();
+        let reread = kit
+            .tasks()
+            .core(move || drive.launches(0).expect("read after 0 again"))
+            .await;
+        assert_eq!(reread, first, "read again after an opening");
+        again.stop().await;
+    });
+}
+
 /// Planning's offer of `LAUNCH` at `lease`, expiring at `expires_at`.
 fn offered(lease: i64, expires_at: &str) -> Event {
     Event::read(
