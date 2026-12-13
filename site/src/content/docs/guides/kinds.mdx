@@ -752,6 +752,16 @@ to `ran/<identity>/output.log` in the place's own folder, whole. Once
 the command ends, `flume ack exited` records its exit in
 `ran/<identity>/exit.json` and asks flume host to settle the place.
 
+The command, and each process it starts, reads `FLUME_PLACE`, the
+place's location, `FLUME_STAGE`, its stage, and `FLUME_PLACE_ID`, the
+place's id in flume's store, which status gives as the place's
+`store_id`. A later launch can take the same location, so an output
+that names its run names it by `FLUME_PLACE_ID`: a planning run's
+proposal is one, and names the planning run that made it. The start's
+record holds the digest of each of these, so a run whose
+`FLUME_PLACE_ID` differs from its start's record began otherwise and
+runs nothing.
+
 #### Its end
 
 A run is **delivered** once it exited 0 and the place's branch holds a
