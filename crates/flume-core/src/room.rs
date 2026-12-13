@@ -16,15 +16,18 @@
 //! (a-label-is-a-share-of-its-streams-agents-and-nothing-more). A place's
 //! priority is its caller's, given at the launch and changed after, and a
 //! stream's priority is the host's. A host that states no bound, in a
-//! stream that states none, has no queue.
+//! stream that states none, has no queue. A stage of a place whose stream
+//! a live control paused for the place's drive waits for its resume, and
+//! the queue passes over it as over a stage whose stream has no room
+//! (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
 
-use crate::accounts::{AccountRoom, PoolRoom, Programs, Reading, Usable, THRESHOLD};
+use crate::accounts::{AccountRoom, Hold, PoolRoom, Programs, Reading, Usable, THRESHOLD};
 use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
     AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued, Reserves,
-    RoomWanted, Step, StreamStatus, TitleFrom, TitleHeld,
+    RoomWanted, Step, StreamControls, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,6 +65,10 @@ pub(crate) struct Queue {
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
+    /// Each drive's live controls on this host, by the drive's id: the
+    /// drives whose places stand on the host, the host's own and those it
+    /// is attached to, each that holds a mark or a record.
+    pub controls: BTreeMap<String, DriveControls>,
 }
 
 /// A stream's agents running, its bound, its priority among streams, the
@@ -652,13 +659,17 @@ impl Waiting {
             && stream.uncarried.is_none()
     }
 
-    /// The room it is short of now, none when it could start.
+    /// The room it is short of now, none when it could start: its
+    /// stream's resume first, where a live control paused the stream for
+    /// its place's drive.
     fn wants(&self, queue: &Queue) -> Option<RoomWanted> {
-        queue.wants(
-            &self.stream,
-            self.label.as_deref(),
-            self.programs.as_deref(),
-        )
+        queue.paused(&self.stream, &self.drive).or_else(|| {
+            queue.wants(
+                &self.stream,
+                self.label.as_deref(),
+                self.programs.as_deref(),
+            )
+        })
     }
 }
 
@@ -667,6 +678,35 @@ impl Queue {
     /// bound.
     pub fn room(&self) -> Option<u32> {
         self.bound.map(|bound| bound.saturating_sub(self.running))
+    }
+
+    /// The want of a stage of `drive`'s places in `stream`, where a live
+    /// control paused the stream for that drive on this host: the stream,
+    /// the drive and the control
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    pub fn paused(&self, stream: &str, drive: &str) -> Option<RoomWanted> {
+        let mark = self.controls.get(drive)?.paused(stream)?;
+        Some(RoomWanted::Paused {
+            stream: stream.to_string(),
+            drive: drive.to_string(),
+            control: mark.control.clone(),
+        })
+    }
+
+    /// Each drive's marks on the stream `stream`, in order of the drive's
+    /// id, none for a drive that holds neither mark on it.
+    pub fn stream_controls(&self, stream: &str) -> Vec<StreamControls> {
+        self.controls
+            .iter()
+            .filter_map(|(drive, controls)| {
+                let marks = controls.marks(stream).filter(|marks| !marks.is_empty())?;
+                Some(StreamControls {
+                    drive: drive.clone(),
+                    paused: marks.paused.clone(),
+                    draining: marks.draining.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The stream `name` as the queue reads it.
@@ -716,7 +756,9 @@ impl Queue {
     }
 
     /// One more of flume's agents running on the account `name` of
-    /// `pool`, as a start the queue admits takes it.
+    /// `pool`, started at the queue's clock, as a start the queue admits
+    /// takes it: a start the account takes on an hour-old hold is its one
+    /// start, and the next stage the queue reads finds it out.
     pub fn take_account(&mut self, pool: &str, name: &str) {
         if let Some(room) = self
             .pools
@@ -724,6 +766,7 @@ impl Queue {
             .and_then(|room| room.account_mut(name))
         {
             room.running = room.running.saturating_add(1);
+            room.latest = room.latest.max(Some(room.now));
         }
     }
 
@@ -782,8 +825,9 @@ impl Queue {
         (self.room() == Some(0)).then_some(RoomWanted::Host)
     }
 
-    /// Whether a stage of `place` in `stream` and `label` that `programs`
-    /// can run at `priority` due to start waits: the host or its stream
+    /// Whether a stage of `place` of `drive` in `stream` and `label` that
+    /// `programs` can run at `priority` due to start waits: a live control
+    /// paused its stream for its drive, the host or its stream
     /// is full, the room its stream's other labels hold reserved is all it has
     /// left, its pool has no usable account of them, or a stage of another
     /// place waits that stands before it in the order stages start and
@@ -793,12 +837,13 @@ impl Queue {
     pub fn must_wait(
         &self,
         place: &PlaceId,
+        drive: &str,
         stream: &str,
         label: Option<&str>,
         programs: Option<&[String]>,
         priority: i64,
     ) -> bool {
-        if self.wants(stream, label, programs).is_some() {
+        if self.paused(stream, drive).is_some() || self.wants(stream, label, programs).is_some() {
             return true;
         }
         let others: Vec<&Waiting> = self
@@ -910,7 +955,9 @@ impl Engine {
             })
             .collect();
         let mut running = 0u32;
-        let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
+        // Each account's agents running, and when the latest of them
+        // started, which tells an hour-old hold's one start out.
+        let mut on_accounts: BTreeMap<(String, String), (u32, Option<Seconds>)> = BTreeMap::new();
         for held in every.iter().map(|read| &read.state) {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
@@ -934,11 +981,15 @@ impl Engine {
                     room.running = room.running.saturating_add(1);
                 }
             }
-            for account in live.iter().filter_map(|start| start.account.as_ref()) {
-                let on = on_accounts
+            for start in &live {
+                let Some(account) = start.account.as_ref() else {
+                    continue;
+                };
+                let (count, latest) = on_accounts
                     .entry((account.pool.clone(), account.name.clone()))
                     .or_default();
-                *on = on.saturating_add(1);
+                *count = count.saturating_add(1);
+                *latest = (*latest).max(Some(start.started_at));
             }
         }
         let stream_pools: BTreeMap<String, Option<String>> = streams
@@ -967,25 +1018,27 @@ impl Engine {
                         account: account.name.clone(),
                     };
                     let document = account_document(self.store.read_host(&key).as_ref());
-                    let (spent_until, spent_unread) = match document.spent {
-                        Some(spent) if spent.until > now => {
-                            (Some(spent.until), spent.words.filter(|_| spent.unread))
-                        }
+                    let (spent, spent_unread) = match document.spent {
+                        Some(spent) if spent.until > now => (
+                            Some(Hold::of(spent.recorded_at, spent.until, now)),
+                            spent.words.filter(|_| spent.unread),
+                        ),
                         _ => (None, None),
                     };
                     let reading = match document.reading {
                         Some(reading) => Reading::Taken(reading),
                         None => Reading::None(self.no_reading(&account)),
                     };
-                    let running = on_accounts
+                    let (running, latest) = on_accounts
                         .get(&(name.clone(), account.name.clone()))
                         .copied()
-                        .unwrap_or(0);
+                        .unwrap_or_default();
                     AccountRoom {
                         reading,
                         account,
                         running,
-                        spent_until,
+                        latest,
+                        spent,
                         spent_unread,
                         threshold,
                         now,
@@ -1008,6 +1061,7 @@ impl Engine {
             stream_pools,
             pools,
             waiting: vec![],
+            controls: self.controls_on_host(every.iter().map(|read| &read.state)),
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
@@ -1211,6 +1265,7 @@ impl Engine {
                 refused: self.stream_refused(name, stream.fault.as_ref(), &display),
                 view_refused: self.view_refused(name, &display),
                 answerer: roles.answerer(name),
+                controls: queue.stream_controls(name),
                 multiplexer: display.multiplexer,
                 view: display.view,
                 terminal_app: display.terminal_app,
@@ -1269,10 +1324,12 @@ impl Engine {
                             program: room.account.program.clone(),
                             running: room.running,
                             bound: room.account.agents,
-                            spent_until: room.spent_until,
+                            spent_until: room.spent.map(|spent| spent.until),
+                            spent_due: room.spent_due(),
                             spent_unread: room.spent_unread.clone(),
                             reading: room.reading_status(),
                             past: room.past(),
+                            tried_at: room.tried(),
                             home,
                             home_unread,
                         }
@@ -1363,30 +1420,63 @@ impl Engine {
     /// flumes-store-records-each-wait-for-room-and-each-priority).
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
+        match self.set_priority(place, priority, None) {
+            Ok(_) => self.acted(Act::Priority, place),
+            Err(why) => Answer::refused(why),
+        }
+    }
+
+    /// The act of [`Engine::priority`], the live control `control` doing it
+    /// where one does: it sets the place's priority as that act does, and
+    /// records the control in `done_controls` in the write that sets it,
+    /// also where the priority stands as asked, which writes nothing else.
+    /// A control the place records already is done, and nothing is set
+    /// again. It answers the words of what it did, or why not
+    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    pub(crate) fn set_priority(
+        &self,
+        place: &PlaceId,
+        priority: i64,
+        control: Option<&str>,
+    ) -> Result<String, String> {
+        let over = || format!("the work of the place {place} is over");
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Err(format!("no place {place} stands on this host"));
         };
         if read.state.phase != Phase::Live {
-            return Answer::refused(format!("the work of the place {place} is over"));
+            return Err(over());
         }
         let set = self.update(place, |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(Err(format!("the work of the place {place} is over")));
+                return Step::Keep(Err(over()));
             }
-            if held.priority == priority {
-                return Step::Keep(Ok(()));
+            let name = crate::live_controls::place_named(held);
+            if let Some(record) = control.and_then(|id| crate::live_controls::recorded(held, id)) {
+                return Step::Keep(Ok(record.words.clone()));
             }
-            if let Err(why) = self.commit_priority(held, priority) {
-                return Step::Keep(Err(why));
+            let words = if held.priority == priority {
+                if control.is_none() {
+                    return Step::Keep(Ok(String::new()));
+                }
+                format!(
+                    "the place {name}'s priority stood at {priority} already, so nothing changed"
+                )
+            } else {
+                if let Err(why) = self.commit_priority(held, priority) {
+                    return Step::Keep(Err(why));
+                }
+                held.priority = priority;
+                format!("the place {name}'s priority is {priority} now")
+            };
+            if let Some(id) = control {
+                held.done_controls.push(ControlDone {
+                    id: id.to_string(),
+                    words: words.clone(),
+                });
             }
-            held.priority = priority;
-            Step::Write(Ok(()))
+            Step::Write(Ok(words))
         });
-        match set {
-            Some(Ok(())) => self.acted(Act::Priority, place),
-            Some(Err(why)) => Answer::refused(why),
-            None => Answer::refused(format!("the work of the place {place} is over")),
-        }
+        set.unwrap_or_else(|| Err(over()))
     }
 
     /// Commits `PlacePriorityChanged` of the place `held` to `priority`, at
@@ -1404,7 +1494,8 @@ impl Engine {
         else {
             return Ok(());
         };
-        drive.commit(&[changed]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![changed]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused the priority of the place {}: {why}",
                 drive.id(),

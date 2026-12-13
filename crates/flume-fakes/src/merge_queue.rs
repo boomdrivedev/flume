@@ -1,8 +1,9 @@
 use crate::{lock, FakeGit, Log};
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
-    Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission, SubmissionOutcome,
-    SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
+    BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
+    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission,
+    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
+    WorktreeReleased,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -104,6 +105,11 @@ struct Requested {
 /// revision, logged as `forecast <branch> onto <base>`, adding no
 /// submission.
 ///
+/// It gives a place's checks as `queue-checks <base>`, naming no tool,
+/// and logs no call for them, since forming a command is no act of the
+/// merge queue
+/// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+///
 /// A landing it holds, as the forge refused it, stays held through every
 /// round: `push_again` lands it as the same landing, `drop_held` puts it
 /// back in the queue, and a later submit of its branch withdraws it
@@ -193,6 +199,9 @@ struct QueueState {
     releases_refused: Option<String>,
     /// It offers no claim, as a merge queue that holds none.
     no_claims: bool,
+    /// The answer scripted for each repository's copies; a repository
+    /// not set has none.
+    copies: BTreeMap<String, CopiesRead>,
     next: u64,
     next_request: u64,
 }
@@ -211,6 +220,12 @@ impl FakeMergeQueue {
         lock(&self.state)
             .bases
             .insert((repository.into(), base.into()), answer);
+    }
+
+    /// The copies of `repository` it keeps, as copies answers them; a
+    /// repository not set has none.
+    pub fn set_copies(&self, repository: &str, answer: CopiesRead) {
+        lock(&self.state).copies.insert(repository.into(), answer);
     }
 
     /// Whether it lands `base` in `repository`, as lands-on answers it;
@@ -952,6 +967,24 @@ impl MergeQueue for FakeMergeQueue {
         self.where_base(repository, base)
     }
 
+    /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it
+    /// or the fake git holds it: the fake keeps no copy apart from the
+    /// remote, so the held base is the base, logged apart from
+    /// `base_revision`, the call to a remote.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        self.log.push(format!("base_held {repository} {base}"));
+        self.where_base(repository, base)
+    }
+
+    fn copies(&self, repository: &str) -> CopiesRead {
+        self.log.push(format!("copies {repository}"));
+        lock(&self.state)
+            .copies
+            .get(repository)
+            .cloned()
+            .unwrap_or(CopiesRead::Read { copies: vec![] })
+    }
+
     fn lands_on(&self, repository: &str, base: &str) -> LandsOn {
         self.log.push(format!("lands_on {repository} {base}"));
         lock(&self.state)
@@ -1192,6 +1225,10 @@ impl MergeQueue for FakeMergeQueue {
         }
         queue.worktree_claims.remove(&place.location);
         WorktreeReleased::Released
+    }
+
+    fn checks(&self, place: &PlaceRef) -> String {
+        format!("queue-checks {}", place.base)
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {

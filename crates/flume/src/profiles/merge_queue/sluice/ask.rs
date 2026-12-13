@@ -3,9 +3,9 @@
 //! residents-ask-each-other-by-socket): one connection for each ask, never
 //! a sluice command. flume says `{"hello":"flume/<version>"}`, reads
 //! sluice host's answer, whose `version` names its release, and asks one
-//! thing. A read, `overview`, `status` or `inbox`, names the folder the
-//! profile's commands run in, and its `output`'s `stdout` is what the
-//! command prints. A `submit`, a place's from its worktree, a base place's
+//! thing. A read, `overview`, `status`, `inbox` or `forecast`, names the
+//! folder the profile's commands run in, and its `output`'s `stdout` is
+//! what the command prints. A `submit`, a place's from its worktree, a base place's
 //! by name or a take, names its folder, its branch, its head where it has
 //! one, its drive, `no_wait` and `json`, and no `caller`; sluice host
 //! answers `stdout` and `stderr` lines while it runs, then `submitted`,
@@ -243,6 +243,21 @@ pub fn inbox(folder: &str, agent: Option<&str>) -> Value {
         ask["caller"] = json!({ "SLUICE_AGENT": agent });
     }
     ask
+}
+
+/// The ask of a forecast of `head`, a branch, onto `base` in the
+/// repository at `folder`, as `sluice submit <base> --check --head <head>
+/// --json` run there asks it: the repository its folder and its worktree.
+/// It submits nothing (a-forecast-forms-what-a-submit-would-and-changes-nothing).
+pub fn forecast(folder: &str, base: &str, head: &str) -> Value {
+    json!({
+        "ask": "forecast",
+        "folder": folder,
+        "branch": base,
+        "worktree": folder,
+        "head": head,
+        "json": true,
+    })
 }
 
 /// The ask of a folder's overview.

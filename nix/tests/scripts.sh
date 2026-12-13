@@ -68,6 +68,13 @@ expect "$named" 'settings.telemetry.collector = "http://otel.example:4318" evalu
 expect "$named" "its failure names no services.flume.settings.telemetry.collector: $err" \
   says "$err" "services.flume.settings.telemetry.collector"
 
+named="A clone root under no home"
+fresh
+fails clonesUnderNoHome
+expect "$named" 'settings.host.clones = "repositories" evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.host.clones: $err" \
+  says "$err" "services.flume.settings.host.clones"
+
 named="A path value"
 fresh
 fails path

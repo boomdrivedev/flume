@@ -53,6 +53,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_read_before_its_limit_is_not_reported_unread,
         },
         Scenario {
+            name: "end delivery: An agent waiting on its own work past its limit is reported once: a fix's code agent that delivered its commits and waits on its own work, a background task it named, settled again and again for an hour, gives ops one notice past its 30-minute working limit naming the task, none short of it and no second at later settles, its stage neither ended nor stuck and no agent ended",
+            cites: &["31", "43", "44", "118"],
+            run: an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once,
+        },
+        Scenario {
+            name: "end delivery: Own work that ends before the limit is not reported: a fix's code agent that works 40 minutes, waits on its own work for 20 and is then read with none, settled again and again, gives ops no notice and its place no end, its limit counted from its wait",
+            cites: &["31", "43", "44", "118"],
+            run: own_work_that_ends_before_the_limit_is_not_reported,
+        },
+        Scenario {
             name: "end delivery: a place settled again sends no second notice",
             cites: &["43", "74", "46"],
             run: settled_twice,
@@ -731,6 +741,138 @@ fn an_agent_read_before_its_limit_is_not_reported_unread(_: &()) -> Outcome {
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
         "code, quiet 25 minutes under its 30-minute limit"
+    );
+    Ok(())
+}
+
+/// An agent that waits on its own work past its stage's working limit,
+/// counted from the wait, is reported once to the place's recipients,
+/// naming each task of it, and is not quiet, so its stage is never ended
+/// and its agent never ended
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said,
+/// a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    let task = OwnTask {
+        id: "b1".into(),
+        description: Some("run the suite".into()),
+        since: Some(world.host.now()),
+    };
+    world.agent.set_own_work(&code, Reading::Yes);
+    world.agent.set_own_tasks(&code, vec![task.clone()]);
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    let waiting_from = world.host.now();
+    world.host.advance(29 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops short of the limit"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        0,
+        "the place's ends short of the limit"
+    );
+    world.host.advance(2 * 60);
+    world.settle(&id);
+    let message = notice(
+        "one",
+        "code agent waiting on its own work past its limit: the task b1 (run the suite), so flume neither reads it quiet nor ends it",
+        "own-work/code/1",
+        "flume status fix--one",
+    );
+    let once = vec![world.confirming(&message, "ops")];
+    ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
+    // Settled again and again for the rest of the hour, its own work
+    // running throughout.
+    for _ in 0..6 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        once,
+        "the notices to ops an hour on"
+    );
+    ensure_eq!(
+        ends(&world, &id)?
+            .iter()
+            .map(|end| end.end.of.clone())
+            .collect::<Vec<_>>(),
+        vec![EndOf::OwnWork {
+            stage: "code".into(),
+            start: 1,
+            since: waiting_from,
+            tasks: vec![task],
+        }],
+        "the place's ends an hour on"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code an hour on"
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "agents ended");
+    Ok(())
+}
+
+/// The working limit of an agent waiting on its own work counts from the
+/// wait: an agent that worked past the limit and then waits on its own
+/// work for less than it, and is then read with none, is not reported.
+fn own_work_that_ends_before_the_limit_is_not_reported(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    for _ in 0..4 {
+        world.host.advance(10 * 60);
+        world.settle(&id);
+    }
+    world.agent.set_own_work(&code, Reading::Yes);
+    world.agent.set_own_tasks(
+        &code,
+        vec![OwnTask {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(world.host.now()),
+        }],
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    for _ in 0..4 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    world.agent.set_own_work(&code, Reading::No);
+    world.agent.set_own_tasks(&code, vec![]);
+    for _ in 0..2 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops 70 minutes on"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        0,
+        "the place's ends 70 minutes on"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, quiet 10 minutes under its 30-minute limit"
     );
     Ok(())
 }

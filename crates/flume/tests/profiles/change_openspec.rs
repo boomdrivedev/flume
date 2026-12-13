@@ -9,7 +9,7 @@
 //! a read killed before its end left is gone by the next read.
 
 use crate::common::*;
-use flume::git::Git;
+use flume::git::Reader;
 use flume::profiles::change::openspec::OpenSpec;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::change::{self, ChangeHarness};
@@ -284,7 +284,7 @@ fn the_file_reading_agrees_with_openspec_at_five_revisions() {
 fn a_change_of_another_schema_is_read_through_openspec() {
     let (cache, openspec) = profile();
     let repository = Repository::new("other-schema");
-    let git = Git::at(&repository.name());
+    let git = Reader::at(&repository.name());
     let folder = "openspec/changes/plan";
     repository.write(&format!("{folder}/.openspec.yaml"), "schema: spec-driven\n");
     repository.write(&format!("{folder}/proposal.md"), "# Proposal\n");

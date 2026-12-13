@@ -250,6 +250,32 @@ pub enum BaseRevision {
     Unlanded,
 }
 
+/// One remote's copy of a repository as the merge queue's resident keeps
+/// it: when the last fetch that the remote answered began and ended, each
+/// an RFC 3339 time to the second, none where no fetch was answered, and
+/// the words of a refusal that stands since
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteCopy {
+    pub remote: String,
+    #[serde(default)]
+    pub began: Option<String>,
+    #[serde(default)]
+    pub ended: Option<String>,
+    #[serde(default)]
+    pub refused: Option<String>,
+}
+
+/// copies: each remote's copy of a repository as the merge queue keeps
+/// it, none for a repository whose branches live on no remote; or why it
+/// could not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopiesRead {
+    Read { copies: Vec<RemoteCopy> },
+    CouldNotRead { reason: String },
+}
+
 /// lands-on: whether the merge queue lands `base` in a repository, read
 /// from what the repository holds with no fetch: it lands it; it does
 /// not, in its words naming what the repository lacks for it; or why the
@@ -406,8 +432,21 @@ pub trait MergeQueue: Send + Sync {
     fn step(&self, repository: &str, base: &str) -> Stepped;
 
     /// Where `base`'s current revision lives, where work lands on it, or
-    /// that the merge queue lands no such base.
+    /// that the merge queue lands no such base: the remote's state, which
+    /// an act alone reads, a launch's base, a submit of a base place and a
+    /// take, never an offer's decision
+    /// (a-host-fetches-only-for-an-act-even-under-load).
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision;
+
+    /// Where `base`'s revision lives, as the host's copy holds it, with no
+    /// call to a remote: what status, a settle and an offer's decision read
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision;
+
+    /// The age of each remote's copy of `repository`, as the merge queue
+    /// keeps it, with no call to a remote
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    fn copies(&self, repository: &str) -> CopiesRead;
 
     /// `branch` made at `base`'s current revision as a branch the merge
     /// queue lands on, or refused in its words.
@@ -421,6 +460,14 @@ pub trait MergeQueue: Send + Sync {
     /// `base` now, placed after every entry already submitted. It creates
     /// no entry and moves nothing, and is never read as a verdict.
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast;
+
+    /// The command, one line, that runs in the place's worktree the
+    /// checks the merge queue names for what its head touched against
+    /// `place.base`, with nothing after it. Forming it creates no entry,
+    /// asks the merge queue nothing and runs nothing, and flume runs none
+    /// of it and reads nothing it reports
+    /// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    fn checks(&self, place: &crate::PlaceRef) -> String;
 
     /// Whether the merge queue lands `base` in `repository`, as the
     /// repository holds it, fetching nothing and moving nothing. A

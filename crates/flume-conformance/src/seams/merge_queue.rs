@@ -2,8 +2,10 @@
 //! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait), where the
 //! base lives (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin),
 //! a base place's branch opened, closed and submitted by name, its base
-//! taken into it, and a place's worktree claimed for flume host and its
-//! claim released (a-worktree-names-its-one-submitter).
+//! taken into it, a place's worktree claimed for flume host and its
+//! claim released (a-worktree-names-its-one-submitter), and a place's
+//! checks formed as one command naming its base
+//! (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -298,7 +300,66 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             cites: &["99", "133", "125", "68"],
             run: unreadable_says_so::<H>,
         },
+        Scenario {
+            name: "merge queue: checks are one command naming the place's own base, formed with no submission",
+            cites: &["13", "15", "99"],
+            run: checks_name_the_base::<H>,
+        },
     ]
+}
+
+/// The checks of a place on `main` and of the same place on `train/a`:
+/// each one line naming its own base, the two differing only in it, and
+/// neither forming a submission of the place's branch or of `train/a`
+/// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+fn checks_name_the_base<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let on_main = PlaceRef {
+        base: "main".into(),
+        ..place.clone()
+    };
+    let on_train = PlaceRef {
+        base: OPENED.into(),
+        ..place.clone()
+    };
+    let main = harness.seam().checks(&on_main);
+    let train = harness.seam().checks(&on_train);
+    for (checks, base) in [(&main, "main"), (&train, OPENED)] {
+        ensure!(
+            !checks.contains('\n'),
+            "the checks of a place on {base} are more than one line: {checks:?}"
+        );
+        ensure!(
+            checks.split_whitespace().any(|word| word == base),
+            "the checks of a place on {base} name it not: {checks:?}"
+        );
+    }
+    let (main_words, train_words): (Vec<&str>, Vec<&str>) = (
+        main.split_whitespace().collect(),
+        train.split_whitespace().collect(),
+    );
+    ensure!(
+        main_words.len() == train_words.len()
+            && main_words
+                .iter()
+                .zip(&train_words)
+                .all(|(on_main, on_train)| on_main == on_train
+                    || (*on_main == "main" && *on_train == OPENED)),
+        "the checks differ in more than the base: {main:?} and {train:?}"
+    );
+    for branch in [place.branch.as_str(), OPENED] {
+        ensure!(
+            !matches!(
+                harness
+                    .seam()
+                    .read_submission(&place.repository, branch)
+                    .read,
+                SubmissionRead::Found { .. }
+            ),
+            "forming the checks submitted {branch}"
+        );
+    }
+    Ok(())
 }
 
 fn submit_holds_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {

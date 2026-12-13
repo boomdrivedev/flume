@@ -26,6 +26,16 @@ tasks:
     inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/crates/flume/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # The count of the calls to a remote under load over the fakes, on the
+  # fake host's clock, which the gate runs: the one test of the gate
+  # (a-host-fetches-only-for-an-act-even-under-load). It builds `coverage`
+  # in target/calls, where no other task builds it (root:targets).
+  calls:
+    command: 'cargo test -p flume-conformance --test calls'
+    inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/calls'}
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # No layer, never cached and never run in CI: it runs the tests named
   # after `--`, `moon run conformance:test-files -- --test seams`,
   # for a place at work, and is no check (.moon/workspace.yml).

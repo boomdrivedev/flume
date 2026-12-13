@@ -15,10 +15,13 @@
 //! to the cloud of each of them, which carries the host's capacity and the
 //! repositories of each drive the attachment names, is [`socket`]'s. The
 //! repositories that a client gives flume host for each drive are
-//! [`repositories`]'s. No tool is named here
+//! [`repositories`]'s. The host's one clone of a repository, under the
+//! root of clones its configuration names, is [`clones`]'s. No tool is
+//! named here
 //! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
+pub mod clones;
 pub mod config;
 pub mod history;
 pub mod hold;
@@ -453,6 +456,17 @@ impl Host for RealHost {
         attach::accounts()
             .map(|accounts| attach::attached_drives(&accounts))
             .unwrap_or_default()
+    }
+
+    /// The folder of the host's one clone of `repository` under the root
+    /// of clones that the configuration names, `[host] clones`, as this
+    /// command read it: where a bare repository stands at
+    /// `<root>/<owner>/<name>/<name>.git`; none with no root named
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    fn clone_of(&self, repository: &str) -> Option<String> {
+        let root = self.config.clones.as_deref()?;
+        clones::clone_of(Path::new(root), repository)
+            .map(|folder| folder.to_string_lossy().into_owned())
     }
 
     /// A line appended to `$XDG_STATE_HOME/flume/flume.log` with the

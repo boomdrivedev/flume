@@ -136,6 +136,45 @@ fn a_rewritten_origin_is_read_as_configured() {
     );
 }
 
+/// A branch at origin as the host's copy holds it, read with no call to
+/// the remote: each clone's `origin` out of reach, the copy's `main` is
+/// read, a branch origin holds and the copy does not is lacked, and a
+/// repository with no origin has none (flumes-reads-start-no-git-process).
+#[test]
+fn the_branch_at_origin_held_is_the_copys() {
+    let origin = Repository::new("held-origin");
+    let remote = origin.bare_remote();
+    let holds = Repository::clone_of(&remote, Scratch::new("held-holds"));
+    let held = holds.git(&["rev-parse", "refs/remotes/origin/main"]);
+    let lacks = Repository::clone_of(&remote, Scratch::new("held-lacks"));
+    let elsewhere = Repository::clone_of(&remote, Scratch::new("held-elsewhere"));
+    elsewhere.git(&["checkout", "--quiet", "-b", "feature"]);
+    elsewhere.write("feature.txt", "on origin alone\n");
+    elsewhere.commit("a branch the copy never fetched");
+    elsewhere.git(&["push", "--quiet", "origin", "feature"]);
+    for clone in [&holds, &lacks] {
+        clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    }
+    let none = Repository::new("held-none");
+    assert_eq!(
+        GitHistory.origin_held(&holds.name(), "main"),
+        OriginBranch::At {
+            revision: Revision::new(held)
+        },
+        "the copy's origin/main"
+    );
+    assert_eq!(
+        GitHistory.origin_held(&lacks.name(), "feature"),
+        OriginBranch::Lacks,
+        "a branch origin holds and the copy does not"
+    );
+    assert_eq!(
+        GitHistory.origin_held(&none.name(), "main"),
+        OriginBranch::NoOrigin,
+        "a repository with no origin"
+    );
+}
+
 #[test]
 fn a_head_reads_none_for_a_branch_that_does_not_exist() {
     let repository = Repository::new("no-branch");
@@ -144,29 +183,36 @@ fn a_head_reads_none_for_a_branch_that_does_not_exist() {
     assert!(!GitHistory.holds_since(&repository.name(), &Revision::new("0".repeat(40)), &start));
 }
 
-/// The default branch is the remote's, `origin/HEAD` set from the
-/// remote's own `HEAD` where the repository lacks it, so a second read
-/// answers as the first; the repository's own only where it has no
-/// remote; and a bare repository's `HEAD` naming a branch never made
-/// decides nothing
-/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+/// The default branch is the remote's as the host's copy holds it,
+/// `origin/HEAD`, with no call to the remote: none while the copy lacks
+/// it, so the bare repository's `HEAD` naming `master`, a branch never
+/// made, decides nothing; `main` once a fetch set it; and the
+/// repository's own only where it has no remote
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
+/// a-host-fetches-only-for-an-act-even-under-load).
 #[test]
 fn the_default_branch_is_the_remotes() {
     let origin = Repository::new("default-origin");
     let remote = origin.bare_remote();
     let container = Container::of(&remote, Scratch::new("default"));
     let name = container.name();
+    container.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    assert_eq!(
+        GitHistory.default_branch(&name),
+        None,
+        "no origin/HEAD in the copy, and the remote, out of reach, is not asked"
+    );
+    assert_eq!(container.origin_head(), "", "origin/HEAD set");
+    container.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
     assert_eq!(
         GitHistory.default_branch(&name),
         Some("main".into()),
         "the remote's, not the master the bare repository's HEAD names"
     );
-    assert_eq!(
-        container.origin_head(),
-        "refs/remotes/origin/main",
-        "origin/HEAD set from the remote's own"
-    );
-    assert_eq!(GitHistory.default_branch(&name), Some("main".into()));
     container.git(&["remote", "remove", "origin"]);
     assert_eq!(
         GitHistory.default_branch(&name),
@@ -224,6 +270,218 @@ fn the_common_git_directory_names_the_repository() {
         None,
         "a directory in no repository"
     );
+}
+
+/// One history of the table of histories: a repository whose commits are
+/// each a second after the last, by the name the table gives each.
+struct Story {
+    repository: Repository,
+    commits: Vec<(&'static str, String)>,
+}
+
+/// The path each history of the table touches.
+const TOUCHED: &str = "dir/p.txt";
+
+impl Story {
+    fn new(label: &str) -> Story {
+        let repository = Repository::new(label);
+        let first = repository.head();
+        Story {
+            repository,
+            commits: vec![("first", first)],
+        }
+    }
+
+    /// git in the repository, committing at the history's next second.
+    fn dated(&self, args: &[&str]) {
+        let at = format!("@{} +0000", 1_700_000_000 + self.commits.len() * 60);
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.repository.dir)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &at)
+            .env("GIT_COMMITTER_DATE", &at)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// `name` committed on `branch`, cut from `from` where it does not
+    /// stand yet, its files written first.
+    fn commit(&mut self, name: &'static str, branch: &str, from: &str, files: &[(&str, &str)]) {
+        let missing = self
+            .repository
+            .git(&["branch", "--list", branch])
+            .is_empty();
+        if missing {
+            let from = self.named(from);
+            self.repository
+                .git(&["checkout", "--quiet", "-b", branch, &from]);
+        } else {
+            self.repository.git(&["checkout", "--quiet", branch]);
+        }
+        for (path, text) in files {
+            self.repository.write(path, text);
+        }
+        self.repository.git(&["add", "--all"]);
+        self.dated(&["commit", "--quiet", "--allow-empty", "-m", name]);
+        self.commits.push((name, self.repository.head()));
+    }
+
+    /// `name`, a merge of `from` into `into` whose files are those of
+    /// `into`, then `files`.
+    fn merge(&mut self, name: &'static str, into: &str, from: &str, files: &[(&str, &str)]) {
+        self.repository.git(&["checkout", "--quiet", into]);
+        self.repository.git(&[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "--no-commit",
+            "-s",
+            "ours",
+            from,
+        ]);
+        for (path, text) in files {
+            self.repository.write(path, text);
+        }
+        self.repository.git(&["add", "--all"]);
+        self.dated(&["commit", "--quiet", "-m", name]);
+        self.commits.push((name, self.repository.head()));
+    }
+
+    fn named(&self, name: &str) -> String {
+        self.commits
+            .iter()
+            .find(|(named, _)| *named == name)
+            .map(|(_, commit)| commit.clone())
+            .unwrap_or_else(|| name.to_string())
+    }
+
+    /// git's own answer, run by the test.
+    fn answer(&self, args: &[&str]) -> Option<String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.repository.dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+}
+
+/// The table of histories history-and-host's scenario names, each built
+/// commit by commit.
+fn stories() -> Vec<(&'static str, Story)> {
+    let p = TOUCHED;
+    let mut line = Story::new("a-line");
+    line.commit("one", "main", "first", &[(p, "one\n")]);
+    line.commit("other", "main", "first", &[("other", "x\n")]);
+    line.commit("two", "main", "first", &[(p, "two\n")]);
+    line.commit("other again", "main", "first", &[("other", "y\n")]);
+
+    let mut one_side = Story::new("one-side");
+    one_side.commit("one", "main", "first", &[(p, "one\n")]);
+    one_side.commit("main", "main", "first", &[("other", "x\n")]);
+    one_side.commit("side", "side", "one", &[(p, "side\n")]);
+    one_side.merge("merge", "main", "side", &[(p, "side\n")]);
+    one_side.commit("after", "main", "first", &[("other", "z\n")]);
+
+    let mut both_sides = Story::new("both-sides");
+    both_sides.commit("one", "main", "first", &[(p, "one\n")]);
+    both_sides.commit("main", "main", "first", &[(p, "main\n")]);
+    both_sides.commit("side", "side", "one", &[(p, "side\n")]);
+    both_sides.merge("merge", "main", "side", &[]);
+    both_sides.merge("merged back", "side", "main", &[(p, "main\n")]);
+
+    let mut both_parents = Story::new("both-parents");
+    both_parents.commit("one", "main", "first", &[(p, "one\n")]);
+    both_parents.commit("main", "main", "first", &[(p, "main\n")]);
+    both_parents.commit("side", "side", "one", &[(p, "side\n")]);
+    both_parents.merge("merge", "main", "side", &[(p, "both\n")]);
+    both_parents.commit("other", "side", "first", &[("other", "x\n")]);
+
+    let mut back = Story::new("back");
+    back.commit("one", "main", "first", &[(p, "one\n")]);
+    back.commit("two", "main", "first", &[(p, "two\n")]);
+    back.commit("one again", "main", "first", &[(p, "one\n")]);
+    back.commit("side", "side", "one again", &[(p, "side\n")]);
+    back.commit("side back", "side", "one again", &[(p, "one\n")]);
+    back.commit("main", "main", "first", &[("other", "x\n")]);
+    back.merge("merge", "main", "side", &[]);
+
+    vec![
+        ("a line of commits", line),
+        ("a merge whose one side touches the path", one_side),
+        ("a merge whose both sides touch it", both_sides),
+        ("a merge that changes it from both parents", both_parents),
+        ("a commit that puts it back as it was", back),
+    ]
+}
+
+/// history-and-host's scenario: at each head of each history of the
+/// table, and from each start, the newest commit touching the path and
+/// whether it is since the start, and whether a commit since the start
+/// touches it, are what git gives, run by the test
+/// (flumes-reads-start-no-git-process; wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn the_newest_commit_touching_a_path_is_gits() {
+    let mut wrong = vec![];
+    let mut cases = 0;
+    for (history, story) in stories() {
+        let repository = story.repository.name();
+        for (head_name, head) in &story.commits {
+            let given = story
+                .answer(&["log", "-1", "--format=%H", head, "--", TOUCHED])
+                .filter(|commit| !commit.is_empty());
+            for (start_name, start) in &story.commits {
+                cases += 1;
+                let at = format!("{history}, at {head_name} from {start_name}");
+                let read = GitHistory.newest_touching(
+                    &repository,
+                    &Revision::new(head.clone()),
+                    &Revision::new(start.clone()),
+                    TOUCHED,
+                );
+                let gits = given.as_ref().map(|commit| Touch {
+                    commit: Revision::new(commit.clone()),
+                    since: story
+                        .answer(&["merge-base", "--is-ancestor", commit, start])
+                        .is_none(),
+                });
+                if read != gits {
+                    wrong.push(format!("{at}: the newest touch {read:?}, git's {gits:?}"));
+                }
+                let since = GitHistory.in_commit_since(
+                    &repository,
+                    &Revision::new(head.clone()),
+                    &Revision::new(start.clone()),
+                    TOUCHED,
+                );
+                let gits = story
+                    .answer(&[
+                        "log",
+                        "--format=%H",
+                        &format!("{start}..{head}"),
+                        "--",
+                        TOUCHED,
+                    ])
+                    .is_some_and(|commits| !commits.is_empty());
+                if since != gits {
+                    wrong.push(format!("{at}: in a commit since {since}, git's {gits}"));
+                }
+            }
+        }
+    }
+    assert!(cases > 100, "the table holds {cases} cases");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 fn host(scratch: &Scratch, config: HostConfig) -> RealHost {
@@ -1561,6 +1819,11 @@ fn the_modules_files_read_whole() {
     assert_eq!(config.view, Some(View::Terminal));
     assert_eq!(config.terminal_app.as_deref(), Some("printed"));
     assert_eq!(config.pool.as_deref(), Some("work"));
+    assert_eq!(
+        config.clones,
+        Some(format!("{}/.local/share/boomdrive/repositories", home())),
+        "clones, the root of the host's clones under the home"
+    );
     assert_eq!(
         config
             .streams
