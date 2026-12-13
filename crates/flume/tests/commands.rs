@@ -14,7 +14,7 @@
 
 mod common;
 
-use common::{calls, git, Repository, Scratch};
+use common::{git, Repository, Scratch};
 use flume::commands;
 use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::Weir;
@@ -217,8 +217,7 @@ impl MergeQueue for StandInQueue {
         Stepped::MovesOnItsOwn
     }
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        let state = config::flume_state().expect("the stand-in flume's state");
-        match flume::git::Git::at(repository, &common::direct(&state)).commit(base) {
+        match flume::git::Reader::at(repository).commit(base) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
@@ -594,8 +593,7 @@ impl Host {
     /// Where flume makes the place `<kind>--<name>` of the repository
     /// named by the directory `repository` on this host.
     fn place_in(&self, repository: &str, place: &str) -> String {
-        git_worktree::location(repository, place, Some(&self.data()), &calls())
-            .expect("the place's location")
+        git_worktree::location(repository, place, Some(&self.data())).expect("the place's location")
     }
 
     /// Writes the host's configuration.
@@ -1475,7 +1473,7 @@ fn write_package(kinds_dir: &Path, name: &str, version: u32, lands: bool, says: 
 /// The hash of the package `<name>@<version>` of `source` in `kinds_dir`,
 /// as the kinds profile reads it.
 fn hash_of(source: &str, kinds_dir: &Path, name: &str, version: u32) -> String {
-    match Weir::new(&calls()).read_package(source, &kinds_dir.to_string_lossy(), name, version) {
+    match Weir.read_package(source, &kinds_dir.to_string_lossy(), name, version) {
         PackageRead::Read { package } => package.hash,
         PackageRead::CouldNotRead { reason } => panic!("{name}@{version} not read: {reason}"),
     }
@@ -1484,7 +1482,7 @@ fn hash_of(source: &str, kinds_dir: &Path, name: &str, version: u32) -> String {
 /// Each entry of the lock at `path`, `(identity, hash)`, as the kinds
 /// profile reads it; none where there is no lock.
 fn lock_at(path: &Path) -> Vec<(String, String)> {
-    match Weir::new(&calls()).read_lock_file(&path.to_string_lossy()) {
+    match Weir.read_lock_file(&path.to_string_lossy()) {
         LockRead::None => vec![],
         LockRead::Read { entries } => entries
             .into_iter()

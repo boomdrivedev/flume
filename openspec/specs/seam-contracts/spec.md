@@ -1851,7 +1851,8 @@ The merge queue seam SHALL give `base_held`, a base where its profile
 says it lives as the host's copy holds it, and `copies`, the age of
 each remote's copy of a repository as the merge queue keeps it, each
 with no call to a remote. `base_revision` SHALL stay the read of an
-act alone: a launch's base, a launch from a take, a submit and a take
+act alone: a launch's base, a launch from a take, a submit and a take,
+never an offer's decision
 (`sluice-host-alone-fetches-and-only-when-an-act-asks`; 126).
 
 #### Scenario: The calls of reads under load

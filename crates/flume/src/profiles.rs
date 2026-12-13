@@ -114,8 +114,9 @@ pub fn defaults() -> Defaults {
 /// - the terminal and the window by their names
 ///
 /// A name that the resolver does not hold resolves to nothing, and the
-/// core refuses that name. Each profile that runs git, and git's history,
-/// starts each git process through the resolver's child call
+/// core refuses that name. Each profile that runs git, the place and the
+/// merge queue profiles, and git's history start each git process through
+/// the resolver's child call
 /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 #[derive(Clone)]
 pub struct BuiltIn {
@@ -247,7 +248,7 @@ impl BuiltIn {
 
 impl Resolver for BuiltIn {
     fn kinds(&self) -> Arc<dyn Kinds> {
-        Arc::new(kinds::weir::Weir::new(&self.calls))
+        Arc::new(kinds::weir::Weir)
     }
 
     fn place_profiles(&self) -> Vec<String> {
@@ -269,7 +270,7 @@ impl Resolver for BuiltIn {
 
     fn change(&self, profile: &str) -> Option<Arc<dyn Change>> {
         match profile {
-            change::openspec::NAME => Some(Arc::new(change::openspec::OpenSpec::new(&self.calls))),
+            change::openspec::NAME => Some(Arc::new(change::openspec::OpenSpec::default())),
             _ => None,
         }
     }
@@ -403,18 +404,16 @@ const POLICY_STEP: &str = "the merge queue's policy";
 /// - where the base lives
 ///
 /// Where no merge queue is bound, the data is empty
-/// (a-place-is-made-ready-only-by-its-merge-queues-equipping). The
-/// repository's git runs through `calls`.
+/// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
 pub fn place_data(
     repository: &str,
     merge_queue: Option<&str>,
     base: &str,
     revision: Option<&Revision>,
-    calls: &ChildCall,
 ) -> Result<PlaceData, String> {
     match merge_queue {
         Some(merge_queue::sluice::NAME) => {
-            let declared = merge_queue::sluice::for_place(repository, base, revision, calls)?;
+            let declared = merge_queue::sluice::for_place(repository, base, revision)?;
             let readiness = declared
                 .equip
                 .iter()
@@ -445,7 +444,6 @@ impl BoundPlace {
             self.merge_queue.as_deref(),
             base,
             revision,
-            &self.calls,
         )
     }
 

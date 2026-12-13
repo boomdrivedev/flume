@@ -444,11 +444,12 @@ pub trait MergeQueue: Send + Sync {
     /// Where `base`'s current revision lives, where work lands on it, or
     /// that the merge queue lands no such base: the remote's state, which
     /// an act alone reads, a launch's base, a submit of a base place and a
-    /// take (a-host-fetches-only-for-an-act-even-under-load).
+    /// take, never an offer's decision
+    /// (a-host-fetches-only-for-an-act-even-under-load).
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision;
 
     /// Where `base`'s revision lives, as the host's copy holds it, with no
-    /// call to a remote: what status and a settle read
+    /// call to a remote: what status, a settle and an offer's decision read
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision;
 

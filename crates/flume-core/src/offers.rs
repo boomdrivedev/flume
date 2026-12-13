@@ -278,6 +278,8 @@ impl Engine {
         let made = self
             .offered_launch(of, offer)
             .and_then(|launch| {
+                // A launch from a won take reads its base as a launch
+                // does.
                 let resolution =
                     self.resolve_launch(&launch, None, None, None, None, Resolving::Taken)?;
                 Ok((launch, resolution))
@@ -454,7 +456,8 @@ impl Engine {
     /// once made, since a launch never fails only because the copy names
     /// none (sluice-host-alone-fetches-and-only-when-an-act-asks); the
     /// launch from the take reads the base where the remote holds it
-    /// (a-host-fetches-only-for-an-act-even-under-load).
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
     fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<(), Lacking> {
         let launch = self.offered_launch(of, offer)?;
         let resolution =

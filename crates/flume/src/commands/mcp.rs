@@ -246,15 +246,15 @@ fn act(
 /// The status tool's answer to `arguments`: the status's JSON, as the
 /// host's flume host gives it, a refusal marked an error
 /// (flume-host-serves-status-and-its-subscription-on-its-socket).
-fn status(arguments: &Value, calls: &super::Calls<'_>, repository: Option<&Path>) -> Value {
+fn status(arguments: &Value, repository: Option<&Path>) -> Value {
     let answer = (|| -> Result<Answer, String> {
         let named = arguments["place"]
             .as_str()
             .filter(|place| !place.is_empty())
-            .map(|place| place::place(place, repository, &calls()?))
+            .map(|place| place::place(place, repository))
             .transpose()?;
         let repositories = if arguments["binding"].as_bool() == Some(true) {
-            vec![place::repository(repository, &calls()?)?]
+            vec![place::repository(repository)?]
         } else {
             vec![]
         };
@@ -338,7 +338,7 @@ fn answer(
             let arguments = &request["params"]["arguments"];
             match older(own, host) {
                 Some(refused) => refused,
-                None if name == "status" => status(arguments, calls, repository),
+                None if name == "status" => status(arguments, repository),
                 None => act(name, arguments, env, build, calls, repository)?,
             }
         }

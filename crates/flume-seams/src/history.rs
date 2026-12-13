@@ -42,11 +42,13 @@ pub trait History: Send + Sync {
     fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch;
 
     /// The branch at the repository's `origin` as the host's copy holds
-    /// it, `origin/<branch>` as the last fetch left it, with no call to
-    /// the remote: lacking where the copy holds no such branch. What a
-    /// read that is no act reads, as an offer's decision
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn origin_branch_held(&self, repository: &str, branch: &str) -> OriginBranch;
+    /// it, `refs/remotes/origin/<branch>` as the last fetch left it, with
+    /// no call to the remote: `Lacks` where the copy holds no such ref,
+    /// `NoOrigin` where the repository has no `origin`. A read, which an
+    /// offer's decision makes in place of a fetch
+    /// (flumes-reads-start-no-git-process,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch;
 
     /// The repository's `remote.origin.url` as its configuration holds
     /// it, a folder holding a bare repository beside its worktrees read

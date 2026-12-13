@@ -140,11 +140,15 @@
 //! branch as the entry's `from.head`, so read-submission reads its
 //! outcome, and no inbox runs for it
 //! (a-submission-by-name-is-the-branchs-own-work). A base place's branch
-//! is forecast by that command with `--check` in place of `--no-wait`
-//! and with no drive, run in the repository, which forms the candidate
-//! sluice forms for a head not yet submitted, behind every entry already
-//! submitted, and submits nothing; [`forecast_of`] reads its answer
-//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). A base place
+//! is forecast by one `forecast` ask on sluice host's socket as that
+//! command with `--check` in place of `--no-wait` and with no drive in
+//! the repository asks it, which forms the candidate sluice forms for a
+//! head not yet submitted, behind every entry already submitted, and
+//! submits nothing; [`forecast_of`] reads its answer
+//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). The forecast
+//! starts no program, since `sluice` reads git's state, and where no sluice
+//! host answers it could not read, naming the socket, and the next settle
+//! asks again (flumes-reads-start-no-git-process). A base place
 //! takes its base in by one `submit` ask on sluice host's socket as
 //! `sluice submit <branch> --head <base> --drive <drive> --no-wait --json`
 //! in the repository asks it, the repository its folder and the base its
@@ -170,7 +174,7 @@
 pub mod ask;
 pub mod subscription;
 
-use crate::git::{self, ChildCall, Git};
+use crate::git::{ChildCall, Git, Reader};
 use crate::shell;
 use flume_seams::{
     BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
@@ -531,7 +535,7 @@ impl Sluice {
 /// The folder the profile names a repository by in its asks of sluice
 /// host: git's own repository there, or the bare repository it holds.
 fn folder_of(repository: &str) -> String {
-    git::path(repository).to_string_lossy().into_owned()
+    Reader::at(repository).path().to_string_lossy().into_owned()
 }
 
 /// Each of `branches` read as could not be read, in `reason`, as where
@@ -909,19 +913,22 @@ fn branch_table<'a>(policy: &'a toml::Table, base: &str) -> Option<&'a toml::Tab
 }
 
 /// The policy at the base's revision: the local base's, else a remote's
-/// tracking copy's; none where neither holds one.
-fn policy(git: &Git, base: &str) -> Result<Option<toml::Table>, String> {
+/// tracking copy's; none where neither holds one. Read in flume's own
+/// process, with no git process (flumes-reads-start-no-git-process).
+fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
+    let reader = Reader::at(repository);
     let mut revisions = vec![format!("refs/heads/{base}")];
     revisions.extend(
-        git.remotes()?
+        reader
+            .remotes()?
             .into_iter()
             .map(|remote| format!("refs/remotes/{remote}/{base}")),
     );
     for revision in revisions {
-        if git.commit(&revision).is_err() {
+        if reader.commit(&revision).is_err() {
             continue;
         }
-        if let Some(text) = git.file(&revision, POLICY)? {
+        if let Some(text) = reader.file(&revision, POLICY)? {
             return text
                 .parse::<toml::Table>()
                 .map(Some)
@@ -945,8 +952,8 @@ enum Lands {
 }
 
 /// Where the policy at the base's revision lands `base`.
-fn lands(git: &Git, base: &str) -> Result<Lands, String> {
-    let policy = policy(git, base)?;
+fn lands(repository: &str, base: &str) -> Result<Lands, String> {
+    let policy = policy(repository, base)?;
     let Some(table) = policy
         .as_ref()
         .and_then(|policy| branch_table(policy, base))
@@ -960,13 +967,9 @@ fn lands(git: &Git, base: &str) -> Result<Lands, String> {
 }
 
 /// The remote the policy lands `base` on, none where it lands it locally
-/// or not at all, read with the repository's git run through `calls`.
-pub fn base_remote(
-    repository: &str,
-    base: &str,
-    calls: &ChildCall,
-) -> Result<Option<String>, String> {
-    Ok(match lands(&Git::at(repository, calls), base)? {
+/// or not at all.
+pub fn base_remote(repository: &str, base: &str) -> Result<Option<String>, String> {
+    Ok(match lands(repository, base)? {
         Lands::On(remote) => Some(remote),
         Lands::Locally | Lands::Not => None,
     })
@@ -994,20 +997,18 @@ pub struct ForPlace {
 
 /// What sluice says of a place on `base` in `repository`, its readiness
 /// asked at `revision`, the revision its launch read, where one is given.
-/// Only where the base lives is read of the policy here, with the
-/// repository's git run through `calls`: what equips the place is
-/// sluice's to read, at that revision.
+/// Only where the base lives is read of the policy here: what equips the
+/// place is sluice's to read, at that revision.
 pub fn for_place(
     repository: &str,
     base: &str,
     revision: Option<&Revision>,
-    calls: &ChildCall,
 ) -> Result<ForPlace, String> {
     Ok(ForPlace {
         equip: revision
             .map(|revision| shell::words(["sluice", "equip", base, "--at", &revision.0, "--json"])),
         teardown: "sluice release".into(),
-        base_remote: base_remote(repository, base, calls)?,
+        base_remote: base_remote(repository, base)?,
     })
 }
 
@@ -1176,7 +1177,7 @@ impl MergeQueue for Sluice {
         // so sluice names the worktree as its submitter and no session.
         let ask = match head {
             SubmitHead::Branch { branch, .. } => ask::submit(
-                &git::path(&place.repository).to_string_lossy(),
+                &Reader::at(&place.repository).path().to_string_lossy(),
                 &place.base,
                 Some(branch),
                 &place.drive,
@@ -1197,7 +1198,7 @@ impl MergeQueue for Sluice {
         // repository, which holds no worktree of either; sluice takes the
         // base's head as it stands, which flume read as the revision.
         let ask = ask::submit(
-            &git::path(&place.repository).to_string_lossy(),
+            &Reader::at(&place.repository).path().to_string_lossy(),
             &place.branch,
             Some(&place.base),
             &place.drive,
@@ -1376,10 +1377,10 @@ impl MergeQueue for Sluice {
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     /// An act's read alone: a launch's base, a submit of a base place and
     /// a take (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// Its fetch alone starts git, a call to the remote.
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = self.git(repository);
-        let at = match lands(&git, base) {
-            Ok(Lands::On(remote)) => match git.fetch_branch(&remote, base) {
+        let at = match lands(repository, base) {
+            Ok(Lands::On(remote)) => match self.git(repository).fetch_branch(&remote, base) {
                 Ok(tracking) => tracking,
                 Err(reason) => return BaseRevision::Refused { reason },
             },
@@ -1387,7 +1388,7 @@ impl MergeQueue for Sluice {
             Ok(Lands::Not) => return BaseRevision::Unlanded,
             Err(reason) => return BaseRevision::Refused { reason },
         };
-        match git.commit(&at) {
+        match Reader::at(repository).commit(&at) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
@@ -1400,16 +1401,17 @@ impl MergeQueue for Sluice {
     /// table names a remote, refused naming that ref where the copy lacks
     /// it; the local base where it names none; and none where the policy
     /// names no table for the base
-    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks). Read in
+    /// flume's own process, with no git process
+    /// (flumes-reads-start-no-git-process).
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = self.git(repository);
-        let at = match lands(&git, base) {
+        let at = match lands(repository, base) {
             Ok(Lands::On(remote)) => format!("refs/remotes/{remote}/{base}"),
             Ok(Lands::Locally) => format!("refs/heads/{base}"),
             Ok(Lands::Not) => return BaseRevision::Unlanded,
             Err(reason) => return BaseRevision::Refused { reason },
         };
-        match git.commit(&at) {
+        match Reader::at(repository).commit(&at) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
@@ -1454,7 +1456,7 @@ impl MergeQueue for Sluice {
     /// remote's copy of it, names a table for `base`: read with no fetch
     /// and nothing run, so it moves nothing.
     fn lands_on(&self, repository: &str, base: &str) -> LandsOn {
-        match policy(&self.git(repository), base) {
+        match policy(repository, base) {
             Ok(None) => LandsOn::Not {
                 reason: format!("no {POLICY} at {base} or a remote's {base}"),
             },
@@ -1474,7 +1476,7 @@ impl MergeQueue for Sluice {
     /// (sluice-makes-a-branch-only-from-a-branch-it-lands-on).
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         let args = ["branch", "create", branch, "--from", base, "--json"];
-        let (code, stdout, stderr) = match self.exited(&git::path(repository), &args) {
+        let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchOpened::Refused { reason },
         };
@@ -1501,7 +1503,7 @@ impl MergeQueue for Sluice {
     /// (sluice-removes-a-branch-only-once-its-work-landed-elsewhere).
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed {
         let args = ["branch", "delete", branch, "--into", into, "--json"];
-        let (code, stdout, stderr) = match self.exited(&git::path(repository), &args) {
+        let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchClosed::Kept { reason },
         };
@@ -1514,10 +1516,23 @@ impl MergeQueue for Sluice {
         }
     }
 
+    /// sluice host's `forecast` of `branch` onto `base`, asked on its
+    /// socket as `sluice submit <base> --check --head <branch> --json` in
+    /// the repository asks it, its code, output and errors read as that
+    /// command's; could not read, naming the socket, where no sluice host
+    /// answers there. It starts no program
+    /// (flumes-reads-start-no-git-process).
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
+        let folder = Reader::at(repository).path().to_string_lossy().into_owned();
         let args = ["submit", base, "--check", "--head", branch, "--json"];
-        match self.exited(&git::path(repository), &args) {
-            Ok((code, stdout, stderr)) => forecast_of(code, &stdout, &stderr, &args, base),
+        match self.host_output(&ask::forecast(&folder, base, branch)) {
+            Ok(output) => forecast_of(
+                Some(output.code),
+                &output.stdout,
+                &output.stderr,
+                &args,
+                base,
+            ),
             Err(reason) => Forecast::CouldNotRead { reason },
         }
     }
@@ -2107,6 +2122,76 @@ mod tests {
                 with: vec![],
                 words: "would conflict: README.md with main\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: c0ffee.".into(),
             }
+        );
+    }
+
+    /// A forecast in conflict on README.md, as sluice host answers it.
+    fn forecast_in_conflict(ask: &Value) -> Vec<Value> {
+        match ask["ask"].as_str() {
+            Some("forecast") => {
+                let answer = serde_json::json!({
+                    "conflict": {"paths": ["README.md"], "with": []},
+                    "head": "aaa111", "onto": "c0ffee", "ahead": [],
+                });
+                vec![serde_json::json!({
+                    "output": { "stdout": answer.to_string(), "code": 2, "stderr": [] }
+                })]
+            }
+            _ => vec![serde_json::json!({ "error": "not asked here" })],
+        }
+    }
+
+    #[test]
+    fn the_forecast_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice() {
+        // merge-queue-profile's scenario (flumes-reads-start-no-git-process):
+        // the seam's `sluice` is no program and its calls are logged, so a
+        // forecast that started one would show; a stand-in sluice host on
+        // its socket answers the forecast in conflict, then is gone.
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), forecast_in_conflict);
+        let repository = host.dir.join("repository");
+        std::fs::create_dir_all(&repository).expect("the repository's folder");
+        let folder = repository.to_string_lossy().into_owned();
+        let Forecast::Conflict {
+            head, onto, files, ..
+        } = seam.forecast(&folder, "train/a", "main")
+        else {
+            panic!("no conflict forecast");
+        };
+        assert_eq!(
+            (head, onto, files),
+            (
+                Revision::new("aaa111"),
+                Revision::new("c0ffee"),
+                vec!["README.md".to_string()]
+            ),
+            "the answer's head and base"
+        );
+        assert_eq!(
+            host.asks(),
+            vec![serde_json::json!({
+                "ask": "forecast",
+                "folder": folder,
+                "branch": "main",
+                "worktree": folder,
+                "head": "train/a",
+                "json": true,
+            })],
+            "the ask the forecast command in the repository makes"
+        );
+        // The stand-in gone: nothing answers on its socket.
+        let socket = subscription::socket_from(|name| seam.var(name)).expect("the socket");
+        std::fs::remove_file(&socket).expect("the stand-in's socket removed");
+        match seam.forecast(&folder, "train/a", "main") {
+            Forecast::CouldNotRead { reason } => assert!(
+                reason.contains(&socket.display().to_string()),
+                "the socket is named: {reason}"
+            ),
+            other => panic!("a forecast with no sluice host read {other:?}"),
+        }
+        assert_eq!(
+            ran.ran.lock().expect("the log").clone(),
+            Vec::<String>::new(),
+            "no sluice ran"
         );
     }
 

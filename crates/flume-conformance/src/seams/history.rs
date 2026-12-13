@@ -154,7 +154,7 @@ fn the_default_branch_recorded<H: HistoryHarness>(harness: &H) -> Outcome {
 fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, branch, _) = harness.branch();
     ensure_eq!(
-        harness.seam().origin_branch_held(&repository, &branch),
+        harness.seam().origin_held(&repository, &branch),
         OriginBranch::NoOrigin,
         "a repository with no origin"
     );
@@ -167,12 +167,12 @@ fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
         "the fetch of the branch at origin"
     );
     ensure_eq!(
-        harness.seam().origin_branch_held(&repository, &branch),
+        harness.seam().origin_held(&repository, &branch),
         OriginBranch::At { revision: ahead },
         "the branch as the fetch left it"
     );
     ensure_eq!(
-        harness.seam().origin_branch_held(&repository, "trial"),
+        harness.seam().origin_held(&repository, "trial"),
         OriginBranch::Lacks,
         "a branch the copy holds none of"
     );

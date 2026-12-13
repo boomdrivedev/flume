@@ -102,14 +102,8 @@ fn path_without_moon() -> String {
 /// them and no child starts.
 fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
     let launched = Revision::new(repository.head());
-    let data = place_data(
-        &repository.name(),
-        Some("sluice"),
-        "main",
-        Some(&launched),
-        &calls(),
-    )
-    .expect("the place's data");
+    let data = place_data(&repository.name(), Some("sluice"), "main", Some(&launched))
+        .expect("the place's data");
     let home = repository.scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
     let temporary = repository.scratch.path("tmp");

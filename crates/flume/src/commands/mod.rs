@@ -944,7 +944,6 @@ where
                 std::io::stdin(),
                 std::io::stdout().lock(),
                 build,
-                calls,
                 cli.repository.as_deref(),
             );
             return Outcome {
@@ -1053,7 +1052,7 @@ fn act(
     calls: &Calls<'_>,
 ) -> Result<Answer, String> {
     let given = cli.repository.as_deref();
-    let named = |place: &str| place::place(place, given, &calls()?);
+    let named = |place: &str| place::place(place, given);
     let maybe = |place: &Option<String>| place.as_deref().map(named).transpose();
     Ok(match &cli.command {
         Command::Needs { found, to, words } => {
@@ -1077,7 +1076,7 @@ fn act(
         } => {
             let place = maybe(place)?;
             let repositories = if *binding {
-                vec![place::repository(given, &calls()?)?]
+                vec![place::repository(given)?]
             } else {
                 vec![]
             };
@@ -1282,7 +1281,7 @@ fn act(
                 LockOf::Host
             } else {
                 LockOf::WorkingCopy {
-                    dir: place::working_copy(given, &calls()?)?,
+                    dir: place::working_copy(given)?,
                 }
             };
             // Held until the lock is written, so two writers on the host
@@ -1489,7 +1488,7 @@ fn launch_of(
     given: Option<&Path>,
     calls: &ChildCall,
 ) -> Result<Launch, String> {
-    let repository = place::repository(given, calls)?;
+    let repository = place::repository(given)?;
     let base = match &args.base {
         Some(base) => base.clone(),
         None => place::default_base(&repository, calls)?,

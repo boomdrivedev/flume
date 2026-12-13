@@ -410,11 +410,11 @@ fn the_hashes_recorded() {
     // records, built in as its directory under `own/` reads as a package,
     // and a version whose hash moves is named.
     let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
-    let own = Weir::new(&calls()).flumes_own();
+    let own = Weir.flumes_own();
     let mut faults = vec![];
     for package in &own {
         let identity = &package.identity;
-        match Weir::new(&calls()).read_package(
+        match Weir.read_package(
             OWN_SOURCE,
             &own_dir.to_string_lossy(),
             &identity.name,
@@ -468,7 +468,7 @@ fn flumes_own_kinds_declare_no_label() {
     // found too. And no stage of change@4, chore@2 or fix@2 names
     // standing instructions, which flume does not yet read.
     use flume::profiles::kinds::weir::Weir;
-    let own = Weir::new(&calls()).flumes_own();
+    let own = Weir.flumes_own();
     assert!(!own.is_empty(), "flume holds no kind of its own");
     for package in &own {
         assert_eq!(

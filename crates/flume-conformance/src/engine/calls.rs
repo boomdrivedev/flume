@@ -1,10 +1,11 @@
 //! The calls to a remote that flume's reads make under load, counted on
-//! the fake host's clock: none. Status of every place, of each bolt and of
-//! a repository, each settle, each wake and each decision of an offer read
-//! the host's copy of a repository, so they make no call to a remote and
-//! no head ask; an act alone, a launch, a launch from a take, a move of a
-//! checkout, a submit or a take, reads its base where the remote holds it
-//! (a-host-fetches-only-for-an-act-even-under-load).
+//! the fake host's clock: none. Status, each settle, each wake and each
+//! decision of a drive's offers read the host's copy of a repository, so
+//! they make no call to a remote and no head ask; an act alone, a launch,
+//! a launch from a won take, a move of a checkout, a submit or a take,
+//! reads its base where the remote holds it
+//! (a-host-fetches-only-for-an-act-even-under-load,
+//! flumes-reads-start-no-git-process).
 //!
 //! A call to a remote is a call of one of the three reads of the seams
 //! that ask the remote for its state: the history's branch at origin,
@@ -116,12 +117,17 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
         100,
         "the offer's base, read as the copy holds it at each decision"
     );
-    let lacks: Vec<String> = world
+    let declined: Vec<(String, String)> = world
         .declines()
         .into_iter()
-        .map(|(_, _, _, lack, _)| lack)
+        .map(|(launch, _, _, lack, _)| (launch, lack))
         .collect();
-    ensure_eq!(lacks, vec!["room".to_string()], "the offer's one decline");
+    ensure_eq!(
+        declined,
+        vec![("launch-full".to_string(), "room".to_string())],
+        "the offer's one decline, for room"
+    );
+    ensure_eq!(world.takes(), vec![], "the takes");
     let first = world.status(&bolts[0])?;
     ensure_eq!(
         first.head,
