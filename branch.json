@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-gives-a-reader-each-launch-and-end",
+  "log": "sluice/log@1",
+  "base": "d3ee02565ee0d60f3f68026b79f4e0885033e6b7",
+  "verified": true,
+  "covered_by": {
+    "at": "d3ee02565ee0d60f3f68026b79f4e0885033e6b7",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 24
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "d3ee02565ee0d60f3f68026b79f4e0885033e6b7",
+  "kept": "2026-12-13T00:48:33Z"
+}
