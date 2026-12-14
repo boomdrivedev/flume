@@ -4,11 +4,11 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 1. The specs
 
-- [ ] 1.1 The delta specs of `drive-store-schema`, `drive-stores`, `drive-store-profile` and `seam-contracts` hold each requirement within OpenSpec's bound as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 1.1 The delta specs of `drive-store-schema`, `drive-stores`, `drive-store-profile` and `seam-contracts` hold each requirement within OpenSpec's bound as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
 
 ## 2. The list
 
-- [ ] 2.1 `flume_events::SPOKEN` is `[1, 2, 4, 5]`. The words of `SPOKEN`, `DECLINES` and the crate's doc in `crates/flume-events/src/lib.rs` say that the cloud speaks each version whose folder is in its schema of flume's store, and that flume lists each version it writes, version 5 among them and version 3 not. Each cites `each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published` where it cited the cloud's pin (design decisions 1 and 2). The test `the_store_as_the_cloud_speaks_it` holds drive-store-schema's "The spoken versions and the maker of a move". Check: `devenv shell -- cargo test -p flume-events --test schema the_store_as_the_cloud_speaks_it`.
+- [x] 2.1 `flume_events::SPOKEN` is `[1, 2, 4, 5]`. The words of `SPOKEN`, `DECLINES` and the crate's doc in `crates/flume-events/src/lib.rs` say that the cloud speaks each version whose folder is in its schema of flume's store, and that flume lists each version it writes, version 5 among them and version 3 not. Each cites `each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published` where it cited the cloud's pin (design decisions 1 and 2). The test `the_store_as_the_cloud_speaks_it` holds drive-store-schema's "The spoken versions and the maker of a move". Check: `devenv shell -- cargo test -p flume-events --test schema the_store_as_the_cloud_speaks_it`.
 
 ## 3. The fakes and the seam's scenario
 
