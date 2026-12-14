@@ -120,6 +120,7 @@ impl Host {
                 ..self.world.defaults.clone()
             },
         )
+        .with_fetcher(self.world.fetcher.clone())
     }
 
     /// The place's own folder in the state directory.

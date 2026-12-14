@@ -2189,15 +2189,15 @@ mod tests {
     }
 
     /// command-line's "flume host's git": a core built as flume host builds
-    /// it, over flume host's children owned in weir-resident's kit, runs a
-    /// read of a branch at origin through `resident::core` and its git
+    /// it, over flume host's children owned in weir-resident's kit, runs the
+    /// git fetcher's head for a launch through `resident::core` and its git
     /// through those children: one child, recorded under the test's
     /// process, while the remote's `upload-pack` waits on the test, and
     /// none once it is let go.
     #[test]
     fn flume_hosts_cores_run_git_through_its_children() {
         use crate::git::tests::{cloned, records, waits_on, Release, Scratch};
-        use flume_seams::History as _;
+        use flume_seams::{Fetcher as _, HeadFor};
         use weir_resident::kit::{self, Setup};
         let scratch = Scratch::new("host-children");
         let release = Release(scratch.path("go"));
@@ -2221,6 +2221,7 @@ mod tests {
                 .await
                 .expect("flume host's children");
             let mut count = owned.count();
+            let fetches = state.join("fetcher");
             let read = {
                 let tasks = kit.tasks().clone();
                 tokio::spawn(async move {
@@ -2232,8 +2233,17 @@ mod tests {
                             .clone()
                             .ok_or("the core was given no child call")?;
                         Ok::<_, String>(
-                            crate::host::history::GitHistory::new(calls)
-                                .origin_branch(&clone, "main"),
+                            crate::profiles::fetcher::git::GitFetcher::new(
+                                &fetches,
+                                calls,
+                                std::sync::Arc::new(|| 1_000),
+                            )
+                            .head(
+                                &clone,
+                                "origin",
+                                "main",
+                                HeadFor::Launch,
+                            ),
                         )
                     })
                     .await
@@ -2260,7 +2270,7 @@ mod tests {
                 .expect("the core's read");
             assert_eq!(
                 read,
-                flume_seams::OriginBranch::At {
+                flume_seams::RemoteHead::At {
                     revision: flume_seams::Revision::new(head),
                 }
             );

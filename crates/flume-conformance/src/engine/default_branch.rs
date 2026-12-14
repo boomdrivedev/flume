@@ -2,12 +2,14 @@
 //! repository has `origin` and the host's copy names no default branch of
 //! it, as a repository made by `git init` and a push holds it, a launch,
 //! the launch from a won take, a role's wake and a standing role's
-//! checkout record it with one call before they read the binding or a
-//! base, and every later read finds it in the copy with no call; where
-//! the record is refused, the launch is refused naming the command that
-//! records it, and nothing is made. An offer's decision is a read, and
-//! records nothing: it decides at a branch the copy names
-//! (a-host-fetches-only-for-an-act-even-under-load,
+//! checkout ask the host's fetcher for one record before they read the
+//! binding or a base, and every later read finds it in the copy with no
+//! ask; where the record sets none, the launch takes the branch the copy
+//! names; where the fetcher refuses it, the launch is refused in the
+//! fetcher's words, and nothing is made. An offer's decision is a read,
+//! and records nothing: it decides at a branch the copy names
+//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+//! a-host-fetches-only-for-an-act-even-under-load,
 //! flumes-reads-start-no-git-process).
 
 use super::labels::shared;
@@ -21,14 +23,19 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "default-branch: A copy that names no default branch: the first fix records main with one call before it reads its binding and is cut at origin's main, the second makes no such call, and git's history then gives main with no call",
+            name: "default-branch: A copy that names no default branch: the first fix asks the fetcher for one record of main before it reads its base and is cut at origin's main, the second asks no record, and git's history then gives main with no call",
             cites: &["20", "126"],
             run: a_copy_that_names_no_default_branch,
         },
         Scenario {
-            name: "default-branch: Origin out of reach: a fix in a repository whose copy names no default branch and whose origin is out of reach is refused naming git's words and remote set-head origin, its binding unread, and nothing is made",
+            name: "default-branch: Origin out of reach: a fix in a repository whose copy names no default branch and whose origin is out of reach is refused naming the fetcher's words and remote set-head origin, its binding unread, and nothing is made",
             cites: &["2", "20"],
             run: origin_out_of_reach,
+        },
+        Scenario {
+            name: "default-branch: A record that sets no default branch: a fix whose record the fetcher answers setting none is cut at origin's main from the branch the copy names, and is not refused for the copy naming no default branch",
+            cites: &["20", "126"],
+            run: a_record_that_sets_no_default_branch,
         },
         Scenario {
             name: "default-branch: An offer naming no base: the host's decision of an offer naming no base, of a clone whose copy names no default branch, records nothing and takes it, and the take's launch cuts its place from main, recorded by one call",
@@ -58,9 +65,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// The records of a default branch the fake history was asked for.
+/// The records of a default branch the fake fetcher was asked for.
 fn records(world: &World) -> usize {
-    world.history.log.count("record_default_branch")
+    world.fetcher.log.count("record_default_branch")
 }
 
 /// launching's "A copy that names no default branch".
@@ -79,15 +86,14 @@ fn a_copy_that_names_no_default_branch(_: &()) -> Outcome {
     world.history.log.clear();
     let place = launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure_eq!(records(&world), 1, "the first launch's records");
-    let calls = world.history.log.calls();
-    let at = |operation: &str| {
-        calls
-            .iter()
-            .position(|call| call.split(' ').next() == Some(operation))
-    };
-    ensure!(
-        at("record_default_branch") < at("origin_branch"),
-        "the record came after the base's read: {calls:?}"
+    let calls = world.fetcher.log.calls();
+    ensure_eq!(
+        calls,
+        vec![
+            format!("record_default_branch {REPOSITORY}"),
+            format!("head {REPOSITORY} origin main launch"),
+        ],
+        "the record before the base's head"
     );
     ensure_eq!(
         world.git.branch_head(REPOSITORY, "fix/one"),
@@ -131,6 +137,36 @@ fn origin_out_of_reach(_: &()) -> Outcome {
         "the binding's reads"
     );
     nothing_made(&world)
+}
+
+/// launching's "A record that sets no default branch": the fetcher
+/// answers the record and sets none, and the launch takes the branch the
+/// copy names, `main`, cut at origin's.
+fn a_record_that_sets_no_default_branch(_: &()) -> Outcome {
+    let world = World::new();
+    let (_, origins) = origin_ahead(&world)?;
+    world
+        .queue
+        .set_base(REPOSITORY, "main", BaseRevision::Unlanded);
+    world.git.default_unrecorded(REPOSITORY);
+    world.git.record_sets_none(REPOSITORY);
+    let place = launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(records(&world), 1, "the launch's records");
+    ensure!(
+        world.history.default_branch(REPOSITORY).is_err(),
+        "the copy names a default branch after a record that set none"
+    );
+    ensure_eq!(
+        world.git.branch_head(REPOSITORY, "fix/one"),
+        Some(origins),
+        "the place's revision"
+    );
+    ensure_eq!(
+        place.base_from,
+        Some(BaseFrom::Origin),
+        "where the base was read"
+    );
+    Ok(())
 }
 
 /// launching's "An offer naming no base": the decision records nothing,
@@ -199,12 +235,9 @@ fn a_decision_records_no_default_branch(_: &()) -> Outcome {
     );
     ensure_eq!(records(&world), 0, "the records");
     ensure_eq!(
-        (
-            world.history.log.count("origin_branch"),
-            world.queue.log.count("base_revision"),
-        ),
-        (0, 0),
-        "the calls to a remote"
+        world.fetcher.log.calls(),
+        Vec::<String>::new(),
+        "the fetcher's asks"
     );
     let at = world.kinds.log.of("read_binding_on");
     ensure!(

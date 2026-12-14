@@ -6,42 +6,24 @@
 //! directory, its default branch as the host's copy holds it, origin's
 //! URL as configured, a revision's files and a branch name's validity. A
 //! revision the reader cannot read holds nothing since and touches
-//! nothing. A branch at origin and the record of a default branch the
-//! copy lacks alone start git: the branch's `fetch`, and `ls-remote
-//! --exit-code` telling a branch origin lacks from a fetch that failed,
-//! and the record's `fetch` of each branch of `origin`, calls to the
-//! remote that an act alone makes
-//! (a-host-fetches-only-for-an-act-even-under-load), each through the
-//! child call the history holds
-//! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+//! nothing. It makes no call to a remote and starts no git: the host's
+//! fetcher reads a branch on a remote for an act and records a default
+//! branch the copy lacks
+//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+//! a-host-fetches-only-for-an-act-even-under-load).
 
-use crate::git::{valid_branch, ChildCall, Git, Reader, REMOTE};
+use crate::git::{valid_branch, Reader, REMOTE};
 use flume_seams::{History, OriginBranch, Revision, Touch};
-use std::fmt;
 
-/// The core's reading of git's history, in flume's own process, and the
-/// child call each git process of its calls to a remote starts through.
-#[derive(Clone)]
-pub struct GitHistory {
-    calls: ChildCall,
-}
-
-impl fmt::Debug for GitHistory {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GitHistory").finish_non_exhaustive()
-    }
-}
+/// The core's reading of git's history, in flume's own process, with no
+/// git process and no call to a remote.
+#[derive(Clone, Debug, Default)]
+pub struct GitHistory;
 
 impl GitHistory {
-    /// git's history, each of its git processes started through `calls`.
-    pub fn new(calls: ChildCall) -> GitHistory {
-        GitHistory { calls }
-    }
-
-    /// The repository `repository` names, its git run through the child
-    /// call.
-    fn git(&self, repository: &str) -> Git {
-        Git::at(repository, &self.calls)
+    /// git's history, read in flume's own process.
+    pub fn new() -> GitHistory {
+        GitHistory
     }
 }
 
@@ -51,38 +33,6 @@ impl History for GitHistory {
             .commit(&format!("refs/heads/{branch}"))
             .ok()
             .map(Revision::new)
-    }
-
-    /// `git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`
-    /// and the branch at its tracking ref; where the fetch fails, origin
-    /// lacks the branch only where `ls-remote --exit-code` exits 2, and a
-    /// tracking ref left by an earlier fetch is never read
-    /// (a-place-is-a-worktree-on-its-own-branch-cut-from-its-bases-current-revision).
-    /// The one read of the history that starts git, since it calls the
-    /// remote, and an act alone makes it.
-    fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
-        let reader = Reader::at(repository);
-        match reader.remotes() {
-            Ok(remotes) if remotes.iter().any(|remote| remote == REMOTE) => {}
-            Ok(_) => return OriginBranch::NoOrigin,
-            Err(reason) => return OriginBranch::Refused { reason },
-        }
-        let git = self.git(repository);
-        let tracking = match git.fetch_branch(REMOTE, branch) {
-            Ok(tracking) => tracking,
-            Err(reason) => {
-                return match git.remote_holds(REMOTE, branch) {
-                    Ok(false) => OriginBranch::Lacks,
-                    Ok(true) | Err(_) => OriginBranch::Refused { reason },
-                }
-            }
-        };
-        match reader.commit(&tracking) {
-            Ok(revision) => OriginBranch::At {
-                revision: Revision::new(revision),
-            },
-            Err(reason) => OriginBranch::Refused { reason },
-        }
     }
 
     /// `refs/remotes/origin/<branch>` as the host's copy holds it, read in
@@ -190,16 +140,6 @@ impl History for GitHistory {
     fn named_branch(&self, repository: &str) -> Option<String> {
         let common = Reader::at(repository).common_dir().ok()?;
         Reader::at(&common).named_branch().ok()
-    }
-
-    /// `git fetch origin` of each of its branches with
-    /// `followRemoteHEAD=create`, in the common git directory, which sets
-    /// `origin/HEAD` where the copy lacks it; then the default branch read
-    /// as [`GitHistory::default_branch`] reads it
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn record_default_branch(&self, repository: &str) -> Result<String, String> {
-        let common = Reader::at(repository).common_dir()?;
-        self.git(&common).record_default_branch()
     }
 
     fn valid_branch(&self, name: &str) -> bool {

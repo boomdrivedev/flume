@@ -24,6 +24,10 @@
 //! an absolute path or a leading `~` the home, none where it is left out
 //! (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
 //! flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+//! Its `[host] fetcher`, the managed layer's alone, names the profile of
+//! the host's fetcher, through which each act reads its base, a word the
+//! profiles bind, flume's own fetch at a launch where it is left out
+//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 //! Its `[telemetry]`, the managed layer's alone, says whether flume sends
 //! telemetry and to which collector on the host's loopback
 //! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -219,6 +223,11 @@ pub struct HostConfig {
     /// finds by an address
     /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
     pub clones: Option<String>,
+    /// The profile of the host's fetcher, `[host] fetcher`, the managed
+    /// layer's alone, as written; none where it gives none, and then the
+    /// host's fetcher is flume's own fetch at a launch
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub fetcher: Option<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
     /// then flume sends nothing
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -300,6 +309,7 @@ impl Default for HostConfig {
             ends_expire: ENDS_EXPIRE,
             readers_with_storage: vec![],
             clones: None,
+            fetcher: None,
             telemetry: None,
             kinds: BTreeMap::new(),
             repos: BTreeMap::new(),
@@ -552,6 +562,7 @@ impl HostConfig {
             config.ends_expire = ends_expire_of(host)?;
             config.readers_with_storage = readers_with_storage_of(host)?;
             config.clones = clones_of(host)?;
+            config.fetcher = fetcher_of(host)?;
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
@@ -1831,6 +1842,20 @@ fn clones_of(host: &Table) -> Result<Option<String>, String> {
         Some(_) => Err(refused(
             "is not a path: it names the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
         )),
+    }
+}
+
+/// `[host] fetcher`, the profile of the host's fetcher, as written: a
+/// word, which the profiles bind; none where the table gives none; any
+/// other form refused naming the key
+/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+fn fetcher_of(host: &Table) -> Result<Option<String>, String> {
+    match host.get("fetcher") {
+        None => Ok(None),
+        Some(Value::String(word)) if !word.is_empty() => Ok(Some(word.clone())),
+        Some(_) => {
+            Err("host.fetcher: is not a word: it names the profile of the host's fetcher".into())
+        }
     }
 }
 

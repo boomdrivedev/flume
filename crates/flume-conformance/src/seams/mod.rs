@@ -12,6 +12,7 @@ pub mod change;
 pub mod claim_store;
 pub mod claims;
 pub mod drive;
+pub mod fetcher;
 pub mod history;
 pub mod kinds;
 pub mod merge_queue;

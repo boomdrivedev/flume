@@ -1248,9 +1248,9 @@ fn waiting_on_its_places(_: &()) -> Outcome {
         "the head was not read where the merge queue holds the branch"
     );
     ensure_eq!(
-        world.queue.log.count("base_revision"),
+        world.fetcher.log.count("head"),
         0,
-        "status's asks of the merge queue for a branch where the remote holds it"
+        "status's asks of the fetcher for a branch where the remote holds it"
     );
     ensure!(
         !status.stalled && status.waiting_on.is_none(),
