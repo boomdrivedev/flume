@@ -375,7 +375,8 @@ impl World {
 
     /// Each open store's delivery events with their numbers, by its drive,
     /// and then the store of the host's under `host`, as the store gives
-    /// them; none of a store that cannot be read.
+    /// them; none of a store that cannot be read
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
         self.stores()
             .into_iter()

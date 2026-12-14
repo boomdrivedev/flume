@@ -1,7 +1,8 @@
 //! A message to a role's address, a delivery pending at the address
 //! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch):
-//! recorded at once in flume's store of the host under
-//! `message/<stream>/<role>/<token>`, its one reader the address, its
+//! recorded at once in flume's store of the host
+//! (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host)
+//! under `message/<stream>/<role>/<token>`, its one reader the address, its
 //! words after a first line naming who sent it, expiring after
 //! `[host] ends_expire`; its run woken where its source gives it one and
 //! none stands; refused, recording nothing, for an address no source

@@ -673,7 +673,8 @@ impl Opened {
 impl DriveStores for Opened {
     /// The open store of `drive`, and flume's store of the host for
     /// `host`. Otherwise a [`Shut`] store that names the drive, or the
-    /// store of the host, and why it is not open.
+    /// store of the host, and why it is not open
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
         let slots = self.held();
         if drive == HOST_STORE {
@@ -765,7 +766,8 @@ impl DriveStore for Moving {
 
 /// flume's store of a drive, or its store of the host, while flume host
 /// does not have it open. It refuses each read, its sync's among them, and
-/// each commit, and names the drive, or the store of the host, and why.
+/// each commit, and names the drive, or the store of the host, and why
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct Shut {
     id: String,
     drive: String,
@@ -1284,7 +1286,8 @@ impl Keeps for DriveLead {
     }
 
     /// For `host`, it answers from the slot of flume's store of the host,
-    /// which the lead opened at the start, and opens nothing.
+    /// which the lead opened at the start, and opens nothing
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     async fn open_drive(&self, drive: &str) -> Result<(), String> {
         if drive == HOST_STORE {
             return match self.opened.open_store(HOST_STORE) {
@@ -1637,7 +1640,9 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// with its words. The first run of the lead says them, and the store
 /// holds back no other
 /// (flume-host-opens-its-store-before-it-binds-its-socket,
-/// places-are-independent).
+/// places-are-independent,
+/// a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 #[allow(clippy::too_many_arguments)]
 pub async fn serves<Q: Subscribes>(
     build: Build,

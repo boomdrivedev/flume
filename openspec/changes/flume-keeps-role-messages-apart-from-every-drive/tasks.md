@@ -32,4 +32,4 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 6. No tool named outside a profile
 
-- [ ] 6.1 The core, the seams, the fakes, the conformance suite and the `flume` crate outside its profiles cite `a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host` and `a-hosts-own-bookkeeping-stays-apart-from-every-drive` where they name the store of the host, and name no tool. Check: `devenv shell -- cargo test -p flume-conformance --test no_tool`.
+- [x] 6.1 The core, the seams, the fakes, the conformance suite and the `flume` crate outside its profiles cite `a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host` and `a-hosts-own-bookkeeping-stays-apart-from-every-drive` where they name the store of the host, and name no tool. Check: `devenv shell -- cargo test -p flume-conformance --test no_tool`.

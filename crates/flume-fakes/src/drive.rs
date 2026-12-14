@@ -503,13 +503,16 @@ impl FakeDriveStores {
         self.open(LOCAL_DRIVE)
     }
 
-    /// The fake store of the host, `flume_host`.
+    /// The fake store of the host, `flume_host`, which holds each message
+    /// to a role's address
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
     pub fn host(&self) -> Arc<FakeDriveStore> {
         self.host.clone()
     }
 
     /// Each open fake store of a drive, by its drive, in order of the
-    /// drive's id; never the store of the host.
+    /// drive's id; never the store of the host
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn open_stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
         lock(&self.stores)
             .iter()
