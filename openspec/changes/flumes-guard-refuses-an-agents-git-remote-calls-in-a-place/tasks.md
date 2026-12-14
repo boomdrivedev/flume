@@ -8,7 +8,7 @@
 
 ## 2. The core's answer
 
-- [ ] 2.1 The engine gives `refresh(place)`, as design decision 3 has it, naming no tool: `Kept { command, copies }` where the place's merge queue names a refresh, its repository's copies read with `copies` and given by `CopiesStatus::of` at the host's clock; `NotKept` where the place's binding names no merge queue or its merge queue names no refresh; `CouldNotRead { reason }` where the place or its binding cannot be read. The test `the_core_answers_what_keeps_a_places_copy` in `crates/flume/tests/profiles/hooks.rs` launches a fix over the fakes and reads `Kept` with `queue-refresh` and the copy of `origin` the fake merge queue was set to keep, then `NotKept` once the fake keeps no copy, and `CouldNotRead` for a place that does not stand; `devenv shell -- cargo test -p flume --test profiles the_core_answers_what_keeps_a_places_copy` passes.
+- [x] 2.1 The engine gives `refresh(place)`, as design decision 3 has it, naming no tool: `Kept { command, copies }` where the place's merge queue names a refresh, its repository's copies read with `copies` and given by `CopiesStatus::of` at the host's clock; `NotKept` where the place's binding names no merge queue or its merge queue names no refresh; `CouldNotRead { reason }` where the place or its binding cannot be read. The test `the_core_answers_what_keeps_a_places_copy` in `crates/flume/tests/profiles/hooks.rs` launches a fix over the fakes and reads `Kept` with `queue-refresh` and the copy of `origin` the fake merge queue was set to keep, then `NotKept` once the fake keeps no copy, and `CouldNotRead` for a place that does not stand; `devenv shell -- cargo test -p flume --test profiles the_core_answers_what_keeps_a_places_copy` passes.
 
 ## 3. The guard
 

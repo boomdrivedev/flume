@@ -458,6 +458,58 @@ fn an_agent_merges_the_base_for_a_conflict() {
     assert_eq!(status["places"][0]["refused_acts"], json!([]), "{status}");
 }
 
+/// The copy of `origin` the fake merge queue keeps, its last fetch begun
+/// at `began` and ended two seconds after.
+fn origin_copy(began: Seconds) -> RemoteCopy {
+    RemoteCopy {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began + 2)),
+        refused: None,
+    }
+}
+
+#[test]
+fn the_core_answers_what_keeps_a_places_copy() {
+    // The place's merge queue keeps the copy where it names a refresh,
+    // with each copy's age at the host's clock; none where it keeps no
+    // copy; and a place that does not stand could not be read
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("refresh");
+    let agent = host.launch("fix");
+    let began = flume_seams::Host::now(host.world.host.as_ref());
+    host.world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    host.world.host.advance(90);
+    let place = PlaceId::new(agent.place.clone());
+    assert_eq!(
+        host.engine().refresh(&place),
+        flume_core::Refresh::Kept {
+            command: "queue-refresh".into(),
+            copies: flume_core::CopiesStatus::Read(vec![flume_core::CopyStatus {
+                remote: "origin".into(),
+                began: Some(rfc3339_of(began)),
+                ended: Some(rfc3339_of(began + 2)),
+                refused: None,
+                age: Some(90),
+            }]),
+        }
+    );
+    host.world.queue.keep_no_copy();
+    assert_eq!(host.engine().refresh(&place), flume_core::Refresh::NotKept);
+    let gone = PlaceId::new(format!("{}-gone", agent.place));
+    assert_eq!(
+        host.engine().refresh(&gone),
+        flume_core::Refresh::CouldNotRead {
+            reason: format!("no place {gone} stands on this host"),
+        }
+    );
+}
+
 #[test]
 fn a_dismissed_question_clears_its_mark() {
     // A question dismissed with no PostToolUse: the next prompt's hook
