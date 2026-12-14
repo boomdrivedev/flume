@@ -46,6 +46,10 @@ reaches `v0.53.1` and not `v0.54.0` or `v0.55.0`. `v0.55.0` is the last:
 its parent is `main` at `7c1288bf7`, and the next landing on `main`
 removed the release job. `HEAD` reaches that parent.
 
+This design's decisions are proposed to Boom as
+`flume-is-one-timber-component-over-what-its-package-is-built-from@a0deb3a51559`,
+which waits for the person's accept.
+
 ## Goals / Non-Goals
 
 **Goals:**
