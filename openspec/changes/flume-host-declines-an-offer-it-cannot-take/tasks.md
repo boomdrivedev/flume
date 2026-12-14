@@ -17,7 +17,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 4. The profile
 
-- [ ] 4.1 The docs of `livestore::SPOKEN` and `livestore::EVERY_VERSION` in `crates/flume/src/profiles/drive/livestore.rs`, and the doc of `the_drive_store_profile_passes_the_drive_store_scenarios` in `crates/flume/tests/profiles/drive_livestore.rs`, name the versions as the store opens with them: 1, 2, 4 and 5, version 3 not. The profile passes the drive store scenarios with task 3.2's decline, as drive-store-profile's "A store as the cloud speaks it and a store of every version" says. Check: `devenv shell -- cargo test -p flume --test profiles the_drive_store_profile_passes_the_drive_store_scenarios`.
+- [x] 4.1 The docs of `livestore::SPOKEN` and `livestore::EVERY_VERSION` in `crates/flume/src/profiles/drive/livestore.rs`, and the doc of `the_drive_store_profile_passes_the_drive_store_scenarios` in `crates/flume/tests/profiles/drive_livestore.rs`, name the versions as the store opens with them: 1, 2, 4 and 5, version 3 not. The profile passes the drive store scenarios with task 3.2's decline, as drive-store-profile's "A store as the cloud speaks it and a store of every version" says. Check: `devenv shell -- cargo test -p flume --test profiles the_drive_store_profile_passes_the_drive_store_scenarios`.
 
 ## 5. The decline
 
