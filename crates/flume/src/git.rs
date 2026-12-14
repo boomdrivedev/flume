@@ -164,6 +164,9 @@ impl Git {
             At::GitDir(dir) => command.arg("--git-dir").arg(dir),
         };
         command.args(args).env("GIT_TERMINAL_PROMPT", "0");
+        // A unit test's git reaches only the remotes the test makes.
+        #[cfg(test)]
+        crate::git_fence::fenced(&mut command);
         Call::new("git", command)
     }
 
@@ -1229,7 +1232,7 @@ pub(crate) mod tests {
         /// git run by the test in `at` to make the repository, its
         /// commits signed by no one.
         fn make(&self, at: &str, args: &[&str]) -> String {
-            let output = Command::new("git")
+            let output = crate::git_fence::fenced(&mut Command::new("git"))
                 .arg("-C")
                 .arg(self.path(at))
                 .args(["-c", "user.name=flume tests"])
@@ -1250,7 +1253,7 @@ pub(crate) mod tests {
         /// git's own answer in `at`, run by the test: its output where it
         /// answered, none where it refused.
         fn answer(&self, at: &str, args: &[&str]) -> Option<String> {
-            let output = Command::new("git")
+            let output = crate::git_fence::fenced(&mut Command::new("git"))
                 .arg("-C")
                 .arg(self.path(at))
                 .args(args)
@@ -1281,18 +1284,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// The test's own git in `dir`, with no system or global
-    /// configuration, its output trimmed.
+    /// The test's own git in `dir`, with no system configuration and the
+    /// fence of the tests' git as its global one, its output trimmed.
     pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let output = crate::git_fence::fenced(&mut Command::new("git"))
             .arg("-C")
             .arg(dir)
             .args(["-c", "user.name=flume tests"])
             .args(["-c", "user.email=tests@flume.invalid"])
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .expect("git runs");
         assert!(

@@ -319,6 +319,15 @@ let
   # packages (tools-at-their-pinned-versions).
   cargoDenyVersion = "0.20.2";
 
+  # ast-grep, which root:fence runs over the tree for the code rules that
+  # clippy cannot limit to a path, the files that run git's calls to a
+  # remote among them (a-host-fetches-only-for-an-act-even-under-load;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks): nixpkgs' build as
+  # devenv.lock gives it, asserted to be this version on the shell's
+  # packages and by root:toolchain, so every host that runs the gate reads
+  # the rules alike (tools-at-their-pinned-versions).
+  astGrepVersion = "0.45.1";
+
   # The flake's inputs as flake.lock locks them, fetched by this shell
   # outside the gate's sandbox (nix/inputs.nix).
   flakeInputs = import ./nix/inputs.nix { };
@@ -505,8 +514,8 @@ in
   # shellcheck and dash are the herdr plugin's lint and its second shell. The
   # site's tools are bun, and Playwright with the one browser it drives,
   # from Nix, for the site's screenshots (site/scripts/shots.mjs). nix,
-  # nixfmt, statix and deadnix are the nix project's, and cargo-deny
-  # root:lint's, each asserted to its pin above.
+  # nixfmt, statix and deadnix are the nix project's, cargo-deny
+  # root:lint's and ast-grep root:fence's, each asserted to its pin above.
   packages = [
     pkgs.git
     pkgs.jq
@@ -545,6 +554,11 @@ in
       assert lib.assertMsg (pkgs.cargo-deny.version == cargoDenyVersion)
         "devenv.lock's nixpkgs gives cargo-deny ${pkgs.cargo-deny.version}, devenv.nix pins ${cargoDenyVersion}";
       pkgs.cargo-deny
+    )
+    (
+      assert lib.assertMsg (pkgs.ast-grep.version == astGrepVersion)
+        "devenv.lock's nixpkgs gives ast-grep ${pkgs.ast-grep.version}, devenv.nix pins ${astGrepVersion}";
+      pkgs.ast-grep
     )
     proto
     vale

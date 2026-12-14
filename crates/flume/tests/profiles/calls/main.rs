@@ -121,15 +121,10 @@ impl Counted {
             ],
         );
         let follow = if head { "always" } else { "never" };
-        git(
+        fetch(
             &bare,
-            &[
-                "-c",
-                &format!("remote.origin.followRemoteHEAD={follow}"),
-                "fetch",
-                "--quiet",
-                "origin",
-            ],
+            &["-c", &format!("remote.origin.followRemoteHEAD={follow}")],
+            &["--quiet", "origin"],
         );
         if head {
             git(&bare, &["remote", "set-head", "origin", "main"]);

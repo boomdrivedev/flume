@@ -21,3 +21,9 @@ pub mod served;
 pub mod shell;
 pub mod telemetry;
 pub mod version;
+
+/// The fence of each unit test's git, the one the tests under `tests/`
+/// hold (a-host-fetches-only-for-an-act-even-under-load).
+#[cfg(test)]
+#[path = "../tests/common/git_fence.rs"]
+pub(crate) mod git_fence;
