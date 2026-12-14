@@ -441,7 +441,9 @@ fn a_subagents_push_is_refused() {
 fn an_agent_merges_the_base_for_a_conflict() {
     // A conflict's fix merges the base into the place's branch, which is
     // the agent's own commit in its place: never refused, nothing
-    // recorded.
+    // recorded. The revision the merge queue tested against is in the
+    // host's clone, so the merge needs no fetch
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
     let host = Host::new("merge");
     let agent = host.launch("fix");
     let ran = host.hook(
@@ -449,7 +451,7 @@ fn an_agent_merges_the_base_for_a_conflict() {
         "pre-tool-use",
         json!({
             "tool_name": "Bash",
-            "tool_input": { "command": "git fetch origin && git merge 4f2a9c1" },
+            "tool_input": { "command": "git merge 4f2a9c1" },
             "tool_use_id": "toolu_merge",
         }),
     );
