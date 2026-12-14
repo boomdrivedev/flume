@@ -1001,9 +1001,9 @@ impl DriveLead {
     /// Each drive that flume host serves, as its attachments and its held
     /// places stand now, in order of its id. The drives are `local`, each
     /// drive that a `host.toml` names, and each drive that a held place's
-    /// document names. A core built again reads the held places. Where the
-    /// core cannot be built, the held places give no drive, and the keep of
-    /// the run says why.
+    /// document names, never `host`. A core built again reads the held
+    /// places. Where the core cannot be built, the held places give no
+    /// drive, and the keep of the run says why.
     pub async fn served(&self) -> Vec<String> {
         let mut drives = BTreeSet::from([flume_core::drive::LOCAL_DRIVE.to_string()]);
         if let Some(accounts) = &self.accounts {
@@ -1013,7 +1013,12 @@ impl DriveLead {
         if let Ok(Ok(held)) =
             core(&self.tasks, move || build().map(|core| core.held_drives())).await
         {
-            drives.extend(held);
+            // A held place's drive `host` would have the store id
+            // `flume_host`, which names flume's store of the host, so the
+            // host serves no such drive
+            // (a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+            // no-drives-id-is-host).
+            drives.extend(held.into_iter().filter(|drive| drive != HOST_STORE));
         }
         drives.into_iter().collect()
     }
@@ -3120,6 +3125,79 @@ mod tests {
             assert_eq!(keeps.backend(HOST_STORE).await, Some(Backend::None));
             keeps.close().await;
             assert!(opened.host_store().is_none(), "the store of the host kept");
+        });
+    }
+
+    /// drive-stores' "A drive named host": an account's `host.toml` names
+    /// the drives `d1` and `host`, and a held place's document names the
+    /// drive `host`. The lead serves `local` and `d1` alone, the one store
+    /// `flume_host` open is the store of the host with no backend, and an
+    /// ask that names `host` reaches it and opens no other store
+    /// (a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+    /// no-drives-id-is-host).
+    #[test]
+    fn flume_host_serves_no_drive_named_host() {
+        use flume_conformance::engine::world::{launch, World};
+        use weir_resident::kit::{self, Setup};
+        use weir_resident::sync::Backend;
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&[HOST_STORE]);
+            let named = flume_seams::Launch {
+                drive: Some(HOST_STORE.into()),
+                ..launch("fix", "one", Some("x"))
+            };
+            let answer = world.engine.launch(&named);
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            assert!(
+                world.engine.held_drives().contains(HOST_STORE),
+                "no held place names the drive host"
+            );
+            let accounts = accounts_in(kit.state());
+            attach_drives(&accounts, &["d1", HOST_STORE]);
+            assert_eq!(accounts.drives(), vec!["d1".to_string()]);
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            assert_eq!(
+                keeps.served().await,
+                vec!["d1".to_string(), "local".to_string()]
+            );
+            keeps
+                .open_host()
+                .await
+                .expect("the store of the host opens");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["d1".to_string(), "local".to_string()])
+            );
+            assert_eq!(keeps.backend(HOST_STORE).await, Some(Backend::None));
+            keeps
+                .open_drive(HOST_STORE)
+                .await
+                .expect("an ask that names host reaches the store of the host");
+            assert!(Arc::ptr_eq(
+                &opened.store(HOST_STORE),
+                &opened.host_store().expect("the store of the host")
+            ));
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["d1".to_string(), "local".to_string()])
+            );
+            let mut folders: Vec<String> = std::fs::read_dir(kit.state().join("stores"))
+                .expect("the stores' folder")
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            folders.sort();
+            assert_eq!(folders, ["flume_d1", "flume_host", "flume_local"]);
+            keeps.close().await;
         });
     }
 
