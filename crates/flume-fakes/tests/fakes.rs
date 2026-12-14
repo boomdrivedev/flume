@@ -3843,6 +3843,46 @@ fn the_fake_stores_give_each_drive_in_order() {
     }
 }
 
+/// seam-contracts' "The store of the host": the fake stores give the
+/// store of `host`, `flume_host`, which takes a message's delivery that the
+/// store of `local` never holds, and the drives read `local` alone
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[test]
+fn the_fake_store_of_the_host_is_no_drive() {
+    let stores = FakeDriveStores::default();
+    let host = stores.store(HOST_STORE);
+    assert_eq!(host.id(), "flume_host");
+    let delivery = flume_seams::Event::read(
+        "v4.Delivery",
+        serde_json::json!({
+            "format": "weir-delivery/3",
+            "key": "message/east/planner/0a1b2c3d",
+            "readers": ["east/planner"],
+            "message": "ops messages east/planner:\nthe nightly job failed",
+            "recorded_at": "2026-12-13T09:20:00Z",
+            "expires_at": "2026-12-20T09:20:00Z"
+        }),
+    )
+    .expect("a delivery");
+    assert_eq!(host.commit(std::slice::from_ref(&delivery)), Ok(1));
+    let given = host.deliveries(0).expect("the store of the host reads");
+    assert_eq!(given.len(), 1);
+    let weir_delivery::Event::Delivery(message) = &given[0].event else {
+        panic!("the store of the host gives no delivery")
+    };
+    assert_eq!(message.key().as_str(), "message/east/planner/0a1b2c3d");
+    assert_eq!(stores.store(LOCAL_DRIVE).deliveries(0), Ok(vec![]));
+    assert_eq!(stores.drives(), Ok(vec!["local".to_string()]));
+    assert_eq!(stores.host().events(), vec![delivery]);
+    let open: Vec<String> = stores
+        .open_stores()
+        .into_iter()
+        .map(|(drive, _)| drive)
+        .collect();
+    assert_eq!(open, ["local"]);
+    assert!(Arc::ptr_eq(&stores.open(HOST_STORE), &stores.host()));
+}
+
 /// seam-contracts' "A drive with no store": the store of a drive a test
 /// opened no fake of refuses each read and commit, naming the drive.
 #[test]
