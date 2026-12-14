@@ -14,7 +14,7 @@
   main's job. True when
   `sluice exec bolt/flume-publishes-through-timbers-action -- moon run root:format`
   passes.
-- [ ] 1.2 The branch reaches `v0.55.0` by the merge of design decision 5,
+- [x] 1.2 The branch reaches `v0.55.0` by the merge of design decision 5,
   `git merge --no-ff -s ours "v0.55.0^{commit}"`, with the subject
   `chore(merge): main reaches v0.55.0, its newest release tag`, a body
   that says the release commit's parent is `main` at `7c1288bf7`, which
