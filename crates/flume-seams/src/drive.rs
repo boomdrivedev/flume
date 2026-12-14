@@ -167,11 +167,16 @@ pub fn event_of_delivery(event: &weir_delivery::Event) -> Result<Event, String> 
 pub trait DriveStores: Send + Sync {
     /// The store of the drive `drive`, `flume_<drive>`. When no store is
     /// open for the drive, it gives a store that refuses each read and
-    /// commit. Each refusal names the drive and why.
+    /// commit. Each refusal names the drive and why. `store(HOST_STORE)`
+    /// gives flume's store of the host, `flume_host`, which belongs to no
+    /// drive ([`crate::HOST_STORE`];
+    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     fn store(&self, drive: &str) -> Arc<dyn DriveStore>;
 
-    /// Each drive whose store is open, in order of id. It answers why when
-    /// the drives cannot be read.
+    /// Each drive whose store is open, in order of id. It never answers
+    /// `host`, since the store of the host is no drive's
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive). It answers
+    /// why when the drives cannot be read.
     fn drives(&self) -> Result<Vec<String>, String>;
 }
 
