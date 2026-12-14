@@ -21,7 +21,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 5. The decline
 
-- [ ] 5.1 Add the engine scenario `a_store_as_the_cloud_speaks_it_is_given_a_decline` to `crates/flume-conformance/src/engine/launch_offers.rs`, beside `a_store_of_no_version_five_is_given_no_decline` and citing its clause. It opens the offered drive's fake store with no versions given, brings an offer of a repository the fake host keeps no clone of, and decides the offers twice. It holds drive-stores' "A store of the versions the cloud speaks": one decline of lease 1, naming the host and `repository`, and no take (design decision 3). Every other scenario of offers still passes. Check: `devenv shell -- cargo test -p flume-conformance --test engine flume_host_takes_the_launches_the_cloud_offers`.
+- [x] 5.1 Add the engine scenario `a_store_as_the_cloud_speaks_it_is_given_a_decline` to `crates/flume-conformance/src/engine/launch_offers.rs`, beside `a_store_of_no_version_five_is_given_no_decline` and citing its clause. It opens the offered drive's fake store with no versions given, brings an offer of a repository the fake host keeps no clone of, and decides the offers twice. It holds drive-stores' "A store of the versions the cloud speaks": one decline of lease 1, naming the host and `repository`, and no take (design decision 3). Every other scenario of offers still passes. Check: `devenv shell -- cargo test -p flume-conformance --test engine flume_host_takes_the_launches_the_cloud_offers`.
 
 ## 6. The site
 
