@@ -106,6 +106,7 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/flume/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
 | `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/flume/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
 | `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/flume/reference/state/)). flume makes no folder of its own there and clones nothing. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
+| `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose release must be 0.129.0 or later, for each head by its `refresh`, and flume calls no remote itself. `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
 
 ### `[streams.<stream>]`
@@ -545,6 +546,9 @@ flume refuses the file, naming the key, for:
   naming `host.readers_with_storage`;
 - a `[host] clones` that is no absolute path and does not begin with `~`,
   or is not a string, naming `host.clones`;
+- a `[host] fetcher` that is not a string, naming `host.fetcher`; a
+  string other than `git` and `sluice` refuses each command that builds
+  flume's core, naming `host.fetcher` and the two profiles;
 - a `[telemetry]` whose `send` is `true` with no `collector`, a
   `collector` that is not `http://`, a host of the loopback and a port,
   a key `[telemetry]` does not read, a value its key does not take, or
@@ -776,13 +780,16 @@ The repository's default branch is its remote's: the branch
 `origin/HEAD` names in the host's copy, read with no call to `origin`.
 Where the repository has `origin` and the copy names no default branch,
 as a repository made by `git init` and a push, or by `git init --bare`
-and then given a remote, names none, a launch records it with one fetch
-of `origin`, which sets `origin/HEAD` as `git clone` does, before it
-reads the binding or its base. Every later read finds it in the copy
-with no call, and status, a settle and a wake never record it. Where
-that fetch cannot record it, as with `origin` out of reach, the launch
-is refused, nothing made, naming git's words and the command that
-records it with no call:
+and then given a remote, names none, a launch records it through the
+host's fetcher ([`[host] fetcher`](#host)), before it reads the binding
+or its base: the git fetcher's one fetch of `origin`, which sets
+`origin/HEAD` as `git clone` does, or sluice host's refresh of
+`origin`. Every later read finds it in the copy with no call, and
+status, a settle and a wake never record it. Where the record sets no
+`origin/HEAD`, the launch takes the branch the copy names. Where the
+fetcher refuses it, as with `origin` out of reach, the launch is
+refused, nothing made, naming the fetcher's words, and the git
+fetcher's name the command that records it with no call:
 
 ```sh
 git -C <git directory> remote set-head origin <branch>

@@ -22,11 +22,11 @@ note: |-
   make such a call is added to this rule's `ignores` in
   .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
 ignores:
-  # flume's one way to a remote, each call to weir-bounded's limit: the
-  # fetch of a branch where its merge queue lands it, the listing of
-  # whether the remote holds it, and the fetch that records a repository's
-  # default branch at a launch on a host with no sluice; and its unit
-  # tests' clone, fetched from the remote the test made.
+  # flume's one way to a remote, its one call stopped at weir-bounded's
+  # limit: `fetch_remote`, the git fetcher's fetch of a remote at a
+  # launch, which also records a repository's default branch the copy
+  # lacks; and its unit tests' clone, fetched from the remote the test
+  # made.
   - crates/flume/src/git.rs
   # The tests' one way to a remote: a fetch, and the listing of a branch,
   # of a remote the test made, and the proof that the fence of the tests'

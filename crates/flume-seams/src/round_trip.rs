@@ -6273,6 +6273,42 @@ fn where_the_base_lives() {
     ] {
         round_trips(branch);
     }
+    for lives in [
+        BaseLives::Remote {
+            remote: "origin".into(),
+        },
+        BaseLives::Local,
+        BaseLives::Unlanded,
+        BaseLives::Refused {
+            reason: "the policy could not be read".into(),
+        },
+    ] {
+        round_trips(lives);
+    }
+    for head in [
+        RemoteHead::At {
+            revision: Revision::new("c3"),
+        },
+        RemoteHead::NoRemote,
+        RemoteHead::Lacks,
+        RemoteHead::Refused {
+            reason: "could not read from remote, as fetched at 2026-12-12T10:00:00Z".into(),
+        },
+    ] {
+        round_trips(head);
+    }
+    for act in [
+        HeadFor::Launch,
+        HeadFor::Move,
+        HeadFor::Submit,
+        HeadFor::Take,
+    ] {
+        round_trips(act);
+        assert_eq!(
+            serde_json::to_value(act).expect("written"),
+            serde_json::json!(act.word())
+        );
+    }
     for from in [
         BaseFrom::MergeQueue,
         BaseFrom::Origin,

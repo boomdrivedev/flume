@@ -216,18 +216,20 @@ impl MergeQueue for StandInQueue {
     fn step(&self, _repository: &str, _base: &str) -> Stepped {
         Stepped::MovesOnItsOwn
     }
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
+    /// The base in the repository's own branch, where the stand-in lands
+    /// it, read with no call.
+    fn base_lives(&self, _repository: &str, _base: &str) -> BaseLives {
+        BaseLives::Local
+    }
+    /// The base as the stand-in reads it at each ask: it keeps no copy
+    /// apart from the repository.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
         match flume::git::Reader::at(repository).commit(base) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
             Err(reason) => BaseRevision::Refused { reason },
         }
-    }
-    /// The base as the stand-in reads it at each ask: it keeps no copy
-    /// apart from the repository.
-    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
-        self.base_revision(repository, base)
     }
     /// No copy of a remote: the stand-in's branches live on none.
     fn copies(&self, _repository: &str) -> CopiesRead {
@@ -321,8 +323,8 @@ impl MergeQueue for HoldingQueue {
         Self::record(&format!("step {base}"));
         Stepped::Stepped
     }
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        StandInQueue.base_revision(repository, base)
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
+        StandInQueue.base_lives(repository, base)
     }
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
         StandInQueue.base_held(repository, base)

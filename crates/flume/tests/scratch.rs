@@ -85,8 +85,14 @@ fn a_tests_git_reaches_only_the_remotes_the_tests_make() {
         assert!(words.contains(&not_allowed), "{at}: {words}");
     }
 
+    repository.git(&[
+        "remote",
+        "add",
+        "github",
+        "https://github.com/boomdrivedev/flume",
+    ]);
     let git = flume::git::Git::at(&repository.name(), &calls());
-    let fetched = git.fetch_branch("https://github.com/boomdrivedev/flume", "main");
+    let fetched = git.fetch_remote("github");
     assert!(
         fetched
             .as_ref()

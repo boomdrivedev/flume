@@ -524,7 +524,9 @@ impl Engine {
 
     /// The base's revision and where it was read, as `resolving` says: held,
     /// as an offer's decision reads it with no call to a remote; else now,
-    /// as a launch, and a launch from a won take, reads it.
+    /// as a launch, and a launch from a won take, reads it through the
+    /// host's fetcher for a launch
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
     pub(crate) fn base_read(
         &self,
         repository: &str,
@@ -534,7 +536,9 @@ impl Engine {
     ) -> Result<(Revision, BaseFrom), String> {
         match resolving {
             Resolving::Offered => self.base_held(repository, base, queue),
-            Resolving::Asked | Resolving::Taken => self.base_now(repository, base, queue),
+            Resolving::Asked | Resolving::Taken => {
+                self.base_now(repository, base, queue, HeadFor::Launch)
+            }
         }
     }
 
@@ -575,40 +579,84 @@ impl Engine {
             .ok_or_else(|| format!("{repository} has no base {base}"))
     }
 
-    /// The base's current revision and where it was read
-    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
-    /// When the merge queue's profile says where the base lives, it is read
-    /// where the merge queue lands it. Else it is `origin/<base>` after
-    /// git's fetch, so no copy that the host holds is read while origin
-    /// holds the base. Else it is the host's own branch, when the repository
-    /// has no `origin` or `origin` holds no such branch. A fetch that fails
-    /// refuses the launch.
+    /// The base's current revision and where it was read, for `act`, a
+    /// launch or a move of a standing role's checkout
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// Where the merge queue's profile says the base lives on a remote, it
+    /// is the host's fetcher's head of it there; in the host's own branch,
+    /// that branch. Else it is the fetcher's head of `origin/<base>`, so no
+    /// copy that the host holds is read while origin holds the base. Else
+    /// it is the host's own branch, when the repository has no `origin` or
+    /// `origin` holds no such branch. A head the fetcher refuses refuses
+    /// the act, and an engine built with no fetcher refuses every one.
     pub(crate) fn base_now(
         &self,
         repository: &str,
         base: &str,
         queue: Option<&dyn MergeQueue>,
+        act: HeadFor,
     ) -> Result<(Revision, BaseFrom), String> {
         let unread = |reason: String| {
             format!("the base {base}'s current revision could not be read: {reason}")
         };
-        if let Some(queue) = queue {
-            match queue.base_revision(repository, base) {
-                BaseRevision::At { revision } => return Ok((revision, BaseFrom::MergeQueue)),
-                BaseRevision::Refused { reason } => return Err(unread(reason)),
-                BaseRevision::Unlanded => {}
-            }
+        let fetcher = self.fetcher().map_err(unread)?;
+        if let Some(read) = self.where_lives(repository, base, queue, act, fetcher) {
+            return read.map_err(unread);
         }
-        let from = match self.history.origin_branch(repository, base) {
-            OriginBranch::At { revision } => return Ok((revision, BaseFrom::Origin)),
-            OriginBranch::Refused { reason } => return Err(unread(reason)),
-            OriginBranch::NoOrigin => BaseFrom::NoOrigin,
-            OriginBranch::Lacks => BaseFrom::OriginLacks,
+        let from = match fetcher.head(repository, ORIGIN, base, act) {
+            RemoteHead::At { revision } => return Ok((revision, BaseFrom::Origin)),
+            RemoteHead::Refused { reason } => {
+                return Err(unread(format!(
+                    "the head of {base} on {ORIGIN} was refused: {reason}"
+                )))
+            }
+            RemoteHead::NoRemote => BaseFrom::NoOrigin,
+            RemoteHead::Lacks => BaseFrom::OriginLacks,
         };
         self.history
             .head(repository, base)
             .map(|revision| (revision, from))
             .ok_or_else(|| format!("{repository} has no base {base}"))
+    }
+
+    /// The base's current revision where the merge queue says it lives,
+    /// for `act`: on a remote, the fetcher's head of it there, refused
+    /// where the remote lacks it, the repository lacks the remote or the
+    /// fetcher refuses; in the host's own branch, that branch with no ask;
+    /// refused where the merge queue cannot say. None where no merge queue
+    /// is bound or it lands no such base, which the caller then reads as
+    /// its act does (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub(crate) fn where_lives(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        act: HeadFor,
+        fetcher: &dyn Fetcher,
+    ) -> Option<Result<(Revision, BaseFrom), String>> {
+        let read = match queue?.base_lives(repository, base) {
+            BaseLives::Remote { remote } => match fetcher.head(repository, &remote, base, act) {
+                RemoteHead::At { revision } => Ok((revision, BaseFrom::MergeQueue)),
+                RemoteHead::Lacks => Err(format!(
+                    "the merge queue lands {base} on {remote}, which holds no branch {base}"
+                )),
+                RemoteHead::NoRemote => Err(format!(
+                    "the merge queue lands {base} on {remote}, and {repository} has no remote {remote}"
+                )),
+                RemoteHead::Refused { reason } => Err(format!(
+                    "the head of {base} on {remote} was refused: {reason}"
+                )),
+            },
+            BaseLives::Local => self
+                .history
+                .head(repository, base)
+                .map(|revision| (revision, BaseFrom::MergeQueue))
+                .ok_or_else(|| format!("{repository} has no base {base}")),
+            BaseLives::Refused { reason } => Err(reason),
+            BaseLives::Unlanded => return None,
+        };
+        Some(read)
     }
 
     /// Refuses a kind that asks for more than flume runs
@@ -752,17 +800,25 @@ impl Engine {
     }
 
     /// The repository's default branch for a launch: the one the host's
-    /// copy names, else recorded from `origin` with one call where the
-    /// copy names none, so every later read finds it with no call. Only a
-    /// launch, a person's, a role's or the one from a won take, reads it
-    /// so; an offer's decision takes [`Engine::decided_branch`], and every
+    /// copy names; else, where the copy names none, recorded from `origin`
+    /// by one ask of the host's fetcher, so every later read finds it with
+    /// no call, then read as an offer's decision reads it,
+    /// [`Engine::decided_branch`]: the default branch the record set, else
+    /// the branch the copy names. Refused only for the fetcher's words or a
+    /// copy that names no branch at all, never for the copy naming no
+    /// default branch alone. Only a launch, a person's, a role's, a
+    /// standing role's checkouts or the one from a won take, reads it so;
+    /// an offer's decision takes [`Engine::decided_branch`], and every
     /// other read [`History::default_branch`] alone
-    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+    /// a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
     pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
-        self.history
-            .default_branch(repository)
-            .or_else(|_| self.history.record_default_branch(repository))
+        if let Ok(branch) = self.history.default_branch(repository) {
+            return Ok(branch);
+        }
+        self.fetcher()?.record_default_branch(repository)?;
+        self.decided_branch(repository)
     }
 
     /// The branch an offer's decision reads the repository at, with no
@@ -2225,5 +2281,140 @@ fn claims_origin(
             "{named}'s stage {} proposes through the claims profile {profile}, which names no origin for the place {place}: {reason} (4)",
             first.name
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Defaults, Engine};
+    use flume_fakes::*;
+    use flume_seams::{Binding, Launch, Settings};
+    use std::sync::Arc;
+
+    /// An engine over fresh fakes, `/r` holding `main` and bound to no
+    /// merge queue, with the fake fetcher where `fetcher`.
+    struct World {
+        engine: Engine,
+        git: Arc<FakeGit>,
+        place: Arc<FakePlace>,
+        fetcher: Arc<FakeFetcher>,
+        store: Arc<FakeStore>,
+    }
+
+    fn world(fetcher: bool) -> World {
+        let git = FakeGit::new();
+        git.init("/r", "main");
+        let host = Arc::new(FakeHost::default());
+        let kinds = Arc::new(FakeKinds::default());
+        kinds.set_binding("/r", Binding::default());
+        let resolver = Arc::new(FakeResolver::new(kinds));
+        let place = Arc::new(FakePlace::new(git.clone()));
+        resolver.bind_no_tool_place(place.clone());
+        let store = Arc::new(FakeStore::default());
+        let fake_fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
+        let engine = Engine::new(
+            resolver,
+            Arc::new(FakeTerminal::new(host.clone())),
+            store.clone(),
+            Arc::new(FakeDriveStores::default()),
+            Arc::new(FakeHistory::new(git.clone())),
+            host,
+            Defaults {
+                settings: Settings::default(),
+                send_backs: 2,
+            },
+        );
+        let engine = if fetcher {
+            engine.with_fetcher(fake_fetcher.clone())
+        } else {
+            engine
+        };
+        World {
+            engine,
+            git,
+            place,
+            fetcher: fake_fetcher,
+            store,
+        }
+    }
+
+    /// launching's "An engine built with no fetcher": a launch through an
+    /// engine built with none is refused, naming it, and nothing is made
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    #[test]
+    fn an_engine_with_no_fetcher_reads_no_base() {
+        let world = world(false);
+        let answer = world.engine.launch(&Launch {
+            repository: "/r".into(),
+            kind: "fix".into(),
+            name: "one".into(),
+            base: "main".into(),
+            ..Launch::default()
+        });
+        let refusal = answer.refusal().expect("the launch is refused");
+        assert!(
+            refusal.contains("no fetcher") && refusal.contains("main"),
+            "{refusal}"
+        );
+        assert!(
+            !world.place.exists(&place_location("/r", "fix--one")),
+            "nothing is made"
+        );
+        assert!(
+            flume_seams::Store::read_every(world.store.as_ref()).is_empty(),
+            "no place is held"
+        );
+        assert!(world.fetcher.log.calls().is_empty());
+        world.git.default_unrecorded("/r");
+        let refused = world
+            .engine
+            .launch_default_branch("/r")
+            .expect_err("no record is asked of no fetcher");
+        assert!(refused.contains("no fetcher"), "{refused}");
+    }
+
+    /// A launch's default branch where the copy names none: one record
+    /// asked of the fetcher, then the default branch the record set, else
+    /// the branch the copy names; refused only for the fetcher's words
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    #[test]
+    fn a_launch_takes_the_branch_the_copy_names_after_its_record() {
+        let world = world(true);
+        assert_eq!(world.engine.launch_default_branch("/r"), Ok("main".into()));
+        assert!(
+            world.fetcher.log.calls().is_empty(),
+            "a copy that names the default branch asks no record"
+        );
+        world.git.default_unrecorded("/r");
+        assert_eq!(world.engine.launch_default_branch("/r"), Ok("main".into()));
+        assert_eq!(
+            world.fetcher.log.calls(),
+            vec!["record_default_branch /r"],
+            "one record, which set the default branch"
+        );
+        world.fetcher.log.clear();
+        assert_eq!(world.engine.launch_default_branch("/r"), Ok("main".into()));
+        assert!(world.fetcher.log.calls().is_empty(), "the record stands");
+
+        world.git.init("/s", "main");
+        world.git.default_unrecorded("/s");
+        world.git.record_sets_none("/s");
+        assert_eq!(
+            world.engine.launch_default_branch("/s"),
+            Ok("main".into()),
+            "a record that sets none takes the branch the copy names"
+        );
+        assert_eq!(world.fetcher.log.calls(), vec!["record_default_branch /s"]);
+
+        world.git.init("/t", "main");
+        world.git.default_unrecorded("/t");
+        world
+            .fetcher
+            .refuse("/t", "origin", "could not read from remote");
+        assert_eq!(
+            world.engine.launch_default_branch("/t"),
+            Err("could not read from remote".into()),
+            "refused for the fetcher's words"
+        );
     }
 }
