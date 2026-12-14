@@ -2,7 +2,7 @@
 
 ## 1. The policy, the history and root:release
 
-- [ ] 1.1 `.config/timber.toml` declares what design decisions 1 to 4
+- [x] 1.1 `.config/timber.toml` declares what design decisions 1 to 4
   give: one `[[component]]`, `name = "flume"`, `outputs = []`, the
   twelve paths of decision 2 and `prefix = "v"`, with no `projections`
   and no `[build.outputs]`; and `[version]` with
