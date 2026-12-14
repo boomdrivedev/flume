@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 130,
+  "branch": "bolt/flume-takes-each-base-from-sluice-host",
+  "head": "970f0be808b47eecdbf18a6d44e19c58ff75065d",
+  "from": {
+    "agent": "change/flume-asks-sluice-host-for-each-base-that-it-cuts-from",
+    "worktree": "change/flume-asks-sluice-host-for-each-base-that-it-cuts-from",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-asks-sluice-host-for-each-base-that-it-cuts-from",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T03:21:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "783c63c767e2d7aa33124a471b4a900e4c14ce90",
+    "on": "d204754ab35026b3e74bc5f4efb34438150b56fd",
+    "submissions": [
+      130
+    ]
+  },
+  "result": "passed",
+  "landed_as": "85faee6afc03dd09b1ae6db2da781f583d92a0df",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 108000,
+  "span": "00-9663a7af670371320b2f874fa56d91d0-560057effbb3839b-01"
+}
