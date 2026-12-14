@@ -44,14 +44,12 @@ impl Drop for World {
     }
 }
 
-/// git run by the test in `dir`.
+/// git run by the test in `dir`, fenced to the remotes the tests make.
 fn git(dir: &Path, args: &[&str]) {
-    let output = std::process::Command::new("git")
+    let output = crate::git_fence::fenced(&mut std::process::Command::new("git"))
         .arg("-C")
         .arg(dir)
         .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .expect("git runs");
     assert!(

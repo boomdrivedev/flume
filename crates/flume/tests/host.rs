@@ -85,7 +85,7 @@ impl HistoryHarness for Harness {
     /// The test's own fetch of `origin`, as the git fetcher's for a launch
     /// leaves the copy.
     fn fetched(&self, _repository: &str) {
-        self.repository.git(&["fetch", "--quiet", "origin"]);
+        self.repository.fetch("origin", &[]);
     }
 
     fn origin_named(&self, _repository: &str, url: &str) {

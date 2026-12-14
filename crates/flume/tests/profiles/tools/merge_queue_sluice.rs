@@ -2017,7 +2017,7 @@ fn the_sluice_fetchers_head_is_sluice_hosts_refresh() {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
+    harness.repository.fetch("origin", &[]);
     let elsewhere = harness.repository.scratch.path("pushed");
     git(
         &harness.repository.scratch.root,
@@ -2079,7 +2079,7 @@ fn a_refresh_that_fails_is_answered_with_its_words() {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
+    harness.repository.fetch("origin", &[]);
     let gone = harness.repository.scratch.path("gone.git");
     harness
         .repository

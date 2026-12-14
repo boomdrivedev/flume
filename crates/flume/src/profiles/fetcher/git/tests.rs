@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::git::direct;
-use crate::git::tests::{cloned, git, waits_on, Recorded, Release, Scratch};
+use crate::git::tests::{cloned, fetched, git, waits_on, Recorded, Release, Scratch};
 use flume_seams::Revision;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -57,7 +57,7 @@ fn a_launch_fetches_and_the_other_acts_read_the_copy() {
     let (clone, head) = cloned(&scratch, &counts(&counter));
     let remote = scratch.path("remote.git");
     git(&remote, &["branch", "gone", "main"]);
-    git(Path::new(&clone), &["fetch", "--quiet", "origin"]);
+    fetched(Path::new(&clone));
     // The setup's own fetch is no call of the fetcher's.
     std::fs::remove_file(&counter).expect("the setup's count");
     let pushed = ahead(&scratch);
@@ -128,9 +128,12 @@ fn a_refused_fetch_stands_for_its_floor() {
     let pushed = ahead(&scratch);
     let remote = scratch.path("remote.git");
     let clone_path = Path::new(&clone);
+    // A repository that is not there, in the test's own folder, so that the
+    // fence of the tests' git lets its upload-pack start and fail.
+    let nowhere = scratch.path("nowhere.git");
     git(
         clone_path,
-        &["remote", "set-url", "origin", "/nowhere/remote.git"],
+        &["remote", "set-url", "origin", &nowhere.to_string_lossy()],
     );
     let recorded = Recorded::on(&scratch.path("state"));
     let (now, clock) = clock();
@@ -302,9 +305,12 @@ fn a_record_joins_the_launchs_fetch() {
     );
     assert_eq!(counted(&counter), 1, "one call for the record and the head");
     git(clone_path, &["remote", "set-head", "origin", "--delete"]);
+    // A repository that is not there, in the test's own folder, so that the
+    // fence of the tests' git lets its upload-pack start and fail.
+    let nowhere = scratch.path("nowhere.git");
     git(
         clone_path,
-        &["remote", "set-url", "origin", "/nowhere/remote.git"],
+        &["remote", "set-url", "origin", &nowhere.to_string_lossy()],
     );
     now.fetch_add(FLOOR, Ordering::SeqCst);
     let refused = fetcher

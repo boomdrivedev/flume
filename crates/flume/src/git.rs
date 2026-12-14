@@ -1304,6 +1304,14 @@ pub(crate) mod tests {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
+    /// The test's own fetch of `origin` in `dir`, a remote the test made:
+    /// the one way a unit test fetches outside a profile's call, so that
+    /// the fence of the files that run git's calls to a remote lists this
+    /// file alone of the crate's (.config/ast-grep/rules/git-remote-calls.yml).
+    pub(crate) fn fetched(dir: &Path) {
+        git(dir, &["fetch", "--quiet", REMOTE]);
+    }
+
     /// A remote with one commit on `main`, and a clone of it, fetched once
     /// with `origin/HEAD` set, whose `origin` runs `before` in a shell and
     /// then git's own `upload-pack`: the clone's folder and the remote's
