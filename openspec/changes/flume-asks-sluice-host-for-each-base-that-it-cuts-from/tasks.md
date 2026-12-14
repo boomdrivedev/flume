@@ -4,7 +4,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 1. The specs
 
-- [ ] 1.1 The delta specs of `fetcher-profile`, `seam-contracts`, `seam-fakes`, `merge-queue-profile`, `launching`, `history-and-host`, `git-reads`, `place-status`, `host-configuration`, `host-module` and `the-gate` hold each requirement within OpenSpec's bound as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 1.1 The delta specs of `fetcher-profile`, `seam-contracts`, `seam-fakes`, `merge-queue-profile`, `launching`, `history-and-host`, `git-reads`, `place-status`, `host-configuration`, `host-module` and `the-gate` hold each requirement within OpenSpec's bound as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
 
 ## 2. The seams and the fakes
 
