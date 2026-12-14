@@ -8,8 +8,10 @@
 # PREK_ALLOW_NO_CONFIG. A revert committed as after a conflict passes
 # convco, as CI's `convco check --ignore-reverts` takes it, and a message
 # that is not a conventional commit is refused. Every git call is the
-# scratch clone's alone: no global or system config, no credential helper,
-# no prompt.
+# scratch clone's alone: no system config, no global one but the fence of
+# the tests' git (tests/git-fence.sh), no credential helper, no prompt. The
+# checkout sends its head into the scratch clone, which reaches no remote
+# it did not make (a-host-fetches-only-for-an-act-even-under-load).
 set -eu
 
 fail() {
@@ -27,8 +29,9 @@ proto_home=$(git rev-parse --path-format=absolute --git-common-dir)/proto
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/flume-hooks.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 
-unset PREK_ALLOW_NO_CONFIG GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-GIT_CONFIG_GLOBAL=/dev/null
+unset PREK_ALLOW_NO_CONFIG GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_ALLOW_PROTOCOL
+sh "$root/tests/git-fence.sh" "$scratch" >"$scratch/gitconfig"
+GIT_CONFIG_GLOBAL=$scratch/gitconfig
 GIT_CONFIG_NOSYSTEM=1
 GIT_TERMINAL_PROMPT=0
 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_TERMINAL_PROMPT
@@ -38,7 +41,7 @@ git init -q --bare "$bare"
 git -C "$bare" config credential.helper ''
 git -C "$bare" config user.name 'flume hooks check'
 git -C "$bare" config user.email 'hooks@flume.invalid'
-git -C "$bare" fetch -q "$root" "$head:refs/heads/main"
+git -C "$root" push -q --no-verify "$bare" "$head:refs/heads/main"
 git -C "$bare" worktree add -q "$scratch/main" main
 ln -s "$FLUME_HOOKS_CONFIG" "$scratch/main/.pre-commit-config.yaml"
 git -C "$bare" worktree add -q -b fresh "$scratch/fresh" main

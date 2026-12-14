@@ -63,9 +63,10 @@ tasks:
   # scratch clone (check-hooks.sh): convco, treefmt and clippy each run on
   # the main checkout's config, with no PREK_ALLOW_NO_CONFIG, and convco
   # takes a commit `git revert` wrote and refuses a message with no type.
+  # The clone's git is fenced to the scratch (tests/git-fence.sh).
   hooks:
     command: 'sh check-hooks.sh'
-    inputs: ['/check-hooks.sh', '/treefmt.nix', '/.versionrc', '/devenv.nix', '/devenv.lock']
+    inputs: ['/check-hooks.sh', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/treefmt.nix', '/.versionrc', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and

@@ -745,18 +745,8 @@ fn a_base_places_branch_over_a_scratch_repository() {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
-    let on_origin = |branch: &str| {
-        let line = git(
-            &harness.repository.dir,
-            &[
-                "ls-remote",
-                &remote.to_string_lossy(),
-                &format!("refs/heads/{branch}"),
-            ],
-        );
-        line.split_whitespace().next().map(str::to_string)
-    };
+    harness.repository.fetch("origin", &[]);
+    let on_origin = |branch: &str| on_remote(&harness.repository.dir, &remote, branch);
     let main = on_origin("main").expect("main on the origin");
 
     let BranchOpened::Made { revision } = harness.seam.open(&repository, "train/a", "main") else {
@@ -769,9 +759,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
         "train/a on the origin"
     );
 
-    harness
-        .repository
-        .git(&["fetch", "--quiet", "origin", "train/a"]);
+    harness.repository.fetch("origin", &["train/a"]);
     let fix = harness.repository.dir.join("places/fix--a");
     harness.repository.git(&[
         "worktree",
@@ -923,27 +911,16 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
-    let on_origin = |branch: &str| {
-        let line = git(
-            &harness.repository.dir,
-            &[
-                "ls-remote",
-                &remote.to_string_lossy(),
-                &format!("refs/heads/{branch}"),
-            ],
-        );
-        line.split_whitespace().next().map(Revision::new)
-    };
+    harness.repository.fetch("origin", &[]);
+    let on_origin =
+        |branch: &str| on_remote(&harness.repository.dir, &remote, branch).map(Revision::new);
     let BranchOpened::Made { .. } = harness.seam.open(&repository, "train/a", "main") else {
         panic!("train/a was not opened");
     };
     // A place on `from`, cut where the origin holds it, landing a change
     // to README.md written `text` on it.
     let lands = |name: &str, from: &str, text: &str| {
-        harness
-            .repository
-            .git(&["fetch", "--quiet", "origin", from]);
+        harness.repository.fetch("origin", &[from]);
         let location = harness.repository.dir.join("places").join(name);
         harness.repository.git(&[
             "worktree",
@@ -1058,7 +1035,7 @@ fn train_on_origin() -> (Harness, PathBuf) {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
+    harness.repository.fetch("origin", &[]);
     let BranchOpened::Made { .. } =
         harness
             .seam
@@ -1072,15 +1049,7 @@ fn train_on_origin() -> (Harness, PathBuf) {
 /// Where the origin `remote` holds `branch`, none where it holds no such
 /// branch.
 fn on_origin(harness: &Harness, remote: &Path, branch: &str) -> Option<Revision> {
-    let line = git(
-        &harness.repository.dir,
-        &[
-            "ls-remote",
-            &remote.to_string_lossy(),
-            &format!("refs/heads/{branch}"),
-        ],
-    );
-    line.split_whitespace().next().map(Revision::new)
+    on_remote(&harness.repository.dir, remote, branch).map(Revision::new)
 }
 
 /// `file` of `revision` as the origin `remote` holds it.
@@ -1100,9 +1069,7 @@ fn shown(harness: &Harness, remote: &Path, revision: &Revision, file: &str) -> S
 /// change to `file` written `text` on it by sluice's host process.
 fn lands(harness: &Harness, name: &str, from: &str, file: &str, text: &str) {
     let repository = harness.repository.name();
-    harness
-        .repository
-        .git(&["fetch", "--quiet", "origin", from]);
+    harness.repository.fetch("origin", &[from]);
     let location = harness.repository.dir.join("places").join(name);
     harness.repository.git(&[
         "worktree",
