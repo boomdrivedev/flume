@@ -32,13 +32,17 @@ trap end EXIT
 scratch=$(cd "$scratch" && pwd -P)
 
 # Nothing of the caller's flume, terminal or Claude Code session, and git
-# with no configuration but the scratch's.
+# with no configuration but the scratch's and the fence of the tests' git,
+# which reaches no remote but the scratch's (tests/git-fence.sh,
+# a-host-fetches-only-for-an-act-even-under-load).
 for name in $(env | grep -Eo '^(FLUME_|HERDR_|REX_|CLAUDE)[A-Za-z0-9_]*=' | tr -d =); do
   unset "$name"
 done
 export XDG_STATE_HOME=$scratch/state XDG_CONFIG_HOME=$scratch/config \
   XDG_DATA_HOME=$scratch/data HOME=$scratch/home FLUME_USER_SCRATCH=$scratch/resident
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+sh "$root/tests/git-fence.sh" "$scratch" >"$scratch/gitconfig"
+unset GIT_ALLOW_PROTOCOL
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$scratch/gitconfig GIT_TERMINAL_PROMPT=0 \
   GIT_AUTHOR_NAME="flume tests" GIT_AUTHOR_EMAIL=tests@flume.invalid \
   GIT_COMMITTER_NAME="flume tests" GIT_COMMITTER_EMAIL=tests@flume.invalid
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"

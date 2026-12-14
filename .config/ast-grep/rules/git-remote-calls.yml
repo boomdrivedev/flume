@@ -1,0 +1,199 @@
+# The fence of flume's calls to a remote
+# (a-host-fetches-only-for-an-act-even-under-load): only the files each
+# rule's `ignores` lists run git's `fetch`, `ls-remote`, `pull` or
+# `remote update`, and a scan fails where any other file runs one. A rule
+# for each language the tree holds code in, as sluice's fence holds them:
+# an argument list that names the call as one argument, or a command line
+# that names it after `git` and git's own options. A file that needs such
+# a call is added to its rule's list, with what it calls the remote for,
+# so that a review sees the fence move. The rules' cases are under tests/.
+
+# Rust builds git's arguments as an array, `vec!` or `.arg`/`.args`
+# arguments, so a string there that is the call, or a command line that
+# runs it, runs the call. The same word elsewhere, as a counter's key or in
+# a message, runs nothing.
+id: git-remote-calls-rust
+language: Rust
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+ignores:
+  # flume's one way to a remote, each call to weir-bounded's limit: the
+  # fetch of a branch where its merge queue lands it, the listing of
+  # whether the remote holds it, and the fetch that records a repository's
+  # default branch at a launch on a host with no sluice; and its unit
+  # tests' clone, fetched from the remote the test made.
+  - crates/flume/src/git.rs
+  # The tests' one way to a remote: a fetch, and the listing of a branch,
+  # of a remote the test made, and the proof that the fence of the tests'
+  # git refuses each remote a test did not make (tests/scratch.rs).
+  - crates/flume/tests/common/mod.rs
+rule:
+  kind: string_literal
+  any:
+    - regex: '^"(fetch|ls-remote|pull)"$'
+    - regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+    - all:
+        - regex: '^"update"$'
+        - follows:
+            kind: string_literal
+            regex: '^"remote"$'
+            stopBy: end
+  inside:
+    any:
+      - kind: array_expression
+      - kind: token_tree
+        inside:
+          kind: macro_invocation
+          has:
+            field: macro
+            regex: '^vec$'
+      - kind: arguments
+        inside:
+          kind: call_expression
+          has:
+            field: function
+            kind: field_expression
+            has:
+              field: field
+              regex: '^args?$'
+---
+# A shell script runs git as a command.
+id: git-remote-calls-bash
+language: Bash
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  kind: command
+  has:
+    field: name
+    regex: '(^|/)git$'
+  regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+---
+# YAML runs a command line from a string: a workflow's `run`, a moon
+# task's `command` or `script`.
+id: git-remote-calls-yaml
+language: Yaml
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  any:
+    - kind: block_scalar
+    - kind: string_scalar
+    - kind: double_quote_scalar
+    - kind: single_quote_scalar
+  regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+---
+# Nix runs a command line from a string: a script's text, a check's
+# command.
+id: git-remote-calls-nix
+language: Nix
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  any:
+    - kind: string_expression
+    - kind: indented_string_expression
+  regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+---
+# TypeScript, its JSX and JavaScript give a process its arguments as an
+# array, or a command line as a string.
+id: git-remote-calls-typescript
+language: TypeScript
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  any:
+    - kind: string
+      regex: '^.(fetch|ls-remote|pull).$'
+      inside:
+        kind: array
+    - any:
+        - kind: string
+        - kind: template_string
+      regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+---
+id: git-remote-calls-tsx
+language: Tsx
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  any:
+    - kind: string
+      regex: '^.(fetch|ls-remote|pull).$'
+      inside:
+        kind: array
+    - any:
+        - kind: string
+        - kind: template_string
+      regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+---
+id: git-remote-calls-javascript
+language: JavaScript
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  any:
+    - kind: string
+      regex: '^.(fetch|ls-remote|pull).$'
+      inside:
+        kind: array
+    - any:
+        - kind: string
+        - kind: template_string
+      regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
+---
+# Python gives a process its arguments as a list or a tuple, or a command
+# line as a string.
+id: git-remote-calls-python
+language: Python
+severity: error
+message: git's fetch, ls-remote, pull or remote update runs outside the files the fence lists
+note: |-
+  flume calls a remote only through crates/flume/src/git.rs, and only for an
+  act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
+  make such a call is added to this rule's `ignores` in
+  .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
+rule:
+  kind: string
+  any:
+    - regex: '^.(fetch|ls-remote|pull).$'
+      inside:
+        any:
+          - kind: list
+          - kind: tuple
+    - regex: '(^|[^\w.-])git(\s+--?[\w-]+(=\S*)?(\s+[^\s-]\S*)?)*\s+(fetch|ls-remote|pull|remote\s+update)\b'
