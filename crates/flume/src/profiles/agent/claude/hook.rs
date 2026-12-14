@@ -759,11 +759,13 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    /// agent-profile's "A standing role's push and submit": a start of
-    /// flume's whose environment names no branch, a standing role's, is
-    /// let push and submit, and no refusal is recorded, since no core is
-    /// built for it; the same start naming a branch, a place's own, is
-    /// refused each (a-worktree-names-its-one-submitter).
+    /// agent-profile's "A standing role's push and submit" and "A standing
+    /// role's fetch": a start of flume's whose environment names no branch,
+    /// a standing role's, is let push, submit, fetch and pull, and no
+    /// refusal is recorded, since no core is built for it; the same start
+    /// naming a branch, a place's own, is refused each push and submit
+    /// (a-worktree-names-its-one-submitter,
+    /// an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
     #[test]
     fn a_start_with_no_branch_is_not_guarded() {
         let env = |branch: Option<&str>| {
@@ -789,7 +791,7 @@ mod tests {
         let lines = ["git push origin HEAD", "sluice submit main --no-wait"];
         let standing = Start::of(env(None), None);
         assert_eq!(standing.branch, None);
-        for line in lines {
+        for line in lines.into_iter().chain(["git fetch origin", "git pull"]) {
             let input = json!({"tool_name": "Bash", "tool_input": {"command": line}});
             assert_eq!(
                 hook("pre-tool-use", &input.to_string(), &standing, &build),
