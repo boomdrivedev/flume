@@ -110,6 +110,10 @@ struct Requested {
 /// merge queue
 /// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
 ///
+/// It gives a place's refresh as `queue-refresh`, naming no tool, and
+/// none once a test sets it to keep no copy, logging no call for either
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+///
 /// A landing it holds, as the forge refused it, stays held through every
 /// round: `push_again` lands it as the same landing, `drop_held` puts it
 /// back in the queue, and a later submit of its branch withdraws it
@@ -199,6 +203,9 @@ struct QueueState {
     releases_refused: Option<String>,
     /// It offers no claim, as a merge queue that holds none.
     no_claims: bool,
+    /// It keeps no copy of a repository, as a merge queue under which
+    /// flume fetches for itself, and so names no refresh.
+    no_copy: bool,
     /// The answer scripted for each repository's copies; a repository
     /// not set has none.
     copies: BTreeMap<String, CopiesRead>,
@@ -313,6 +320,12 @@ impl FakeMergeQueue {
     /// each claim and each release answered not offered.
     pub fn offer_no_worktree_claim(&self) {
         lock(&self.state).no_claims = true;
+    }
+
+    /// It keeps no copy from now on, as a merge queue under which flume
+    /// fetches for itself: refresh names none.
+    pub fn keep_no_copy(&self) {
+        lock(&self.state).no_copy = true;
     }
 
     /// Submit, inbox, step and read-submission each answer that the merge
@@ -1229,6 +1242,10 @@ impl MergeQueue for FakeMergeQueue {
 
     fn checks(&self, place: &PlaceRef) -> String {
         format!("queue-checks {}", place.base)
+    }
+
+    fn refresh(&self, _place: &PlaceRef) -> Option<String> {
+        (!lock(&self.state).no_copy).then(|| "queue-refresh".to_string())
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {

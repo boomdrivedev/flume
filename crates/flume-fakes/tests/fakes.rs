@@ -1152,6 +1152,19 @@ fn the_fakes_checks_name_the_base_and_log_nothing() {
 }
 
 #[test]
+fn the_fake_gives_its_refresh_unless_it_keeps_no_copy() {
+    // Forming the refresh is no act of the merge queue: the fake names
+    // its own command, or none once it keeps no copy, and logs no call
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let at = place_ref();
+    assert_eq!(queue.refresh(&at), Some("queue-refresh".to_string()));
+    queue.keep_no_copy();
+    assert_eq!(queue.refresh(&at), None, "it keeps no copy");
+    assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+}
+
+#[test]
 fn the_fake_merge_queue_keeps_each_claim_until_its_release() {
     let queue = FakeMergeQueue::new(FakeGit::new());
     let at = place_ref();
