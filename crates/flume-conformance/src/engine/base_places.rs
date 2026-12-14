@@ -1224,6 +1224,7 @@ fn waiting_on_its_places(_: &()) -> Outcome {
     // The launches of the two changes read train/spring as acts; what
     // status reads is counted from here.
     world.queue.log.clear();
+    world.fetcher.log.clear();
     let status = world.status(&spring)?;
     ensure_eq!(status.worktree, Some(false), "worktree");
     ensure_eq!(

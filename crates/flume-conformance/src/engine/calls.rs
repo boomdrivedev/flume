@@ -151,7 +151,7 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
     Ok(())
 }
 
-/// seam-contracts' "The calls of a launch over a copy with no default
+/// launching's "The calls of a launch over a copy with no default
 /// branch": decisions of an offer naming no base record nothing, the
 /// first launch records it, and the rounds' reads and decisions and the
 /// second launch find it in the copy with no call
