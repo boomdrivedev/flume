@@ -56,7 +56,7 @@
 
 use crate::commands::{Build, BuildOver};
 use flume_core::Answer;
-use flume_seams::{DriveStore, DriveStores, Seconds};
+use flume_seams::{DriveStore, DriveStores, Seconds, HOST_STORE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
@@ -487,7 +487,9 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &S
     }
 }
 
-/// flume host's slots of its open stores, one for each drive it serves.
+/// flume host's slots of its open stores, one for each drive it serves,
+/// and one of its own for flume's store of the host, which belongs to no
+/// drive (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 /// A slot holds the store that the lead opened, or why it is not open.
 /// Every core that flume host builds reads and commits through these
 /// stores (reads-go-through-the-resident). Each commit that a store takes
@@ -511,11 +513,13 @@ pub struct Opened {
 }
 
 /// Each open store by its drive, and why each drive whose store did not
-/// open is not open. `shut` says why no store is open: before flume host
-/// opens them, and once it stops.
+/// open is not open. `host` holds flume's store of the host while it is
+/// open, apart from every drive's. `shut` says why no store is open: before
+/// flume host opens them, and once it stops.
 struct Slots {
     open: BTreeMap<String, Arc<dyn DriveStore>>,
     unopened: BTreeMap<String, String>,
+    host: Option<Arc<dyn DriveStore>>,
     shut: Option<String>,
 }
 
@@ -533,6 +537,7 @@ impl Opened {
             slots: std::sync::Mutex::new(Slots {
                 open: BTreeMap::new(),
                 unopened: BTreeMap::new(),
+                host: None,
                 shut: Some("flume host has not opened it yet".into()),
             }),
             changed,
@@ -572,13 +577,37 @@ impl Opened {
         }
     }
 
-    /// The open store of `drive`, where it is open.
+    /// Fills the slot of flume's store of the host with its open store,
+    /// which stays there until flume host stops. No list of the drives
+    /// holds it (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    pub fn fill_host(&self, store: Arc<dyn DriveStore>) {
+        let mut slots = self.held();
+        slots.shut = None;
+        slots.host = Some(Arc::new(Moving {
+            drive: store,
+            changed: self.changed.clone(),
+        }));
+    }
+
+    /// The open store of `drive`, where it is open; flume's store of the
+    /// host for `host`, where it is open.
     pub fn open_store(&self, drive: &str) -> Option<Arc<dyn DriveStore>> {
-        self.held().open.get(drive).cloned()
+        let slots = self.held();
+        match drive {
+            HOST_STORE => slots.host.clone(),
+            _ => slots.open.get(drive).cloned(),
+        }
+    }
+
+    /// flume's store of the host, where it is open, which the stores'
+    /// document gives apart from the drives' stores
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    pub fn host_store(&self) -> Option<Arc<dyn DriveStore>> {
+        self.held().host.clone()
     }
 
     /// Each drive whose store did not open, with why, in order of the
-    /// drive's id.
+    /// drive's id; never the store of the host.
     pub fn closed(&self) -> Vec<(String, String)> {
         self.held()
             .unopened
@@ -595,7 +624,8 @@ impl Opened {
             .retain(|drive, _| served.contains(drive));
     }
 
-    /// Each open store, by its drive, in order of the drive's id.
+    /// Each open store of a drive, by its drive, in order of the drive's
+    /// id; never the store of the host.
     pub fn open_stores(&self) -> Vec<(String, Arc<dyn DriveStore>)> {
         self.held()
             .open
@@ -610,6 +640,7 @@ impl Opened {
         let mut slots = self.held();
         slots.open.clear();
         slots.unopened.clear();
+        slots.host = None;
         slots.shut = Some(why.to_string());
     }
 
@@ -640,10 +671,21 @@ impl Opened {
 }
 
 impl DriveStores for Opened {
-    /// The open store of `drive`. Otherwise a [`Shut`] store that names the
-    /// drive and why it is not open.
+    /// The open store of `drive`, and flume's store of the host for
+    /// `host`. Otherwise a [`Shut`] store that names the drive, or the
+    /// store of the host, and why it is not open.
     fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
         let slots = self.held();
+        if drive == HOST_STORE {
+            if let Some(store) = &slots.host {
+                return store.clone();
+            }
+            let why = slots
+                .shut
+                .clone()
+                .unwrap_or_else(|| "flume host has not opened it".into());
+            return Arc::new(Shut::new(drive, &why));
+        }
         if let Some(store) = slots.open.get(drive) {
             return store.clone();
         }
@@ -656,6 +698,9 @@ impl DriveStores for Opened {
         Arc::new(Shut::new(drive, &why))
     }
 
+    /// Each drive whose store is open, never `host`, since the store of
+    /// the host is in a slot of its own
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     fn drives(&self) -> Result<Vec<String>, String> {
         Ok(self.held().open.keys().cloned().collect())
     }
@@ -718,9 +763,9 @@ impl DriveStore for Moving {
     }
 }
 
-/// flume's store of a drive while flume host does not have it open. It
-/// refuses each read, its sync's among them, and each commit, and names the
-/// drive and why.
+/// flume's store of a drive, or its store of the host, while flume host
+/// does not have it open. It refuses each read, its sync's among them, and
+/// each commit, and names the drive, or the store of the host, and why.
 pub struct Shut {
     id: String,
     drive: String,
@@ -738,10 +783,16 @@ impl Shut {
     }
 
     fn refused<T>(&self) -> Result<T, String> {
-        Err(format!(
-            "flume's store {} of the drive {} is not open: {}",
-            self.id, self.drive, self.why
-        ))
+        Err(match self.drive.as_str() {
+            HOST_STORE => format!(
+                "flume's store of the host, {}, is not open: {}",
+                self.id, self.why
+            ),
+            _ => format!(
+                "flume's store {} of the drive {} is not open: {}",
+                self.id, self.drive, self.why
+            ),
+        })
     }
 }
 
@@ -849,6 +900,10 @@ pub struct DriveLead {
     opening: tokio::sync::Mutex<()>,
     /// Each store that the lead opened, by its drive.
     drives: tokio::sync::Mutex<BTreeMap<String, Led>>,
+    /// flume's store of the host, once the lead opened it, which it keeps
+    /// apart from the drives' stores until it closes
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    host: tokio::sync::Mutex<Option<Arc<crate::profiles::OpenDrive>>>,
     /// The wait on the moves with no answer in each open store, by its
     /// drive, as the profile gives it. `unwatched` holds why the last try
     /// to take each wait failed.
@@ -900,6 +955,7 @@ impl DriveLead {
             accounts: None,
             opening: tokio::sync::Mutex::new(()),
             drives: tokio::sync::Mutex::new(BTreeMap::new()),
+            host: tokio::sync::Mutex::new(None),
             moves: tokio::sync::Mutex::new(BTreeMap::new()),
             unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
             offers: tokio::sync::Mutex::new(BTreeMap::new()),
@@ -918,6 +974,28 @@ impl DriveLead {
     pub fn with_accounts(mut self, accounts: crate::host::attach::Accounts) -> DriveLead {
         self.accounts = Some(accounts);
         self
+    }
+
+    /// Opens flume's store of the host, `flume_host`, into its slot where
+    /// it is not open, through weir-resident's one opening with `host` in
+    /// the place of a drive's id and no attachment: it reads no accounts
+    /// folder and no `host.toml`, so it has no backend and never syncs, and
+    /// no run opens it again. It stays open until the lead closes.
+    /// Otherwise it answers the words that say why it did not open
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive,
+    /// a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
+    /// a-tool-opens-its-store-for-a-drive-through-weir-resident).
+    pub async fn open_host(&self) -> Result<(), String> {
+        let mut host = self.host.lock().await;
+        if host.is_some() {
+            return Ok(());
+        }
+        let store = Arc::new(
+            crate::profiles::drive_store(&self.state, HOST_STORE, None, &self.tasks).await?,
+        );
+        *host = Some(store.clone());
+        self.opened.fill_host(store);
+        Ok(())
     }
 
     /// Each drive that flume host serves, as its attachments and its held
@@ -1050,9 +1128,17 @@ impl DriveLead {
     }
 
     /// The backend of the store of `drive` that the lead opened, where the
-    /// store is open.
+    /// store is open; of flume's store of the host for `host`.
     #[cfg(test)]
     async fn backend(&self, drive: &str) -> Option<weir_resident::sync::Backend> {
+        if drive == HOST_STORE {
+            return self
+                .host
+                .lock()
+                .await
+                .as_ref()
+                .map(|store| store.backend().clone());
+        }
         self.drives
             .lock()
             .await
@@ -1071,6 +1157,12 @@ impl DriveLead {
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
     /// a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
     async fn follow(&self, drive: &str) -> Result<(), String> {
+        // The store of the host is no drive's: the lead opens it once,
+        // with no attachment, and never follows the attachments for it
+        // (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+        if drive == HOST_STORE {
+            return Ok(());
+        }
         let attaching = match &self.accounts {
             Some(accounts) => accounts.attaching(drive),
             None => Ok(crate::host::attach::Attaching::default()),
@@ -1173,7 +1265,18 @@ impl Keeps for DriveLead {
         refused
     }
 
+    /// For `host`, it answers from the slot of flume's store of the host,
+    /// which the lead opened at the start, and opens nothing.
     async fn open_drive(&self, drive: &str) -> Result<(), String> {
+        if drive == HOST_STORE {
+            return match self.opened.open_store(HOST_STORE) {
+                Some(_) => Ok(()),
+                None => Err(format!(
+                    "flume's store of the host, {}, is not open: flume host opens it at its start alone",
+                    flume_core::drive::store_id_of(HOST_STORE)
+                )),
+            };
+        }
         let _one = self.opening.lock().await;
         if self.opened.open_store(drive).is_none()
             && !self.served().await.iter().any(|served| served == drive)
@@ -1448,6 +1551,7 @@ impl Keeps for DriveLead {
         self.controls.lock().await.clear();
         self.offers.lock().await.clear();
         self.drives.lock().await.clear();
+        self.host.lock().await.take();
     }
 }
 
@@ -2860,6 +2964,104 @@ mod tests {
                 );
             }
             keeps.close().await;
+        });
+    }
+
+    /// A message's `v4.Delivery` to `east/planner`, as a message's act
+    /// records it.
+    fn a_message() -> flume_seams::Event {
+        let Ok(weir_delivery::Recorded::Add(delivery)) = weir_delivery::record(
+            &[],
+            "message/east/planner/0a1b2c3d",
+            "ops messages east/planner:\nthe nightly job failed",
+            &["east/planner"],
+            "2026-12-13T09:20:00Z",
+            604_800,
+        ) else {
+            panic!("the message was not recorded")
+        };
+        flume_seams::event_of_delivery(&delivery.into()).expect("a delivery's event")
+    }
+
+    /// drive-stores' "The store of the host on an attached host": the lead
+    /// opens flume's store of the host with no attachment while an
+    /// account's `host.toml` names `d1` beside one that does not read. The
+    /// store of the host has no backend and its folder is
+    /// `stores/flume_host/`, and it takes a message's delivery that `d1`'s
+    /// store, which syncs at the first file's origin, never holds
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    #[test]
+    fn the_store_of_the_host_reads_no_host_toml() {
+        use weir_resident::kit::{self, Setup};
+        use weir_resident::sync::Backend;
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts_in(kit.state());
+            let unread = accounts.folder.join("acct-0/host.toml");
+            std::fs::create_dir_all(unread.parent().expect("the account's folder"))
+                .expect("the account's folder");
+            std::fs::write(&unread, "not toml [").expect("a host.toml that does not read");
+            attach_drives(&accounts, &["d1"]);
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                fake_core(Arc::default(), Arc::default()),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            keeps
+                .open_host()
+                .await
+                .expect("the store of the host opens");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(keeps.backend(HOST_STORE).await, Some(Backend::None));
+            assert_eq!(
+                keeps.backend("d1").await,
+                Some(Backend::Cloud {
+                    origin: weir_attach::Origin::of_address("http://127.0.0.1:9")
+                        .expect("the cloud's origin"),
+                    host: crate::host::attach::tests::HOST_ID.into(),
+                })
+            );
+            let folder = kit.state().join("stores/flume_host");
+            assert!(
+                folder.join(weir_resident::store::LEADER_LOCK).exists(),
+                "{} holds no leader's lock",
+                folder.display()
+            );
+            let host = opened.store(HOST_STORE);
+            assert_eq!(host.id(), "flume_host");
+            assert!(Arc::ptr_eq(
+                &host,
+                &opened.open_store(HOST_STORE).expect("open")
+            ));
+            assert!(Arc::ptr_eq(&host, &opened.host_store().expect("open")));
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["d1".to_string(), "local".to_string()])
+            );
+            let (d1, message) = (opened.store("d1"), a_message());
+            let (committed, held, theirs) = kit
+                .tasks()
+                .core(move || {
+                    (
+                        host.commit(&[message]),
+                        host.deliveries(0).map(|given| given.len()),
+                        d1.deliveries(0).map(|given| given.len()),
+                    )
+                })
+                .await;
+            assert_eq!(committed, Ok(1));
+            assert_eq!(held, Ok(1), "the store of the host holds the delivery");
+            assert_eq!(theirs, Ok(0), "d1's store holds the message");
+            keeps
+                .open_drive(HOST_STORE)
+                .await
+                .expect("the store of the host answers from its slot");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(keeps.backend(HOST_STORE).await, Some(Backend::None));
+            keeps.close().await;
+            assert!(opened.host_store().is_none(), "the store of the host kept");
         });
     }
 
