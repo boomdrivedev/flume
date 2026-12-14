@@ -68,8 +68,8 @@ pub fn word() -> &'static str {
 }
 
 /// The hello flume says first on a resident's socket, to flume host and
-/// to sluice host: its version, empty where its package names none, its
-/// revision and its build
+/// to the merge queue's resident: its version, empty where its package
+/// names none, its revision and its build
 /// (`a-tool-reads-its-version-from-the-package-that-installed-it`,
 /// residents-speak-json-lines-over-a-unix-socket). A resident reads its
 /// `hello` and passes over the fields it does not know.
