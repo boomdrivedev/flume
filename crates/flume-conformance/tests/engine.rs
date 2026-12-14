@@ -89,14 +89,25 @@ fn flume_host_gives_each_launch_and_end_past_a_number() {
 }
 
 /// seam-fakes' "A world's stores": a world that opens no store holds the
-/// store of `local` alone, the fake a scenario of one store reads, and its
-/// fake host names no attached drive.
+/// store of `local` alone among its drives, the fake a scenario of one
+/// store reads, beside the fake store of the host, `flume_host`, which is
+/// listed as no drive, and its fake host names no attached drive
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 #[test]
 fn a_world_holds_the_store_of_local_alone() {
-    use flume_seams::{DriveStore, DriveStores, Host};
+    use flume_seams::{DriveStore, DriveStores, Host, HOST_STORE};
     let world = engine::world::World::new();
     assert_eq!(world.drives.drives(), Ok(vec!["local".to_string()]));
     assert_eq!(world.drives.store("local").id(), world.drive.id());
     assert!(std::sync::Arc::ptr_eq(&world.drives.local(), &world.drive));
+    assert_eq!(world.drives.store(HOST_STORE).id(), "flume_host");
+    assert_eq!(world.drives.store(HOST_STORE).places(), Ok(vec![]));
+    let open: Vec<String> = world
+        .drives
+        .open_stores()
+        .into_iter()
+        .map(|(drive, _)| drive)
+        .collect();
+    assert_eq!(open, ["local"]);
     assert!(world.host.attached_drives().is_empty());
 }
