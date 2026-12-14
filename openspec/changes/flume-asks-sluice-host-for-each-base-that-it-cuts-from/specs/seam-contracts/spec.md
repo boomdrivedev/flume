@@ -46,6 +46,22 @@ state, for a report kept there (128, 123).
 - **WHEN** the fake merge queue is asked for a base it lands nothing on
 - **THEN** it answers that it lands no such base, and the place's own base where it lives (126)
 
+### Requirement: The merge queue seam reads the copy
+
+The merge queue seam SHALL give `base_held`, a base where its profile
+says it lives as the host's copy holds it, and `copies`, the age of
+each remote's copy of a repository as the merge queue keeps it, each
+with no call to a remote. It SHALL read no head where a remote holds
+it: an act alone, a launch's base, a launch from a take, a move, a
+submit and a take, asks the host's fetcher for that head, never an
+offer's decision
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`; 126).
+
+#### Scenario: The calls of reads under load
+
+- **WHEN** 100 rounds of a settle, a status of every place, a status of each of five live bolts, a status of the repository, a wake of a live role's address and a decision of a drive's offers, with one offer into a stream with no room, run over the fakes, six seconds of the fake host's clock apart
+- **THEN** the fake fetcher logs no `head` and no `record_default_branch` for them, the offer's base is read with `base_held` at each decision, and the offer is declined once, naming `room`
+
 ## ADDED Requirements
 
 ### Requirement: The fetcher seam reads a head for an act
@@ -56,3 +72,11 @@ The fetcher seam SHALL answer the head of a branch on a remote now, for a launch
 
 - **WHEN** the fetcher seam's scenarios run against the fake fetcher: a head on `origin` the fake git holds, one it lacks, one on a remote the repository lacks, one the fake refuses, a record of a default branch, and the copies after a launch
 - **THEN** each answers as its scenario says, and the fake's log gives each ask with its act in order
+
+## REMOVED Requirements
+
+### Requirement: Git's history records the default branch for a launch alone
+
+**Reason**: Git's history no longer records a default branch. The host's fetcher records it at a launch's ask, as fetcher-profile's records of each fetcher and launching's "A launch records the default branch its copy lacks" say (`sluice-host-alone-fetches-and-only-when-an-act-asks`).
+
+**Migration**: A launch asks `Fetcher::record_default_branch` where the copy names no default branch, and reads it from the copy. The count of the calls of a launch over a copy with no default branch is launching's "The calls to a remote count each record of a default branch", whose scenario counts the fetcher's `record_default_branch`.

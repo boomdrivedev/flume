@@ -86,3 +86,12 @@ A launch, a launch from a won take, a move of a standing role's checkout, a subm
 
 - **WHEN** the unit test `an_engine_with_no_fetcher_reads_no_base` launches a fix over the fakes through an engine built with no fetcher
 - **THEN** it is refused naming that the engine has no fetcher, and nothing is made
+
+### Requirement: The calls to a remote count each record of a default branch
+
+The count of the calls to a remote SHALL count each record of a default branch that a launch asks of the host's fetcher. A record SHALL be asked at a launch alone, never at an offer's decision, a settle or a status, and only where the copy names no default branch (`a-host-fetches-only-for-an-act-even-under-load`; 20, 126).
+
+#### Scenario: The calls of a launch over a copy with no default branch
+
+- **WHEN** 100 decisions of an offer naming no base into a stream with no room run over the fakes in a repository whose copy names no default branch, then a fix is launched there, then 100 rounds of a settle, a status of every place and a decision run, six seconds of the fake host's clock apart, then a second fix is launched there
+- **THEN** the fake fetcher logs one `record_default_branch`, at the first launch, and none for the decisions, the rounds or the second launch, and no `head` for the rounds
