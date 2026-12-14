@@ -25,4 +25,4 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 6. The site
 
-- [ ] 6.1 The reference of flume's store, `site/src/content/docs/reference/state.md`, says that flume's store speaks versions 1, 2, 4 and 5, as the cloud does, and that flume writes no event of version 3, which the cloud speaks too. It drops "Until flume's store speaks version 5, a host commits no decline" and says that a host declines each offer it cannot take, once for each lack it names. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 6.1 The reference of flume's store, `site/src/content/docs/reference/state.md`, says that flume's store speaks versions 1, 2, 4 and 5, as the cloud does, and that flume writes no event of version 3, which the cloud speaks too. It drops "Until flume's store speaks version 5, a host commits no decline" and says that a host declines each offer it cannot take, once for each lack it names. Check: `sluice exec <base> -- moon run site:build`.
