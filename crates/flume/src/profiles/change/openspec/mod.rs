@@ -707,9 +707,9 @@ mod tests {
 
     /// The unit tests' process's own data home, set once before the first
     /// scratch is made, so the user's own schemas that a reading is kept by
-    /// are none of the host's. It sets `$XDG_DATA_HOME` alone, which no
-    /// other unit test reads: the others read `$HOME` for what they
-    /// expect, so it stays the host's.
+    /// are none of the host's (a-test-reads-no-file-of-its-hosts-home).
+    /// It sets `$XDG_DATA_HOME` alone, which no other unit test reads: the
+    /// others read `$HOME` for what they expect, so it stays the host's.
     fn own_data_home() {
         static SET: std::sync::Once = std::sync::Once::new();
         SET.call_once(|| {

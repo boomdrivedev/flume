@@ -5,7 +5,8 @@
 //! reads of its host is then none of the host's, through flume's code or
 //! a program the process starts in its own environment: the host's
 //! configuration and its attachments, flume's state, data and cache,
-//! and the user's own files under their home. A command a test runs is
+//! and the user's own files under their home
+//! (a-test-reads-no-file-of-its-hosts-home). A command a test runs is
 //! given a home of the test's own over it, and keeps its XDG homes under
 //! that home where it is given no others.
 
