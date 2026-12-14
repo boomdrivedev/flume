@@ -3,8 +3,8 @@
 # (tools-at-their-pinned-versions): rustc, cargo, clippy and rustfmt the
 # build .prototools pins, which rust-toolchain.toml names too, and Claude
 # Code, TypeScript, OpenSpec, herdr, sluice, Allium, git-cliff, root:lint's
-# cargo-deny and the nix project's nix, nixfmt, statix and deadnix the
-# releases devenv.nix pins.
+# cargo-deny, root:fence's ast-grep and the nix project's nix, nixfmt,
+# statix and deadnix the releases devenv.nix pins.
 # A tool found outside its pin, a runner's rustup default or the host's
 # own `claude` say, fails here rather than holding the tree to another
 # version's rules.
@@ -65,6 +65,7 @@ release nixfmt "$(pinned nixfmtVersion)" nixfmt --version
 release deadnix "$(pinned deadnixVersion)" deadnix --version
 release git-cliff "$(pinned gitCliffVersion)" git-cliff --version
 release cargo-deny "$(pinned cargoDenyVersion)" cargo deny --version
+release ast-grep "$(pinned astGrepVersion)" ast-grep --version
 
 # statix answers no --version: its version is the name of the store path
 # its program is in.

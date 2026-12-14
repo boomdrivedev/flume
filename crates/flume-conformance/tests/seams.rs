@@ -1,4 +1,4 @@
-//! Each of the nine seams' scenarios, and git's history's, run against
+//! Each of the ten seams' scenarios, and git's history's, run against
 //! its fake (a-fake-is-proved-by-its-seams-suite-alone).
 
 use flume_conformance::fake_harness::*;
@@ -311,6 +311,18 @@ fn the_fake_merge_queue_holds_a_landing_the_forge_refused() {
 #[test]
 fn the_fake_store_passes_the_store_scenarios() {
     pass_all("store", &store::scenarios(), FakeStoreHarness::default);
+}
+
+/// seam-contracts' "The fetcher's scenarios over the fake": each asks
+/// the fake fetcher as its scenario says, the fake's log giving each ask
+/// with its act in order.
+#[test]
+fn the_fake_fetcher_passes_the_fetcher_scenarios() {
+    pass_all(
+        "fetcher",
+        &fetcher::scenarios(),
+        FakeFetcherHarness::default,
+    );
 }
 
 #[test]

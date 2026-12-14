@@ -1,5 +1,7 @@
 //! Git's history, which the core reads beside the seams. It is no seam:
-//! every repository flume serves is a git repository.
+//! every repository flume serves is a git repository. It reads the host's
+//! copy and makes no call to a remote: the host's fetcher makes each one
+//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
@@ -12,13 +14,14 @@ pub struct Touch {
     pub since: bool,
 }
 
-/// A branch as the repository's remote `origin` holds it, read after
-/// flume's own fetch of it, or as the host's copy holds it
-/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+/// A branch as the host's copy of the repository's remote `origin` holds
+/// it, with no call to the remote
+/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+/// flumes-reads-start-no-git-process).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginBranch {
-    /// `origin/<branch>` as the fetch, or the copy, left it.
+    /// `origin/<branch>` as the copy holds it.
     At { revision: Revision },
     /// The repository has no remote `origin`.
     NoOrigin,
@@ -33,13 +36,6 @@ pub enum OriginBranch {
 pub trait History: Send + Sync {
     /// The branch's head, if the branch exists.
     fn head(&self, repository: &str, branch: &str) -> Option<Revision>;
-
-    /// The branch at the repository's `origin`, fetched first, so a copy
-    /// of it the host holds is never read in its place: a call to the
-    /// remote, which an act alone makes, a launch's base or a checkout
-    /// cut or moved to its base, and never status or any other read
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch;
 
     /// The branch at the repository's `origin` as the host's copy holds
     /// it, `refs/remotes/origin/<branch>` as the last fetch left it, with
@@ -106,19 +102,6 @@ pub trait History: Send + Sync {
     /// reads its binding at where the copy names no default branch
     /// (flumes-reads-start-no-git-process).
     fn named_branch(&self, repository: &str) -> Option<String>;
-
-    /// The repository's default branch recorded in the host's copy from
-    /// its `origin`, then read from the copy as
-    /// [`History::default_branch`] reads it: a call to the remote, which
-    /// a launch alone makes, never an offer's decision, and only where
-    /// the copy names no default branch, so every later read finds it
-    /// with no call. Refused with the remote's words and the command that
-    /// records it with no call, `git -C <git directory> remote set-head
-    /// origin <branch>`; a repository with no `origin` makes no call and
-    /// is answered as [`History::default_branch`] answers it
-    /// (a-host-fetches-only-for-an-act-even-under-load,
-    /// flumes-reads-start-no-git-process).
-    fn record_default_branch(&self, repository: &str) -> Result<String, String>;
 
     /// Whether `name` is a valid branch name.
     fn valid_branch(&self, name: &str) -> bool;

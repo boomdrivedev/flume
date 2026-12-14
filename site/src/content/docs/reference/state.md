@@ -138,9 +138,10 @@ events: a launch commits `PlaceLaunched` of version 1, with no stream
 and no priority, a change of priority commits nothing, and no wait for
 room reaches the store.
 
-flume's store speaks versions 1, 2 and 4 of its schema, as the cloud
-does, and not versions 3 or 5. So every host records each end's delivery, its
-hand-overs and its confirms in its drive's store. Version 4 holds every
+flume's store speaks versions 1, 2, 4 and 5 of its schema, as the cloud
+does. The cloud speaks version 3 too, but flume writes no event of it. So
+every host records each end's delivery, its hand-overs and its confirms in
+its drive's store, and each decline of an offer. Version 4 holds every
 delivery of an end, each hand-over of it, each confirm and each name a
 recipient has confirmed under, as the events `Delivery`, `Handover`,
 `Confirmation` and `Known`, each holding the fields that weir's delivery
@@ -187,9 +188,8 @@ Version 5 holds a host's decline of a launch the cloud offers,
 `LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, the
 first thing it `lack`s, `repository`, `kind`, `stream` or `room`, flume's
 `words` for why, from 1 to 1,000 characters, and `at`. It names no
-place, and goes into the store's event log and into no table. Until
-flume's store speaks version 5, a host commits no decline, and takes and
-launches the offers of its store all the same.
+place, and goes into the store's event log and into no table. A host
+declines each offer it cannot take, once for each lack it names.
 
 The cloud's planning offers each launch of a drive in the drive's store
 by `LaunchOffered`: the `launch`, the `lease`'s number and its

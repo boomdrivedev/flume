@@ -1513,7 +1513,10 @@ fn launch_of(
     let repository = place::repository(given)?;
     let base = match &args.base {
         Some(base) => base.clone(),
-        None => place::default_base(&repository, calls)?,
+        None => place::default_base(
+            &repository,
+            crate::profiles::host_fetcher(calls.clone())?.as_ref(),
+        )?,
     };
     launch_at(args, env, repository, base)
 }
@@ -1701,11 +1704,11 @@ mod tests {
     /// command-line's "A command's git": a command's core, built with a
     /// scratch state folder that does not stand, runs its git through the
     /// command's own child call, which the build makes with the folder:
-    /// one record naming the test's process while a read of a branch at
-    /// origin waits on the remote, and none once it is let go.
+    /// one record naming the test's process while the git fetcher's head
+    /// for a launch waits on the remote, and none once it is let go.
     #[test]
     fn a_commands_core_runs_git_through_its_child_call() {
-        use flume_seams::History as _;
+        use flume_seams::{Fetcher as _, HeadFor};
         let scratch = Scratch::new("command");
         let release = Release(scratch.path("go"));
         let (clone, head) = cloned(&scratch, &waits_on(&release));
@@ -1736,10 +1739,14 @@ mod tests {
             .expect("the child call given")
             .clone()
             .expect("the build was given a child call");
-        let history = crate::host::history::GitHistory::new(calls);
+        let fetcher = crate::profiles::fetcher::git::GitFetcher::new(
+            &state,
+            calls,
+            std::sync::Arc::new(|| 1_000),
+        );
         let read = {
             let clone = clone.clone();
-            std::thread::spawn(move || history.origin_branch(&clone, "main"))
+            std::thread::spawn(move || fetcher.head(&clone, "origin", "main", HeadFor::Launch))
         };
         let folder = state.join("children");
         let waiting = while_it_waits(&folder, || read.is_finished());
@@ -1753,7 +1760,7 @@ mod tests {
         release.go();
         assert_eq!(
             read.join().expect("the read ran to its end"),
-            flume_seams::OriginBranch::At {
+            flume_seams::RemoteHead::At {
                 revision: flume_seams::Revision::new(head),
             }
         );

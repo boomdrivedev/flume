@@ -98,10 +98,14 @@ pub(crate) fn refused(
 
 impl Engine {
     /// The checkouts of the standing role `address`'s `repositories`, in
-    /// their order, each at its repository's default branch's tip read
-    /// where its merge queue's profile says the base lives, with its
-    /// binding and its address as the wake read them; or why one cannot
-    /// be read, naming its repository.
+    /// their order, each at its repository's default branch where its
+    /// merge queue's profile says the base lives, as the host's copy holds
+    /// it, with its binding and its address as the wake read them; or why
+    /// one cannot be read, naming its repository. The wake asks the host's
+    /// fetcher for no head: the start that opens the role's agent moves
+    /// each checkout to its base's tip read through the fetcher, the one
+    /// ask of a standing role's start
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
     pub(crate) fn checkouts_of(
         &self,
         address: &str,
@@ -129,7 +133,12 @@ impl Engine {
                     .bind(repository, &binding)
                     .map_err(|reason| unread(format!("could not be bound: {reason}")))?;
                 let (revision, base_from) = self
-                    .base_now(repository, &base, merge_queue.as_deref())
+                    .base_read(
+                        repository,
+                        &base,
+                        merge_queue.as_deref(),
+                        crate::launch::Resolving::Offered,
+                    )
                     .map_err(|reason| unread(format!("could not be read: {reason}")))?;
                 Ok(CheckoutHeld {
                     repository: repository.clone(),
@@ -199,8 +208,8 @@ impl Engine {
     /// base's tip, at a start of its stage that opens an agent, once the
     /// start has claimed its room and before its agent is opened: the
     /// base read through the checkout's binding as the wake read it,
-    /// where its merge queue's profile says it lives, after flume's own
-    /// fetch, then the place seam's move, bound for the place's first
+    /// where its merge queue's profile says it lives, through the host's
+    /// fetcher for a move, then the place seam's move, bound for the place's first
     /// repository. Each outcome is recorded on its checkout in one write:
     /// moved, its revision, where its base was read and when, its last
     /// move not made cleared; or not moved, its revision kept, with when,
@@ -238,6 +247,7 @@ impl Engine {
                             &checkout.repository,
                             &checkout.base,
                             bound.merge_queue.as_deref(),
+                            HeadFor::Move,
                         )
                     })
                     .map_err(|reason| unmoved(None, reason))?;

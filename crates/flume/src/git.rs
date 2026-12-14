@@ -12,15 +12,15 @@
 //! starts no process: refs, the commits and files of a revision, a tree's
 //! paths, ancestry, configuration, the common folder, the worktrees with
 //! their locks and a worktree's status (flumes-reads-start-no-git-process).
-//! [`Git`] starts git, for an act that writes a repository or a call to a
-//! remote alone.
+//! [`Git`] starts git, for an act that writes a repository or the git
+//! fetcher's one fetch of a remote alone.
 //!
 //! Each git process starts through the child call of the flume process
 //! that starts it, weir-resident's [`Run`]: in a process group of its own,
 //! with its record in flume's state folder while it runs, ended whole with
-//! its owner. A call to a remote, `git fetch` and `git ls-remote`, runs
-//! for weir-bounded's [`TRY_FOR`] at most, and every other call has no
-//! limit (each-process-a-tool-starts-goes-through-weir-residents-child-call,
+//! its owner. The one call to a remote, the git fetcher's `git fetch`,
+//! runs for weir-bounded's [`TRY_FOR`] at most, and every other call has
+//! no limit; flume runs no `git ls-remote` (each-process-a-tool-starts-goes-through-weir-residents-child-call,
 //! weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote). The
 //! [`Reader`] starts no process, so it takes no child call.
 
@@ -49,9 +49,10 @@ pub type ChildCall = Arc<dyn Run>;
 /// A repository git is run in, for an act that writes it or a call to a
 /// remote alone: a worktree's add, prune and remove, a checkout's move, a
 /// branch's removal with `git cherry`'s check of its changes against its
-/// base, a fetch, an `ls-remote` and the record of a default branch the
-/// copy lacks; and the child call each of its processes starts through.
-/// Every read is the [`Reader`]'s (flumes-reads-start-no-git-process).
+/// base, and the git fetcher's one fetch of a remote; and the child call
+/// each of its processes starts through. Every read is the [`Reader`]'s
+/// (flumes-reads-start-no-git-process,
+/// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 #[derive(Clone)]
 pub struct Git {
     /// `-C <dir>` where git finds the repository from a directory, or
@@ -59,7 +60,7 @@ pub struct Git {
     at: At,
     calls: ChildCall,
     /// The limit of a call to a remote: weir-bounded's [`TRY_FOR`], which
-    /// only this file's unit tests set shorter.
+    /// only unit tests set shorter.
     remote_for: Duration,
 }
 
@@ -139,17 +140,20 @@ impl Git {
         }
     }
 
+    /// The same repository, its call to a remote stopped at `limit`: a
+    /// unit test's alone, which sets it shorter than [`TRY_FOR`].
+    #[cfg(test)]
+    pub(crate) fn with_remote_for(self, limit: Duration) -> Git {
+        Git {
+            remote_for: limit,
+            ..self
+        }
+    }
+
     /// Where git is run: the directory it finds the repository from, or
     /// the bare repository beside the worktrees.
     pub fn path(&self) -> &Path {
         self.at.path()
-    }
-
-    /// The same repository, read in flume's own process.
-    fn reader(&self) -> Reader {
-        Reader {
-            at: self.at.clone(),
-        }
     }
 
     /// The call of git with `args`, the word for its child `git`.
@@ -160,6 +164,9 @@ impl Git {
             At::GitDir(dir) => command.arg("--git-dir").arg(dir),
         };
         command.args(args).env("GIT_TERMINAL_PROMPT", "0");
+        // A unit test's git reaches only the remotes the test makes.
+        #[cfg(test)]
+        crate::git_fence::fenced(&mut command);
         Call::new("git", command)
     }
 
@@ -298,20 +305,24 @@ impl Git {
         self.text(&["branch", "-D", branch]).map(drop)
     }
 
-    /// `branch` fetched from `remote` to its tracking ref, `git fetch
-    /// <remote> +refs/heads/<branch>:refs/remotes/<remote>/<branch>`, the
-    /// one fetch of a branch every reader of a remote makes: the tracking
-    /// ref, or why the fetch failed, weir-bounded's words where its limit
-    /// stopped it.
-    pub fn fetch_branch(&self, remote: &str, branch: &str) -> Result<String, String> {
-        let tracking = format!("refs/remotes/{remote}/{branch}");
+    /// The git fetcher's one fetch of `remote`: every branch of it taken
+    /// to `refs/remotes/<remote>/`, pruned, which sets
+    /// `refs/remotes/<remote>/HEAD` where it is unset and never moves it,
+    /// whatever the repository's own refspec and setting. One call answers
+    /// both whether a branch is there and the remote's default branch, so
+    /// flume runs no `git ls-remote`. It is a call to a remote, run to
+    /// weir-bounded's limit: refused with git's words, or weir-bounded's,
+    /// which name the call, the remote and the limit, where its limit
+    /// stopped it
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+    /// weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote).
+    pub fn fetch_remote(&self, remote: &str) -> Result<(), String> {
+        let follow = format!("remote.{remote}.followRemoteHEAD=create");
+        let refspec = format!("remote.{remote}.fetch=+refs/heads/*:refs/remotes/{remote}/*");
         let args = [
-            "fetch",
-            "--quiet",
-            remote,
-            &format!("+refs/heads/{branch}:{tracking}"),
+            "-c", &follow, "-c", &refspec, "fetch", "--quiet", "--prune", remote,
         ];
-        let failed = |words: String| format!("the fetch of {branch} from {remote} failed: {words}");
+        let failed = |words: String| format!("the fetch of {remote} failed: {words}");
         let output = self.reach(&args, "git fetch", remote).map_err(failed)?;
         if !output.status.success() {
             return Err(failed(format!(
@@ -320,69 +331,7 @@ impl Git {
                 output.words()
             )));
         }
-        Ok(tracking)
-    }
-
-    /// Whether `remote` holds the branch `branch`, by `ls-remote
-    /// --exit-code`, which exits 2 where it holds no such ref; git's words
-    /// where it could not say, and weir-bounded's where its limit stopped
-    /// it.
-    pub fn remote_holds(&self, remote: &str, branch: &str) -> Result<bool, String> {
-        let args = [
-            "ls-remote",
-            "--exit-code",
-            remote,
-            &format!("refs/heads/{branch}"),
-        ];
-        let output = self.reach(&args, "git ls-remote", remote)?;
-        match output.status.code() {
-            Some(0) => Ok(true),
-            Some(2) => Ok(false),
-            _ => Err(format!("git {}: {}", args.join(" "), output.words())),
-        }
-    }
-
-    /// The remote's default branch recorded in the copy: one fetch of the
-    /// remote taking each of its branches to `refs/remotes/origin/`, which
-    /// sets `refs/remotes/origin/HEAD` where it is unset and never moves
-    /// it, whatever the repository's own refspec and setting, then the
-    /// default branch read from the copy as [`Reader::default_branch`]
-    /// reads it. The fetch is a call to a remote, run to weir-bounded's
-    /// limit. Refused with git's words, or weir-bounded's where its limit
-    /// stopped it, where the fetch fails, or saying that it set no
-    /// `origin/HEAD`, each with the command that records it with no call; a
-    /// repository with no remote makes no call and is answered as
-    /// [`Reader::default_branch`] answers it
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    pub fn record_default_branch(&self) -> Result<String, String> {
-        let reader = self.reader();
-        if !reader.remotes()?.iter().any(|remote| remote == REMOTE) {
-            return reader.default_branch();
-        }
-        let follow = format!("remote.{REMOTE}.followRemoteHEAD=create");
-        let refspec = format!("remote.{REMOTE}.fetch=+refs/heads/*:refs/remotes/{REMOTE}/*");
-        let args = ["-c", &follow, "-c", &refspec, "fetch", "--quiet", REMOTE];
-        let failed = |words: String| {
-            format!(
-                "the fetch of {REMOTE} that records its default branch failed: {words}; {} records it with no call",
-                reader.set_head()
-            )
-        };
-        let output = self.reach(&args, "git fetch", REMOTE).map_err(failed)?;
-        if !output.status.success() {
-            return Err(failed(format!(
-                "git {}: {}",
-                args.join(" "),
-                output.words()
-            )));
-        }
-        let held = reader.open().ok().and_then(|repo| remote_head(&repo));
-        held.ok_or_else(|| {
-            format!(
-                "the fetch of {REMOTE} set no refs/remotes/{REMOTE}/HEAD naming a branch it holds; {} records it with no call",
-                reader.set_head()
-            )
-        })
+        Ok(())
     }
 }
 
@@ -734,7 +683,7 @@ impl Reader {
     /// with no call to it, `git -C <git directory> remote set-head origin
     /// <branch>`, the git directory the common one, which serves a bare
     /// repository and its worktrees alike.
-    fn set_head(&self) -> String {
+    pub(crate) fn set_head(&self) -> String {
         let directory = self
             .common_dir()
             .unwrap_or_else(|_| self.path().to_string_lossy().into_owned());
@@ -1283,7 +1232,7 @@ pub(crate) mod tests {
         /// git run by the test in `at` to make the repository, its
         /// commits signed by no one.
         fn make(&self, at: &str, args: &[&str]) -> String {
-            let output = Command::new("git")
+            let output = crate::git_fence::fenced(&mut Command::new("git"))
                 .arg("-C")
                 .arg(self.path(at))
                 .args(["-c", "user.name=flume tests"])
@@ -1304,7 +1253,7 @@ pub(crate) mod tests {
         /// git's own answer in `at`, run by the test: its output where it
         /// answered, none where it refused.
         fn answer(&self, at: &str, args: &[&str]) -> Option<String> {
-            let output = Command::new("git")
+            let output = crate::git_fence::fenced(&mut Command::new("git"))
                 .arg("-C")
                 .arg(self.path(at))
                 .args(args)
@@ -1335,18 +1284,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// The test's own git in `dir`, with no system or global
-    /// configuration, its output trimmed.
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
+    /// The test's own git in `dir`, with no system configuration and the
+    /// fence of the tests' git as its global one, its output trimmed.
+    pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+        let output = crate::git_fence::fenced(&mut Command::new("git"))
             .arg("-C")
             .arg(dir)
             .args(["-c", "user.name=flume tests"])
             .args(["-c", "user.email=tests@flume.invalid"])
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .expect("git runs");
         assert!(
@@ -1355,6 +1302,14 @@ pub(crate) mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// The test's own fetch of `origin` in `dir`, a remote the test made:
+    /// the one way a unit test fetches outside a profile's call, so that
+    /// the fence of the files that run git's calls to a remote lists this
+    /// file alone of the crate's (.config/ast-grep/rules/git-remote-calls.yml).
+    pub(crate) fn fetched(dir: &Path) {
+        git(dir, &["fetch", "--quiet", REMOTE]);
     }
 
     /// A remote with one commit on `main`, and a clone of it, fetched once
@@ -1462,22 +1417,32 @@ pub(crate) mod tests {
         }
     }
 
-    /// history-and-host's "A git call's group and record": a read of a
-    /// branch at origin through a `Direct` on a scratch state folder, from
-    /// a remote whose `upload-pack` waits on the test, runs git in a group
-    /// of its own, with one record naming the test's process and `git`
-    /// while it waits, and none once it has read the remote's head.
+    /// The git fetcher over the scratch state folder `state`, each git
+    /// process started through `calls`, on a clock that stands still.
+    fn fetcher(state: &Path, calls: ChildCall) -> crate::profiles::fetcher::git::GitFetcher {
+        crate::profiles::fetcher::git::GitFetcher::new(state, calls, Arc::new(|| 1_000))
+    }
+
+    /// history-and-host's "A git call's group and record": the git
+    /// fetcher's fetch for a launch through a `Direct` on a scratch state
+    /// folder, from a remote whose `upload-pack` waits on the test, runs
+    /// git in a group of its own, with one record naming the test's process
+    /// and `git` while it waits, and none once the launch's head gives the
+    /// remote's head.
     #[test]
     fn a_git_call_runs_in_its_own_group_with_its_record() {
+        use flume_seams::{Fetcher as _, HeadFor, RemoteHead};
         let scratch = Scratch::new("group");
         let release = Release(scratch.path("go"));
         let (clone, head) = cloned(&scratch, &waits_on(&release));
         let state = scratch.path("state");
         let folder = state.join("children");
-        let git = Git::at(&clone, &direct(&state));
+        let fetcher = fetcher(&state, direct(&state));
         let read = std::thread::spawn(move || {
-            let tracking = git.fetch_branch(REMOTE, "main")?;
-            git.reader().commit(&tracking)
+            match fetcher.head(&clone, REMOTE, "main", HeadFor::Launch) {
+                RemoteHead::At { revision } => Ok(revision.0),
+                other => Err(format!("{other:?}")),
+            }
         });
         let waiting = while_it_waits(&folder, || read.is_finished());
         assert_eq!(waiting.len(), 1, "the records while it waits: {waiting:?}");
@@ -1502,9 +1467,30 @@ pub(crate) mod tests {
 
     /// A child call that keeps each call's arguments and limit, and runs
     /// it through a `Direct`.
-    struct Recorded {
+    pub(crate) struct Recorded {
         direct: ChildCall,
-        calls: std::sync::Mutex<Vec<(Vec<String>, Option<Duration>)>>,
+        pub(crate) calls: std::sync::Mutex<Vec<(Vec<String>, Option<Duration>)>>,
+    }
+
+    impl Recorded {
+        /// The child call recording each call, run through a `Direct` on
+        /// the scratch state folder `state`.
+        pub(crate) fn on(state: &Path) -> Arc<Recorded> {
+            Arc::new(Recorded {
+                direct: direct(state),
+                calls: std::sync::Mutex::default(),
+            })
+        }
+
+        /// The calls of git whose arguments hold `word`.
+        pub(crate) fn of(&self, word: &str) -> usize {
+            self.calls
+                .lock()
+                .expect("the calls")
+                .iter()
+                .filter(|(arguments, _)| arguments.iter().any(|argument| argument == word))
+                .count()
+        }
     }
 
     impl Run for Recorded {
@@ -1522,25 +1508,23 @@ pub(crate) mod tests {
         }
     }
 
-    /// history-and-host's "The limit of each call": a read of a branch at
-    /// origin that the remote lacks and a prune of the repository's
-    /// worktrees give the `git fetch` and the `git ls-remote`
-    /// weir-bounded's `TRY_FOR`, and every other call no limit.
+    /// history-and-host's "The limit of each call": a launch's head of a
+    /// branch the remote lacks, read through the git fetcher, and a prune
+    /// of the repository's worktrees give the one `git fetch`
+    /// weir-bounded's `TRY_FOR`, call no `git ls-remote`, and give every
+    /// other call no limit.
     #[test]
     fn only_a_call_to_a_remote_has_a_limit() {
+        use flume_seams::{Fetcher as _, HeadFor, RemoteHead};
         let scratch = Scratch::new("limits");
         let (clone, _) = cloned(&scratch, ":");
-        let recorded = Arc::new(Recorded {
-            direct: direct(&scratch.path("state")),
-            calls: std::sync::Mutex::default(),
-        });
+        let state = scratch.path("state");
+        let recorded = Recorded::on(&state);
         let calls: ChildCall = recorded.clone();
-        let history = crate::host::history::GitHistory::new(calls.clone());
         let git = Git::at(&clone, &calls);
-        use flume_seams::History as _;
         assert_eq!(
-            history.origin_branch(&clone, "none"),
-            flume_seams::OriginBranch::Lacks,
+            fetcher(&state, calls.clone()).head(&clone, REMOTE, "none", HeadFor::Launch),
+            RemoteHead::Lacks,
             "a branch the remote lacks"
         );
         assert_eq!(git.prune_worktrees(), Ok(()));
@@ -1550,13 +1534,12 @@ pub(crate) mod tests {
                 .iter()
                 .any(|argument| argument == "fetch" || argument == "ls-remote")
         };
-        for word in ["fetch", "ls-remote"] {
-            assert!(
-                made.iter()
-                    .any(|(arguments, _)| arguments.iter().any(|a| a == word)),
-                "a git {word} among {made:?}"
-            );
-        }
+        assert_eq!(recorded.of("fetch"), 1, "one git fetch among {made:?}");
+        assert_eq!(
+            recorded.of("ls-remote"),
+            0,
+            "no git ls-remote among {made:?}"
+        );
         assert!(
             made.iter().any(|(arguments, _)| !reaching(arguments)),
             "a call that reaches no remote among {made:?}"
@@ -1567,52 +1550,14 @@ pub(crate) mod tests {
         }
     }
 
-    /// history-and-host's "The record's limit": the record of the default
-    /// branch of a clone whose copy has no `origin/HEAD`, through a child
-    /// call that records each call, gives `main`, its `git fetch` with
-    /// weir-bounded's `TRY_FOR` and every other call with no limit.
-    #[test]
-    fn the_record_of_the_default_branch_is_a_call_to_a_remote() {
-        let scratch = Scratch::new("record");
-        let (clone, _) = cloned(&scratch, ":");
-        git(
-            Path::new(&clone),
-            &["remote", "set-head", REMOTE, "--delete"],
-        );
-        let recorded = Arc::new(Recorded {
-            direct: direct(&scratch.path("state")),
-            calls: std::sync::Mutex::default(),
-        });
-        let calls: ChildCall = recorded.clone();
-        let git = Git::at(&clone, &calls);
-        assert!(
-            Reader::at(&clone).default_branch().is_err(),
-            "a copy with no origin/HEAD"
-        );
-        recorded.calls.lock().expect("the calls").clear();
-        assert_eq!(git.record_default_branch(), Ok("main".to_string()));
-        let made = recorded.calls.lock().expect("the calls").clone();
-        let fetches = |arguments: &[String]| arguments.iter().any(|a| a == "fetch");
-        assert_eq!(
-            made.iter()
-                .filter(|(arguments, _)| fetches(arguments))
-                .count(),
-            1,
-            "one git fetch among {made:?}"
-        );
-        for (arguments, limit) in &made {
-            let wanted = fetches(arguments).then_some(TRY_FOR);
-            assert_eq!(*limit, wanted, "the limit of git {arguments:?}");
-        }
-    }
-
-    /// history-and-host's "A remote that does not answer": a read of a
-    /// branch at origin with a limit of 1 second, from a remote whose
-    /// `upload-pack` sleeps 600 seconds, is refused naming the fetch,
+    /// history-and-host's "A remote that does not answer": a launch's head
+    /// read through the git fetcher with a limit of 1 second, from a remote
+    /// whose `upload-pack` sleeps 600 seconds, is refused naming the fetch,
     /// `origin` and `1s`, and no process of the call's group runs once it
     /// is refused.
     #[test]
     fn a_fetch_past_its_limit_is_ended_whole() {
+        use flume_seams::{Fetcher as _, HeadFor, RemoteHead};
         let scratch = Scratch::new("limit");
         let sleeper = scratch.path("sleeper");
         let (clone, _) = cloned(
@@ -1621,9 +1566,13 @@ pub(crate) mod tests {
         );
         let state = scratch.path("state");
         let folder = state.join("children");
-        let mut git = Git::at(&clone, &direct(&state));
-        git.remote_for = Duration::from_secs(1);
-        let read = std::thread::spawn(move || git.fetch_branch(REMOTE, "main"));
+        let fetcher = fetcher(&state, direct(&state)).with_limit(Duration::from_secs(1));
+        let read = std::thread::spawn(move || {
+            match fetcher.head(&clone, REMOTE, "main", HeadFor::Launch) {
+                RemoteHead::Refused { reason } => Err(reason),
+                other => Ok(other),
+            }
+        });
         let mut leader = None;
         while !read.is_finished() {
             if let Some((pid, _)) = records(&folder).into_iter().next() {

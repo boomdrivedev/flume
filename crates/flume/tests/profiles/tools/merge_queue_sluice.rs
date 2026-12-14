@@ -18,8 +18,9 @@
 //! on a base that takes pull requests, a branch whose records sluice
 //! cannot read passed over by the inbox and read-submission while the
 //! place's landing is collected, every branch asked at once read from one
-//! overview and one status of each base, a fetch that fails, and what the
-//! policy says of a place, its readiness asked of the pinned sluice's
+//! overview and one status of each base, the sluice fetcher's head of a
+//! base as sluice host's refresh answers it, a refresh that fails, and what
+//! the policy says of a place, its readiness asked of the pinned sluice's
 //! equip and its answer read. A base place's branch is opened and closed
 //! by the seam's scenarios, an open of a branch the policy names no table
 //! for refused and a close of a branch a submission is queued on kept,
@@ -37,6 +38,7 @@
 
 use super::walk::{stage, unlink_user_scratch, user_scratch, Walk, USER_SCRATCH};
 use crate::common::*;
+use flume::profiles::fetcher::sluice::SluiceFetcher;
 use flume::profiles::merge_queue::sluice::{for_place, Sluice, EQUIP};
 use flume::profiles::place::git_worktree::{GitWorktree, Login};
 use flume::profiles::place_data;
@@ -115,7 +117,7 @@ impl Harness {
         fs::write(repository.scratch.path(HOLD), "").expect("the hold");
         let home = repository.scratch.path("home");
         fs::create_dir_all(&home).expect("the scratch home");
-        let mut seam = Sluice::new(&calls())
+        let mut seam = Sluice::new()
             .with_env("HOME", Some(&home.to_string_lossy()))
             .with_env(
                 "XDG_STATE_HOME",
@@ -385,6 +387,13 @@ impl Harness {
     /// The seam with a `sluice` first on its `PATH` that writes each
     /// command it is asked, a line each, then runs the pinned sluice; and
     /// where it writes them.
+    /// The sluice fetcher asking the pinned sluice host that the seam
+    /// asks, through which each base is read for an act
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    fn fetcher(&self) -> SluiceFetcher {
+        SluiceFetcher::over(self.seam.clone())
+    }
+
     fn counting(&self) -> (Sluice, PathBuf) {
         let pinned = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .map(|dir| dir.join("sluice"))
@@ -548,13 +557,16 @@ impl MergeQueueHarness for Harness {
         git(&elsewhere, &["add", "remote.rs"]);
         git(&elsewhere, &["commit", "--quiet", "-m", "on the remote"]);
         git(&elsewhere, &["push", "--quiet", "origin", base]);
+        // The host's copy brought up as a launch's head brings it, by
+        // sluice host's refresh.
+        let head = self
+            .fetcher()
+            .head(&self.repository.name(), "origin", base, HeadFor::Launch);
+        assert!(
+            matches!(head, RemoteHead::At { .. }),
+            "sluice host's refresh of {base}: {head:?}"
+        );
         Revision::new(git(&elsewhere, &["rev-parse", "HEAD"]))
-    }
-
-    fn fetch_fails(&self, _repository: &str, _base: &str) {
-        let gone = self.repository.scratch.path("gone.git");
-        self.repository
-            .git(&["remote", "set-url", "origin", &gone.to_string_lossy()]);
     }
 
     /// `trial`, made from main, whose policy names a table for main
@@ -745,18 +757,8 @@ fn a_base_places_branch_over_a_scratch_repository() {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
-    let on_origin = |branch: &str| {
-        let line = git(
-            &harness.repository.dir,
-            &[
-                "ls-remote",
-                &remote.to_string_lossy(),
-                &format!("refs/heads/{branch}"),
-            ],
-        );
-        line.split_whitespace().next().map(str::to_string)
-    };
+    harness.repository.fetch("origin", &[]);
+    let on_origin = |branch: &str| on_remote(&harness.repository.dir, &remote, branch);
     let main = on_origin("main").expect("main on the origin");
 
     let BranchOpened::Made { revision } = harness.seam.open(&repository, "train/a", "main") else {
@@ -769,9 +771,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
         "train/a on the origin"
     );
 
-    harness
-        .repository
-        .git(&["fetch", "--quiet", "origin", "train/a"]);
+    harness.repository.fetch("origin", &["train/a"]);
     let fix = harness.repository.dir.join("places/fix--a");
     harness.repository.git(&[
         "worktree",
@@ -923,27 +923,16 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
-    let on_origin = |branch: &str| {
-        let line = git(
-            &harness.repository.dir,
-            &[
-                "ls-remote",
-                &remote.to_string_lossy(),
-                &format!("refs/heads/{branch}"),
-            ],
-        );
-        line.split_whitespace().next().map(Revision::new)
-    };
+    harness.repository.fetch("origin", &[]);
+    let on_origin =
+        |branch: &str| on_remote(&harness.repository.dir, &remote, branch).map(Revision::new);
     let BranchOpened::Made { .. } = harness.seam.open(&repository, "train/a", "main") else {
         panic!("train/a was not opened");
     };
     // A place on `from`, cut where the origin holds it, landing a change
     // to README.md written `text` on it.
     let lands = |name: &str, from: &str, text: &str| {
-        harness
-            .repository
-            .git(&["fetch", "--quiet", "origin", from]);
+        harness.repository.fetch("origin", &[from]);
         let location = harness.repository.dir.join("places").join(name);
         harness.repository.git(&[
             "worktree",
@@ -1058,7 +1047,7 @@ fn train_on_origin() -> (Harness, PathBuf) {
     harness
         .repository
         .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-    harness.repository.git(&["fetch", "--quiet", "origin"]);
+    harness.repository.fetch("origin", &[]);
     let BranchOpened::Made { .. } =
         harness
             .seam
@@ -1072,15 +1061,7 @@ fn train_on_origin() -> (Harness, PathBuf) {
 /// Where the origin `remote` holds `branch`, none where it holds no such
 /// branch.
 fn on_origin(harness: &Harness, remote: &Path, branch: &str) -> Option<Revision> {
-    let line = git(
-        &harness.repository.dir,
-        &[
-            "ls-remote",
-            &remote.to_string_lossy(),
-            &format!("refs/heads/{branch}"),
-        ],
-    );
-    line.split_whitespace().next().map(Revision::new)
+    on_remote(&harness.repository.dir, remote, branch).map(Revision::new)
 }
 
 /// `file` of `revision` as the origin `remote` holds it.
@@ -1100,9 +1081,7 @@ fn shown(harness: &Harness, remote: &Path, revision: &Revision, file: &str) -> S
 /// change to `file` written `text` on it by sluice's host process.
 fn lands(harness: &Harness, name: &str, from: &str, file: &str, text: &str) {
     let repository = harness.repository.name();
-    harness
-        .repository
-        .git(&["fetch", "--quiet", "origin", from]);
+    harness.repository.fetch("origin", &[from]);
     let location = harness.repository.dir.join("places").join(name);
     harness.repository.git(&[
         "worktree",
@@ -1166,7 +1145,11 @@ fn a_base_taken_into_a_base_places_branch_over_a_scratch_repository() {
     let repository = harness.repository.name();
     lands(&harness, "fix-m", "main", "m.rs", "fix-m\n");
     let main = on_origin(&harness, &remote, "main").expect("main on the origin");
-    let BaseRevision::At { revision } = harness.seam.base_revision(&repository, "main") else {
+    let RemoteHead::At { revision } =
+        harness
+            .fetcher()
+            .head(&repository, "origin", "main", HeadFor::Take)
+    else {
         panic!("main's revision unread");
     };
     assert_eq!(revision, main, "main's revision where it lives");
@@ -2021,18 +2004,95 @@ fn a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_coll
     );
 }
 
+/// fetcher-profile's "Each exit of the refresh" against the pinned
+/// sluice host: the sluice fetcher's head of `main` for a launch is
+/// `origin`'s `main`, which another clone pushed and the host's copy had
+/// not fetched, as sluice host's refresh answers it, and the copy then
+/// holds it (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
 #[test]
-fn a_fetch_that_fails_is_answered_with_its_words() {
+fn the_sluice_fetchers_head_is_sluice_hosts_refresh() {
+    let harness = Harness::new();
+    let repository = harness.repository.name();
+    let remote = harness.repository.bare_remote();
+    harness
+        .repository
+        .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+    harness.repository.fetch("origin", &[]);
+    let elsewhere = harness.repository.scratch.path("pushed");
+    git(
+        &harness.repository.scratch.root,
+        &[
+            "clone",
+            "--quiet",
+            &remote.to_string_lossy(),
+            &elsewhere.to_string_lossy(),
+        ],
+    );
+    fs::write(elsewhere.join("pushed.rs"), "pushed\n").expect("the push's work");
+    git(&elsewhere, &["add", "pushed.rs"]);
+    git(
+        &elsewhere,
+        &["commit", "--quiet", "-m", "pushed from elsewhere"],
+    );
+    git(&elsewhere, &["push", "--quiet", "origin", "main"]);
+    let pushed = Revision::new(git(&elsewhere, &["rev-parse", "HEAD"]));
+    assert_ne!(
+        harness
+            .repository
+            .git(&["rev-parse", "refs/remotes/origin/main"]),
+        pushed.0,
+        "the copy holds the push before the head"
+    );
+    assert_eq!(
+        harness
+            .fetcher()
+            .head(&repository, "origin", "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: pushed.clone()
+        },
+        "origin's main as sluice host's refresh answers it"
+    );
+    assert_eq!(
+        harness
+            .repository
+            .git(&["rev-parse", "refs/remotes/origin/main"]),
+        pushed.0,
+        "the copy as the refresh left it"
+    );
+    assert_eq!(
+        harness
+            .fetcher()
+            .head(&repository, "origin", "trial", HeadFor::Launch),
+        RemoteHead::Lacks,
+        "a branch origin lacks"
+    );
+}
+
+/// A refresh of a base whose remote is out of reach, asked with no
+/// refresh of it in sluice host's floor before, is refused in sluice
+/// host's words, naming the remote.
+#[test]
+fn a_refresh_that_fails_is_answered_with_its_words() {
     let harness = Harness::new();
     let (place, _) = harness.place();
-    harness.base_elsewhere(&place.repository, "main");
-    harness.fetch_fails(&place.repository, "main");
-    match harness.seam.base_revision(&place.repository, "main") {
-        BaseRevision::Refused { reason } => assert!(
-            reason.contains("fetch") && reason.contains("origin"),
-            "the refusal names not the fetch: {reason}"
+    let remote = harness.repository.bare_remote();
+    harness
+        .repository
+        .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+    harness.repository.fetch("origin", &[]);
+    let gone = harness.repository.scratch.path("gone.git");
+    harness
+        .repository
+        .git(&["remote", "set-url", "origin", &gone.to_string_lossy()]);
+    match harness
+        .fetcher()
+        .head(&place.repository, "origin", "main", HeadFor::Launch)
+    {
+        RemoteHead::Refused { reason } => assert!(
+            reason.contains("refresh") && reason.contains("origin"),
+            "the refusal names not the refresh: {reason}"
         ),
-        other => panic!("a failed fetch gave {other:?}"),
+        other => panic!("a failed refresh gave {other:?}"),
     }
 }
 

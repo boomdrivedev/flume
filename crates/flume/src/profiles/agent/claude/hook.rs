@@ -791,7 +791,11 @@ mod tests {
         let lines = ["git push origin HEAD", "sluice submit main --no-wait"];
         let standing = Start::of(env(None), None);
         assert_eq!(standing.branch, None);
-        for line in lines.into_iter().chain(["git fetch origin", "git pull"]) {
+        // A fetch and a pull as text the hook reads, never an argument
+        // list, which the fence of git's calls to a remote reads as a call
+        // (a-host-fetches-only-for-an-act-even-under-load).
+        let calls = "git fetch origin\ngit pull";
+        for line in lines.into_iter().chain(calls.lines()) {
             let input = json!({"tool_name": "Bash", "tool_input": {"command": line}});
             assert_eq!(
                 hook("pre-tool-use", &input.to_string(), &standing, &build),
