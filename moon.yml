@@ -50,6 +50,47 @@ tasks:
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The fence of flume's calls to a remote
+  # (a-host-fetches-only-for-an-act-even-under-load), as sluice's root:fence
+  # holds sluice's: only the files .config/ast-grep/rules/git-remote-calls.yml
+  # lists run git's fetch, ls-remote, pull or remote update, each rule
+  # proven by its cases first (check-fence.sh). It runs no test and builds
+  # nothing. ast-grep, devenv's (tools-at-their-pinned-versions;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks), reads every file of
+  # the languages the rules name; the inputs are those files, and leave out
+  # each path .gitignore names, as format's do.
+  fence:
+    command: 'sh check-fence.sh'
+    inputs:
+      - '/check-fence.sh'
+      - '/.config/sgconfig.yml'
+      - '/.config/ast-grep/**/*'
+      - '/**/*.rs'
+      - '/**/*.sh'
+      - '/**/*.yml'
+      - '/**/*.yaml'
+      - '/**/*.nix'
+      - '/**/*.ts'
+      - '/**/*.tsx'
+      - '/**/*.js'
+      - '/**/*.mjs'
+      - '/**/*.py'
+      - '!/**/.devenv/**/*'
+      - '!/**/.devenv.flake.nix'
+      - '!/**/devenv.local.nix'
+      - '!/**/.pre-commit-config.yaml'
+      - '!/.moon/cache/**/*'
+      - '!/result'
+      - '!/result/**/*'
+      - '!/target/**/*'
+      - '!/site/node_modules/**/*'
+      - '!/site/dist/**/*'
+      - '!/site/.astro/**/*'
+      - '!/site/shots/**/*'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # root:lint's cases, each a scratch workspace of its own whose crate
   # takes a path crate under a licence on deny.toml's list or off it, by
   # a feature or for another platform among them, read by cargo-deny with
@@ -70,8 +111,9 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
-  # Claude Code, OpenSpec, herdr, sluice, nix, nixfmt, statix, deadnix and
-  # cargo-deny the releases devenv.nix pins, on whichever host runs the gate
+  # Claude Code, OpenSpec, herdr, sluice, nix, nixfmt, statix, deadnix,
+  # cargo-deny and ast-grep the releases devenv.nix pins, on whichever host
+  # runs the gate
   # (tools-at-their-pinned-versions). It reads the tools it checks from
   # outside the tree, so it never replays.
   toolchain:
@@ -166,8 +208,9 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   # Every task of every project carries exactly one layer tag, or a comment
   # saying why the gate cannot run it; check-static stands on each format,
-  # lint, typecheck and schema-generated task and no other; and every branch
-  # of .config/sluice.toml requires "#check-static" alone (check-layers.sh).
+  # lint, typecheck, schema-generated, calls and fence task and no other;
+  # and every branch of .config/sluice.toml requires "#check-static" alone
+  # (check-layers.sh).
   layers:
     command: 'sh check-layers.sh'
     inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/.config/sluice.toml', '/check-layers.sh']

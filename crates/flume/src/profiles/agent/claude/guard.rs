@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn a_merge_and_a_mention_are_not_refused() {
         for line in [
-            "git fetch origin && git merge 4f2a9c1",
+            "git switch fix/a && git merge 4f2a9c1",
             "git merge origin/main",
             "devenv shell -- git merge origin/main",
             "git -C wt merge origin/main",
