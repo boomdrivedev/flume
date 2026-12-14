@@ -50,7 +50,7 @@
   and a comment in the form of `versions-cases`'s. True when
   `sluice exec bolt/flume-publishes-through-timbers-action -- moon run root:release-cases`
   passes.
-- [ ] 1.5 `root:release` and `root:release-cases` each carry exactly the
+- [x] 1.5 `root:release` and `root:release-cases` each carry exactly the
   layer tag `check-fast`, and `CLAUDE.md`'s `check-fast` row names
   timber's policy for flume and that check's cases beside "that no file
   of the tree carries flume's version and that check's cases". True when
