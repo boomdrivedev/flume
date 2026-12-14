@@ -1585,11 +1585,12 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 
 /// Starts flume host, then serves on `tasks` until their token is
 /// cancelled.
-/// It opens flume's store of each drive it serves, in the state folder
-/// `state`. The drives include each drive that a `host.toml` of `accounts`
-/// names. It opens each store into the slots that each core of flume host
-/// takes. Only then does it bind the socket at `socket`. So no ask reaches
-/// flume host before its stores are open.
+/// It opens flume's store of the host first, and then flume's store of
+/// each drive it serves, `local` among them, in the state folder `state`.
+/// The drives include each drive that a `host.toml` of `accounts` names.
+/// It opens each store into the slots that each core of flume host takes.
+/// Only then does it bind the socket at `socket`. So no ask reaches flume
+/// host before its stores are open.
 /// Then it runs each of these as a task of `tasks`
 /// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
 /// a-host-has-no-runner):
@@ -1610,12 +1611,14 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// `lines` writes each line whole. The words of each task follow
 /// `flume host:` ([`subject`]), and each line about the cloud starts with
 /// its time.
-/// Otherwise it answers the words that kept it from serving. When the
-/// store of `local` does not open, flume host does not start, and the
-/// host's service manager starts it again. When the store of another drive
-/// does not open, that store stays closed with its words. The first run of
-/// the lead says them, and the store holds back no other
-/// (flume-host-opens-its-store-before-it-binds-its-socket).
+/// Otherwise it answers the words that kept it from serving. When its
+/// store of the host does not open, flume host does not start, binds no
+/// socket, and the host's service manager starts it again. When the store
+/// of a drive does not open, `local`'s among them, that store stays closed
+/// with its words. The first run of the lead says them, and the store
+/// holds back no other
+/// (flume-host-opens-its-store-before-it-binds-its-socket,
+/// places-are-independent).
 #[allow(clippy::too_many_arguments)]
 pub async fn serves<Q: Subscribes>(
     build: Build,
@@ -1640,17 +1643,15 @@ pub async fn serves<Q: Subscribes>(
         opened.clone(),
     )
     .with_accounts(accounts.clone());
-    keeps
-        .open_drive(flume_core::drive::LOCAL_DRIVE)
-        .await
-        .map_err(|why| {
-            format!(
-                "flume's store of the drive local did not open, so flume host does not serve: {why}"
-            )
-        })?;
-    // Each other store that does not open stays closed in its slot with
-    // its words. The first run of the lead says them as it opens the store
-    // again.
+    keeps.open_host().await.map_err(|why| {
+        format!(
+            "flume's store of the host, {}, did not open, so flume host does not serve: {why}",
+            flume_core::drive::store_id_of(HOST_STORE)
+        )
+    })?;
+    // Each drive's store that does not open, `local`'s among them, stays
+    // closed in its slot with its words. The first run of the lead says
+    // them as it opens the store again.
     keeps.open().await;
     // The repositories that a client gave each drive, as flume host kept
     // them before it stopped. The server of the socket gets them and takes
@@ -2667,21 +2668,18 @@ mod tests {
         });
     }
 
+    /// drive-stores' "A store held by another opening": the test holds the
+    /// folder of flume's store of the host, opened through weir-resident as
+    /// flume host opens it. flume host does not start, its words name the
+    /// folder, and it binds no socket
+    /// (flume-host-opens-its-store-before-it-binds-its-socket).
     #[test]
-    fn a_store_that_does_not_open_refuses_flume_hosts_start() {
+    fn a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            // The test holds the folder of the store, opened through
-            // weir-resident as flume host opens it. flume host does not
-            // start, its words name the folder, and it binds no socket.
-            let _held = crate::profiles::drive_store(
-                kit.state(),
-                flume_core::drive::LOCAL_DRIVE,
-                None,
-                kit.tasks(),
-            )
-            .await
-            .expect("the test holds the store");
+            let _held = crate::profiles::drive_store(kit.state(), HOST_STORE, None, kit.tasks())
+                .await
+                .expect("the test holds the store");
             let socket = kit.state().join("host.sock");
             let tasks = kit.tasks().scope();
             let refused = serves(
@@ -2696,13 +2694,73 @@ mod tests {
             )
             .await
             .expect_err("flume host's start is refused");
-            let folder = kit.state().join("stores/flume_local");
+            let folder = kit.state().join("stores/flume_host");
             assert!(
-                refused.contains("flume's store of the drive local did not open")
+                refused.contains("flume's store of the host, flume_host, did not open")
                     && refused.contains(&folder.display().to_string()),
                 "{refused}"
             );
             assert!(!socket.exists(), "flume host bound its socket");
+            tasks.stop().await;
+        });
+    }
+
+    /// drive-stores' "The store of local held by another opening": the
+    /// test holds the folder of `flume_local`. flume host binds its socket,
+    /// its `read` document names `flume_local` closed with words naming the
+    /// folder, and the store of the host takes a message's delivery
+    /// committed by an ask naming `host`
+    /// (places-are-independent,
+    /// flume-host-opens-its-store-before-it-binds-its-socket).
+    #[test]
+    fn the_store_of_local_that_does_not_open_holds_back_no_other() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let _held = crate::profiles::drive_store(
+                kit.state(),
+                flume_core::drive::LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+            )
+            .await
+            .expect("the test holds the store");
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            serves(
+                fake_core(Arc::default(), Arc::default()),
+                Driven::default(),
+                3600,
+                kit.state(),
+                &socket,
+                no_accounts(kit.state()),
+                &tasks,
+                quiet(),
+            )
+            .await
+            .expect("flume host serves with local's store closed");
+            assert!(socket.exists(), "flume host bound no socket");
+            let (asking, message) = (socket.clone(), a_message());
+            let (committed, given, document) = kit
+                .tasks()
+                .core(move || {
+                    let host = crate::served::SocketDrive::new(Ok(asking.clone()), HOST_STORE);
+                    (
+                        host.commit(&[message]),
+                        host.deliveries(0).map(|given| given.len()),
+                        crate::served::store_at(&asking),
+                    )
+                })
+                .await;
+            assert_eq!(committed, Ok(1));
+            assert_eq!(given, Ok(1), "the store of the host gives the delivery");
+            let document: serde_json::Value =
+                serde_json::from_str(&document.expect("the stores' document"))
+                    .expect("the document's JSON");
+            assert_eq!(document["stores"], serde_json::json!([]), "{document}");
+            assert_eq!(document["closed"][0]["store"], "flume_local", "{document}");
+            let folder = kit.state().join("stores/flume_local");
+            let why = document["closed"][0]["why"].as_str().unwrap_or_default();
+            assert!(why.contains(&folder.display().to_string()), "{document}");
             tasks.stop().await;
         });
     }
