@@ -1,8 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
     delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, MoveFacts,
-    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, LAUNCH_AND_END_EVENTS,
-    LOCAL_DRIVE,
+    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE,
+    LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -427,8 +427,15 @@ impl DriveState {
 /// open in each. A drive with no fake store is refused at each read and
 /// commit, its words naming the drive
 /// (each-tool-keeps-its-own-store-for-each-drive).
+///
+/// The fake store of the host, `flume_host`, is open in each too, given by
+/// `host` and listed as no drive
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct FakeDriveStores {
     stores: Mutex<BTreeMap<String, Arc<FakeDriveStore>>>,
+    /// The fake store of the host, which no list of the drives holds.
+    host: Arc<FakeDriveStore>,
     /// The versions each store speaks that a test gave them all, those
     /// opened later among them; flume-events' spoken versions otherwise.
     spoken: Mutex<Option<Vec<u32>>>,
@@ -441,26 +448,34 @@ impl Default for FakeDriveStores {
 }
 
 impl FakeDriveStores {
-    /// The stores with `local`'s alone open, as `local`.
+    /// The stores with `local`'s alone open among the drives, as `local`,
+    /// beside an empty fake store of the host.
     pub fn with_local(local: Arc<FakeDriveStore>) -> FakeDriveStores {
         FakeDriveStores {
             stores: Mutex::new(BTreeMap::from([(LOCAL_DRIVE.to_string(), local)])),
+            host: Arc::new(FakeDriveStore::new(&format!("flume_{HOST_STORE}"))),
             spoken: Mutex::default(),
         }
     }
 
-    /// Every store open speaks the versions `versions` from now, and so
-    /// does each opened later, until a test gives one of them its own.
+    /// Every store open, the store of the host among them, speaks the
+    /// versions `versions` from now, and so does each opened later, until
+    /// a test gives one of them its own.
     pub fn speak(&self, versions: &[u32]) {
         *lock(&self.spoken) = Some(versions.to_vec());
         for store in lock(&self.stores).values() {
             store.speak(versions);
         }
+        self.host.speak(versions);
     }
 
     /// The fake store of `drive`, opened empty where none is open,
-    /// speaking the versions the stores were given.
+    /// speaking the versions the stores were given; the fake store of the
+    /// host for `host`.
     pub fn open(&self, drive: &str) -> Arc<FakeDriveStore> {
+        if drive == HOST_STORE {
+            return self.host();
+        }
         let spoken = lock(&self.spoken).clone();
         lock(&self.stores)
             .entry(drive.to_string())
@@ -474,8 +489,12 @@ impl FakeDriveStores {
             .clone()
     }
 
-    /// The fake store of `drive`, where one is open.
+    /// The fake store of `drive`, where one is open; the fake store of the
+    /// host for `host`.
     pub fn get(&self, drive: &str) -> Option<Arc<FakeDriveStore>> {
+        if drive == HOST_STORE {
+            return Some(self.host());
+        }
         lock(&self.stores).get(drive).cloned()
     }
 
@@ -484,7 +503,16 @@ impl FakeDriveStores {
         self.open(LOCAL_DRIVE)
     }
 
-    /// Each open fake store, by its drive, in order of the drive's id.
+    /// The fake store of the host, `flume_host`, which holds each message
+    /// to a role's address
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
+    pub fn host(&self) -> Arc<FakeDriveStore> {
+        self.host.clone()
+    }
+
+    /// Each open fake store of a drive, by its drive, in order of the
+    /// drive's id; never the store of the host
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn open_stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
         lock(&self.stores)
             .iter()

@@ -2612,7 +2612,10 @@ fn store_asks_flume_host() {
     // status gives it, the store brought into line before the answer
     // (each-tool-keeps-its-own-store-for-each-drive). The store has no
     // backend, so its sync is none
-    // (flume-store-gives-each-open-stores-sync-read-at-the-ask).
+    // (flume-store-gives-each-open-stores-sync-read-at-the-ask). The
+    // document gives flume's store of the host apart, under `host`, with
+    // no backend, and never among the stores of the drives
+    // (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     let host = Host::new("store-asked");
     let repository = repository("store-asked", None);
     let kinds = kinds_file(&host, false);
@@ -2638,6 +2641,11 @@ fn store_asks_flume_host() {
         stores["stores"].as_array().map(Vec::len),
         Some(1),
         "a host that is not attached serves local alone: {stores}"
+    );
+    assert_eq!(
+        stores["host"],
+        json!({"store": "flume_host", "sync": {"backend": "none"}}),
+        "{stores}"
     );
     let document = local_store(&stores);
     assert_eq!(document["store"], json!("flume_local"), "{document}");
@@ -2673,6 +2681,10 @@ fn store_asks_flume_host() {
     assert!(
         host.state().join("stores/flume_local").is_dir(),
         "flume host keeps no store's folder"
+    );
+    assert!(
+        host.state().join("stores/flume_host").is_dir(),
+        "flume host keeps no folder of its store of the host"
     );
 }
 

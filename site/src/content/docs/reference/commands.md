@@ -749,14 +749,16 @@ Either ask may name a `place` by its location, and ask each place's
 in the merge queue, and after each change of flume's state folder.
 
 A client may instead ask of flume's stores, one for each drive flume
-host serves, which every process of flume's but flume host reaches
-through these asks:
+host serves and its store of the host, which every process of flume's
+but flume host reaches through these asks. An ask that names `host` in
+the place of a drive reaches the store of the host:
 
 - `{"ask":"read"}`: flume host brings each store into line, answers one
-  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …]}}`
-  line, each open store in order of its drive's id with its live
-  controls and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, and each store
-  that is not open with why, and closes the connection;
+  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …], "host": {"store": "flume_host", "sync": {…}}}}`
+  line, each open store of a drive in order of its drive's id with its
+  live controls and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, each store
+  of a drive that is not open with why, and the store of the host apart
+  with its `sync`, and closes the connection;
 - `{"ask":"place","drive":<id>,"place":<id>}`: that place's facts alone,
   read from the store of that drive with no run of the lead, as
   `{"place": {…}}`, or `{"place": null}` where the store does not hold
@@ -805,14 +807,19 @@ host then holds none until the next ask.
 
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
-names, and each drive that a place it holds names
+names, and each drive that a place it holds names, but never a drive
+named `host`; beside them it keeps its store of the host, `flume_host`,
+which belongs to no drive, reads no `host.toml` and never syncs, and
+holds each message to a role's address
 ([flume's stores](/flume/reference/state/)). Each place's
 events go to the store of its drive. flume host opens every store at
-its start, before it binds its socket. The store of `local` that does
-not open refuses its start. The store of another drive that does not
-open stays closed with its words, which flume host says once on its
-standard error; the other stores serve, and each run of the lead opens
-it again. Each run, and each ask that names a drive, reads the
+its start, before it binds its socket, its store of the host first.
+Its start rests on the store of the host: where that store does not
+open, flume host does not start, binds no socket, and the host's
+service manager starts it again. The store of a drive that does not
+open, `local`'s among them, stays closed with its words, which flume
+host says once on its standard error; the other stores serve, and each
+run of the lead opens it again. Each run, and each ask that names a drive, reads the
 accounts' `host.toml` files again, and opens a store again where they
 give it another file or another backend: a drive that no file names
 any more stops syncing, and a drive that a file names once flume host
@@ -1032,7 +1039,9 @@ Asks flume host to read flume's stores: for each drive it serves, in
 order of the drive's id, its store's id, `flume_<drive>`, the drive,
 each place the store holds, each live control the store holds with each
 host's answer of it, in the store's settled order, and the store's sync,
-or, for a store that is not open, why. flume host brings each store
+or, for a store that is not open, why; and, apart from them under
+`host`, its store of the host's id, `flume_host`, and its sync, which
+is always none. flume host brings each store
 into line before it reads it, and does no member's move and no live
 control for the read. It answers only after each run that a change heard
 before the read calls for, and that run does the members' moves and the
@@ -1040,15 +1049,16 @@ live controls. With or without `--json`, it prints
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": []}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 A host that is not attached serves `local` alone, so its document holds
-one store, `flume_local`. A store that is not open is in `closed`, with
+one store, `flume_local`, beside its store of the host, which is never
+among `stores`. A store that is not open is in `closed`, with
 its id, its drive and why, and the open stores answer as ever:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": […], "controls": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}]}
+{"stores": [{"store": "flume_local", "drive": "local", "places": […], "controls": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 Each open store's `sync` says whether anything of the store leaves the
