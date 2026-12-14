@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 125,
+  "branch": "bolt/flume-declines-an-offer-it-cannot-take",
+  "head": "44d8bb21f04ec60710668f4f7f7611b97b682814",
+  "from": {
+    "agent": "change/flume-host-declines-an-offer-it-cannot-take",
+    "worktree": "change/flume-host-declines-an-offer-it-cannot-take",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-host-declines-an-offer-it-cannot-take",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T00:58:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "055a134590c0388d929ef2f3f7173b44eaaf6506",
+    "on": "cfc03226d1dca1ab444ee9c265f0810492fb4b1e",
+    "submissions": [
+      125
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2bed66f409be8a81f398bcf96feda4ea6672dd04",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 126000,
+  "span": "00-fb5086cc4d3062263e717b60e0e0e3dc-abd5c27f5134f224-01"
+}
