@@ -994,6 +994,30 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// claude-code-plugin's "The plugin's files read": no file the binary
+    /// writes into the plugin names a call to a remote, and the skill
+    /// names the merge queue's refresh in its place
+    /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    #[test]
+    fn no_file_of_the_plugin_tells_an_agent_to_call_a_remote() {
+        let dir = scratch("remote");
+        let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume"));
+        let plugin = claude.plugin().expect("the plugin written");
+        for (path, _) in PLUGIN {
+            let text = fs::read_to_string(plugin.join(path)).expect("a file of the plugin");
+            // The calls as text, never an argument list, which the fence of
+            // git's calls to a remote reads as a call
+            // (a-host-fetches-only-for-an-act-even-under-load).
+            for call in "git fetch\ngit pull\ngit ls-remote\ngit remote update".lines() {
+                assert!(!text.contains(call), "{path} names {call}");
+            }
+        }
+        let skill =
+            fs::read_to_string(plugin.join("skills/setting-up-flume/SKILL.md")).expect("the skill");
+        assert!(skill.contains("sluice refresh"), "{skill}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn deliver_is_offered_at_the_pinned_release() {
         // The pinned release offers deliver, and its command sets

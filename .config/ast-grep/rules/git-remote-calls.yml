@@ -11,7 +11,9 @@
 # Rust builds git's arguments as an array, `vec!` or `.arg`/`.args`
 # arguments, so a string there that is the call, or a command line that
 # runs it, runs the call. The same word elsewhere, as a counter's key or in
-# a message, runs nothing.
+# a message, runs nothing. A test's lines that the agent's guard reads, and
+# the calls that a text must not name, run nothing either, so a test holds
+# them as text that it splits into lines, never as an array.
 id: git-remote-calls-rust
 language: Rust
 severity: error

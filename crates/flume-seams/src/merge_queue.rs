@@ -514,6 +514,16 @@ pub trait MergeQueue: Send + Sync {
     /// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
     fn checks(&self, place: &crate::PlaceRef) -> String;
 
+    /// The command, one line, that has the merge queue's resident bring
+    /// the host's copy of the place's repository up from its remotes, run
+    /// in the place's worktree; or none, where the merge queue keeps no
+    /// copy and flume fetches for itself. Forming it asks the merge queue
+    /// nothing and runs nothing. A profile that names none keeps no copy
+    /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    fn refresh(&self, _place: &crate::PlaceRef) -> Option<String> {
+        None
+    }
+
     /// Whether the merge queue lands `base` in `repository`, as the
     /// repository holds it, fetching nothing and moving nothing. A
     /// profile that cannot say refuses.
@@ -567,5 +577,78 @@ pub trait MergeQueue: Send + Sync {
     /// offers no claim answers not offered.
     fn release_worktree(&self, _place: &crate::PlaceRef) -> WorktreeReleased {
         WorktreeReleased::NotOffered
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PlaceRef;
+
+    /// A merge queue that gives only the seam's required parts, each
+    /// answering nothing it is not asked.
+    struct Required;
+
+    impl MergeQueue for Required {
+        fn submit(&self, _place: &PlaceRef, _head: &SubmitHead) -> Submitted {
+            Submitted::Refused {
+                reason: "not asked".into(),
+            }
+        }
+        fn inbox(&self, _place: &PlaceRef) -> Inbox {
+            Inbox::Outcomes {
+                outcomes: vec![],
+                passed_over: vec![],
+            }
+        }
+        fn confirm(&self, _place: &PlaceRef, _key: &str) -> Confirmed {
+            Confirmed::Confirmed
+        }
+        fn read_submissions(&self, _repository: &str, branches: &[&str]) -> Vec<ReadAcross> {
+            branches
+                .iter()
+                .map(|_| SubmissionRead::None.into())
+                .collect()
+        }
+        fn step(&self, _repository: &str, _base: &str) -> Stepped {
+            Stepped::MovesOnItsOwn
+        }
+        fn base_lives(&self, _repository: &str, _base: &str) -> BaseLives {
+            BaseLives::Unlanded
+        }
+        fn base_held(&self, _repository: &str, _base: &str) -> BaseRevision {
+            BaseRevision::Unlanded
+        }
+        fn copies(&self, _repository: &str) -> CopiesRead {
+            CopiesRead::Read { copies: vec![] }
+        }
+        fn open(&self, _repository: &str, _branch: &str, _base: &str) -> BranchOpened {
+            BranchOpened::Refused {
+                reason: "not asked".into(),
+            }
+        }
+        fn close(&self, _repository: &str, _branch: &str, _into: &str) -> BranchClosed {
+            BranchClosed::Gone
+        }
+        fn forecast(&self, _repository: &str, _branch: &str, _base: &str) -> Forecast {
+            Forecast::CouldNotRead {
+                reason: "not asked".into(),
+            }
+        }
+        fn checks(&self, _place: &PlaceRef) -> String {
+            "checks".into()
+        }
+    }
+
+    #[test]
+    fn a_merge_queue_names_no_refresh_unless_its_profile_does() {
+        let place = PlaceRef {
+            repository: "r1".into(),
+            location: "/places/fix--one".into(),
+            branch: "fix/one".into(),
+            base: "main".into(),
+            drive: crate::local_drive(),
+        };
+        assert_eq!(Required.refresh(&place), None, "it keeps no copy");
     }
 }
