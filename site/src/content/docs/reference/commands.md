@@ -244,10 +244,12 @@ runs in, or the one `--repository` names, as it holds its default
 branch: the `[profiles]` table of its `.config/flume.toml`, the merge
 queue it binds and whether that queue lands the default branch, and each
 kind flume can run there, whether it lands and why a launch of it there
-would be refused. It reads the branch as `origin` was last fetched, else
-the repository's own, and fetches, writes and launches nothing; where
-`origin` moved since, run `git fetch` first. Where the merge queue is not
-ready, it names what is missing:
+would be refused. It reads the branch as the host's copy of `origin`
+last fetched it, else the repository's own, gives that copy's age, and
+fetches, writes and launches nothing. Where `origin` moved since, run
+the merge queue's refresh first, `sluice refresh` under sluice, which
+brings the host's copy up. Where the merge queue is not ready, it names
+what is missing:
 
 ```console
 $ flume status --binding

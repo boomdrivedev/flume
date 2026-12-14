@@ -45,6 +45,10 @@ pub struct World {
     /// (a-places-drive-is-the-one-its-launch-names).
     pub drives: Arc<FakeDriveStores>,
     pub history: Arc<FakeHistory>,
+    /// The host's fetcher every engine of the world reads each act's base
+    /// through, over the fake git on the fake host's clock
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub fetcher: Arc<FakeFetcher>,
     /// The claims of the hand-overs in flight, one list every engine of
     /// the world shares, as flume host holds them for every process
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -125,6 +129,7 @@ impl World {
         let drive = drives.local();
         let claims = Arc::new(FakeClaims::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
+        let fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
         resolver.bind_place("trees", place.clone());
@@ -152,6 +157,7 @@ impl World {
             host.clone(),
             defaults.clone(),
         )
+        .with_fetcher(fetcher.clone())
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone());
@@ -170,6 +176,7 @@ impl World {
             drive,
             drives,
             history,
+            fetcher,
             claims,
             worktree_claims,
             submitter: None,
@@ -227,6 +234,7 @@ impl World {
             self.host.clone(),
             self.defaults.clone(),
         )
+        .with_fetcher(self.fetcher.clone())
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone());

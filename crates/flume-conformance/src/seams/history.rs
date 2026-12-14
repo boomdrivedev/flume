@@ -24,11 +24,13 @@ pub trait HistoryHarness {
     fn made_default(&self) -> String;
 
     /// The repository given a remote `origin` holding `branch` two commits
-    /// past the repository's own, which nothing moves: origin's head.
+    /// past the repository's own, which nothing moves and the host's copy
+    /// has not fetched: origin's head.
     fn origin_ahead(&self, repository: &str, branch: &str) -> Revision;
 
-    /// The repository's `origin` out of reach, so a fetch from it fails.
-    fn origin_gone(&self, repository: &str);
+    /// The repository's `origin` fetched into the host's copy, as the
+    /// host's fetcher's fetch for a launch leaves it.
+    fn fetched(&self, repository: &str);
 
     /// The repository's remote `origin` named by `url`, as written, added
     /// or its URL set where one stands.
@@ -78,11 +80,6 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             run: the_default_branch::<H>,
         },
         Scenario {
-            name: "history: a branch read at origin after a fetch, the host's own lagging it and left; one origin lacks; a repository with no origin; a fetch that fails",
-            cites: &["9", "126"],
-            run: a_branch_at_origin::<H>,
-        },
-        Scenario {
             name: "history: a repository's origin URL as its configuration holds it, a credential in it among it, and none once origin is removed",
             cites: &["143"],
             run: the_origin_url_as_written::<H>,
@@ -91,11 +88,6 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             name: "history: a revision's files, each a commit at or before it added, and none for a revision the repository does not hold",
             cites: &["178"],
             run: a_revisions_files::<H>,
-        },
-        Scenario {
-            name: "history: a default branch the copy lacks, recorded from origin and read after with no call; a record with origin out of reach refused naming the command that records it",
-            cites: &["20", "126"],
-            run: the_default_branch_recorded::<H>,
         },
         Scenario {
             name: "history: a branch the copy names where it names no default branch of origin: the branch its own HEAD names, read with no call",
@@ -108,48 +100,6 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             run: a_branch_at_origin_held::<H>,
         },
     ]
-}
-
-/// The record of a default branch the copy lacks, which a launch alone
-/// makes: it gives origin's default branch and leaves the copy naming
-/// it; with origin out of reach it is refused naming the command that
-/// records it with no call, and the copy still names none
-/// (a-host-fetches-only-for-an-act-even-under-load).
-fn the_default_branch_recorded<H: HistoryHarness>(harness: &H) -> Outcome {
-    let (repository, branch, _) = harness.branch();
-    let made = harness.made_default();
-    harness.origin_ahead(&repository, &branch);
-    harness.default_unrecorded(&repository);
-    ensure_eq!(
-        harness.seam().default_branch(&repository).ok(),
-        None,
-        "the default branch before the record"
-    );
-    ensure_eq!(
-        harness.seam().record_default_branch(&repository),
-        Ok(made.clone()),
-        "the record"
-    );
-    ensure_eq!(
-        harness.seam().default_branch(&repository),
-        Ok(made),
-        "the default branch after the record"
-    );
-    harness.default_unrecorded(&repository);
-    harness.origin_gone(&repository);
-    match harness.seam().record_default_branch(&repository) {
-        Ok(branch) => return Err(format!("a record with origin out of reach gave {branch}")),
-        Err(words) => ensure!(
-            words.contains("remote set-head origin"),
-            "the refused record's words name no `remote set-head origin`: {words}"
-        ),
-    }
-    ensure_eq!(
-        harness.seam().default_branch(&repository).ok(),
-        None,
-        "the default branch after a refused record"
-    );
-    Ok(())
 }
 
 /// A branch the copy names, as an offer's decision reads it where the
@@ -175,7 +125,7 @@ fn a_branch_the_copy_names<H: HistoryHarness>(harness: &H) -> Outcome {
 }
 
 /// The branch at origin as the host's copy holds it, as an offer's
-/// decision reads it: none with no origin; once a fetch read origin's
+/// decision reads it: none with no origin; once a fetch brought origin's
 /// head, that head; and a branch the copy holds none of lacking
 /// (a-host-fetches-only-for-an-act-even-under-load).
 fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
@@ -186,13 +136,7 @@ fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
         "a repository with no origin"
     );
     let ahead = harness.origin_ahead(&repository, &branch);
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, &branch),
-        OriginBranch::At {
-            revision: ahead.clone()
-        },
-        "the fetch of the branch at origin"
-    );
+    harness.fetched(&repository);
     ensure_eq!(
         harness.seam().origin_held(&repository, &branch),
         OriginBranch::At { revision: ahead },
@@ -260,43 +204,6 @@ fn the_origin_url_as_written<H: HistoryHarness>(harness: &H) -> Outcome {
         harness.seam().origin_url(&repository),
         None,
         "the origin removed"
-    );
-    Ok(())
-}
-
-fn a_branch_at_origin<H: HistoryHarness>(harness: &H) -> Outcome {
-    let (repository, branch, start) = harness.branch();
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, &branch),
-        OriginBranch::NoOrigin,
-        "a repository with no origin"
-    );
-    let ahead = harness.origin_ahead(&repository, &branch);
-    ensure!(ahead != start, "origin's head is the repository's own");
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, &branch),
-        OriginBranch::At {
-            revision: ahead.clone()
-        },
-        "the branch at origin"
-    );
-    ensure_eq!(
-        harness.seam().head(&repository, &branch),
-        Some(start),
-        "the repository's own branch, after the fetch"
-    );
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, "trial"),
-        OriginBranch::Lacks,
-        "a branch origin lacks"
-    );
-    harness.origin_gone(&repository);
-    ensure!(
-        matches!(
-            harness.seam().origin_branch(&repository, &branch),
-            OriginBranch::Refused { .. }
-        ),
-        "a fetch from an origin out of reach gave a revision"
     );
     Ok(())
 }

@@ -874,12 +874,14 @@ fn place_v3(id: &str, branch: &str) -> PlaceFacts {
 }
 
 /// seam-contracts' "A store as the cloud speaks it": the store as the
-/// harness opens it speaks versions 1, 2 and 4, as the cloud does, and not
-/// versions 3 and 5; it takes a lone `v4.Delivery`, gives it among its
-/// delivery events after 0 and holds no place for it, and refuses a launch
-/// of version 3, naming it. Opened speaking every version of the schema,
-/// 1 to 5, it speaks each and takes that launch
-/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+/// harness opens it speaks versions 1, 2, 4 and 5, the versions flume
+/// writes, each one that the cloud speaks, and not version 3; it takes a
+/// lone `v4.Delivery`, gives it among its delivery events after 0 and holds
+/// no place for it, takes a host's `v5.LaunchDeclined`, and refuses a
+/// launch of version 3, naming it. Opened speaking every version of the
+/// schema, 1 to 5, it speaks each and takes that launch
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
+/// each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
 fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let launched = place_v3(PLACE, "fix/store-drives");
     let event = launched.launched_event();
@@ -893,7 +895,7 @@ fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness:
         .collect();
     ensure_eq!(
         spoken,
-        vec![1, 2, 4],
+        vec![1, 2, 4, 5],
         "the versions the store as it opens speaks"
     );
     ensure!(
@@ -923,6 +925,24 @@ fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness:
         places(&*store)?,
         Vec::<PlaceFacts>::new(),
         "the places once the delivery is taken"
+    );
+    let declined = launch_declined_event(
+        LAUNCH,
+        1,
+        "a",
+        "repository",
+        "this host keeps no clone of madswan/atlas",
+        "2026-11-30T09:45:00Z",
+    );
+    ensure_eq!(
+        store.commit(std::slice::from_ref(&declined))?,
+        1,
+        "the events the decline took"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        Vec::<PlaceFacts>::new(),
+        "the places once the decline is taken"
     );
     let refused = store
         .commit(std::slice::from_ref(&event))

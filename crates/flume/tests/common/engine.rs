@@ -2,6 +2,7 @@
 //! profile put in their place, so a profile is driven through the core
 //! as a launch drives it.
 
+use flume::profiles::fetcher::git::GitFetcher;
 use flume_conformance::engine::world::World;
 use flume_core::Engine;
 use flume_fakes::FakeResolver;
@@ -70,8 +71,13 @@ impl Resolver for WithKinds {
 }
 
 /// An engine over `world`'s fakes and the kinds profile `kinds`, as the
-/// next command builds one.
+/// next command builds one, each act reading its base through the git
+/// fetcher over the scratch repositories it names, its records in a
+/// scratch state folder of the test process's own
+/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
+    let fetches = std::env::temp_dir().join(format!("flume-engine-fetches-{}", std::process::id()));
+    let host = world.host.clone();
     Engine::new(
         Arc::new(WithKinds {
             fakes: world.resolver.clone(),
@@ -84,6 +90,11 @@ pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
         world.host.clone(),
         world.defaults.clone(),
     )
+    .with_fetcher(Arc::new(GitFetcher::new(
+        &fetches,
+        super::calls(),
+        Arc::new(move || host.now()),
+    )))
 }
 
 /// The base `main` of the scratch repository `repository` as the fakes'

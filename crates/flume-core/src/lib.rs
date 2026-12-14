@@ -50,6 +50,7 @@ mod prompt;
 mod question_moves;
 mod reading;
 mod readings;
+mod refresh;
 mod relay;
 mod repository;
 mod room;
@@ -88,6 +89,7 @@ pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use question_moves::{MemberMove, MovesDone};
+pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
@@ -99,9 +101,9 @@ pub use wait::{session_words, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{
-    Agent, Binding, Change, ClaimStore, Claims, DriveStore, DriveStores, HeldClaims, History, Host,
-    MergeQueue, Place, PlaceRecord, Resolver, Seconds, Settings, Store, Submitter, Telemetry,
-    Terminal,
+    Agent, Binding, Change, ClaimStore, Claims, DriveStore, DriveStores, Fetcher, HeldClaims,
+    History, Host, MergeQueue, Place, PlaceRecord, Resolver, Seconds, Settings, Store, Submitter,
+    Telemetry, Terminal,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -177,6 +179,11 @@ pub struct Engine {
     drives: Arc<dyn DriveStores>,
     history: Arc<dyn History>,
     host: Arc<dyn Host>,
+    /// The host's fetcher, through which each act reads the head of its
+    /// base and a launch records a default branch the copy lacks; none in
+    /// an engine built with none, which refuses each act's read of its
+    /// base (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    fetcher: Option<Arc<dyn Fetcher>>,
     defaults: Defaults,
     telemetry: Arc<dyn Telemetry>,
     /// The repositories and bases whose queue this command drove a round
@@ -303,6 +310,7 @@ impl Engine {
             drives,
             history,
             host,
+            fetcher: None,
             defaults,
             telemetry: Arc::new(flume_seams::telemetry::Off),
             stepped: Mutex::default(),
@@ -312,6 +320,26 @@ impl Engine {
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
         }
+    }
+
+    /// The engine reading each act's base through `fetcher`, the host's
+    /// fetcher, which the host's configuration names
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub fn with_fetcher(self, fetcher: Arc<dyn Fetcher>) -> Engine {
+        Engine {
+            fetcher: Some(fetcher),
+            ..self
+        }
+    }
+
+    /// The host's fetcher the engine was built with; refused, naming that
+    /// it has none, for an engine built with none, so a builder that
+    /// forgets it fails at once and never reads a copy that may lag
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub(crate) fn fetcher(&self) -> Result<&dyn Fetcher, String> {
+        self.fetcher.as_deref().ok_or_else(|| {
+            "this engine was built with no fetcher, so it reads no base for an act".to_string()
+        })
     }
 
     /// The engine asking `submitter`, flume host's socket's client, for

@@ -14,6 +14,7 @@ effort = "high"
 agents = 8
 clones = "~/.local/share/boomdrive/repositories"
 ends_expire = "48h"
+fetcher = "sluice"
 multiplexer = "printed"
 pin = ["streams.work.agents"]
 pool = "work"

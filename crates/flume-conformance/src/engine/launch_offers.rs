@@ -67,6 +67,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_store_of_no_version_five_is_given_no_decline,
         },
         Scenario {
+            name: "launch offers: a_store_as_the_cloud_speaks_it_is_given_a_decline: a store speaking the versions flume-events lists, given an offer of a repository the host keeps no clone of and decided twice, holds one decline of its lease naming the host and repository, and no take",
+            cites: &["102"],
+            run: a_store_as_the_cloud_speaks_it_is_given_a_decline,
+        },
+        Scenario {
             name: "launch offers: the_first_settled_take_launches_its_place: the host's take, once settled, launches one place under the take's id and lease, which status gives",
             cites: &["2", "102"],
             run: the_first_settled_take_launches_its_place,
@@ -280,7 +285,7 @@ fn an_offers_decision_reads_the_copy(_: &()) -> Outcome {
         )],
     );
     let calls = |world: &World| {
-        world.history.log.count("origin_branch") + world.queue.log.count("base_revision")
+        world.fetcher.log.count("head") + world.fetcher.log.count("record_default_branch")
     };
     let before = calls(&world);
     world.bring_offer(&Offer::new("launch-landed", 1, half_an_hour(&world)));
@@ -489,6 +494,47 @@ fn a_store_of_no_version_five_is_given_no_decline(_: &()) -> Outcome {
         vec![("launch-kept".to_string(), Some(HOST_ID.to_string()))],
         "the takes"
     );
+    Ok(())
+}
+
+/// drive-stores' "A store of the versions the cloud speaks": the offered
+/// drive's store, given no versions, speaks those flume-events lists, so it
+/// is given the host's decline of an offer it cannot take, once for its
+/// lack (a-host-declines-an-offer-once-for-each-lack-it-names,
+/// each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
+fn a_store_as_the_cloud_speaks_it_is_given_a_decline(_: &()) -> Outcome {
+    let world = World::new();
+    let store = world.offers_drive();
+    for version in VERSIONS {
+        ensure_eq!(
+            store.speaks(*version),
+            SPOKEN.contains(version),
+            format!("whether the store speaks version {version}")
+        );
+    }
+    world.bring_offer(&offer(&world, "launch-gone", |offer| {
+        offer.repository = "acme/gone".into();
+    }));
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let declines = world.declines();
+    let lacks: Vec<(&str, i64, &str, &str)> = declines
+        .iter()
+        .map(|(launch, lease, host, lack, _)| {
+            (launch.as_str(), *lease, host.as_str(), lack.as_str())
+        })
+        .collect();
+    ensure_eq!(
+        lacks,
+        vec![("launch-gone", 1, HOST_ID, "repository")],
+        "the declines"
+    );
+    ensure!(
+        declines[0].4.contains("acme/gone"),
+        "the decline names not the repository: {}",
+        declines[0].4
+    );
+    ensure_eq!(world.takes(), vec![], "the takes");
     Ok(())
 }
 

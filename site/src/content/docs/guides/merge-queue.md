@@ -31,7 +31,7 @@ and has sluice make each place ready and release it:
 
 | In `.config/sluice.toml` | What happens in a place |
 |---|---|
-| `[branches."<base>"] remote` | flume cuts each place's branch from that remote's copy of the base, after one fetch, and judges a branch's commits against it at the tidy |
+| `[branches."<base>"] remote` | flume reads the base on that remote through the host's fetcher ([`[host] fetcher`](/flume/reference/configuration/#host)), sluice host's refresh or flume's own fetch at a launch, cuts each place's branch from that remote's copy of the base, and judges a branch's commits against it at the tidy; sluice fetches nothing for it |
 | `[tests] toolchain`, `[tests] runner` | flume runs `sluice equip <base> --at <revision> --json` in each new place, at the revision its launch read, and sluice equips it as it equips its own runs' working copies: the toolchain, then the runner's install of what the place pins, its version check and its setup ([making a place ready](/flume/guides/places-and-herdr/#making-a-place-ready)) |
 | always | flume runs `sluice release` in the place before removing it |
 

@@ -11,7 +11,7 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
-use flume_fakes::{FakeAgent, Plan};
+use flume_fakes::{FakeAgent, Plan, QUEUE_REMOTE};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -360,6 +360,15 @@ fn the_base_read_where_it_lives(_: &()) -> Outcome {
         checkout_at(&world, &id, "repository").1,
         Some(remote),
         "the world's repository's checkout"
+    );
+    ensure!(
+        world
+            .fetcher
+            .log
+            .of("head")
+            .contains(&format!("head {REPOSITORY} {QUEUE_REMOTE} main move")),
+        "the checkout's base was not read through the fetcher where the merge queue lands it: {:?}",
+        world.fetcher.log.calls()
     );
     let held = world.held(&id).ok_or("no place")?;
     ensure_eq!(

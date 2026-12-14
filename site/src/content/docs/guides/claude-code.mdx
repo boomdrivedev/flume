@@ -113,7 +113,7 @@ own](#a-session-of-your-own)).
 |---|---|
 | SessionStart | the **started ack**: the session, its transcript, the transcript's length when the start's first ack came, and the plugin's version, taken only with the start's secret. flume takes it only where the agent's program and environment match its start's record, and, for a start that resumes a session, only in that session ([the start check](/flume/guides/agent-settings/#the-start-check)) |
 | UserPromptSubmit | the **received ack**: a digest of the prompt the agent took, the tags Claude Code may wrap a pasted prompt in taken off and its whitespace collapsed. flume compares it with the prompt it sent as Claude Code delivers it. Claude Code writes a backslash after the `<` of any text in a prompt that starts its paste tag. A prompt that quotes `<pasted_content id="ab12">` reaches the agent as `<\pasted_content id="ab12">`, and flume reads its own prompt with the same escape. At the start's first prompt it first compares the mode the session runs in with the one its start passed, and blocks the prompt where it differs ([the start check](/flume/guides/agent-settings/#the-start-check)) |
-| PreToolUse, for Bash | the **guard**, in a place's own session alone, whose start names the place's branch as `FLUME_BRANCH`, never in a standing role's, whose place has no branch: refuses `git push`, `sluice submit`, and worktrunk's `wt submit` and `wt merge`, wherever the line runs them, and records each refusal. It is the early word: sluice refuses a submit from a place's worktree that flume host did not send, whatever runs it ([the submission](/flume/guides/merge-queue/#the-submission)) |
+| PreToolUse, for Bash | the **guard**, in a place's own session alone, whose start names the place's branch as `FLUME_BRANCH`, never in a standing role's, whose place has no branch: refuses `git push`, `sluice submit`, and worktrunk's `wt submit` and `wt merge`, wherever the line runs them, and records each refusal. It is the early word: sluice refuses a submit from a place's worktree that flume host did not send, whatever runs it ([the submission](/flume/guides/merge-queue/#the-submission)). Where the place's merge queue keeps the host's copy of the repository, it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` too, naming the merge queue's refresh and the copy's age, and records each refusal |
 | PreToolUse, for AskUserQuestion and ExitPlanMode | the **asking mark**: the agent is asking a person, until its transcript holds the answer |
 | PermissionRequest | the asking mark, for a permission prompt |
 | PostToolUse | clears the asking mark once the question it marks is answered |
@@ -179,8 +179,15 @@ guard reads the shell line as the commands it runs, after `&&`, in a
 pipeline, in `bash -c` or behind `env`, and refuses with words telling
 the agent to commit and leave the rest to flume. `git merge` stays
 allowed, since a conflict's fix merges the base into the place's
-branch. Status lists each refused act under the place's
-`refused_acts`.
+branch, and the revision it merges is in the host's clone. Where the
+place's merge queue keeps the host's copy of the repository, as sluice
+does, the merge queue alone calls the remote, so in a place's own
+session the guard refuses `git fetch`, `git pull`, `git ls-remote` and
+`git remote update` too. Its words name each copy's age as `flume
+status` prints it and the refresh to run instead, `sluice refresh`
+under sluice. Where no merge queue keeps the copy, or flume cannot read
+the place's binding, the call goes. Status lists each refused act under
+the place's `refused_acts`.
 
 **The stop check.** When the agent is about to go quiet, the Stop hook
 asks flume whether the stage's deliverable exists. It may be missing

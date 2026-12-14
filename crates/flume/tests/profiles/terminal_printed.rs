@@ -524,6 +524,7 @@ fn printed(world: &World, scratch: &Scratch) -> Engine {
         world.host.clone(),
         world.defaults.clone(),
     )
+    .with_fetcher(world.fetcher.clone())
 }
 
 /// The terminal-profiles spec's scenario "The launcher's line".

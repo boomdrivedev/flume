@@ -42,11 +42,9 @@ pub trait MergeQueueHarness {
     /// A hand submits the place's branch, and it stays open.
     fn open_submission(&self, place: &PlaceRef) -> Submission;
 
-    /// The base's current revision lives elsewhere than its local branch.
+    /// The base's current revision lives on a remote, elsewhere than its
+    /// local branch, the host's copy holding it there: that revision.
     fn base_elsewhere(&self, repository: &str, base: &str) -> Revision;
-
-    /// Reading where the base lives fails, as a fetch does.
-    fn fetch_fails(&self, repository: &str, base: &str);
 
     /// A branch of the repository the merge queue lands nothing on, as
     /// one its policy names no table for: its name.
@@ -281,7 +279,7 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             run: landed_only_of_that_branch::<H>,
         },
         Scenario {
-            name: "merge queue: the base's revision where work lands, or why not",
+            name: "merge queue: where the base lives, on a remote where work lands, read with no call, and its revision as the copy holds it",
             cites: &["9", "126", "15"],
             run: the_base_where_it_lands::<H>,
         },
@@ -536,23 +534,26 @@ fn landed_only_of_that_branch<H: MergeQueueHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
+/// Where the base lives, on a remote the merge queue names, read with no
+/// call, and its revision as the host's copy holds it there; the merge
+/// queue fetches nothing, and the host's fetcher reads the head there
+/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 fn the_base_where_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let elsewhere = harness.base_elsewhere(&place.repository, &place.base);
+    ensure!(
+        matches!(
+            harness.seam().base_lives(&place.repository, &place.base),
+            BaseLives::Remote { .. }
+        ),
+        "the base lives on no remote"
+    );
     ensure_eq!(
-        harness.seam().base_revision(&place.repository, &place.base),
+        harness.seam().base_held(&place.repository, &place.base),
         BaseRevision::At {
             revision: elsewhere
         },
-        "the base's revision"
-    );
-    harness.fetch_fails(&place.repository, &place.base);
-    ensure!(
-        matches!(
-            harness.seam().base_revision(&place.repository, &place.base),
-            BaseRevision::Refused { .. }
-        ),
-        "a failed fetch gave a revision"
+        "the base's revision as the copy holds it"
     );
     Ok(())
 }
@@ -561,16 +562,16 @@ fn a_base_it_lands_not<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let base = harness.base_unlanded(&place.repository);
     ensure_eq!(
-        harness.seam().base_revision(&place.repository, &base),
-        BaseRevision::Unlanded,
+        harness.seam().base_lives(&place.repository, &base),
+        BaseLives::Unlanded,
         "a base the merge queue lands not"
     );
     ensure!(
         matches!(
-            harness.seam().base_revision(&place.repository, &place.base),
-            BaseRevision::At { .. }
+            harness.seam().base_lives(&place.repository, &place.base),
+            BaseLives::Remote { .. } | BaseLives::Local
         ),
-        "the place's base, which the merge queue lands, is not read"
+        "the place's base, which the merge queue lands, lives nowhere"
     );
     Ok(())
 }
@@ -724,7 +725,7 @@ fn opened<H: MergeQueueHarness>(harness: &H, place: &PlaceRef) -> Result<Revisio
 fn open_then_close<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let BaseRevision::At { revision: base } =
-        harness.seam().base_revision(&place.repository, &place.base)
+        harness.seam().base_held(&place.repository, &place.base)
     else {
         return Err(format!("{} has no revision to open from", place.base));
     };
@@ -811,7 +812,7 @@ fn clear_then_in_conflict<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let repository = &place.repository;
     opened(harness, &place)?;
     let head = harness.change_on(repository, OPENED, FILE);
-    let BaseRevision::At { revision: base } = harness.seam().base_revision(repository, &place.base)
+    let BaseRevision::At { revision: base } = harness.seam().base_held(repository, &place.base)
     else {
         return Err(format!("{} has no revision to forecast onto", place.base));
     };
