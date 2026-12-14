@@ -485,6 +485,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "20"],
             run: a_repositorys_copy,
         },
+        Scenario {
+            name: "status: A repository that binds no merge queue: a place launched there and the repository give the copy of origin the host's fetcher keeps from the launch, with its age, read with no call",
+            cites: &["56", "20", "9"],
+            run: a_repository_that_binds_no_merge_queue,
+        },
     ]
 }
 
@@ -598,6 +603,66 @@ fn a_repositorys_copy(_: &()) -> Outcome {
             age: Some(90),
         }])),
         "the repository's copies"
+    );
+    Ok(())
+}
+
+/// place-status' "A repository that binds no merge queue": the place and
+/// the repository give the copy the host's fetcher keeps, from the
+/// launch's head, with no call to a remote
+/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+fn a_repository_that_binds_no_merge_queue(_: &()) -> Outcome {
+    let world = World::new();
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world.git.set_origin(REPOSITORY, "main", &main);
+    world.kinds.set_binding(
+        REPOSITORY,
+        Binding {
+            place: Some("trees".into()),
+            change: None,
+            merge_queue: None,
+            claims: None,
+        },
+    );
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "tweak",
+            false,
+            vec![stage("code", Some(Deliverable::Commits), "{{brief}}")],
+        )],
+    );
+    let began = world.host.now();
+    launched(&world.engine.launch(&launch("tweak", "one", Some("x"))))?;
+    world.host.advance(30);
+    world.fetcher.log.clear();
+    let copy = Some(CopiesStatus::Read(vec![CopyStatus {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began)),
+        refused: None,
+        age: Some(30),
+    }]));
+    let status = world.status(&World::id("tweak", "one"))?;
+    ensure_eq!(status.copies, copy.clone(), "the place's copies");
+    let repositories = match world.engine().status_of(None, &[REPOSITORY.to_string()]) {
+        Answer::Status { repositories, .. } => repositories,
+        other => return Err(format!("status answered {other:?}")),
+    };
+    let repository = repositories.first().ok_or("no repository")?;
+    ensure_eq!(repository.copies, copy, "the repository's copies");
+    let asks = world.fetcher.log.calls();
+    ensure!(
+        !asks.is_empty()
+            && asks
+                .iter()
+                .all(|ask| *ask == format!("copies {REPOSITORY}")),
+        "the fetcher's asks, each of its copies and none a call to a remote: {asks:?}"
+    );
+    ensure_eq!(
+        world.queue.log.count("copies"),
+        0,
+        "the merge queue's copies"
     );
     Ok(())
 }

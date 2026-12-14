@@ -2755,12 +2755,10 @@ agents = [{ instructions = "keep it short" }]
             let files =
                 std::iter::once((KIND_TOML, own.declaration)).chain(own.prompts.iter().copied());
             for (path, text) in files {
-                for call in [
-                    "git fetch",
-                    "git pull",
-                    "git ls-remote",
-                    "git remote update",
-                ] {
+                // The calls as text, never an argument list, which the
+                // fence of git's calls to a remote reads as a call
+                // (a-host-fetches-only-for-an-act-even-under-load).
+                for call in "git fetch\ngit pull\ngit ls-remote\ngit remote update".lines() {
                     assert!(
                         !text.contains(call),
                         "{}'s {path} names {call}",

@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn a_merge_and_a_mention_are_not_refused() {
         for line in [
-            "git fetch origin && git merge 4f2a9c1",
+            "git switch fix/a && git merge 4f2a9c1",
             "git merge origin/main",
             "devenv shell -- git merge origin/main",
             "git -C wt merge origin/main",
@@ -311,18 +311,21 @@ mod tests {
 
     #[test]
     fn no_mention_or_read_of_the_copy_is_a_call_to_a_remote() {
-        for line in [
-            "git merge origin/main",
-            "git log origin/main",
-            "git remote -v",
-            "git remote add mirror ../m",
-            "echo 'git fetch'",
-            "grep -n \"git pull\" README.md",
-            "git help fetch",
-            "git log --grep fetch",
-            "git commit -m 'fetch the base'",
-            "sluice refresh main",
-        ] {
+        // Text the guard reads, never an argument list, which the fence of
+        // git's calls to a remote reads as a call
+        // (a-host-fetches-only-for-an-act-even-under-load).
+        let lines = "\
+git merge origin/main
+git log origin/main
+git remote -v
+git remote add mirror ../m
+echo 'git fetch'
+grep -n \"git pull\" README.md
+git help fetch
+git log --grep fetch
+git commit -m 'fetch the base'
+sluice refresh main";
+        for line in lines.lines() {
             assert_eq!(remote_call(line), None, "{line}");
         }
     }

@@ -10,8 +10,12 @@
 //! decline of a launch's offer
 //! (a-launch-is-offered-only-to-hosts-that-can-take-it).
 //! weir's generator writes Rust from it
-//! (each-stores-events-have-one-schema-and-one-generator). This crate also
-//! says what the events mean.
+//! (each-stores-events-have-one-schema-and-one-generator). The cloud speaks
+//! each version whose folder is in its schema of flume's store
+//! (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published), and
+//! this crate lists, in [`SPOKEN`], each version that flume writes: versions
+//! 1, 2, 4 and 5, and not version 3. This crate also says what the events
+//! mean.
 
 // The Rust that `weir schema gen crates/flume-events/schema --rust
 // crates/flume-events/src/generated` writes. events:schema-generated checks
@@ -23,32 +27,38 @@ mod generated;
 pub use generated::{check, v1, v2, v3, v4, v5, Event, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};
 
-/// The versions of flume's store that the cloud speaks, as the cloud's pin
-/// of the store on its main marks them, each one of [`VERSIONS`]. A
-/// version that the tree holds is listed here only once the pin marks it,
-/// so flume commits no event that the cloud would refuse
-/// (a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it,
+/// The versions of flume's store that flume writes, each one of
+/// [`VERSIONS`] and each one that the cloud speaks. The cloud speaks each
+/// version whose folder is in its schema of flume's store, so a version
+/// that the tree holds is listed here only in flume's commit that follows
+/// the cloud's, and flume commits no event that the cloud would refuse
+/// (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-/// The pin marks versions 1, 2 and 4 and not version 3, so every store
-/// that flume host opens takes a delivery and refuses a place's stream,
-/// priority and wait for room.
-pub const SPOKEN: &[u32] = &[1, 2, 4];
+/// flume writes versions 1, 2, 4 and 5, so every store that flume host
+/// opens takes a delivery and a host's decline. The cloud speaks version 3
+/// too, but flume does not write it, so every such store refuses a place's
+/// stream, priority and wait for room
+/// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+pub const SPOKEN: &[u32] = &[1, 2, 4, 5];
 
 /// The version of flume's store that holds a delivery's four events,
-/// `Delivery`, `Handover`, `Confirmation` and `Known`. The cloud's pin on
-/// main marks it spoken, so flume commits a delivery to each store that
-/// flume host opens. flume still commits an event of it only to a store
-/// that speaks it, and records no delivery in a store that does not
+/// `Delivery`, `Handover`, `Confirmation` and `Known`. It is among
+/// [`SPOKEN`], so flume commits a delivery to each store that flume host
+/// opens. flume still commits an event of it only to a store that speaks
+/// it, and records no delivery in a store that does not
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 pub const DELIVERIES: u32 = 4;
 
 /// The version of flume's store that holds a host's decline of a launch's
-/// offer, `LaunchDeclined`. The cloud's pin does not mark it yet, so it is
-/// not among [`SPOKEN`]: flume host commits a decline only to a store that
-/// speaks it, and takes and launches the offers of a store that does not
-/// all the same (a-launch-is-offered-only-to-hosts-that-can-take-it,
-/// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+/// offer, `LaunchDeclined`. The cloud speaks it, since its folder is in the
+/// cloud's schema of flume's store, and it is among [`SPOKEN`], so flume
+/// host commits a decline to each store that it opens. flume still commits
+/// a decline only to a store that speaks it, and takes and launches the
+/// offers of a store that does not all the same
+/// (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
+/// a-host-declines-an-offer-once-for-each-lack-it-names,
+/// a-launch-is-offered-only-to-hosts-that-can-take-it).
 pub const DECLINES: u32 = 5;
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that

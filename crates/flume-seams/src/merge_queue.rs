@@ -250,8 +250,24 @@ pub enum BaseRevision {
     Unlanded,
 }
 
-/// One remote's copy of a repository as the merge queue's resident keeps
-/// it: when the last fetch that the remote answered began and ended, each
+/// Where a base's current revision lives, as the merge queue says from
+/// the host's copy with no call to a remote: on a remote it names, whose
+/// head an act reads through the host's fetcher; in the host's own
+/// branch, where work lands with no remote; that the merge queue lands no
+/// such base, which the core then reads at origin; or why it cannot say
+/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+/// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseLives {
+    Remote { remote: String },
+    Local,
+    Unlanded,
+    Refused { reason: String },
+}
+
+/// One remote's copy of a repository as the merge queue's resident, or
+/// the host's fetcher, keeps it: when the last fetch that the remote answered began and ended, each
 /// an RFC 3339 time to the second, none where no fetch was answered, and
 /// the words of a refusal that stands since
 /// (a-host-fetches-only-for-an-act-even-under-load).
@@ -266,8 +282,8 @@ pub struct RemoteCopy {
     pub refused: Option<String>,
 }
 
-/// copies: each remote's copy of a repository as the merge queue keeps
-/// it, none for a repository whose branches live on no remote; or why it
+/// copies: each remote's copy of a repository as the merge queue, or the
+/// host's fetcher, keeps it, none for a repository whose branches live on no remote; or why it
 /// could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -441,12 +457,15 @@ pub trait MergeQueue: Send + Sync {
     /// it.
     fn step(&self, repository: &str, base: &str) -> Stepped;
 
-    /// Where `base`'s current revision lives, where work lands on it, or
-    /// that the merge queue lands no such base: the remote's state, which
-    /// an act alone reads, a launch's base, a submit of a base place and a
-    /// take, never an offer's decision
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision;
+    /// Where `base` lives, where work lands on it, read from the host's
+    /// copy with no call to a remote: on a remote it names, in the host's
+    /// own branch, that the merge queue lands no such base, or why it
+    /// cannot say. An act, a launch's base, a move of a checkout, a submit
+    /// of a base place or a take, reads the head there through the host's
+    /// fetcher, and the merge queue fetches nothing
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives;
 
     /// Where `base`'s revision lives, as the host's copy holds it, with no
     /// call to a remote: what status, a settle and an offer's decision read
@@ -594,8 +613,8 @@ mod tests {
         fn step(&self, _repository: &str, _base: &str) -> Stepped {
             Stepped::MovesOnItsOwn
         }
-        fn base_revision(&self, _repository: &str, _base: &str) -> BaseRevision {
-            BaseRevision::Unlanded
+        fn base_lives(&self, _repository: &str, _base: &str) -> BaseLives {
+            BaseLives::Unlanded
         }
         fn base_held(&self, _repository: &str, _base: &str) -> BaseRevision {
             BaseRevision::Unlanded

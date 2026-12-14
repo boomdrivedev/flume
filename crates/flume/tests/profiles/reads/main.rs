@@ -5,8 +5,10 @@
 //! program runs, as `openspec` may, is not flume's. 100 rounds of each
 //! read that status, a settle, a wake and an offer make of git's history
 //! and of the place, change, kinds and merge queue profiles start none;
-//! an act, a checkout's move, starts git
-//! (flumes-reads-start-no-git-process).
+//! the sluice fetcher's head for a launch, which a stand-in sluice host
+//! answers, starts none; an act, a checkout's move, starts git
+//! (flumes-reads-start-no-git-process,
+//! flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 //!
 //! The test has no libtest harness, so its `main` puts the counting `git`
 //! first on the path before any thread starts: a change of the
@@ -15,10 +17,11 @@
 #[path = "../../common/mod.rs"]
 mod common;
 
+use common::refresh_host::RefreshHost;
 use common::*;
-use flume::git::ChildCall;
 use flume::host::history::GitHistory;
 use flume::profiles::change::openspec::OpenSpec;
+use flume::profiles::fetcher::sluice::SluiceFetcher;
 use flume::profiles::kinds::weir::{Weir, DECLARATION};
 use flume::profiles::merge_queue::sluice::{subscription, Sluice};
 use flume::profiles::place::git_worktree::{GitWorktree, Login, PlaceData};
@@ -193,8 +196,6 @@ struct World {
     profile: GitWorktree,
     openspec: OpenSpec,
     sluice: Sluice,
-    /// The child call the test's acts start git through.
-    calls: ChildCall,
     start: Revision,
     head: Revision,
     nowhere: PathBuf,
@@ -205,7 +206,7 @@ impl World {
     /// make.
     fn round(&self) -> Round {
         let clone = self.clone.name();
-        let history = GitHistory::new(self.calls.clone());
+        let history = GitHistory::new();
         let missing = Revision::new("0123456789012345678901234567890123456789");
         let nowhere = self.nowhere.to_string_lossy().into_owned();
         let changes = format!("openspec/changes/{CHANGE}/tasks.md");
@@ -336,14 +337,13 @@ fn main() {
     let state = scratch.path("state");
     std::fs::create_dir_all(state.join("sluice")).expect("a state folder no sluice host serves");
     let world = World {
-        sluice: Sluice::new(&calls)
+        sluice: Sluice::new()
             .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
             .with_env(
                 subscription::USER_SCRATCH,
                 Some(&scratch.root.to_string_lossy()),
             ),
         openspec: OpenSpec::cached_in(scratch.path("cache")),
-        calls,
         clone,
         remote,
         place,
@@ -458,6 +458,40 @@ fn main() {
         "the reads git cannot answer"
     );
     assert_eq!(first.lock, LockRead::None, "a lock the revision lacks");
+
+    // The sluice fetcher's head of main for a launch, a stand-in sluice
+    // host answering its refresh, starts no git: git-reads' "The sluice
+    // fetcher starts no git".
+    let served = scratch.path("served");
+    std::fs::create_dir_all(served.join("sluice")).expect("the stand-in's state folder");
+    let user = common::resident::user_scratch();
+    let socket = subscription::socket_from(|name| match name {
+        "XDG_STATE_HOME" => Some(served.clone().into()),
+        subscription::USER_SCRATCH => Some(user.clone().into()),
+        _ => None,
+    })
+    .expect("the stand-in's socket");
+    let host = RefreshHost::serve(&socket, "0.129.0");
+    let fetcher = SluiceFetcher::over(
+        Sluice::new()
+            .with_env("XDG_STATE_HOME", Some(&served.to_string_lossy()))
+            .with_env(subscription::USER_SCRATCH, Some(&user.to_string_lossy())),
+    );
+    let main = remote("main");
+    counting.reset();
+    let head = fetcher.head(&clone, "origin", "main", HeadFor::Launch);
+    assert_eq!(
+        head,
+        RemoteHead::At { revision: main },
+        "main at origin, as sluice host's stand-in answers its refresh"
+    );
+    assert_eq!(
+        counting.count(),
+        0,
+        "the git processes of the sluice fetcher's head"
+    );
+    assert_eq!(host.asks().len(), 1, "the stand-in's asks");
+    let _ = std::fs::remove_dir_all(&user);
 
     // An act starts git: the standing role's checkout moved to a bolt.
     let bolt = remote("train/one");

@@ -1,7 +1,7 @@
 use crate::{lock, FakeGit, Log};
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
-    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission,
+    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
+    LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission,
     SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
     WorktreeReleased,
 };
@@ -85,6 +85,10 @@ struct Requested {
     plan: Option<(Plan, bool)>,
 }
 
+/// The remote of the fake git that the fake merge queue lands each base
+/// it is scripted at a revision on.
+pub const QUEUE_REMOTE: &str = "queue";
+
 /// The merge queue seam over the fake git: where each base lives, what
 /// each submission comes to, every submission of each branch whoever
 /// made it, and each place's pending outcomes. Submit holds no wait: a
@@ -99,6 +103,13 @@ struct Requested {
 /// nothing of the others; the outcomes of submissions to it stay pending
 /// until it reads again. It removes nothing of a place
 /// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
+///
+/// A base scripted at a revision lives on its remote [`QUEUE_REMOTE`] of
+/// the fake git, which holds it there, and the host's fetcher reads its
+/// head; a base scripted unlanded, or refused, is said so; every other
+/// base lives in the host's own branch. It says where a base lives with
+/// no call, logged as `base_lives <repository> <base>`, and fetches
+/// nothing (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 ///
 /// It forecasts a branch against its base as a test scripts it, each
 /// answer standing until scripted again, or else clear at the base's
@@ -223,7 +234,14 @@ impl FakeMergeQueue {
         }
     }
 
+    /// Where `base` lives, as `base_lives` and `base_held` answer it: at
+    /// a revision, held by its remote [`QUEUE_REMOTE`] of the fake git
+    /// there; unlanded; or refused.
     pub fn set_base(&self, repository: &str, base: &str, answer: BaseRevision) {
+        if let BaseRevision::At { revision } = &answer {
+            self.git
+                .set_remote(repository, QUEUE_REMOTE, base, revision);
+        }
         lock(&self.state)
             .bases
             .insert((repository.into(), base.into()), answer);
@@ -638,7 +656,7 @@ impl FakeMergeQueue {
         }
     }
 
-    /// Where `base` lives, as `base_revision` answers it, unlogged.
+    /// Where `base`'s revision is, as `base_held` answers it, unlogged.
     fn where_base(&self, repository: &str, base: &str) -> BaseRevision {
         if let Some(answer) = lock(&self.state)
             .bases
@@ -975,15 +993,28 @@ impl MergeQueue for FakeMergeQueue {
         Stepped::Stepped
     }
 
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        self.log.push(format!("base_revision {repository} {base}"));
-        self.where_base(repository, base)
+    /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it:
+    /// on [`QUEUE_REMOTE`] where it was scripted at a revision, and in the
+    /// host's own branch where it was not scripted.
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
+        self.log.push(format!("base_lives {repository} {base}"));
+        match lock(&self.state)
+            .bases
+            .get(&(repository.to_string(), base.to_string()))
+        {
+            Some(BaseRevision::At { .. }) => BaseLives::Remote {
+                remote: QUEUE_REMOTE.into(),
+            },
+            Some(BaseRevision::Unlanded) => BaseLives::Unlanded,
+            Some(BaseRevision::Refused { reason }) => BaseLives::Refused {
+                reason: reason.clone(),
+            },
+            None => BaseLives::Local,
+        }
     }
 
-    /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it
-    /// or the fake git holds it: the fake keeps no copy apart from the
-    /// remote, so the held base is the base, logged apart from
-    /// `base_revision`, the call to a remote.
+    /// Where the base's revision is, as [`FakeMergeQueue::set_base`]
+    /// scripted it or the fake git holds it, with no call.
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
         self.log.push(format!("base_held {repository} {base}"));
         self.where_base(repository, base)

@@ -473,7 +473,8 @@ fn launched_through(world: &World, herdr: Herdr) -> (Engine, PlaceId, Identity) 
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),
-    );
+    )
+    .with_fetcher(world.fetcher.clone());
     world.terminal.comes_up(AgentState::Unknown);
     launched(&engine.launch(&launch("fix", "one", Some("mend it")))).expect("the fix launched");
     world.terminal.set_state(&code, AgentState::Waiting);
