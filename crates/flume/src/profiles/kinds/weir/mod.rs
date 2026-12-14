@@ -2743,4 +2743,31 @@ agents = [{ instructions = "keep it short" }]
             "{reason}"
         );
     }
+
+    /// kinds-profile's "Every own kind read": no declaration or prompt of
+    /// any version of flume's own kinds names a call to a remote, since a
+    /// conflict's fix merges the revision the merge queue names, which the
+    /// host's clone holds
+    /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    #[test]
+    fn no_own_kind_tells_an_agent_to_call_a_remote() {
+        for own in OWN {
+            let files =
+                std::iter::once((KIND_TOML, own.declaration)).chain(own.prompts.iter().copied());
+            for (path, text) in files {
+                for call in [
+                    "git fetch",
+                    "git pull",
+                    "git ls-remote",
+                    "git remote update",
+                ] {
+                    assert!(
+                        !text.contains(call),
+                        "{}'s {path} names {call}",
+                        own.identity
+                    );
+                }
+            }
+        }
+    }
 }
