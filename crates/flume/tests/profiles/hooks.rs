@@ -601,6 +601,22 @@ fn a_refusal_names_copies_that_could_not_be_read() {
 }
 
 #[test]
+fn a_fetch_goes_where_no_merge_queue_keeps_the_copy() {
+    // A merge queue that names no refresh keeps no copy, and flume
+    // fetches for itself: the fetch goes, and nothing is recorded
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("fetch-kept-by-none");
+    let agent = host.launch("fix");
+    host.world.queue.keep_no_copy();
+    assert_eq!(
+        decision(&bash(&host, &agent, "git fetch origin main")),
+        None
+    );
+    let status = host.status(&agent.place);
+    assert_eq!(status["places"][0]["refused_acts"], json!([]), "{status}");
+}
+
+#[test]
 fn a_dismissed_question_clears_its_mark() {
     // A question dismissed with no PostToolUse: the next prompt's hook
     // clears the mark, and asking reads no.
