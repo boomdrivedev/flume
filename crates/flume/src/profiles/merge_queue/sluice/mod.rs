@@ -1,5 +1,5 @@
 //! The merge-queue profile over sluice, every command, ask and field it
-//! reads checked against the sluice the tree pins, 0.122.0.
+//! reads checked against the sluice the tree pins, 0.129.0.
 //!
 //! submit is one `submit` ask on sluice host's socket, as `sluice submit
 //! <base> --drive <drive> --no-wait --json` in the place asks it: the
