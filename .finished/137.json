@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 137,
+  "branch": "bolt/flume-keeps-role-messages-apart",
+  "head": "07ad059b027a3a269f8f917e621de6cb7c38a7b0",
+  "from": {
+    "agent": "fix/flume-keeps-role-messages-apart-1",
+    "worktree": "fix/flume-keeps-role-messages-apart-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flume-keeps-role-messages-apart-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T16:09:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6eb6c07b92da7ea4216f0312b9e69d3ff07751c8",
+    "on": "efc4b8ca67721069a63f7534b01202d01fbf8da9",
+    "submissions": [
+      137
+    ]
+  },
+  "result": "passed",
+  "landed_as": "65c6072f37240268beebdf45baef332e9ee100f5",
+  "drive": "local",
+  "under_test_ms": 148000,
+  "span": "00-5a2b578e7534a800e6f573aaf0db2920-fee299f158e52fca-01"
+}

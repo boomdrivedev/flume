@@ -1,0 +1,17 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-keeps-role-messages-apart",
+  "log": "sluice/log@1",
+  "base": "65c6072f37240268beebdf45baef332e9ee100f5",
+  "verified": false,
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "65c6072f37240268beebdf45baef332e9ee100f5",
+  "kept": "2026-12-14T16:11:53Z"
+}
