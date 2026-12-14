@@ -510,6 +510,67 @@ fn the_core_answers_what_keeps_a_places_copy() {
     );
 }
 
+/// The words of the hook's refusal, as Claude Code reads them; it fails
+/// where the hook refused nothing.
+fn refusal(ran: &str) -> String {
+    let answer = decision(ran).expect("a refusal");
+    assert_eq!(answer["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(answer["hookSpecificOutput"]["permissionDecision"], "deny");
+    answer["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// `line` run by `agent` through the PreToolUse hook.
+fn bash(host: &Host, agent: &Agent, line: &str) -> String {
+    host.hook(
+        agent,
+        "pre-tool-use",
+        json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": line },
+            "tool_use_id": "toolu_remote",
+        }),
+    )
+}
+
+#[test]
+fn an_agent_tries_to_fetch() {
+    // The guard refuses a fetch where the place's merge queue keeps the
+    // host's copy, naming the act, each copy as status prints it and the
+    // refresh; status reports it, and the stage goes on
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("fetch");
+    let agent = host.launch("fix");
+    host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    let began = flume_seams::Host::now(host.world.host.as_ref());
+    host.world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    host.world.host.advance(150);
+    let reason = refusal(&bash(&host, &agent, "git fetch origin main"));
+    assert!(reason.contains("`git fetch`"), "{reason}");
+    assert!(reason.contains("`queue-refresh`"), "{reason}");
+    assert!(
+        reason.contains(&format!(
+            "copy of origin: fetched 2m ago, at {}",
+            rfc3339_of(began)
+        )),
+        "{reason}"
+    );
+    let status = host.status(&agent.place);
+    let place = &status["places"][0];
+    assert!(
+        place["refused_acts"].to_string().contains("git fetch"),
+        "{status}"
+    );
+    assert_eq!(place["current"], "code", "{status}");
+}
+
 #[test]
 fn a_dismissed_question_clears_its_mark() {
     // A question dismissed with no PostToolUse: the next prompt's hook

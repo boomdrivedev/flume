@@ -21,6 +21,11 @@
 //! whose place has none; it is the early word, and sluice refuses whatever
 //! passes it, a submit from a place's worktree that flume host did not
 //! send (a-worktree-names-its-one-submitter).
+//! In that session it refuses a call to a remote too, where the place's
+//! merge queue keeps the host's copy, naming the merge queue's refresh and
+//! each copy's age; where none keeps it, or flume cannot read the place's
+//! binding, the call goes
+//! (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
 //! A hook never fails and never holds up a start or a turn: what
 //! it cannot do it leaves undone, and it always exits 0; it answers only
 //! through the JSON Claude Code reads, a refused command's reason, a
@@ -31,8 +36,9 @@ use super::{
     as_received, collapsed, digest, guard, mode, status_line, transcript, windows, wrapper, AGENT,
     BRANCH, PLACE, SECRET, STAGE,
 };
+use crate::commands::print::copies_lines;
 use crate::host::process::{parent_executable, program_path};
-use flume_core::{variable_digest, Answer, Engine};
+use flume_core::{variable_digest, Answer, CopiesStatus, Engine, Refresh};
 use flume_seams::{ModeBegan, PlaceId, Secret, StartRecord, Unsettled};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -192,12 +198,18 @@ impl Start {
     /// The start's record, the folder found through the core with the
     /// start's secret.
     fn record(&self, build: &dyn Fn() -> Result<Engine, String>) -> Result<Record, String> {
+        self.record_in(&build()?)
+    }
+
+    /// The start's record, the folder found through `core` with the
+    /// start's secret.
+    fn record_in(&self, core: &Engine) -> Result<Record, String> {
         let (Some(agent), Some(secret)) = (&self.agent, &self.secret) else {
             return Err(format!(
                 "this agent was not started by flume: {AGENT} or {SECRET} is not set"
             ));
         };
-        let folder = build()?.agent_folder(agent, secret)?;
+        let folder = core.agent_folder(agent, secret)?;
         Ok(Record::named(&folder, agent))
     }
 }
@@ -445,6 +457,58 @@ fn guard_reason(act: &str) -> String {
     )
 }
 
+/// The words a refused call to a remote is answered with: the act, that
+/// the place's merge queue alone calls the remote and only when an act
+/// needs it, each copy of the repository as `flume status` prints it, and
+/// the refresh to run
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+fn remote_reason(act: &str, command: &str, copies: &CopiesStatus) -> String {
+    let mut lines = vec![format!(
+        "This place's merge queue alone calls its repository's remote, and only when an act needs it, so an agent flume started never runs `{act}` in a place. The host's copy of the repository:"
+    )];
+    let copies = copies_lines(Some(copies), "  ");
+    if copies.is_empty() {
+        lines.push("  no copy of a remote is kept".into());
+    }
+    lines.extend(copies);
+    lines.push(format!("To bring the copy up, run `{command}`."));
+    lines.join("\n")
+}
+
+/// The words refusing `line`, which runs the call to a remote `act`, and
+/// the refusal recorded, where the core answers that the place's merge
+/// queue keeps the host's copy; none where it keeps none, the place or its
+/// binding cannot be read, or no core is built, and nothing recorded then
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+fn remote_refused(
+    start: &Start,
+    build: &dyn Fn() -> Result<Engine, String>,
+    line: &str,
+    act: &str,
+) -> Option<String> {
+    let place = start.place.as_ref()?;
+    let core = build().ok()?;
+    let Refresh::Kept { command, copies } = core.refresh(&PlaceId::new(place.clone())) else {
+        return None;
+    };
+    if let Ok(record) = start.record_in(&core) {
+        let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
+    }
+    Some(remote_reason(act, &command, &copies))
+}
+
+/// A PreToolUse refusal with `reason`, as Claude Code reads it.
+fn denied(reason: &str) -> String {
+    json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    })
+    .to_string()
+}
+
 /// What the hook for `event` does with `input`, in the start `start`
 /// names: the JSON Claude Code reads, or nothing. Outside an agent flume
 /// started it does nothing, but SessionStart, which gives the session
@@ -516,20 +580,23 @@ pub fn hook(
                 // merge queue refuses whatever passes the guard from a
                 // place's worktree (a-worktree-names-its-one-submitter).
                 let line = input["tool_input"]["command"].as_str().unwrap_or_default();
-                let Some(act) = start.branch.as_ref().and(guard::refused(line)) else {
+                if start.branch.is_none() {
                     return String::new();
-                };
-                if let Ok(record) = start.record(build) {
-                    let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
                 }
-                json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": guard_reason(&act),
+                if let Some(act) = guard::refused(line) {
+                    if let Ok(record) = start.record(build) {
+                        let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
                     }
-                })
-                .to_string()
+                    return denied(&guard_reason(&act));
+                }
+                // A call to a remote is refused only where the place's
+                // merge queue keeps the host's copy, so the core is built
+                // only for a line that calls one
+                // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+                guard::remote_call(line)
+                    .and_then(|act| remote_refused(start, build, line, &act))
+                    .map(|reason| denied(&reason))
+                    .unwrap_or_default()
             }
             Some(tool @ ("AskUserQuestion" | "ExitPlanMode")) => {
                 mark(start, build, &input, tool, true);

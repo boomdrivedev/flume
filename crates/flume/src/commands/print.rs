@@ -2434,8 +2434,10 @@ fn watch_line(host: &HostStatus) -> String {
 /// each at `indent`: its remote, how long ago its last answered fetch
 /// began, or that none was, and a refusal that stands; or why they could
 /// not be read; nothing where no merge queue keeps them
-/// (a-host-fetches-only-for-an-act-even-under-load).
-fn copies_lines(copies: Option<&CopiesStatus>, indent: &str) -> Vec<String> {
+/// (a-host-fetches-only-for-an-act-even-under-load). The guard's refusal
+/// of a call to a remote prints them alike
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+pub(crate) fn copies_lines(copies: Option<&CopiesStatus>, indent: &str) -> Vec<String> {
     match copies {
         None => vec![],
         Some(CopiesStatus::CouldNotRead(words)) => {
