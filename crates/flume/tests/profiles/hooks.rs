@@ -572,6 +572,35 @@ fn an_agent_tries_to_fetch() {
 }
 
 #[test]
+fn a_refusal_names_copies_that_could_not_be_read() {
+    // Where the copies cannot be read, the refusal still names the act
+    // and the refresh, with why the copies could not be read
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("pull");
+    let agent = host.launch("fix");
+    host.world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::CouldNotRead {
+            reason: "the merge queue's host is down".into(),
+        },
+    );
+    let reason = refusal(&bash(&host, &agent, "git pull"));
+    assert!(reason.contains("`git pull`"), "{reason}");
+    assert!(reason.contains("`queue-refresh`"), "{reason}");
+    assert!(
+        reason.contains("copies: could not be read: the merge queue's host is down"),
+        "{reason}"
+    );
+    let status = host.status(&agent.place);
+    assert!(
+        status["places"][0]["refused_acts"]
+            .to_string()
+            .contains("git pull"),
+        "{status}"
+    );
+}
+
+#[test]
 fn a_dismissed_question_clears_its_mark() {
     // A question dismissed with no PostToolUse: the next prompt's hook
     // clears the mark, and asking reads no.
