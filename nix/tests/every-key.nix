@@ -18,6 +18,7 @@
     view = "terminal";
     pin = [ "streams.work.agents" ];
     clones = "~/.local/share/boomdrive/repositories";
+    fetcher = "sluice";
   };
 
   streams = {

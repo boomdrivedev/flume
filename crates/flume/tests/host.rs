@@ -1983,6 +1983,11 @@ fn the_modules_files_read_whole() {
         "clones, the root of the host's clones under the home"
     );
     assert_eq!(
+        config.fetcher.as_deref(),
+        Some("sluice"),
+        "the host's fetcher"
+    );
+    assert_eq!(
         config
             .streams
             .keys()
