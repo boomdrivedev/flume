@@ -363,7 +363,8 @@ impl World {
     }
 
     /// Every delivery event the stores of the world's drives hold, each
-    /// open store's in order of its drive, each in its store's order.
+    /// open store's in order of its drive, and then the store of the
+    /// host's, each in its store's order.
     pub fn deliveries(&self) -> Vec<weir_delivery::Event> {
         self.numbered()
             .into_iter()
@@ -373,13 +374,23 @@ impl World {
     }
 
     /// Each open store's delivery events with their numbers, by its drive,
-    /// as the store gives them; none of a store that cannot be read.
+    /// and then the store of the host's under `host`, as the store gives
+    /// them; none of a store that cannot be read.
     pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
-        self.drives
-            .open_stores()
+        self.stores()
             .into_iter()
             .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?)))
             .collect()
+    }
+
+    /// Each store the world's host keeps, by the word an engine reads it
+    /// under: each open drive's store in order of its drive, and then the
+    /// store of the host under `host`
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
+    pub fn stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
+        let mut stores = self.drives.open_stores();
+        stores.push((HOST_STORE.to_string(), self.drives.host()));
+        stores
     }
 
     /// The delivery event of each delivery under `key`, its hand-overs and
@@ -405,12 +416,13 @@ impl World {
     }
 
     /// What the stores hold of each delivery now, as an engine reads them,
-    /// each store that speaks the version of deliveries read whole and one
-    /// that cannot be read named so, the host's readers with storage of
-    /// their own kept apart (a-reader-keeps-its-own-position).
+    /// the store of the host's among them, each store that speaks the
+    /// version of deliveries read whole and one that cannot be read named
+    /// so, the host's readers with storage of their own kept apart
+    /// (a-reader-keeps-its-own-position).
     pub fn owing(&self) -> Owing {
         let mut read = flume_core::deliveries::Read::default();
-        for (drive, store) in self.drives.open_stores() {
+        for (drive, store) in self.stores() {
             if !store.speaks(DELIVERIES) {
                 continue;
             }
