@@ -301,9 +301,9 @@ pub enum LeadAsk {
     /// A `read` ask. The lead brings each store into line, then answers the
     /// stores' document as JSON, as [`stores_document`] builds it:
     /// `{"stores": [{"store", "drive", "places", "controls", "sync"}, ...],
-    /// "closed": [{"store", "drive", "why"}, ...]}`, each open store's
-    /// `sync` read at the ask. Otherwise it answers the words that say why
-    /// it gives none.
+    /// "closed": [{"store", "drive", "why"}, ...], "host": {"store",
+    /// "sync"}}`, each open store's `sync` read at the ask. Otherwise it
+    /// answers the words that say why it gives none.
     Read(oneshot::Sender<Result<String, String>>),
     /// An ask that names a drive. The lead opens the store of the drive
     /// where it is not open, or answers the words that say why it does not.
@@ -840,16 +840,21 @@ impl DriveStore for Shut {
 
 /// The stores' document that flume host answers a `read` ask with, as JSON:
 /// `{"stores": [{"store", "drive", "places", "controls", "sync"}, ...],
-/// "closed": [{"store", "drive", "why"}, ...]}`. `stores` holds each store
-/// of `open`, by its drive, with its places, its live controls with their
-/// answers and its sync, each read now. `closed` holds each drive of
-/// `closed` whose store is not open, with why. A store whose places,
-/// controls or sync cannot be read refuses the document, in its words
-/// (flume-store-gives-each-open-stores-sync-read-at-the-ask). Its reads are
-/// the stores', so it runs where they may block.
+/// "closed": [{"store", "drive", "why"}, ...], "host": {"store", "sync"}}`.
+/// `stores` holds each store of `open`, by its drive, with its places, its
+/// live controls with their answers and its sync, each read now. `closed`
+/// holds each drive of `closed` whose store is not open, with why. `host`
+/// holds flume's store of the host, `host`, apart from both, with its id
+/// and its sync read now, and is null where it is not open, as never while
+/// flume host serves. A store whose places, controls or sync cannot be
+/// read refuses the document, in its words
+/// (flume-store-gives-each-open-stores-sync-read-at-the-ask,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive). Its reads are the
+/// stores', so it runs where they may block.
 pub fn stores_document(
     open: Vec<(String, Arc<dyn DriveStore>)>,
     closed: Vec<(String, String)>,
+    host: Option<Arc<dyn DriveStore>>,
 ) -> Result<String, String> {
     let mut stores = vec![];
     for (drive, store) in open {
@@ -871,8 +876,16 @@ pub fn stores_document(
             })
         })
         .collect();
-    serde_json::to_string(&serde_json::json!({ "stores": stores, "closed": closed }))
-        .map_err(|error| error.to_string())
+    let host = match host {
+        Some(host) => serde_json::json!({ "store": host.id(), "sync": host.sync()? }),
+        None => serde_json::Value::Null,
+    };
+    serde_json::to_string(&serde_json::json!({
+        "stores": stores,
+        "closed": closed,
+        "host": host,
+    }))
+    .map_err(|error| error.to_string())
 }
 
 /// flume host's lead of flume's stores, one for each drive it serves.
@@ -1492,7 +1505,8 @@ impl Keeps for DriveLead {
     async fn document(&self) -> Result<String, String> {
         let open = self.opened.open_stores();
         let closed = self.opened.closed();
-        core(&self.tasks, move || stores_document(open, closed)).await?
+        let host = self.opened.host_store();
+        core(&self.tasks, move || stores_document(open, closed, host)).await?
     }
 
     async fn moved(&self, stop: &CancellationToken) {

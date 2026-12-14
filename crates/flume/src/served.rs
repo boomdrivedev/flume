@@ -52,19 +52,24 @@
 //! (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may, nothing-detached,
 //! one-resident-per-tool).
 //!
-//! These asks read and write flume's stores, one store for each drive
+//! These asks read and write flume's stores, one store for each drive and
+//! flume's store of the host, which belongs to no drive
 //! (each-tool-keeps-its-own-store-for-each-drive,
-//! reads-go-through-the-resident):
+//! reads-go-through-the-resident,
+//! a-hosts-own-bookkeeping-stays-apart-from-every-drive). An ask that names
+//! `host` in the place of a drive reaches the store of the host, and the
+//! `drives` ask never answers it.
 //!
 //! - `{"ask":"read"}`: flume host brings each store into line. Then it
 //!   answers one line and closes the connection:
-//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "controls": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`.
-//!   `stores` holds each open store, in order of its drive's id, with its
-//!   live controls in the store's settled order, each with each host's
-//!   answer, and its `sync` read at the ask: `{"backend": "none"}`, or `{"backend":
+//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "controls": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...], "host": {"store": "flume_host", "sync": <sync>}}}`.
+//!   `stores` holds each open store of a drive, in order of its drive's
+//!   id, with its live controls in the store's settled order, each with
+//!   each host's answer, and its `sync` read at the ask: `{"backend": "none"}`, or `{"backend":
 //!   "cloud", "connected", "waiting", "last_error": {"words", "at"} | null,
-//!   "token_refusal": <words> | null}`. `closed` holds each store that is
-//!   not open, with why
+//!   "token_refusal": <words> | null}`. `closed` holds each store of a
+//!   drive that is not open, with why. `host` holds the store of the host
+//!   apart from both, with its id and its sync read at the ask
 //!   (flume-store-gives-each-open-stores-sync-read-at-the-ask).
 //! - `{"ask":"place","drive":<id>,"place":<id>}`: flume host answers
 //!   `{"place": <facts>}`, the facts of that one place from the store of that
@@ -81,7 +86,7 @@
 //!   where the store refuses them or is not open
 //!   (each-command-of-flume-asks-flume-host).
 //! - `{"ask":"drives"}`: flume host answers `{"drives": [<id>, ...]}`, each
-//!   drive whose store is open, in order of its id.
+//!   drive whose store is open, in order of its id, never `host`.
 //! - `{"ask":"deliveries","drive":<id>,"after":<n>}`: flume host answers
 //!   `{"deliveries": [{"number": <n>, "name": "v4.<Name>", "args": {...}}, ...]}`,
 //!   the events of version 4 that its own copy of that drive's store
@@ -411,8 +416,11 @@ impl SocketDrive {
 }
 
 /// The stores of the host's drives over flume host's socket. Each store is a
-/// [`SocketDrive`] of its drive. A `drives` ask gives the drives whose stores
-/// flume host holds open (reads-go-through-the-resident).
+/// [`SocketDrive`] of its drive, and flume's store of the host is the
+/// [`SocketDrive`] of `host`, whose asks name `"drive": "host"`. A `drives`
+/// ask gives the drives whose stores flume host holds open, never `host`
+/// (reads-go-through-the-resident,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct SocketDrives {
     socket: Result<PathBuf, String>,
 }
@@ -1741,6 +1749,21 @@ mod tests {
         gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
         /// The claims the test's flume host holds in its memory.
         claims: Arc<flume_seams::HeldClaims>,
+        /// The store of the host the test's flume host holds open.
+        host: HostSlot,
+    }
+
+    /// The store of the host the test's flume host holds open: an empty
+    /// fake store `flume_host` unless a test gives another, as flume host
+    /// holds its store of the host open while it serves.
+    struct HostSlot(Mutex<Arc<dyn flume_seams::DriveStore>>);
+
+    impl Default for HostSlot {
+        fn default() -> HostSlot {
+            HostSlot(Mutex::new(Arc::new(flume_fakes::FakeDriveStore::new(
+                "flume_host",
+            ))))
+        }
     }
 
     impl Reads for Held {
@@ -1761,7 +1784,8 @@ mod tests {
         async fn document(&self) -> Result<String, String> {
             *self.led.lock().unwrap() += 1;
             let held = self.stores.lock().unwrap().clone();
-            crate::resident::stores_document(held.into_iter().collect(), vec![])
+            let host = self.host.0.lock().unwrap().clone();
+            crate::resident::stores_document(held.into_iter().collect(), vec![], Some(host))
         }
 
         async fn places(&self, drive: &str) -> Result<Vec<PlaceFacts>, String> {
@@ -1802,8 +1826,12 @@ mod tests {
     }
 
     impl Held {
-        /// The store of `drive` the test's flume host holds open.
+        /// The store of `drive` the test's flume host holds open; its store
+        /// of the host for `host`.
         fn open(&self, drive: &str) -> Result<Arc<dyn flume_seams::DriveStore>, String> {
+            if drive == flume_seams::HOST_STORE {
+                return Ok(self.host.0.lock().unwrap().clone());
+            }
             self.stores
                 .lock()
                 .unwrap()
@@ -1815,6 +1843,12 @@ mod tests {
         /// Makes the test's flume host hold `store` open as the store of `drive`.
         fn hold(&self, drive: &str, store: Arc<dyn flume_seams::DriveStore>) {
             self.stores.lock().unwrap().insert(drive.to_string(), store);
+        }
+
+        /// Makes the test's flume host hold `store` open as its store of the
+        /// host.
+        fn hold_host(&self, store: Arc<dyn flume_seams::DriveStore>) {
+            *self.host.0.lock().unwrap() = store;
         }
     }
 
@@ -2532,9 +2566,123 @@ mod tests {
                         },
                     ],
                     "closed": [],
+                    "host": {"store": "flume_host", "sync": {"backend": "none"}},
                 }})
             );
             assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        });
+    }
+
+    /// A message's `v4.Delivery` to `east/planner`, as a message's act
+    /// records it.
+    fn a_message() -> Event {
+        let Ok(weir_delivery::Recorded::Add(delivery)) = weir_delivery::record(
+            &[],
+            "message/east/planner/0a1b2c3d",
+            "ops messages east/planner:\nthe nightly job failed",
+            &["east/planner"],
+            "2026-12-13T09:20:00Z",
+            604_800,
+        ) else {
+            panic!("the message was not recorded")
+        };
+        flume_seams::event_of_delivery(&delivery.into()).expect("a delivery's event")
+    }
+
+    /// command-line's "A read of a host's stores": the document of a
+    /// `read` gives the store of the host apart, under `host`, with its id
+    /// and its sync, and its `stores` hold `local`'s store alone, with its
+    /// place (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    #[test]
+    fn a_read_gives_the_store_of_the_host_apart() {
+        kit::run(Setup::default(), |kit| async move {
+            let place = a_place(ONE, "fix/store-drives");
+            let (served, _) = over_a_store(&kit, std::slice::from_ref(&place));
+            let host = Arc::new(flume_fakes::FakeDriveStore::new("flume_host"));
+            host.seed(&[a_message()]);
+            served.held.hold_host(host);
+            let document = answer(&served, &json!({"ask": "read"}))
+                .await
+                .expect("the document");
+            let document = &document["document"];
+            assert_eq!(
+                document["host"],
+                json!({"store": "flume_host", "sync": {"backend": "none"}}),
+                "{document}"
+            );
+            assert_eq!(
+                document["stores"],
+                json!([{
+                    "store": "flume_local",
+                    "drive": "local",
+                    "places": [place],
+                    "controls": [],
+                    "sync": {"backend": "none"},
+                }]),
+                "{document}"
+            );
+            assert_eq!(document["closed"], json!([]), "{document}");
+        });
+    }
+
+    /// drive-stores' "Asks over the store of the host": a `commit` ask that
+    /// names `host` commits a message's delivery to the store of the host,
+    /// the `drives` ask answers `local` alone, and a `deliveries` ask gives
+    /// the delivery for `host` and none for `local`; the socket's store of
+    /// `host` asks as the store of the host
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    #[test]
+    fn the_store_of_the_host_is_listed_as_no_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, local) = over_a_store(&kit, &[]);
+            let host = Arc::new(flume_fakes::FakeDriveStore::new("flume_host"));
+            served.held.hold_host(host.clone());
+            let message = a_message();
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "commit", "drive": "host", "events": [message]})
+                )
+                .await,
+                Some(json!({"committed": 1}))
+            );
+            assert_eq!(host.events(), vec![message.clone()]);
+            assert_eq!(local.events(), vec![], "local's events");
+            assert_eq!(
+                answer(&served, &json!({"ask": "drives"})).await,
+                Some(json!({"drives": ["local"]}))
+            );
+            let given = |drive: &str| {
+                let served = &served;
+                let drive = drive.to_string();
+                async move {
+                    answer(
+                        served,
+                        &json!({"ask": "deliveries", "drive": drive, "after": 0}),
+                    )
+                    .await
+                    .expect("an answer")["deliveries"]
+                        .as_array()
+                        .map(Vec::len)
+                }
+            };
+            assert_eq!(given("host").await, Some(1), "the host's deliveries");
+            assert_eq!(given("local").await, Some(0), "local's deliveries");
+            let drives = SocketDrives::new(Ok(served.socket.clone()));
+            let (id, drives_read, deliveries) = kit
+                .tasks()
+                .core(move || {
+                    let host = drives.store(flume_seams::HOST_STORE);
+                    (
+                        host.id().to_string(),
+                        drives.drives(),
+                        host.deliveries(0).map(|given| given.len()),
+                    )
+                })
+                .await;
+            assert_eq!(id, "flume_host");
+            assert_eq!(drives_read, Ok(vec!["local".to_string()]));
+            assert_eq!(deliveries, Ok(1));
         });
     }
 
