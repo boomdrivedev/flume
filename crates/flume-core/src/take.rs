@@ -121,7 +121,7 @@ impl Engine {
             SubmissionRead::Found { submission } => Some(submission.id),
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
         };
-        let revision = self.revision_of(repository, base, queue.as_ref());
+        let revision = self.revision_of(repository, base, queue.as_ref(), HeadFor::Take);
         let asked = self.host.now();
         let answer = match &revision {
             Ok(revision) => queue.take(&record.place_ref(), revision),

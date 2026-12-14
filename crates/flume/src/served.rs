@@ -3501,6 +3501,7 @@ mod tests {
                 world.host.clone(),
                 world.defaults.clone(),
             )
+            .with_fetcher(world.fetcher.clone())
             .with_claims(world.claims.clone())
             .with_submitter(Arc::new(SocketSubmitter::new(Ok(socket))));
             let retried = kit

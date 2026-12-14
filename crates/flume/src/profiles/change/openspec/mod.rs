@@ -733,15 +733,13 @@ mod tests {
         fn git(&self, args: &[&str]) -> String {
             let repository = self.0.join("repository");
             std::fs::create_dir_all(&repository).expect("the repository");
-            let output = Command::new("git")
+            let output = crate::git_fence::fenced(&mut Command::new("git"))
                 .arg("-C")
                 .arg(&repository)
                 .args(["-c", "user.name=flume tests"])
                 .args(["-c", "user.email=tests@flume.invalid"])
                 .args(["-c", "commit.gpgsign=false"])
                 .args(args)
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .output()
                 .expect("git runs");
             assert!(

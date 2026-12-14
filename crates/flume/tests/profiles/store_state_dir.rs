@@ -319,6 +319,7 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
             world.host.clone(),
             world.defaults.clone(),
         )
+        .with_fetcher(world.fetcher.clone())
     };
     let engine = over(Arc::new(StateDir::at(&root)));
     let id = World::id("fix", "one");
@@ -385,6 +386,7 @@ fn no_document_of_deliveries_lies_in_the_state_directory() {
             world.host.clone(),
             world.defaults.clone(),
         )
+        .with_fetcher(world.fetcher.clone())
     };
     let engine = over(Arc::new(StateDir::at(&root)));
     let id = World::id("fix", "one");

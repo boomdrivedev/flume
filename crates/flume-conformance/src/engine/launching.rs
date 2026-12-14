@@ -8,7 +8,7 @@ use super::agent_settings::{to_code, to_verify};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, WaitingOn, Waits};
-use flume_fakes::Log;
+use flume_fakes::{Log, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -89,12 +89,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_location,
         },
         Scenario {
-            name: "launch: a base whose revision cannot be read refuses the launch",
+            name: "launch: a base whose head the fetcher refuses on the merge queue's remote, naming a failed fetch, refuses the launch, nothing made",
             cites: &["9", "2"],
             run: no_base_revision,
         },
         Scenario {
-            name: "launch: a base no merge queue lands is cut at origin's after flume's fetch, the host's own lagging it, bound to a merge queue or to none, and status says so",
+            name: "launch: a base no merge queue lands is cut at origin's after the fetcher's head of it for a launch, the host's own and its copy lagging it, bound to a merge queue or to none, and status says so",
             cites: &["S92", "9", "56", "126"],
             run: a_base_no_queue_lands,
         },
@@ -874,9 +874,9 @@ fn a_fix_launched(_: &()) -> Outcome {
         "where the base was read"
     );
     ensure_eq!(
-        world.history.log.count("origin_branch"),
-        0,
-        "origin asked where the merge queue lands the base"
+        world.fetcher.log.calls(),
+        vec![format!("head {REPOSITORY} {QUEUE_REMOTE} main launch")],
+        "the fetcher's one head, where the merge queue lands the base, and origin asked nothing"
     );
     ensure_eq!(world.place.log.count("ready"), 1, "readiness runs");
     ensure_eq!(
@@ -1297,31 +1297,38 @@ fn no_location(_: &()) -> Outcome {
     Ok(())
 }
 
+/// seam-contracts' "No base revision readable": the fake fetcher refuses
+/// the head of the base on the merge queue's remote, naming a failed
+/// fetch, and the launch is refused naming it, nothing made.
 fn no_base_revision(_: &()) -> Outcome {
     let world = World::new();
-    world.queue.set_base(
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world
+        .queue
+        .set_base(REPOSITORY, "main", BaseRevision::At { revision: main });
+    world.fetcher.refuse(
         REPOSITORY,
-        "main",
-        BaseRevision::Refused {
-            reason: "the fetch of origin failed".into(),
-        },
+        QUEUE_REMOTE,
+        "the fetch of main from the queue's remote failed",
     );
     let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure!(
-        reason.contains("fetch"),
+        reason.contains("the fetch of main from the queue's remote failed"),
         "the refusal names no fetch: {reason}"
     );
     nothing_made(&world)
 }
 
 /// The repository's main at a first commit, and origin's two commits past
-/// it, which the host's own main lacks.
+/// it, pushed from elsewhere, which the host's own main and its copy of
+/// origin lack until a fetch.
 pub(crate) fn origin_ahead(world: &World) -> Result<(Revision, Revision), String> {
     let local = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world.git.set_origin(REPOSITORY, "main", &local);
     world.git.set_branch(REPOSITORY, "origin-main", &local);
     world.git.commit(REPOSITORY, "origin-main", &["one.rs"]);
     let origins = world.git.commit(REPOSITORY, "origin-main", &["two.rs"]);
-    world.git.set_origin(REPOSITORY, "main", &origins);
+    world.git.push_remote(REPOSITORY, ORIGIN, "main", &origins);
     Ok((local, origins))
 }
 
@@ -1332,7 +1339,19 @@ fn a_base_no_queue_lands(_: &()) -> Outcome {
     world
         .queue
         .set_base(REPOSITORY, "main", BaseRevision::Unlanded);
+    ensure_eq!(
+        world.history.origin_held(REPOSITORY, "main"),
+        OriginBranch::At {
+            revision: local.clone()
+        },
+        "the copy of origin's main, lagging it"
+    );
     let place = launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        world.fetcher.log.calls(),
+        vec![format!("head {REPOSITORY} origin main launch")],
+        "the fetcher's head of origin's main for the launch"
+    );
     ensure_eq!(
         world.git.branch_head(REPOSITORY, "fix/one"),
         Some(origins.clone()),
@@ -1439,6 +1458,8 @@ fn a_base_origin_lacks(_: &()) -> Outcome {
     Ok(())
 }
 
+/// launching's "A fetch from origin that fails": the launch is refused
+/// naming the fetcher's words for main on origin, nothing made.
 fn a_fetch_from_origin_fails(_: &()) -> Outcome {
     let world = World::new();
     world
@@ -1450,8 +1471,9 @@ fn a_fetch_from_origin_fails(_: &()) -> Outcome {
     );
     let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure!(
-        reason.contains("fetch") && reason.contains("main"),
-        "the refusal names not the fetch and the base: {reason}"
+        reason.contains("the fetch of main from origin failed: unreachable")
+            && reason.contains("main on origin"),
+        "the refusal names not the fetcher's words for main on origin: {reason}"
     );
     nothing_made(&world)
 }

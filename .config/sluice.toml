@@ -3,7 +3,8 @@
 # sluice app lands them. crew makes each bolt there with `sluice branch
 # create`.
 # Every branch requires the tasks tagged check-static alone, each
-# project's format, lint and typecheck, events' schema-generated, and the
+# project's format, lint and typecheck, events' schema-generated, the
+# fence of the files that run git's calls to a remote, root:fence, and the
 # count of the calls to a remote under load, conformance:calls and
 # flume:calls (a-host-fetches-only-for-an-act-even-under-load), for the
 # projects a candidate affects: the count is the one test, and no nix or

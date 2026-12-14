@@ -6,6 +6,7 @@ use crate::seams::{
     change::ChangeHarness,
     claim_store::{ClaimStoreHarness, Made, SendMade, Served},
     drive::DriveStoreHarness,
+    fetcher::FetcherHarness,
     history::HistoryHarness,
     kinds::{KindsHarness, SourceDir},
     merge_queue::MergeQueueHarness,
@@ -1382,16 +1383,6 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         remote
     }
 
-    fn fetch_fails(&self, repository: &str, base: &str) {
-        self.queue.set_base(
-            repository,
-            base,
-            BaseRevision::Refused {
-                reason: "the fetch failed".into(),
-            },
-        );
-    }
-
     fn base_unlanded(&self, repository: &str) -> String {
         self.queue
             .set_base(repository, "trial", BaseRevision::Unlanded);
@@ -1553,6 +1544,80 @@ impl crate::seams::claims::ClaimsHarness for FakeClaimsHarness {
     }
 }
 
+/// The fake fetcher over the fake git, on the fake host's clock.
+pub struct FakeFetcherHarness {
+    pub git: Arc<FakeGit>,
+    pub history: FakeHistory,
+    pub fetcher: FakeFetcher,
+}
+
+impl Default for FakeFetcherHarness {
+    fn default() -> Self {
+        let git = FakeGit::new();
+        FakeFetcherHarness {
+            history: FakeHistory::new(git.clone()),
+            fetcher: FakeFetcher::new(git.clone(), Arc::new(FakeHost::default())),
+            git,
+        }
+    }
+}
+
+impl FetcherHarness for FakeFetcherHarness {
+    type Seam = FakeFetcher;
+
+    fn seam(&self) -> &FakeFetcher {
+        &self.fetcher
+    }
+
+    fn repository(&self) -> (String, String, Revision) {
+        let first = self.git.init(REPOSITORY, "main");
+        (REPOSITORY.into(), "main".into(), first)
+    }
+
+    /// origin's branch two commits past the repository's own, pushed from
+    /// elsewhere, the host's copy of it left at the repository's own.
+    fn origin_ahead(&self, repository: &str, branch: &str) -> Revision {
+        let own = self
+            .git
+            .branch_head(repository, branch)
+            .expect("the branch");
+        self.git.set_origin(repository, branch, &own);
+        self.git.set_branch(repository, "origin-copy", &own);
+        self.git.commit(repository, "origin-copy", &["one.rs"]);
+        let ahead = self.git.commit(repository, "origin-copy", &["two.rs"]);
+        self.git.push_remote(repository, ORIGIN, branch, &ahead);
+        ahead
+    }
+
+    fn origin_gone(&self, repository: &str) {
+        self.git
+            .origin_fails(repository, "origin does not appear to be a git repository");
+    }
+
+    fn default_unrecorded(&self, repository: &str) {
+        self.git.default_unrecorded(repository);
+    }
+
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
+        self.history.default_branch(repository)
+    }
+
+    /// The fake fetcher keeps no floor: each ask is answered from the
+    /// fake git.
+    fn floor_later(&self) {}
+
+    fn asked(&self) -> Option<Vec<String>> {
+        Some(
+            self.fetcher
+                .log
+                .calls()
+                .into_iter()
+                .filter(|ask| !ask.starts_with("copies "))
+                .collect(),
+        )
+    }
+}
+
 pub struct FakeHistoryHarness {
     pub git: Arc<FakeGit>,
     pub history: FakeHistory,
@@ -1604,9 +1669,8 @@ impl HistoryHarness for FakeHistoryHarness {
         ahead
     }
 
-    fn origin_gone(&self, repository: &str) {
-        self.git
-            .origin_fails(repository, "origin does not appear to be a git repository");
+    fn fetched(&self, repository: &str) {
+        self.git.remote_head(repository, ORIGIN, "");
     }
 
     fn origin_named(&self, repository: &str, url: &str) {
