@@ -38,18 +38,18 @@ of its recipients with no key and no expiry (43, 56; weir 101, 102).
 
 ### Requirement: A message's delivery key
 
-A message to a role's address SHALL be recorded as one delivery in the
-store of the drive `local`, keyed `message/<stream>/<role>/<token>`, the
-token eight hex characters drawn as a launch's is, its one reader the
-address, its message a first line naming who sent it, where the sending
-command reads one, and the words as given, and its expiry `[host]
-ends_expire` after it was recorded, a week where that is unset (53,
-214, C.7; weir 101, 104).
+A message to a role's address SHALL be recorded as one delivery in
+flume's store of the host, `flume_host`, keyed
+`message/<stream>/<role>/<token>`, the token eight hex characters drawn
+as a launch's is, its one reader the address, its message a first line
+naming who sent it, where the sending command reads one, and the words
+as given, and its expiry `[host] ends_expire` after it was recorded, a
+week where that is unset (53, 214, C.7; weir 101, 104).
 
 #### Scenario: A message recorded
 
 - **WHEN** the pane `ops` messages `east/planner` "the nightly job failed" on a host whose `ends_expire` is `48h`
-- **THEN** the store of `local` holds one `v4.Delivery` of `weir-delivery/3` keyed `message/east/planner/` and eight hex characters, its readers `east/planner` alone, its message `ops messages east/planner:` and the words on the next line, expiring 48 hours after it was recorded (C.7; weir 101)
+- **THEN** the store of the host holds one `v4.Delivery` of `weir-delivery/3` keyed `message/east/planner/` and eight hex characters, its readers `east/planner` alone, its message `ops messages east/planner:` and the words on the next line, expiring 48 hours after it was recorded, and the store of `local` holds none of it (C.7; weir 101)
 
 #### Scenario: A message from no one the command names
 
@@ -76,8 +76,8 @@ restart SHALL move it (`a-reader-keeps-its-own-position`).
 
 #### Scenario: One position in each store
 
-- **WHEN** `ops` is owed an end in the store of an attached drive and a message in the store of `local`, and confirms the end's key
-- **THEN** its position in the attached drive's store stands at the end's number, its position in `local`'s store stays none, and the message stays owed to it
+- **WHEN** `ops` is owed an end in the store of an attached drive and a message in the store of the host, and confirms the end's key
+- **THEN** its position in the attached drive's store stands at the end's number, its position in the store of the host stays none, and the message stays owed to it
 
 ### Requirement: A tidy removes a place's own document only once the document kept for its owed ends stands
 
@@ -180,3 +180,16 @@ An end's delivery SHALL be keyed `<kind>--<name>/<token>/<end key>`, the token e
 
 - **WHEN** a fix is launched, its code delivers, it lands and is tidied with nothing pending, and a fix of the same name is launched and its code delivers
 - **THEN** the two code ends have two delivery keys, each `fix--<name>/<token>/stage/code/1/delivered` with a token of its own, and the second's delivery is recorded owed to its recipients (weir 101)
+
+### Requirement: A message recorded in the store of local stays there
+
+A message that an earlier release recorded in the store of `local`
+SHALL stay a delivery of that store: flume SHALL read, hand over and
+confirm it there until it is confirmed or expires, and SHALL copy
+nothing of it to the store of the host
+(`a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host`).
+
+#### Scenario: A message an earlier release recorded
+
+- **WHEN** over the fakes, the store of `local` holds a message to `east/planner` that an earlier release recorded, and `flume inbox --recipient east/planner --confirm` runs
+- **THEN** the answer gives the message with `local` as the drive of its store, the store of `local` holds its hand-over and its confirm, the store of the host holds no event of it, and the next `flume inbox --recipient east/planner` gives nothing

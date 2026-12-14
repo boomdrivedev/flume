@@ -654,12 +654,14 @@ pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
     }
 }
 
-/// A message to `east/ops` `words` recorded at the address with no act's
-/// wake after it, as by an act whose wake never ran: its key.
+/// A message to `east/ops` `words` recorded at the address in the store of
+/// the host with no act's wake after it, as by an act whose wake never
+/// ran: its key
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 pub fn recorded_for_ops(world: &World, words: &str) -> Result<String, String> {
     let key = flume_core::message::message_key(OPS, "0a1b2c3d");
     let message = flume_core::message::message_words(OPS, None, words);
-    world.record(LOCAL_DRIVE, &key, &message, &[OPS])?;
+    world.record(HOST_STORE, &key, &message, &[OPS])?;
     Ok(key)
 }
 
