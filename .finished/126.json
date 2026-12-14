@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 126,
+  "branch": "bolt/a-place-calls-no-git-remote-where-sluice-runs",
+  "head": "63e0f8ccb5932d2c24d10a345abc61691837c84b",
+  "from": {
+    "agent": "change/flumes-guard-refuses-an-agents-git-remote-calls-in-a-place",
+    "worktree": "change/flumes-guard-refuses-an-agents-git-remote-calls-in-a-place",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-guard-refuses-an-agents-git-remote-calls-in-a-place",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T01:15:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0a419bfecf2fe7d2c0e3b3f8a7ec5050c201f618",
+    "on": "cfc03226d1dca1ab444ee9c265f0810492fb4b1e",
+    "submissions": [
+      126
+    ]
+  },
+  "result": "passed",
+  "landed_as": "205c04cdeadf9a63d24b519c551d81b72f509ef1",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 124000,
+  "span": "00-383ca0166dacb6f55b99a2b031177635-bb1eb6a28dfafef0-01"
+}
