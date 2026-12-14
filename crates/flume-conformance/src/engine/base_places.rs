@@ -1224,6 +1224,7 @@ fn waiting_on_its_places(_: &()) -> Outcome {
     // The launches of the two changes read train/spring as acts; what
     // status reads is counted from here.
     world.queue.log.clear();
+    world.fetcher.log.clear();
     let status = world.status(&spring)?;
     ensure_eq!(status.worktree, Some(false), "worktree");
     ensure_eq!(
@@ -1248,9 +1249,9 @@ fn waiting_on_its_places(_: &()) -> Outcome {
         "the head was not read where the merge queue holds the branch"
     );
     ensure_eq!(
-        world.queue.log.count("base_revision"),
+        world.fetcher.log.count("head"),
         0,
-        "status's asks of the merge queue for a branch where the remote holds it"
+        "status's asks of the fetcher for a branch where the remote holds it"
     );
     ensure!(
         !status.stalled && status.waiting_on.is_none(),

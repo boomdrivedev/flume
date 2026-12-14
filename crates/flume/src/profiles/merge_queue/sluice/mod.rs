@@ -1,5 +1,5 @@
 //! The merge-queue profile over sluice, every command, ask and field it
-//! reads checked against the sluice the tree pins, 0.122.0.
+//! reads checked against the sluice the tree pins, 0.129.0.
 //!
 //! submit is one `submit` ask on sluice host's socket, as `sluice submit
 //! <base> --drive <drive> --no-wait --json` in the place asks it: the
@@ -107,12 +107,16 @@
 //! `<remote>/<base>` where `.config/sluice.toml` lands it on a remote, and
 //! at the local base otherwise
 //! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
-//! An act reads it after one fetch; status and a settle read it as the
-//! host's copy holds it, with no call to a remote, and read the age of
-//! each copy from the `copies` of sluice host's overview, which status
-//! reads from the one ask of the overview that its submissions are read
-//! from, so it asks the overview once for each repository
-//! (sluice-host-alone-fetches-and-only-when-an-act-asks). A
+//! The profile says where it lives from the policy as the host's copy
+//! holds it, and fetches nothing: an act reads its head there through the
+//! host's fetcher
+//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names); status
+//! and a settle read it as the host's copy holds it, with no call to a
+//! remote, and read the age of each copy from the `copies` of sluice
+//! host's overview, which status reads from the one ask of the overview
+//! that its submissions are read from, so it asks the overview once for
+//! each repository (sluice-host-alone-fetches-and-only-when-an-act-asks).
+//! The profile starts no git. A
 //! place is made ready by sluice's equipping of it, `sluice equip <base>
 //! --at <revision> --json` run in the place, the revision the place's
 //! launch read, so a retry equips it as its launch did: sluice reads
@@ -174,13 +178,13 @@
 pub mod ask;
 pub mod subscription;
 
-use crate::git::{ChildCall, Git, Reader};
+use crate::git::Reader;
 use crate::shell;
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox, LandsOn,
-    MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy, RepositoryRead,
-    Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
-    Submitted, WorktreeClaimed, WorktreeReleased,
+    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
+    LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy,
+    RepositoryRead, Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead,
+    SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -314,8 +318,6 @@ pub struct Sluice {
     /// (a-worktree-names-its-one-submitter); none where the profile was
     /// built with none, and claims nothing.
     submitter: Option<PathBuf>,
-    /// The child call each git process of the profile starts through.
-    calls: ChildCall,
 }
 
 impl std::fmt::Debug for Sluice {
@@ -329,22 +331,25 @@ impl std::fmt::Debug for Sluice {
     }
 }
 
+impl Default for Sluice {
+    fn default() -> Sluice {
+        Sluice::new()
+    }
+}
+
 impl Sluice {
-    /// sluice as `PATH` finds it, the profile's git run through `calls`.
-    pub fn new(calls: &ChildCall) -> Sluice {
+    /// sluice as `PATH` finds it. The profile starts no git: it reads
+    /// each repository in flume's own process, and the host's fetcher
+    /// makes each call to a remote
+    /// (flumes-reads-start-no-git-process,
+    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub fn new() -> Sluice {
         Sluice {
             program: "sluice".into(),
             env: vec![],
             runs: std::sync::Arc::new(Process),
             submitter: None,
-            calls: calls.clone(),
         }
-    }
-
-    /// The repository `repository` names, its git run through the
-    /// profile's child call.
-    fn git(&self, repository: &str) -> Git {
-        Git::at(repository, &self.calls)
     }
 
     /// The profile claiming each place's worktree for the submitter that
@@ -458,6 +463,13 @@ impl Sluice {
         ask::ask(&socket, ask).map_err(|reason| format!("sluice {read}: {reason}"))
     }
 
+    /// The socket sluice host answers on, as sluice would find it, or why
+    /// there is none
+    /// (flume-reads-sluices-records-on-sluice-hosts-socket).
+    pub(crate) fn socket(&self) -> Result<PathBuf, String> {
+        subscription::socket_from(|name| self.var(name))
+    }
+
     /// The claim or its release that `ask` makes for flume host's socket,
     /// asked of sluice host on its own: taken on its `ok`, and refused in
     /// its words on an `error`, or naming the socket where no sluice host
@@ -534,7 +546,7 @@ impl Sluice {
 
 /// The folder the profile names a repository by in its asks of sluice
 /// host: git's own repository there, or the bare repository it holds.
-fn folder_of(repository: &str) -> String {
+pub(crate) fn folder_of(repository: &str) -> String {
     Reader::at(repository).path().to_string_lossy().into_owned()
 }
 
@@ -1371,28 +1383,23 @@ impl MergeQueue for Sluice {
         Stepped::MovesOnItsOwn
     }
 
-    /// The base on the remote its table names after one fetch, or the
-    /// local base where its table names none; a base the policy names no
-    /// table for is one sluice lands not, which the core reads at origin
+    /// Where `.config/sluice.toml`, as the host's copy holds it, lands
+    /// the base: on the remote its table names, in the host's own branch
+    /// where it names none, and nowhere where the policy names no table
+    /// for the base, which the core reads at origin; or why the policy
+    /// could not be read
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
-    /// An act's read alone: a launch's base, a submit of a base place and
-    /// a take (sluice-host-alone-fetches-and-only-when-an-act-asks).
-    /// Its fetch alone starts git, a call to the remote.
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        let at = match lands(repository, base) {
-            Ok(Lands::On(remote)) => match self.git(repository).fetch_branch(&remote, base) {
-                Ok(tracking) => tracking,
-                Err(reason) => return BaseRevision::Refused { reason },
-            },
-            Ok(Lands::Locally) => format!("refs/heads/{base}"),
-            Ok(Lands::Not) => return BaseRevision::Unlanded,
-            Err(reason) => return BaseRevision::Refused { reason },
-        };
-        match Reader::at(repository).commit(&at) {
-            Ok(revision) => BaseRevision::At {
-                revision: Revision::new(revision),
-            },
-            Err(reason) => BaseRevision::Refused { reason },
+    /// Read in flume's own process, with no git process, no call to a
+    /// remote and no sluice command: the host's fetcher reads the head
+    /// there for an act
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
+    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
+        match lands(repository, base) {
+            Ok(Lands::On(remote)) => BaseLives::Remote { remote },
+            Ok(Lands::Locally) => BaseLives::Local,
+            Ok(Lands::Not) => BaseLives::Unlanded,
+            Err(reason) => BaseLives::Refused { reason },
         }
     }
 
@@ -1568,6 +1575,49 @@ fn gone(branch: &str, stdout: &str, stderr: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// merge-queue-profile's "Where each base lives, with no call": in a
+    /// clone whose `origin` counts each `upload-pack`, with the profile's
+    /// `sluice` no program, `main` lives on `origin`, `local` in the host's
+    /// own branch, and sluice lands no `trial`; `origin` answers no call
+    /// and no program runs (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    #[test]
+    fn where_a_base_lives_is_read_with_no_call() {
+        use crate::git::tests::{cloned, git, Scratch};
+        let scratch = Scratch::new("base-lives");
+        let counter = scratch.path("counted");
+        let (clone, _) = cloned(&scratch, &format!("echo call >>'{}'", counter.display()));
+        let at = Path::new(&clone);
+        std::fs::create_dir_all(at.join(".config")).expect("the policy's folder");
+        std::fs::write(
+            at.join(POLICY),
+            "[branches.main]\nremote = \"origin\"\n\n[branches.local]\n",
+        )
+        .expect("the policy");
+        git(at, &["add", POLICY]);
+        git(at, &["commit", "--quiet", "-m", "the policy"]);
+        git(at, &["branch", "local"]);
+        git(at, &["branch", "trial"]);
+        let (seam, answers) = stand_in("", 0);
+        let seam = Sluice {
+            program: scratch.path("no-sluice"),
+            ..seam
+        };
+        assert_eq!(
+            seam.base_lives(&clone, "main"),
+            BaseLives::Remote {
+                remote: "origin".into()
+            }
+        );
+        assert_eq!(seam.base_lives(&clone, "local"), BaseLives::Local);
+        assert_eq!(seam.base_lives(&clone, "trial"), BaseLives::Unlanded);
+        assert!(!counter.exists(), "origin answered a call");
+        assert_eq!(
+            answers.ran.lock().expect("the calls").clone(),
+            Vec::<String>::new(),
+            "no program ran"
+        );
+    }
+
     #[test]
     fn a_record_in_flight_is_read_undecided_in_each_state_sluice_names() {
         for (name, read) in [
@@ -1632,8 +1682,7 @@ mod tests {
             code,
             ..Answers::default()
         });
-        let no_git: ChildCall = std::sync::Arc::new(weir_resident::kit::Scripted::default());
-        let seam = Sluice::new(&no_git).with_runs(answers.clone());
+        let seam = Sluice::new().with_runs(answers.clone());
         (seam, answers)
     }
 
@@ -1750,7 +1799,7 @@ mod tests {
             let ran = std::sync::Arc::new(Answers::default());
             let seam = Sluice {
                 program: dir.join("no-sluice"),
-                ..Sluice::new(&crate::git::direct(&dir.join("child-call")))
+                ..Sluice::new()
             }
             .with_runs(ran.clone())
             .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
@@ -2338,7 +2387,7 @@ mod tests {
         });
         let seam = Sluice {
             program: dir.join("no-sluice"),
-            ..Sluice::new(&crate::git::direct(&dir.join("child-call")))
+            ..Sluice::new()
         }
         .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
         .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()))
@@ -2391,7 +2440,7 @@ mod tests {
         std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
         let seam = Sluice {
             program: dir.join("no-sluice"),
-            ..Sluice::new(&crate::git::direct(&dir.join("child-call")))
+            ..Sluice::new()
         }
         .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
         .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()));

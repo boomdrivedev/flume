@@ -179,6 +179,7 @@ in
           terminal_app = unset types.str "The window profile the host binds; the printed window where unset (188).";
           view = unset view "How the host's streams are shown, `terminal` or `app` (186).";
           pin = unset (types.listOf types.str) "The keys the local layer may not set, each a dotted key (C.7).";
+          fetcher = unset types.str "The profile of the host's fetcher, through which each act reads its base and a launch records a default branch its copy lacks: `git`, flume fetching for itself at a launch alone, one time in each floor of 10 seconds, or `sluice`, which a host whose sluice host answers the head ask names, sluice host then fetching for every act. flume fetches for itself at a launch alone where unset. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
           clones = unset located "The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`, an absolute path or one beginning `~`, the home; flume host finds the repository of a launch the cloud offers there alone. None where unset, and the host then lacks the repository of every offer. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
         }) "`[host]`.";
         streams = unset (tables stream) "The host's streams, `[streams.<stream>]` (143).";

@@ -4,8 +4,9 @@
 //! (status-reads-each-fact-where-it-lives-and-changes-nothing). A
 //! repository is read as the host's copy holds it, with no call to a
 //! remote, and each place gives the age of each copy of its repository
-//! that its merge queue keeps
-//! (a-host-fetches-only-for-an-act-even-under-load). The
+//! that its merge queue keeps, or the host's fetcher where it binds none
+//! (a-host-fetches-only-for-an-act-even-under-load,
+//! flume-reads-each-acts-base-through-the-fetcher-its-host-names). The
 //! places are read side by side: each repository's merge queue once for
 //! all its places asked, and each live agent once for its place and its
 //! base's count. A place's kind is named by its identity and where it
@@ -88,6 +89,10 @@ fn reads_facts(held: &HeldState) -> bool {
         Phase::Gone { .. } | Phase::Making { .. } | Phase::Tidied { .. }
     )
 }
+
+/// What status reads of one place's repository: its submission where its
+/// merge queue was read for it, and the copies of its repository.
+type RepositoryReading = (Option<ReadAcross>, Option<CopiesStatus>);
 
 /// One repository's ask of the merge queue its places' binding names:
 /// the places it reads for, each by its index, with its branch where its
@@ -172,23 +177,26 @@ impl Engine {
     /// What status reads of each of `held`'s repositories, by its index:
     /// for one whose facts are read and whose binding names a merge queue,
     /// the copies of its repository, at the host's clock now, and, where
-    /// its kind lands, its submission. Each repository's merge queue is
-    /// read once for all its places, its submissions and its copies in one
-    /// read, the repositories side by side
-    /// (a-host-fetches-only-for-an-act-even-under-load).
-    fn repository_reads(
-        &self,
-        held: &[HeldState],
-    ) -> BTreeMap<usize, (Option<ReadAcross>, Option<CopiesStatus>)> {
+    /// its kind lands, its submission; for one whose binding names none,
+    /// the copies the host's fetcher keeps. Each repository's merge queue
+    /// is read once for all its places, its submissions and its copies in
+    /// one read, the repositories side by side, and the fetcher's copies
+    /// of each repository once, with no call
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    fn repository_reads(&self, held: &[HeldState]) -> BTreeMap<usize, RepositoryReading> {
         let mut asks: Vec<Ask> = vec![];
+        let mut fetched: BTreeMap<String, Option<CopiesStatus>> = BTreeMap::new();
+        let mut unqueued: Vec<(usize, String)> = vec![];
         for (at, held) in held.iter().enumerate() {
             let place = &held.place;
-            let Some(profile) = place.binding.merge_queue.as_ref() else {
-                continue;
-            };
             if !reads_facts(held) {
                 continue;
             }
+            let Some(profile) = place.binding.merge_queue.as_ref() else {
+                unqueued.push((at, place.repository.clone()));
+                continue;
+            };
             let Ok(Bound {
                 merge_queue: Some(queue),
                 ..
@@ -211,6 +219,16 @@ impl Engine {
             }
         }
         let now = self.host.now();
+        let fetched: Vec<(usize, RepositoryReading)> = unqueued
+            .into_iter()
+            .map(|(at, repository)| {
+                let copies = fetched
+                    .entry(repository)
+                    .or_insert_with_key(|repository| self.fetcher_copies(repository, now))
+                    .clone();
+                (at, (None, copies))
+            })
+            .collect();
         side_by_side(&asks, |ask| {
             let branches: Vec<&str> = ask
                 .places
@@ -233,7 +251,17 @@ impl Engine {
         })
         .into_iter()
         .flatten()
+        .chain(fetched)
         .collect()
+    }
+
+    /// The copies of `repository` that the host's fetcher keeps, with
+    /// their age at `now`, read with no call; none for an engine built
+    /// with no fetcher
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub(crate) fn fetcher_copies(&self, repository: &str, now: Seconds) -> Option<CopiesStatus> {
+        let fetcher = self.fetcher().ok()?;
+        Some(CopiesStatus::of(fetcher.copies(repository), now))
     }
 
     /// Every fact of one place, as it stands when asked.
@@ -574,9 +602,13 @@ impl Engine {
     }
 
     /// The copies of `checkout`'s repository that the merge queue its
-    /// binding names keeps, with their age at the ask; none where it names
-    /// none that binds.
+    /// binding names keeps, with their age at the ask, or the host's
+    /// fetcher where it names none; none where the one it names does not
+    /// bind.
     fn checkout_copies(&self, checkout: &CheckoutHeld) -> Option<CopiesStatus> {
+        if checkout.binding.merge_queue.is_none() {
+            return self.fetcher_copies(&checkout.repository, self.host.now());
+        }
         let queue = self
             .bind(&checkout.repository, &checkout.binding)
             .ok()?

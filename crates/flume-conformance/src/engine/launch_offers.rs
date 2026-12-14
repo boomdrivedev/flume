@@ -280,7 +280,7 @@ fn an_offers_decision_reads_the_copy(_: &()) -> Outcome {
         )],
     );
     let calls = |world: &World| {
-        world.history.log.count("origin_branch") + world.queue.log.count("base_revision")
+        world.fetcher.log.count("head") + world.fetcher.log.count("record_default_branch")
     };
     let before = calls(&world);
     world.bring_offer(&Offer::new("launch-landed", 1, half_an_hour(&world)));

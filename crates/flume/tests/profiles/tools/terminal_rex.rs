@@ -2754,6 +2754,7 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
+    .with_fetcher(world.fetcher.clone())
 }
 
 fn stage_state(fixture: &Fixture, world: &World, place: &PlaceId, name: &str) -> StageState {

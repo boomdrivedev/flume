@@ -332,7 +332,7 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
     repository.git(&["cherry-pick", &commit]);
     repository.git(&["push", "--quiet", "origin", "main"]);
     repository.git(&["reset", "--quiet", "--hard", "HEAD~1"]);
-    repository.git(&["fetch", "--quiet", "origin"]);
+    repository.fetch("origin", &[]);
 
     assert!(matches!(
         local.remove_branch(&repository.name(), "fix/landed", "main"),
