@@ -137,8 +137,9 @@ $ flume confirm fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered --rec
 fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered confirmed by me at 1794150120
 ```
 
-A recipient holds one **position** in each store, the store of each
-drive and the store of `local`, which holds every message: a confirm
+A recipient holds one **position** in each store: one in the store of
+each drive, and one in the store of the host, which belongs to no
+drive, never syncs, and holds every message: a confirm
 moves its position in the store that holds the key, delivering each
 earlier delivery of that store owed to it, and leaves its positions in
 the other stores where they stood. `flume inbox --confirm` and `flume
@@ -699,7 +700,8 @@ recipient, role or answerer may see the question.
 
 `flume message <stream>/<role> <words>` leaves your words at a role's
 address as a delivery, beside the ends pending for it. flume records it
-at once, keyed `message/<stream>/<role>/<token>`, its first line naming
+at once in its store of the host, `flume_host`, keyed
+`message/<stream>/<role>/<token>`, its first line naming
 who sent it, `ops messages east/planner:`, or `A message to
 east/planner:` where the command names no one, and answers with the
 key:

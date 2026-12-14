@@ -28,7 +28,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 5. The site
 
-- [ ] 5.1 `site/src/content/docs/reference/state.md` gives `stores/flume_host/` in the state folder's tree and says a message is a delivery of the store of the host, which reads no `host.toml` and never syncs; `reference/commands.md` says flume host's start rests on the store of the host, that `local`'s store that does not open stays closed, and gives the stores' document's `host`; `guides/callers-and-holds.md` gives a recipient one position in each drive's store and one in the store of the host, which holds every message (design 8). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 5.1 `site/src/content/docs/reference/state.md` gives `stores/flume_host/` in the state folder's tree and says a message is a delivery of the store of the host, which reads no `host.toml` and never syncs; `reference/commands.md` says flume host's start rests on the store of the host, that `local`'s store that does not open stays closed, and gives the stores' document's `host`; `guides/callers-and-holds.md` gives a recipient one position in each drive's store and one in the store of the host, which holds every message (design 8). Check: `sluice exec <base> -- moon run site:build`.
 
 ## 6. No tool named outside a profile
 
