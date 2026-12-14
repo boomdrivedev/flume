@@ -4121,9 +4121,10 @@ fn two_fake_programs_give_two_ways_to_stop_short() {
 }
 
 /// seam-fakes' "An event of a version the fake does not speak": the fake
-/// drive store speaks flume-events' spoken versions until a test gives it
-/// others, and refuses a commit whole at an event of a version it does not
-/// speak, naming the event, as weir-resident's commit refuses it
+/// drive store speaks flume-events' spoken versions, 1, 2, 4 and 5, until a
+/// test gives it others, and refuses a commit whole at an event of a
+/// version it does not speak, naming the event, as weir-resident's commit
+/// refuses it
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 #[test]
 fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
@@ -4140,8 +4141,9 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     )
     .expect("a launch of version 3");
 
-    assert_eq!(flume_seams::SPOKEN, [1, 2, 4]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && !store.speaks(3));
+    assert_eq!(flume_seams::SPOKEN, [1, 2, 4, 5]);
+    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && store.speaks(5));
+    assert!(!store.speaks(3));
     let refused = store
         .commit(std::slice::from_ref(&launched))
         .expect_err("the store does not speak version 3");

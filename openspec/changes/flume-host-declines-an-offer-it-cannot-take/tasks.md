@@ -12,8 +12,8 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 3. The fakes and the seam's scenario
 
-- [ ] 3.1 The test `the_fake_drive_store_speaks_the_versions_a_test_gives_it` in `crates/flume-fakes/tests/fakes.rs` names the spoken versions as 1, 2, 4 and 5, and still holds seam-fakes' "An event of a version the fake does not speak". Check: `devenv shell -- cargo test -p flume-fakes --test fakes the_fake_drive_store_speaks_the_versions_a_test_gives_it`.
-- [ ] 3.2 The drive store scenario `a store speaks the versions it was opened with` in `crates/flume-conformance/src/seams/drive.rs` reads the store as the harness opens it speaking 1, 2, 4 and 5 and not 3, and commits a `v5.LaunchDeclined` to it beside the `v4.Delivery`, which it takes. Its doc says so, as seam-contracts' "A store as the cloud speaks it" says (design decision 3). Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_drive_store_passes_the_drive_store_scenarios`.
+- [x] 3.1 The test `the_fake_drive_store_speaks_the_versions_a_test_gives_it` in `crates/flume-fakes/tests/fakes.rs` names the spoken versions as 1, 2, 4 and 5, and still holds seam-fakes' "An event of a version the fake does not speak". Check: `devenv shell -- cargo test -p flume-fakes --test fakes the_fake_drive_store_speaks_the_versions_a_test_gives_it`.
+- [x] 3.2 The drive store scenario `a store speaks the versions it was opened with` in `crates/flume-conformance/src/seams/drive.rs` reads the store as the harness opens it speaking 1, 2, 4 and 5 and not 3, and commits a `v5.LaunchDeclined` to it beside the `v4.Delivery`, which it takes. Its doc says so, as seam-contracts' "A store as the cloud speaks it" says (design decision 3). Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_drive_store_passes_the_drive_store_scenarios`.
 
 ## 4. The profile
 
