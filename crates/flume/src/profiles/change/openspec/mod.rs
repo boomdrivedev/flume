@@ -705,8 +705,23 @@ mod tests {
     /// A scratch repository of the test's own, removed when dropped.
     struct Scratch(PathBuf);
 
+    /// The unit tests' process's own data home, set once before the first
+    /// scratch is made, so the user's own schemas that a reading is kept by
+    /// are none of the host's. It sets `$XDG_DATA_HOME` alone, which no
+    /// other unit test reads: the others read `$HOME` for what they
+    /// expect, so it stays the host's.
+    fn own_data_home() {
+        static SET: std::sync::Once = std::sync::Once::new();
+        SET.call_once(|| {
+            let own = std::env::temp_dir()
+                .join(format!("flume-openspec-unit-data-{}", std::process::id()));
+            std::env::set_var("XDG_DATA_HOME", own);
+        });
+    }
+
     impl Scratch {
         fn new(label: &str) -> Scratch {
+            own_data_home();
             let dir = std::env::temp_dir().join(format!(
                 "flume-openspec-unit-{label}-{}",
                 std::process::id()
