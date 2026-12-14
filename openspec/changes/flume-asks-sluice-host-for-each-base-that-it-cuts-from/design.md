@@ -46,6 +46,8 @@ The claims this design rests on:
 
 ## Decisions
 
+Decisions 1 to 7 are proposed to Boom as `flume-reads-each-acts-base-through-the-fetcher-its-host-names@db17560c74ce`.
+
 1. **The fetcher is a seam the host binds.** `crates/flume-seams/src/fetcher.rs` holds `trait Fetcher`:
    - `head(repository, remote, branch, act: HeadFor) -> RemoteHead`, the head of `branch` on `remote` now, for an act. `HeadFor` is `Launch`, `Move`, `Submit` or `Take`. `RemoteHead` is `At { revision }`, `NoRemote`, `Lacks` or `Refused { reason }`, as `OriginBranch` is for origin.
    - `record_default_branch(repository) -> Result<(), String>`, a launch's ask that the copy record `origin/HEAD` where it names none: `Ok` once the remote answered, or the refusal's words. A repository with no `origin` is answered `Ok` with no call.
