@@ -3,13 +3,15 @@
 //! runs isolated: no system configuration, no global one but the fence of
 //! the tests' git, no credential helper, no prompt, and no repository but
 //! the scratch one named. It reaches only the remotes the tests make
-//! (git_fence).
+//! (git_fence). The process reads nothing of its host's: its home is its
+//! own (own_home).
 
 #![allow(dead_code)]
 
 pub mod engine;
 pub mod flume_host;
 pub mod git_fence;
+pub mod own_home;
 pub mod refresh_host;
 pub mod resident;
 pub mod system_startup;
@@ -23,9 +25,10 @@ use std::sync::Once;
 static ISOLATED: Once = Once::new();
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// Sets this test process's git environment once, before any git runs:
-/// the profiles under test inherit it.
+/// Sets this test process's git environment once, before any git runs,
+/// and its own home (own_home): the profiles under test inherit them.
 pub fn isolate() {
+    own_home::isolate();
     ISOLATED.call_once(|| {
         for name in [
             "GIT_DIR",
