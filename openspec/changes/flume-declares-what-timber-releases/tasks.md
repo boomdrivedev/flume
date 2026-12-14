@@ -25,7 +25,7 @@
   when
   `sluice exec bolt/flume-publishes-through-timbers-action -- moon run root:versions`
   passes.
-- [ ] 1.3 `check-release.sh [<root>]` holds the tree at `<root>` to the
+- [x] 1.3 `check-release.sh [<root>]` holds the tree at `<root>` to the
   spec `versioning`'s requirements "timber's policy declares flume as
   one component", "timber's policy gives flume's bump" and "main reaches
   the last tag of flume's own release job", as design decision 6 says:
