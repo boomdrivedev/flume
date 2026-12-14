@@ -39,7 +39,7 @@
   form of `versions`'s. True when
   `sluice exec bolt/flume-publishes-through-timbers-action -- moon run root:release`
   passes.
-- [ ] 1.4 `check-release-cases.sh` plants each break of the spec's
+- [x] 1.4 `check-release-cases.sh` plants each break of the spec's
   scenarios "A policy that is not one component of no output", "Paths
   that leave out what a version is made from", "Another bump" and "A
   history that does not reach the tag" in a scratch folder of its own,

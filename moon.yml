@@ -121,6 +121,17 @@ tasks:
     inputs: ['/.config/timber.toml', '/nix/moon.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
+  # check-release.sh's cases, each a scratch repository of its own that
+  # holds a copy of the tree's .config/timber.toml with one break of the
+  # spec versioning's cases planted, or whose HEAD does not reach v0.55.0,
+  # check its exit and its words, which name the file and the break
+  # (a-version-belongs-to-a-declared-component; check-release-cases.sh).
+  # nix:build's inputs are this repository's, as moon gives them.
+  release-cases:
+    command: 'sh check-release-cases.sh'
+    inputs: ['/.config/timber.toml', '/nix/moon.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
   # fails a warning as an error, by the openspec devenv.nix pins
   # (the-gate-validates-specs-strictly).
