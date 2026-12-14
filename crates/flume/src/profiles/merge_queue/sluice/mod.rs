@@ -1193,6 +1193,14 @@ impl MergeQueue for Sluice {
         format!("sluice exec {}", place.base)
     }
 
+    fn refresh(&self, _place: &PlaceRef) -> Option<String> {
+        // The repository's refresh, with no branch: sluice host, the
+        // host's one fetcher of its clone, brings each remote's copy up,
+        // every branch an agent meant to fetch with it
+        // (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
+        Some("sluice refresh".into())
+    }
+
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
         // The base by name into the base place's branch, from the
         // repository, which holds no worktree of either; sluice takes the
@@ -1802,6 +1810,22 @@ mod tests {
             ..host.place()
         };
         assert_eq!(seam.checks(&place), "sluice exec bolt/a-piece");
+        assert_eq!(host.asks(), Vec::<Value>::new(), "the asks");
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    #[test]
+    fn a_places_refresh_is_sluice_refresh() {
+        // The refresh is formed as text, as the checks are, asking nothing
+        // of sluice host and running no sluice command
+        // (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
+        // an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = PlaceRef {
+            base: "bolt/a-piece".into(),
+            ..host.place()
+        };
+        assert_eq!(seam.refresh(&place), Some("sluice refresh".to_string()));
         assert_eq!(host.asks(), Vec::<Value>::new(), "the asks");
         assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
     }
