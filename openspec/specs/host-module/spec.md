@@ -448,12 +448,3 @@ flume reads a stream's threshold from 1 to 100
 
 - **WHEN** `nix:test` evaluates the options with `settings.streams.vpp.threshold = 101`, and again with `settings.streams.vpp.threshold = 0`
 - **THEN** each evaluation fails, and `settings.streams.vpp.threshold = 60` renders `threshold = 60` under `[streams.vpp]`
-
-### Requirement: settings declares the host's fetcher
-
-The module SHALL declare `host.fetcher`, a word naming the profile of the host's fetcher, whose description says that flume fetches for itself at a launch alone where it is unset, and that a host whose sluice host answers the head ask names `sluice`. It SHALL be null unless set, and left out of the file where null.
-
-#### Scenario: The fetcher rendered
-
-- **WHEN** `nix:test` renders `settings` holding `host.fetcher = "sluice"`, then `settings` that leaves it unset
-- **THEN** the first file holds `fetcher = "sluice"` under `[host]`, and the second holds no `fetcher`

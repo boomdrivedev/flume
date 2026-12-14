@@ -72,6 +72,21 @@ pool by name; none SHALL be kept between asks (32, 143, 144, C.7).
 - **WHEN** the configuration gives `[streams.work] pool = "work"` and `[host] pool = "personal"`, and declares `personal` with no pool
 - **THEN** the host names `work` for `work` from the stream, and `personal` for `personal` and `default` from the host (144)
 
+### Requirement: A branch read at origin through git
+
+The core's reading of git's history SHALL read a branch at `origin`
+after `git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`,
+and never a tracking ref an earlier fetch left in its place. It SHALL
+say origin lacks the branch only where that fetch fails and `git
+ls-remote --exit-code` exits 2, say so of a repository with no
+`origin`, and answer any other failed fetch with git's words (9, 126,
+C.1).
+
+#### Scenario: A branch at origin
+
+- **WHEN** a scratch repository's branch is read at origin with no `origin`, then once a bare remote beside it holds the branch two commits past the repository's own, then for a branch the remote lacks, then with the remote out of reach
+- **THEN** the first says no origin, the second gives the remote's head and leaves the repository's own branch where it was, the third says origin lacks it, and the fourth gives git's words (9, C.1)
+
 ### Requirement: The answerer behind a stream
 
 The host's facts SHALL give, for a stream, the role its sources declare
@@ -162,25 +177,58 @@ record SHALL be removed once the group has ended
 
 #### Scenario: A git call's group and record
 
-- **WHEN** the unit test `a_git_call_runs_in_its_own_group_with_its_record` makes the git fetcher's fetch for a launch through a child call on a scratch state folder, from a remote whose `upload-pack` waits on the test, and reads the folder while it waits
-- **THEN** the folder holds one record, which names the test's process and the word `git`, the git process leads a process group of its own, and once the test lets the `upload-pack` go, the launch's head gives the remote's head and the folder holds no record
+- **WHEN** the unit test `a_git_call_runs_in_its_own_group_with_its_record` reads a branch at origin through a child call on a scratch state folder, from a remote whose `upload-pack` waits on the test, and reads the folder while it waits
+- **THEN** the folder holds one record, which names the test's process and the word `git`, the git process leads a process group of its own, and once the test lets the `upload-pack` go, the read gives the remote's head and the folder holds no record
 
 ### Requirement: A call to a remote stops at the family's limit
 
-The `git fetch` that the git fetcher runs SHALL run for
-weir-bounded's `TRY_FOR`, 30 seconds, at most. Past it, the call's
-whole process group SHALL be ended, and the head or the record SHALL
-be refused with words that name the call, the remote and the limit. A
-git call that reaches no remote SHALL take no limit, and flume SHALL
-run no `git ls-remote`
+A `git fetch` and a `git ls-remote` that flume runs SHALL each run for
+weir-bounded's `TRY_FOR`, 30 seconds, at most. Past it, the call's whole
+process group SHALL be ended, and the read SHALL be refused with words
+that name the call, the remote and the limit. A git call that reaches
+no remote SHALL take no limit
 (`weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote`).
 
 #### Scenario: The limit of each call
 
-- **WHEN** the unit test `only_a_call_to_a_remote_has_a_limit` reads a launch's head of a branch that the remote lacks through the git fetcher, and prunes the repository's worktrees, through a child call that records each call
-- **THEN** the one `git fetch` has the limit `TRY_FOR`, no `git ls-remote` was called, and every other call has no limit
+- **WHEN** the unit test `only_a_call_to_a_remote_has_a_limit` reads a branch at origin that the remote lacks and prunes the repository's worktrees through a child call that records each call
+- **THEN** the `git fetch` and the `git ls-remote` each have the limit `TRY_FOR`, and every other call has no limit
 
 #### Scenario: A remote that does not answer
 
-- **WHEN** the unit test `a_fetch_past_its_limit_is_ended_whole` reads a launch's head through the git fetcher with a limit of 1 second, from a remote whose `upload-pack` sleeps 600 seconds
-- **THEN** the head is refused with words that name the fetch, `origin` and `1s`, and no process of the call's group runs once the head is refused
+- **WHEN** the unit test `a_fetch_past_its_limit_is_ended_whole` reads a branch at origin with a limit of 1 second, from a remote whose `upload-pack` sleeps 600 seconds
+- **THEN** the read is refused with words that name the fetch, `origin` and `1s`, and no process of the call's group runs once the read is refused
+
+### Requirement: A launch's fetch records the default branch through git
+
+The record of a repository's default branch SHALL be one `git fetch` of
+`origin`, taking each of its branches to `refs/remotes/origin/`, that
+sets `origin/HEAD` where it is unset, then the default branch read from
+the copy. Where the fetch fails, or sets no `origin/HEAD`, it SHALL be
+refused with git's words and the command that records it, the copy's
+`origin/HEAD` left unset (`sluice-host-alone-fetches-and-only-when-an-act-asks`;
+20, 126).
+
+#### Scenario: A repository made by git init and a push
+
+- **WHEN** a repository made by `git init`, its `main` pushed to an `origin` that counts each call, with no `origin/HEAD`, has its default branch recorded, then its default branch and its binding read 100 times
+- **THEN** the record gives `main` with one call to `origin` and leaves `origin/HEAD` naming `origin/main`, and the reads give `main` and the binding at `origin/main` with no call (20, 126)
+
+#### Scenario: Origin out of reach
+
+- **WHEN** such a repository whose `origin` is out of reach has its default branch recorded
+- **THEN** it is refused with git's words and `git -C <its git directory> remote set-head origin <branch>`, and `origin/HEAD` stays unset (20, 126)
+
+### Requirement: The record's fetch stops at the family's limit
+
+The fetch that records the default branch SHALL run through the child
+call, for weir-bounded's `TRY_FOR` at most, as each call to a remote
+does. Past it, the record SHALL be refused with weir-bounded's words
+and the command that records it with no call
+(`each-process-a-tool-starts-goes-through-weir-residents-child-call`,
+`weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote`).
+
+#### Scenario: The record's limit
+
+- **WHEN** the unit test `the_record_of_the_default_branch_is_a_call_to_a_remote` records the default branch of a clone whose copy has no `origin/HEAD`, through a child call that records each call
+- **THEN** the record gives `main`, its one `git fetch` has the limit `TRY_FOR`, and every other call has no limit
