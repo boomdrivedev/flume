@@ -97,8 +97,10 @@ word between the stages. A caller's watch over the host keeps every
 place moving, and each end reaches whoever waits on it. The host's queue runs its
 streams by their bounds and priorities, on pools of accounts; a place's
 points, and a stream's points bound and pace, are decided and wait on
-their build. Releases for Linux and macOS
-are on [GitHub](https://github.com/boomdrivedev/flume/releases), and
+their build. Each release up to `v0.55.0` carries archives for Linux
+and macOS on [GitHub](https://github.com/boomdrivedev/flume/releases).
+Each version after it is a tag that timber's publish makes, which you
+install through the flake at that tag.
 [Install and set up](/flume/install/) says how to start. The
 [roadmap](/flume/roadmap/) says what is decided and not yet built.
 
@@ -115,7 +117,7 @@ are on [GitHub](https://github.com/boomdrivedev/flume/releases), and
   />
   <LinkCard
     title="Install and set up"
-    description="The release for your platform, the host's configuration, and the herdr and Claude Code plugins."
+    description="A release's archive up to v0.55.0 or the flake at a later version's tag, the host's configuration, and the herdr and Claude Code plugins."
     href="/flume/install/"
   />
   <LinkCard

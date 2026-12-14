@@ -59,7 +59,7 @@
 
 ## 2. The pages
 
-- [ ] 2.1 The site's `install.mdx` says what design decision 7 gives:
+- [x] 2.1 The site's `install.mdx` says what design decision 7 gives:
   each release up to `v0.55.0` on GitHub carries the three archives, with
   its install steps as they are, and each version after `v0.55.0` is a
   tag that timber's publish makes, which a person installs through the
