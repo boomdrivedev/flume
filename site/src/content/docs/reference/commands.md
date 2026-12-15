@@ -111,11 +111,21 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--stream <stream>` | The stream the place runs in, one the host's configuration declares or an attached drive's own. Where none is named: the intent's stream, else the one the host's configuration names for the repository and kind, the repository or the kind, else the stream of the place's drive where an attachment of the host names it, else `default`. Fixed at the launch. |
 | `--intent <name>` | The intent the place serves, by name. Places of one intent keep to one account while it is usable. Where none is named, the repository and base name the intent. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
+| `--take-up <head>` | The head of the branch that flume kept for the launch's name, which the launch takes up: a commit's full id, the branch's head now, as the refusal of a launch over the kept branch names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
 
 The answer is the place's status. A launch is refused whole, leaving
 nothing it made, when:
 
-- the place, its branch or its directory already stands;
+- the place or its directory already stands;
+- its branch already stands, unless flume kept that branch for the
+  launch's repository, kind and name and the launch names its head with
+  `--take-up`;
+- flume kept its branch for the launch's repository, kind and name, and
+  the launch names no head, or a head that is not the branch's head
+  now: the refusal names the branch and its head;
+- it names a head with `--take-up` where flume kept no branch for the
+  launch's kind and name, its branch standing with no such record or
+  not standing at all;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -158,6 +168,19 @@ $ flume launch --kind deploy --name x --brief x
 refused: the kind deploy resolves to no declaration
 $ flume launch --kind chore --name 'bad..name' --brief x
 refused: the name bad..name gives no valid branch: chore/bad..name
+```
+
+A launch over the branch that flume kept for the same repository, kind
+and name is refused until it names the branch's head, and then takes
+the branch up at that head:
+
+```console
+$ flume launch --kind fix --name one --brief x
+refused: the branch fix/one that flume kept for fix--one stands at 5598233e9f0c2b3a5598233e9f0c2b3a5598233e; a launch takes it up only where it names that head
+$ flume launch --kind fix --name one --brief x --take-up 5598233e9f0c2b3a5598233e9f0c2b3a5598233e
+launched ~/.local/share/flume/places/f5f5e14159a8/fix--one
+~/.local/share/flume/places/f5f5e14159a8/fix--one: fix@1 (flume), live
+  branch fix/one from main, head 5598233e9f0c2b3a5598233e9f0c2b3a5598233e
 ```
 
 Every launch that is not refused is taken: one that finds the host at
@@ -653,7 +676,11 @@ or is done and whose agent stopped:
 
 It keeps a place
 holding uncommitted or unignored work, and a branch with commits the
-base lacks, naming each. What it closed or kept in a multiplexer is
+base lacks, naming each. A branch it keeps is recorded on the host, with
+its place's repository, kind and name and its head, so that a later
+launch of the same kind and name takes it up by naming its head,
+[`flume launch --take-up`](#flume-launch); a tidy that removes the
+branch removes its record. What it closed or kept in a multiplexer is
 named with that multiplexer, `profile` in the JSON form.
 
 ```console
@@ -1559,7 +1586,8 @@ nothing. `message`, with `target`, `words`, `within` and `answers`;
 `launch`, with `kind`, `name`, `brief` and the command's other
 switches by their long names, `base`, `recipient`, `hold`,
 `hold_submission`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
-`intent` and `drive`, a list where the switch is given again and again;
+`intent`, `drive` and `take_up`, a list where the switch is given again
+and again;
 `wake`, with `address`; `hibernate`, with `place` and `force`; and
 `resume`, with `place`: each call is run as the command line runs the
 same words, every default, check and refusal the command's, its result
