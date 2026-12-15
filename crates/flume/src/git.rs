@@ -259,6 +259,23 @@ impl Git {
         self.text(&args).map(drop)
     }
 
+    /// A worktree added at `folder` on the branch `branch`, which stands,
+    /// with no hook run and no branch cut or moved: `branch` is given by
+    /// its short name, so git checks it out rather than detaching at it;
+    /// git's words where it refused.
+    pub fn add_worktree_on(&self, folder: &str, branch: &str) -> Result<(), String> {
+        self.text(&[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "worktree",
+            "add",
+            "--quiet",
+            folder,
+            branch,
+        ])
+        .map(drop)
+    }
+
     /// What git keeps of worktrees whose folders are gone let go.
     pub fn prune_worktrees(&self) -> Result<(), String> {
         self.text(&["worktree", "prune"]).map(drop)

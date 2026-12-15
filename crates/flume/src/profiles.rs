@@ -13,7 +13,7 @@ use flume_core::{Defaults, Engine};
 use flume_seams::{
     Agent, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds, MakeOutcome,
     MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver,
-    Revision, Settings, Terminal, Window,
+    Revision, Settings, TakenUp, Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
@@ -486,6 +486,11 @@ impl Place for BoundPlace {
     ) -> MakeOutcome {
         self.bound(PlaceData::default())
             .make(repository, revision, branch, location)
+    }
+
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.bound(PlaceData::default())
+            .take_up(repository, branch, head, location)
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {

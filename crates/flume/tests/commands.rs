@@ -372,6 +372,9 @@ impl Place for Inside {
     ) -> MakeOutcome {
         self.0.make(repository, revision, branch, location)
     }
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.0.take_up(repository, branch, head, location)
+    }
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.ready(place, revision)
     }

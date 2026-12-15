@@ -27,6 +27,20 @@ pub enum MakeOutcome {
     Refused { reason: String },
 }
 
+/// take-up: a worktree made on a branch that stands at the head given; or
+/// a refusal, touching neither the branch nor the location, because the
+/// branch stands at another head, `head` that one, or stands not, `head`
+/// none, or because something stands at the location
+/// (one-live-place-for-each-repository-kind-and-name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TakenUp {
+    Made,
+    NotAt { head: Option<Revision> },
+    LocationExists,
+    Refused { reason: String },
+}
+
 /// One readiness step's outcome and its words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadyStep {
@@ -124,10 +138,13 @@ pub enum Moved {
 /// The place seam: a worktree of one repository on a branch of its own,
 /// or a standing role's folder of checkouts of its repositories, each
 /// detached on no branch. Make never touches a branch or a location that
-/// already exists. No operation on a standing role's checkouts makes,
-/// moves or removes a branch or runs a readiness or a teardown. Each
-/// operation is all or nothing
-/// (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
+/// already exists. Take-up is apart from make, so no caller of make takes
+/// up a branch by mistake: it makes a worktree on a branch that stands,
+/// only at the head it is given, and refuses touching neither the branch
+/// nor the location (one-live-place-for-each-repository-kind-and-name).
+/// No operation on a standing role's checkouts makes, moves or removes a
+/// branch or runs a readiness or a teardown. Each operation is all or
+/// nothing (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
 pub trait Place: Send + Sync {
     /// Where the place `place`, `<kind>--<name>`, of `repository` is
     /// made: inside no working tree or directory of the repository, as
@@ -144,6 +161,14 @@ pub trait Place: Send + Sync {
         branch: &str,
         location: &str,
     ) -> MakeOutcome;
+
+    /// A worktree at `location` on the branch `branch`, which stands at
+    /// `head`, with no hook run and no branch cut, moved or removed. It is
+    /// refused naming the branch's head where the branch stands at another,
+    /// or none where it stands not, and refused where something stands at
+    /// the location; a take-up that fails leaves nothing of its own at the
+    /// location (one-live-place-for-each-repository-kind-and-name).
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp;
 
     /// Each readiness step the repository declares at `revision`, run in
     /// the place with an environment that carries nothing of the

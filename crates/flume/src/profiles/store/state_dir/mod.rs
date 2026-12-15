@@ -17,6 +17,10 @@
 //! `intents/<digest>.json`, the host's watch at `watch.json` and a drive's
 //! notes at `notes/<drive>.json`, its id escaped as a digest is
 //! (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work),
+//! and a kept branch's record at `kept/<repository>%3A<branch>.json`, the
+//! repository and the branch each escaped as a drive's id is and joined by
+//! a `%3A` that no escaped name holds, so two repositories' branches of
+//! one name lie apart (one-live-place-for-each-repository-kind-and-name),
 //! each written whole the same way under its own lock, readable by the host's
 //! user alone. No document of deliveries lies here: each delivery is an
 //! event of the store of its drive, and a `deliveries.json` an earlier
@@ -117,6 +121,10 @@ impl StateDir {
             HostKey::Watch => (self.root.clone(), "watch".into()),
             HostKey::Notes { drive } => (self.root.join("notes"), flat_name(drive)),
             HostKey::Controls { drive } => (self.root.join("controls"), flat_name(drive)),
+            HostKey::Kept { repository, branch } => (
+                self.root.join("kept"),
+                format!("{}%3A{}", flat_name(repository), flat_name(branch)),
+            ),
         };
         (
             directory.join(format!("{name}.json")),

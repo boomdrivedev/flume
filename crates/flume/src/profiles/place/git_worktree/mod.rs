@@ -26,6 +26,15 @@
 //! git failed in, where a process that made git fail may still be
 //! writing.
 //!
+//! A branch that stands, one a tidy kept, is taken up by `git worktree add
+//! <location> <branch>`, with no `-b` and no hook run, only where its ref,
+//! read in flume's own process, stands at the head given, and the
+//! worktree's head is read after: a failed add, or a head that is not the
+//! one given, removes what stands at the location and prunes git's entry
+//! of it, and the branch is never deleted or moved
+//! (one-live-place-for-each-repository-kind-and-name,
+//! flume-never-commits-merges-rebases-or-lands).
+//!
 //! A standing role's place is a folder at a place's location holding a
 //! checkout of each repository its entry names, each a worktree of its
 //! repository at `<location>/<folder>` detached at a revision on no
@@ -60,7 +69,7 @@ use crate::git::{ChildCall, Git, Reader, Worktree};
 use crate::shell::tail;
 use flume_seams::{
     BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
-    ReadyStep, Removed, Revision,
+    ReadyStep, Removed, Revision, TakenUp,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -695,6 +704,43 @@ impl Place for GitWorktree {
                 }
                 MakeOutcome::Refused { reason }
             }
+        }
+    }
+
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        let reference = format!("refs/heads/{branch}");
+        match Reader::at(repository).commit(&reference) {
+            Ok(standing) if standing == head.0 => {}
+            Ok(standing) => {
+                return TakenUp::NotAt {
+                    head: Some(Revision::new(standing)),
+                }
+            }
+            Err(_) => return TakenUp::NotAt { head: None },
+        }
+        if Path::new(location).symlink_metadata().is_ok() {
+            return TakenUp::LocationExists;
+        }
+        let git = self.git(repository);
+        // All or nothing: what a refused add, or one whose worktree is not
+        // on the branch at its head, left at the location goes with git's
+        // entry of it, and the branch stays where it stood.
+        let undone = |reason: String| {
+            let _ = clear(Path::new(location));
+            let _ = git.prune_worktrees();
+            self.ungrouped(Path::new(location));
+            TakenUp::Refused { reason }
+        };
+        if let Err(reason) = git.add_worktree_on(location, branch) {
+            return undone(reason);
+        }
+        match Reader::at(location).status() {
+            Ok(status) if status.branch == branch && status.head == head.0 => TakenUp::Made,
+            Ok(status) => undone(format!(
+                "the worktree at {location} stood on {} at {} once added, not on {branch} at {head}",
+                status.branch, status.head
+            )),
+            Err(reason) => undone(reason),
         }
     }
 
