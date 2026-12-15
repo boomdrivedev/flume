@@ -11,7 +11,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
-use crate::start::Start;
+use crate::start::{Start, Starts};
 use crate::{atoms, Act, Answer, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -79,7 +79,7 @@ impl Engine {
     /// so nothing of it starts after its stage ended; its state reads
     /// stopped where it had not ended, and stays as it ended otherwise.
     /// True when it changed something.
-    fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+    pub(crate) fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let unstarted = |state: StageState| {
             matches!(
                 state,
@@ -154,6 +154,24 @@ impl Engine {
             None,
         );
         true
+    }
+
+    /// Before the session at `index` starts, ends the live agent of each
+    /// other session of the place whose stage no longer works, as a stop
+    /// with no force would: once quiet or stopped. An agent that works on
+    /// is left, and the start waits for its end, so no agent of an entry
+    /// that is over works on once a later one starts
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub(crate) fn end_over_agents(&self, id: &PlaceId, held: &HeldState, index: usize) {
+        let over: Vec<usize> = held
+            .live_starts()
+            .map(|(at, _)| at)
+            .filter(|&at| at != index && !works(held, at))
+            .collect();
+        for at in over {
+            self.end_left(id, held, at);
+        }
     }
 
     /// The statechart's one tick: its held text and the stage template's
@@ -720,6 +738,41 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
     state.is_live(&region)
         && state.regions.get(&region).map(String::as_str) == Some(atoms::WORKING)
         && entry_of(&state, &session.stage) == session.entry
+}
+
+/// Why the session at `index` starts no agent: its stage no longer works
+/// at the entry it was recorded for, so an agent of it would work beside
+/// the stage's later entry or the stages after it. The words name the
+/// sessions of the stage's entry that works, if one does. None for a
+/// session whose stage works, and for a simple kind's stage
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
+    let session = held.stages[index].session.as_ref()?;
+    if works(held, index) {
+        return None;
+    }
+    let working: Vec<&str> = held
+        .stages
+        .iter()
+        .enumerate()
+        .filter(|(at, stage)| {
+            stage
+                .session
+                .as_ref()
+                .is_some_and(|other| other.stage == session.stage)
+                && works(held, *at)
+        })
+        .map(|(_, stage)| stage.name.as_str())
+        .collect();
+    let now = if working.is_empty() {
+        format!("the stage {} does not work now", session.stage)
+    } else {
+        format!("its entry that works runs {}", working.join(", "))
+    };
+    Some(format!(
+        "the session {} is of the stage {}'s entry {}, which is over, and {now}: no agent of it starts",
+        held.stages[index].name, session.stage, session.entry
+    ))
 }
 
 /// A stage's end as `stage.end` reads it, with the words of the session
