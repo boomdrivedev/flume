@@ -25,5 +25,6 @@ in
     // import ./nixos.nix t
     // import ./outputs.nix t
     // import ./workflow.nix t
+    // import ./release.nix t
   );
 }
