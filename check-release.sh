@@ -2,11 +2,13 @@
 # shellcheck disable=SC2016 # jq's own $v, read as its filter's text.
 # check-release.sh [<root>]: what timber releases of flume, held to the
 # spec versioning's requirements "timber's policy declares flume as one
-# component", "timber's policy gives flume's bump" and "main reaches the
+# component", "timber's policy gives flume's bump", "timber's policy
+# lists the workflow release as its signer main" and "main reaches the
 # last tag of flume's own release job", in the tree at <root>, the
 # repository by default (a-version-belongs-to-a-declared-component,
 # the-flakes-set-is-each-tool-at-a-release-tag,
 # a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it,
+# timber-signs-in-a-ci-job-by-its-workflow-identity,
 # a-versions-tag-names-the-commit-that-main-landed). It fails with one
 # line `release: <file>: <what>` for each finding:
 #
@@ -19,6 +21,9 @@
 #   path of the component;
 # - its [version] gives features_always_bump_minor = true and
 #   breaking_always_bump_major = false, the bump cliff.toml's [bump] gave;
+# - [signers.main] lists the workflow release on refs/heads/main, of the
+#   kinds provenance and promotion, [acceptance] requires a provenance
+#   claim of main, and <root> holds the workflow file the listing names;
 # - HEAD reaches v0.55.0, the last tag of flume's own release job, so
 #   timber's first publish counts from it.
 #
@@ -36,6 +41,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here}" && pwd) || exit 2
 policy=.config/timber.toml
 tag=v0.55.0
+repository=https://github.com/boomdrivedev/flume
+signer=$repository/.github/workflows/release.yml@refs/heads/main
 
 found=0
 # The finding $1, of the file or the ref $2, said; the check fails.
@@ -160,6 +167,25 @@ if [ -n "$timber" ]; then
     [ "$given" = "${want#*=}" ] ||
       fail "[version] gives $key = $given, where it gives ${want#*=}, the bump cliff.toml's [bump] gave" "$policy"
   done
+
+  # The signer main, the workflow release on main, and the acceptance.
+  listing=$(of "$timber" '.signers.main.workflow // "nothing"')
+  [ "$listing" = "$signer" ] ||
+    fail "[signers.main] lists $listing, where it lists the workflow release on main, $signer" "$policy"
+  for kind in provenance promotion; do
+    [ "$(of "$timber" '.signers.main.kinds // [] | any(.[]; . == $v)' "$kind")" = true ] ||
+      fail "[signers.main]'s kinds leave out $kind" "$policy"
+  done
+  [ "$(of "$timber" '[.acceptance.require[]? | select(.kind == "provenance" and any((.signers // [])[]; . == "main"))] | length > 0')" = true ] ||
+    fail "[acceptance] requires no provenance of main" "$policy"
+  case $listing in
+  "$repository"/*@*)
+    workflow=${listing#"$repository"/}
+    workflow=${workflow%@*}
+    [ -f "$root/$workflow" ] ||
+      fail "there is none, where [signers.main] in $policy lists it" "$workflow"
+    ;;
+  esac
 fi
 
 # The history.
@@ -170,4 +196,4 @@ elif ! git -C "$root" merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD 2>
 fi
 
 [ "$found" -eq 0 ] || exit 1
-echo "release: $policy declares flume as one component of no output, whose paths hold each input of nix:build, the plugins and the marketplace, with flume's bump, and HEAD reaches $tag"
+echo "release: $policy declares flume as one component of no output, whose paths hold each input of nix:build, the plugins and the marketplace, with flume's bump and the workflow release as its signer main, and HEAD reaches $tag"

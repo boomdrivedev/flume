@@ -1,9 +1,10 @@
 #!/bin/sh
 # The cases of check-release.sh (a-version-belongs-to-a-declared-component,
+# timber-signs-in-a-ci-job-by-its-workflow-identity,
 # a-versions-tag-names-the-commit-that-main-landed), which
 # root:release-cases runs: each is a scratch folder of its own that holds
-# a copy of the tree's .config/timber.toml and is a git repository whose
-# HEAD reaches a commit tagged v0.55.0. A case plants one break of the spec
+# a copy of the tree's .config/timber.toml and .github/workflows/release.yml
+# and is a git repository whose HEAD reaches a commit tagged v0.55.0. A case plants one break of the spec
 # versioning's scenarios in it, runs sh check-release.sh over it, and reads
 # its exit and its words, which name the file and the break. The two
 # history cases tag v0.55.0 on a commit off HEAD, and tag nothing.
@@ -16,6 +17,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d "${SLUICE_TMP:-${TMPDIR:-/tmp}}/flume-release-cases.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 policy=.config/timber.toml
+workflow=.github/workflows/release.yml
 cases=0
 failed=0
 
@@ -26,14 +28,16 @@ git_() {
     -c init.defaultBranch=main -c commit.gpgsign=false -c tag.gpgsign=false "$@"
 }
 
-# A case's tree: the tree's policy, in a repository whose HEAD reaches a
+# A case's tree: the tree's policy and the workflow release, in a
+# repository whose HEAD reaches a
 # commit tagged v0.55.0, or, as $1 says, one whose v0.55.0 names a commit
 # off HEAD (`off`) or that holds no v0.55.0 (`untagged`).
 fresh() {
   cases=$((cases + 1))
   tree=$scratch/$cases
-  mkdir -p "$tree/.config"
+  mkdir -p "$tree/.config" "$tree/.github/workflows"
   cp "$here/$policy" "$tree/$policy"
+  cp "$here/$workflow" "$tree/$workflow"
   git_ init -q
   git_ commit -q --allow-empty -m "chore(release): v0.55.0's parent"
   case ${1:-reaches} in
@@ -168,6 +172,35 @@ fresh
 edit 's/^features_always_bump_minor = true$/features_always_bump_minor = false/'
 fails "A feature bumps no minor version" "$policy" \
   "[version] gives features_always_bump_minor = false"
+
+# Another signer, or no acceptance.
+fresh
+edit '/^\[signers\.main\]$/,/^kinds = /d'
+fails "No [signers.main]" "$policy" \
+  "[signers.main] lists nothing" \
+  "[signers.main]'s kinds leave out provenance" \
+  "[signers.main]'s kinds leave out promotion"
+
+fresh
+edit 's|/\.github/workflows/release\.yml@|/.github/workflows/ci.yml@|'
+fails "The signer lists ci.yml" "$policy" "[signers.main] lists https://github.com/boomdrivedev/flume/.github/workflows/ci.yml@refs/heads/main"
+
+fresh
+edit 's|release\.yml@refs/heads/main"$|release.yml@refs/heads/release"|'
+fails "The signer lists the workflow on refs/heads/release" "$policy" "release.yml@refs/heads/release, where it lists the workflow release on main"
+
+fresh
+edit 's/^kinds = \["provenance", "promotion"\]$/kinds = ["provenance"]/'
+fails "The signer's kinds leave out promotion" "$policy" "[signers.main]'s kinds leave out promotion"
+
+fresh
+edit '/^\[acceptance\]$/d; /^require = /d'
+fails "No [acceptance]" "$policy" "[acceptance] requires no provenance of main"
+
+# No workflow at the signer's listing.
+fresh
+rm "$tree/$workflow"
+fails "No release.yml" "$workflow" "there is none, where [signers.main]"
 
 # A history that does not reach the tag.
 fresh off
