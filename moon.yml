@@ -150,6 +150,34 @@ tasks:
     inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # What timber releases of flume (a-version-belongs-to-a-declared-component;
+  # check-release.sh): .config/timber.toml declares flume alone, one
+  # component of no output, prefix v, whose paths hold each input of
+  # nix:build, the plugins and the marketplace, with the bump cliff.toml's
+  # [bump] gave, and the workflow release as its signer main, which the
+  # tree holds (timber-signs-in-a-ci-job-by-its-workflow-identity); and
+  # HEAD reaches v0.55.0, the last tag of flume's own release job
+  # (a-versions-tag-names-the-commit-that-main-landed). It
+  # reads nix:build's inputs by `moon query tasks`, and the history and the
+  # tags from outside its inputs, so it never replays. nix and jq are
+  # devenv's.
+  release:
+    command: 'sh check-release.sh'
+    inputs: ['/.config/timber.toml', '/.github/workflows/release.yml', '/nix/moon.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true, cache: false}
+  # check-release.sh's cases, each a scratch repository of its own that
+  # holds a copy of the tree's .config/timber.toml and
+  # .github/workflows/release.yml with one break of the spec versioning's
+  # cases planted, or whose HEAD does not reach v0.55.0,
+  # check its exit and its words, which name the file and the break
+  # (a-version-belongs-to-a-declared-component; check-release-cases.sh).
+  # nix:build's inputs are this repository's, as moon gives them.
+  release-cases:
+    command: 'sh check-release-cases.sh'
+    inputs: ['/.config/timber.toml', '/.github/workflows/release.yml', '/nix/moon.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
   # fails a warning as an error, by the openspec devenv.nix pins
   # (the-gate-validates-specs-strictly).

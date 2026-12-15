@@ -1,6 +1,6 @@
 ---
 title: Install and set up
-description: Install flume from its releases, set up the host's configuration and the agents' settings in layers, and add the herdr and Claude Code plugins.
+description: Install flume from a release's archive up to v0.55.0, or through its flake at the tag of a later version, set up the host's configuration and the agents' settings in layers, and add the herdr and Claude Code plugins.
 ---
 
 flume is one binary, `flume`, for Linux and macOS. It needs `git` on the
@@ -8,9 +8,14 @@ flume is one binary, `flume`, for Linux and macOS. It needs `git` on the
 of their own, herdr 0.9.5 or later. Without herdr, flume prints each
 stage's command for you to run.
 
+Each release up to `v0.55.0` on GitHub carries an archive for each
+platform. Each version after `v0.55.0` is a tag that timber's publish
+makes, with no archive: install it through the flake at that tag, as
+[install with Nix](#install-with-nix) says.
+
 ## Install from the releases
 
-Each release on
+Each release up to `v0.55.0` on
 [GitHub](https://github.com/boomdrivedev/flume/releases) is tagged
 `v<version>` and carries one archive per platform, each holding the
 `flume` binary as it was built:
@@ -47,16 +52,20 @@ version. A flume with no `flume.version` beside it has no version, and
 counts older than every release: its MCP server refuses each call while
 the host's `flume host` names a release.
 
-Each landing on `main` whose commits call for a new version is a
-release: timber's publish names its version from those commits, tags the
-commit `main` landed, and lists them in its notes.
+Each version after `v0.55.0` is timber's: each landing on `main` whose
+commits change what flume is made from and call for a new version gets
+one. timber's publish names the version from those commits, tags the
+commit `main` landed `v<version>`, and lists the commits in its notes. It
+makes no archive, so you install that version through the flake at its
+tag, with `withVersion`, as the next section says.
 
 ## Install with Nix
 
 The repository is also a flake. It gives the `flume` package for each
 platform above, built from the tagged tree, and a module for nix-darwin
 and NixOS that installs flume and writes its host's configuration from
-your Nix configuration. Take the flake at a release's tag:
+your Nix configuration. Take the flake at a version's tag, as each
+version after `v0.55.0` is installed:
 
 ```nix
 {
