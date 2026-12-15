@@ -143,7 +143,7 @@
 //! own: OSC 7501 written to its terminal, `app=claude-code`, `idle` once its
 //! session started and waits for its prompt, `working` from the moment it
 //! takes a prompt, and `done` at its turn's end, kept until the next, in the
-//! states the pinned Rex, 0.1.0-preview.14, names.
+//! states the pinned Rex, 1.0.1, names.
 //!
 //! Where its session's environment names `FLUME_PLACE`, `FLUME_AGENT` and
 //! `FLUME_DELIVER` and its plugin holds the hooks module, it runs the
