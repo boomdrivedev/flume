@@ -45,6 +45,10 @@ pub struct World {
     /// (a-places-drive-is-the-one-its-launch-names).
     pub drives: Arc<FakeDriveStores>,
     pub history: Arc<FakeHistory>,
+    /// The host's fetcher every engine of the world reads each act's base
+    /// through, over the fake git on the fake host's clock
+    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    pub fetcher: Arc<FakeFetcher>,
     /// The claims of the hand-overs in flight, one list every engine of
     /// the world shares, as flume host holds them for every process
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -125,6 +129,7 @@ impl World {
         let drive = drives.local();
         let claims = Arc::new(FakeClaims::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
+        let fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
         resolver.bind_place("trees", place.clone());
@@ -152,6 +157,7 @@ impl World {
             host.clone(),
             defaults.clone(),
         )
+        .with_fetcher(fetcher.clone())
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone());
@@ -170,6 +176,7 @@ impl World {
             drive,
             drives,
             history,
+            fetcher,
             claims,
             worktree_claims,
             submitter: None,
@@ -227,6 +234,7 @@ impl World {
             self.host.clone(),
             self.defaults.clone(),
         )
+        .with_fetcher(self.fetcher.clone())
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone());
@@ -363,7 +371,8 @@ impl World {
     }
 
     /// Every delivery event the stores of the world's drives hold, each
-    /// open store's in order of its drive, each in its store's order.
+    /// open store's in order of its drive, and then the store of the
+    /// host's, each in its store's order.
     pub fn deliveries(&self) -> Vec<weir_delivery::Event> {
         self.numbered()
             .into_iter()
@@ -373,13 +382,24 @@ impl World {
     }
 
     /// Each open store's delivery events with their numbers, by its drive,
-    /// as the store gives them; none of a store that cannot be read.
+    /// and then the store of the host's under `host`, as the store gives
+    /// them; none of a store that cannot be read
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
-        self.drives
-            .open_stores()
+        self.stores()
             .into_iter()
             .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?)))
             .collect()
+    }
+
+    /// Each store the world's host keeps, by the word an engine reads it
+    /// under: each open drive's store in order of its drive, and then the
+    /// store of the host under `host`
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
+    pub fn stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
+        let mut stores = self.drives.open_stores();
+        stores.push((HOST_STORE.to_string(), self.drives.host()));
+        stores
     }
 
     /// The delivery event of each delivery under `key`, its hand-overs and
@@ -405,12 +425,13 @@ impl World {
     }
 
     /// What the stores hold of each delivery now, as an engine reads them,
-    /// each store that speaks the version of deliveries read whole and one
-    /// that cannot be read named so, the host's readers with storage of
-    /// their own kept apart (a-reader-keeps-its-own-position).
+    /// the store of the host's among them, each store that speaks the
+    /// version of deliveries read whole and one that cannot be read named
+    /// so, the host's readers with storage of their own kept apart
+    /// (a-reader-keeps-its-own-position).
     pub fn owing(&self) -> Owing {
         let mut read = flume_core::deliveries::Read::default();
-        for (drive, store) in self.drives.open_stores() {
+        for (drive, store) in self.stores() {
             if !store.speaks(DELIVERIES) {
                 continue;
             }

@@ -68,8 +68,8 @@ pub fn word() -> &'static str {
 }
 
 /// The hello flume says first on a resident's socket, to flume host and
-/// to sluice host: its version, empty where its package names none, its
-/// revision and its build
+/// to the merge queue's resident: its version, empty where its package
+/// names none, its revision and its build
 /// (`a-tool-reads-its-version-from-the-package-that-installed-it`,
 /// residents-speak-json-lines-over-a-unix-socket). A resident reads its
 /// `hello` and passes over the fields it does not know.
@@ -95,8 +95,9 @@ mod tests {
 
     use super::build_revision as revision;
 
-    /// git with none of the user's configuration and no credential, which
-    /// finds no repository above the test's scratch folder.
+    /// git with none of the user's configuration, the fence of the tests'
+    /// git as its global one, and no credential, which finds no repository
+    /// above the test's scratch folder.
     fn git() -> Command {
         let mut command = Command::new("git");
         for name in [
@@ -111,10 +112,8 @@ mod tests {
         ] {
             command.env_remove(name);
         }
-        command
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        crate::git_fence::fenced(&mut command)
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
             .args(["-c", "credential.helper="]);

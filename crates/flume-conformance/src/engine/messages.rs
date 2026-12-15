@@ -1,7 +1,8 @@
 //! A message to a role's address, a delivery pending at the address
 //! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch):
-//! recorded at once in the store of `local` under
-//! `message/<stream>/<role>/<token>`, its one reader the address, its
+//! recorded at once in flume's store of the host
+//! (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host)
+//! under `message/<stream>/<role>/<token>`, its one reader the address, its
 //! words after a first line naming who sent it, expiring after
 //! `[host] ends_expire`; its run woken where its source gives it one and
 //! none stands; refused, recording nothing, for an address no source
@@ -22,12 +23,12 @@ use weir_delivery::Event as Record;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "message: the pane ops messaging east/planner, whose source gives it a run and none is live, is answered with a key message/east/planner/<token>, the address and its run woken; the store of local holds one delivery under that key, its one reader the address and its message ops messages east/planner: with the words after it, a role's messages waiting at its address; and one run of the address is launched",
+            name: "message: the pane ops messaging east/planner, whose source gives it a run and none is live, is answered with a key message/east/planner/<token>, the address and its run woken; the store of the host holds one delivery under that key, its one reader the address and its message ops messages east/planner: with the words after it, a role's messages waiting at its address; and one run of the address is launched",
             cites: &["53", "132", "193", "43", "214"],
             run: a_message_to_a_role_with_no_run_live,
         },
         Scenario {
-            name: "message: a message to east/nobody, which no source declares, is refused naming that no source declares it, and the store of local is unchanged",
+            name: "message: a message to east/nobody, which no source declares, is refused naming that no source declares it, and the store of the host is unchanged",
             cites: &["53", "132"],
             run: a_message_to_an_address_no_source_declares,
         },
@@ -37,7 +38,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_bound_with_an_address,
         },
         Scenario {
-            name: "message: on a host whose ends_expire is 48h, the pane ops messaging east/planner records one weir-delivery/1 keyed message/east/planner/ and eight hex characters, its readers east/planner alone, its message ops messages east/planner: and the words on the next line, expiring 48 hours after it was recorded, a role's messages waiting at its address",
+            name: "message: on a host whose ends_expire is 48h, the pane ops messaging east/planner records in the store of the host one weir-delivery/3 keyed message/east/planner/ and eight hex characters, its readers east/planner alone, its message ops messages east/planner: and the words on the next line, expiring 48 hours after it was recorded, and the store of local holds none of it, a role's messages waiting at its address",
             cites: &["43", "53", "132", "214"],
             run: a_message_recorded,
         },
@@ -99,18 +100,19 @@ pub(crate) fn from(by: Option<&str>) -> Answering {
     }
 }
 
-/// The delivery events of the store of `local`, in its order
-/// (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local).
+/// The delivery events of flume's store of the host, in its order
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 pub(crate) fn records(world: &World) -> Result<Vec<Record>, String> {
     Ok(world
-        .drive
+        .drives
+        .host()
         .delivery_events(0)?
         .into_iter()
         .map(|numbered| numbered.event)
         .collect())
 }
 
-/// A message's delivery as the store of `local` records it: its key,
+/// A message's delivery as the store of the host records it: its key,
 /// readers, message and expiry.
 pub(crate) struct Recorded {
     pub key: String,
@@ -119,7 +121,7 @@ pub(crate) struct Recorded {
     pub expires: String,
 }
 
-/// The deliveries of the store of `local` keyed as a message's.
+/// The deliveries of the store of the host keyed as a message's.
 pub(crate) fn messages(world: &World) -> Result<Vec<Recorded>, String> {
     Ok(records(world)?
         .into_iter()
@@ -138,7 +140,7 @@ pub(crate) fn messages(world: &World) -> Result<Vec<Recorded>, String> {
 }
 
 /// Whether `key` is `message/<address>/` and eight hex characters, the
-/// key a message is recorded under in the store of `local`.
+/// key a message is recorded under in the store of the host.
 pub(crate) fn keyed_for(key: &str, address: &str) -> bool {
     key.strip_prefix(&format!("message/{address}/"))
         .is_some_and(|token| token.len() == 8 && token.chars().all(|c| c.is_ascii_hexdigit()))
@@ -196,7 +198,7 @@ fn a_message_to_an_address_no_source_declares(_: &()) -> Outcome {
         reason.contains("no source of the host declares east/nobody"),
         "the refusal: {reason}"
     );
-    ensure_eq!(records(&world)?, before, "the store of local");
+    ensure_eq!(records(&world)?, before, "the store of the host");
     ensure!(runs(&world).is_empty(), "a run was launched");
     Ok(())
 }
@@ -233,7 +235,7 @@ fn a_bound_with_an_address(_: &()) -> Outcome {
         reason.contains("goes to the place that asked"),
         "the refusal: {reason}"
     );
-    ensure_eq!(records(&world)?, vec![], "the store of local");
+    ensure_eq!(records(&world)?, vec![], "the store of the host");
     ensure!(runs(&world).is_empty(), "a run was launched");
     Ok(())
 }
@@ -273,6 +275,11 @@ fn a_message_recorded(_: &()) -> Outcome {
         flume_core::deliveries::seconds(&recorded.expires),
         Some(at + 48 * 60 * 60),
         "its expiry"
+    );
+    ensure_eq!(
+        world.drive.delivery_events(0)?.len(),
+        0,
+        "the deliveries of the store of local"
     );
     Ok(())
 }
@@ -333,7 +340,7 @@ fn a_message_wakes_the_role(_: &()) -> Outcome {
         planner_run(None, None),
     );
     world.record(
-        LOCAL_DRIVE,
+        HOST_STORE,
         "message/east/planner/0a1b2c3d",
         "A message to east/planner:\nlook",
         &[PLANNER],

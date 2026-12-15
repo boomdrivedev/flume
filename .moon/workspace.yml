@@ -6,9 +6,14 @@
 #                 run no test and build nothing, the flake's evaluation
 #                 against no store among them, and events' schema-generated,
 #                 which runs no test and builds only the program that runs
-#                 weir's check of the generated Rust: the one tag every
-#                 branch of every boomdrive kit requires, for the projects
-#                 a candidate affects (the user, 2026-12-03)
+#                 weir's check of the generated Rust; root:fence, which
+#                 fails where a file the fence does not list runs git's
+#                 fetch, ls-remote, pull or remote update; and the count
+#                 of the calls to a remote under load, conformance:calls
+#                 and flume:calls (a-host-fetches-only-for-an-act-even-under-load):
+#                 the one tag every branch of every boomdrive kit
+#                 requires, for the projects a candidate affects (the
+#                 user, 2026-12-03)
 # Each check is tagged with its layer too, which agents and people run by
 # hand and no branch requires:
 #   check-fast    the site's build; each crate's format,

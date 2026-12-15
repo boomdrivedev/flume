@@ -143,6 +143,10 @@ impl Place for Bound {
         self.profile().make(repository, revision, branch, location)
     }
 
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.profile().take_up(repository, branch, head, location)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.profile().ready(place, revision)
     }
@@ -604,7 +608,7 @@ fn a_branch_is_judged_against_the_base_where_it_lands() {
     repository.git(&["cherry-pick", &commit]);
     repository.git(&["push", "--quiet", "origin", "main"]);
     repository.git(&["reset", "--quiet", "--hard", "HEAD~1"]);
-    repository.git(&["fetch", "--quiet", "origin"]);
+    repository.fetch("origin", &[]);
 
     assert!(matches!(
         local.remove_branch(&repository.name(), "fix/landed", "main"),
@@ -613,6 +617,67 @@ fn a_branch_is_judged_against_the_base_where_it_lands() {
     assert_eq!(
         landing.remove_branch(&repository.name(), "fix/landed", "main"),
         BranchRemoved::Removed
+    );
+}
+
+/// place-profile's "A branch kept by remove-branch taken up at its head":
+/// a place's branch, kept holding a commit its base lacks, taken up by a
+/// plain `git worktree add` at its head, the file the commit holds in the
+/// worktree, nothing uncommitted and no hook run; and a take-up at the
+/// head's parent refused naming the head, the branch still there and
+/// nothing at its location (78, 83;
+/// one-live-place-for-each-repository-kind-and-name).
+#[test]
+fn a_kept_branch_is_taken_up_at_its_head() {
+    let repository = Repository::new("kept");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    let place = made(&profile, &repository, "kept");
+    let head = Revision::new(work(&place, "kept.rs"));
+    assert_eq!(profile.remove(&place), Removed::Removed);
+    assert!(matches!(
+        profile.remove_branch(&place.repository, &place.branch, &place.base),
+        BranchRemoved::Kept { .. }
+    ));
+    let ran = repository.scratch.path("hook-ran");
+    hooked(&repository.dir.join(".git"), &ran);
+
+    assert_eq!(
+        profile.take_up(&place.repository, &place.branch, &head, &place.location),
+        TakenUp::Made
+    );
+    let (branch, at, uncommitted, untracked) = git_status(&place.location);
+    assert_eq!(
+        (branch.as_str(), at.as_str()),
+        ("fix/kept", head.0.as_str())
+    );
+    assert!(
+        uncommitted.is_empty() && untracked.is_empty(),
+        "the taken-up worktree holds {uncommitted:?} {untracked:?}"
+    );
+    assert!(
+        Path::new(&place.location).join("kept.rs").is_file(),
+        "the kept commit's file is not in the worktree"
+    );
+    assert!(!ran.exists(), "a hook ran at take-up");
+
+    let parent = Revision::new(git(Path::new(&place.location), &["rev-parse", "HEAD~1"]));
+    let elsewhere = profile
+        .location(&place.repository, "fix--elsewhere")
+        .expect("a second location");
+    assert_eq!(
+        profile.take_up(&place.repository, &place.branch, &parent, &elsewhere),
+        TakenUp::NotAt {
+            head: Some(head.clone())
+        }
+    );
+    assert_eq!(
+        git(&repository.dir, &["rev-parse", "refs/heads/fix/kept"]),
+        head.0,
+        "the branch's head after a refused take-up"
+    );
+    assert!(
+        Path::new(&elsewhere).symlink_metadata().is_err(),
+        "something stands at a refused take-up's location"
     );
 }
 
@@ -1393,6 +1458,11 @@ impl Place for Asked {
     ) -> MakeOutcome {
         self.ask("make")
             .make(repository, revision, branch, location)
+    }
+
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.ask("take_up")
+            .take_up(repository, branch, head, location)
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {

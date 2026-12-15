@@ -1,25 +1,34 @@
-//! The calls to a remote that flume's reads make over real git, counted
-//! where the remote answers them: each clone's `origin` runs a counting
+//! The calls to a remote that flume makes over real git, counted where the
+//! remote answers them: each clone's `origin` runs a counting
 //! `upload-pack`, which every fetch and every `git ls-remote` of it runs
 //! once. The reads that status, each settle, each wake and each decision
 //! of an offer make of a repository, its default branch, its binding as a
 //! launch and as status read it, whether its merge queue lands its default
 //! branch, the head of each bolt where the merge queue lands it and its
 //! default branch at origin as an offer's decision reads it, read the
-//! host's copy and make no call
+//! host's copy and make no call. The acts ask the host's fetcher: the git
+//! fetcher makes one call for the launches within one floor and none for a
+//! move, a submit or a take, and the sluice fetcher, which asks sluice
+//! host, makes none
 //! (sluice-host-alone-fetches-and-only-when-an-act-asks,
-//! a-host-fetches-only-for-an-act-even-under-load).
+//! a-host-fetches-only-for-an-act-even-under-load,
+//! flume-reads-each-acts-base-through-the-fetcher-its-host-names).
 
 #[path = "../../common/mod.rs"]
 mod common;
 
+use common::refresh_host::RefreshHost;
 use common::*;
 use flume::host::history::GitHistory;
+use flume::profiles::fetcher::git::{GitFetcher, FLOOR};
+use flume::profiles::fetcher::sluice::SluiceFetcher;
 use flume::profiles::kinds::weir::{Weir, DECLARATION};
-use flume::profiles::merge_queue::sluice::Sluice;
+use flume::profiles::merge_queue::sluice::{subscription, Sluice};
 use flume_seams::*;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 /// The bolts origin holds, each a branch `train/<name>` the merge queue
 /// lands on `origin`.
@@ -70,6 +79,17 @@ impl Counted {
         flume::profiles::direct(&self.scratch.path("state")).expect("the count's child call")
     }
 
+    /// The git fetcher over the scratch's own state folder, on the test's
+    /// clock `now`, which the test steps.
+    fn fetcher(&self, now: &Arc<AtomicU64>) -> GitFetcher {
+        let read = now.clone();
+        GitFetcher::new(
+            &self.scratch.path("state"),
+            self.calls(),
+            Arc::new(move || read.load(Ordering::SeqCst)),
+        )
+    }
+
     /// The count begun again.
     fn reset(&self) {
         let _ = std::fs::remove_file(&self.calls);
@@ -101,15 +121,10 @@ impl Counted {
             ],
         );
         let follow = if head { "always" } else { "never" };
-        git(
+        fetch(
             &bare,
-            &[
-                "-c",
-                &format!("remote.origin.followRemoteHEAD={follow}"),
-                "fetch",
-                "--quiet",
-                "origin",
-            ],
+            &["-c", &format!("remote.origin.followRemoteHEAD={follow}")],
+            &["--quiet", "origin"],
         );
         if head {
             git(&bare, &["remote", "set-head", "origin", "main"]);
@@ -174,10 +189,9 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
         Path::new(&format!("{unreached}/unreached.git")),
         &["remote", "set-url", "origin", &nothing.to_string_lossy()],
     );
-    let calls = counted.calls();
-    let history = GitHistory::new(calls.clone());
+    let history = GitHistory::new();
     let weir = Weir;
-    let sluice = Sluice::new(&calls);
+    let sluice = Sluice::new();
     counted.reset();
     for _ in 0..100 {
         for repository in [&held, &headless, &unreached] {
@@ -256,7 +270,7 @@ fn a_bolt_the_copy_lacks_is_unlanded_with_no_call() {
     work.git(&["push", "--quiet", "origin", "train/later"]);
     counted.reset();
     assert_eq!(
-        Sluice::new(&counted.calls()).base_held(&held, "train/later"),
+        Sluice::new().base_held(&held, "train/later"),
         BaseRevision::Unlanded,
         "a bolt the copy holds no policy for"
     );
@@ -303,13 +317,117 @@ fn origin_head(repository: &Repository) -> String {
     ])
 }
 
-/// A launch's record of the default branch over real git: a repository
-/// made by `git init` and a push names none, and its record makes one
-/// call to `origin` and leaves `origin/HEAD` naming `origin/main`, after
-/// which 100 reads of its default branch and its binding make none; with
-/// `origin` out of reach the record is refused naming the command that
-/// records it with no call, and `origin/HEAD` stays unset: the
-/// history-and-host spec's "A repository made by git init and a push" and
+/// fetcher-profile's "Launches within one floor": the git fetcher's
+/// heads of `main` for 20 launches within one floor on its clock make one
+/// call to `origin`, a record of the default branch joined to that fetch
+/// and the heads for a move, a submit and a take none, and a launch a
+/// floor later one more (a-host-fetches-only-for-an-act-even-under-load,
+/// a-gate-test-asserts-no-real-time-bound).
+#[test]
+fn the_git_fetchers_launches_within_a_floor_call_once() {
+    let counted = Counted::new();
+    let remote = remote(&counted);
+    let held = counted.clone_of(&remote, "held", true);
+    let main = Revision::new(git(&remote, &["rev-parse", "main"]));
+    let now = Arc::new(AtomicU64::new(1_000));
+    let fetcher = counted.fetcher(&now);
+    counted.reset();
+    for _ in 0..20 {
+        assert_eq!(
+            fetcher.head(&held, "origin", "main", HeadFor::Launch),
+            RemoteHead::At {
+                revision: main.clone()
+            }
+        );
+    }
+    assert_eq!(
+        counted.count(),
+        1,
+        "the calls of 20 launches within one floor"
+    );
+    assert_eq!(fetcher.record_default_branch(&held), Ok(()));
+    for act in [HeadFor::Move, HeadFor::Submit, HeadFor::Take] {
+        assert_eq!(
+            fetcher.head(&held, "origin", "main", act),
+            RemoteHead::At {
+                revision: main.clone()
+            },
+            "the head for a {act}"
+        );
+    }
+    assert_eq!(
+        counted.count(),
+        1,
+        "the calls of a record joined to the launches' fetch, a move, a submit and a take"
+    );
+    now.fetch_add(FLOOR, Ordering::SeqCst);
+    fetcher.head(&held, "origin", "main", HeadFor::Launch);
+    assert_eq!(
+        counted.count(),
+        2,
+        "one call more for a launch a floor later"
+    );
+}
+
+/// The sluice fetcher's heads of `main` on `origin` for a launch, a move,
+/// a submit and a take, 100 each, and its 100 records of the default
+/// branch, through a stand-in sluice host that answers each `refresh` from
+/// the clone: `origin` answers no call, and the stand-in logs 500 asks
+/// (sluice-host-alone-fetches-and-only-when-an-act-asks, point 10).
+#[test]
+fn the_sluice_fetcher_calls_no_remote() {
+    let counted = Counted::new();
+    let remote = remote(&counted);
+    let held = counted.clone_of(&remote, "held", true);
+    let main = Revision::new(git(&remote, &["rev-parse", "main"]));
+    let state = counted.scratch.path("sluice-state");
+    std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
+    let user = common::resident::user_scratch();
+    let socket = subscription::socket_from(|name| match name {
+        "XDG_STATE_HOME" => Some(state.clone().into()),
+        subscription::USER_SCRATCH => Some(user.clone().into()),
+        _ => None,
+    })
+    .expect("the stand-in's socket");
+    let host = RefreshHost::serve(&socket, "0.129.0");
+    let fetcher = SluiceFetcher::over(
+        Sluice::new()
+            .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
+            .with_env(subscription::USER_SCRATCH, Some(&user.to_string_lossy())),
+    );
+    counted.reset();
+    for act in [
+        HeadFor::Launch,
+        HeadFor::Move,
+        HeadFor::Submit,
+        HeadFor::Take,
+    ] {
+        for _ in 0..100 {
+            assert_eq!(
+                fetcher.head(&held, "origin", "main", act),
+                RemoteHead::At {
+                    revision: main.clone()
+                },
+                "the head for a {act}"
+            );
+        }
+    }
+    for _ in 0..100 {
+        assert_eq!(fetcher.record_default_branch(&held), Ok(()));
+    }
+    assert_eq!(counted.count(), 0, "the calls to origin");
+    assert_eq!(host.asks().len(), 500, "the stand-in's asks");
+    let _ = std::fs::remove_dir_all(&user);
+}
+
+/// A launch's record of the default branch over real git, through the
+/// git fetcher: a repository made by `git init` and a push names none,
+/// and its record makes one call to `origin` and leaves `origin/HEAD`
+/// naming `origin/main`, a launch's head of `main` within the floor joins
+/// it, and 100 reads of its default branch and its binding after make
+/// none; with `origin` out of reach the record is refused with git's words
+/// and the command that records it with no call, and `origin/HEAD` stays
+/// unset: fetcher-profile's "A repository made by git init and a push" and
 /// "Origin out of reach"
 /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
 /// a-host-fetches-only-for-an-act-even-under-load).
@@ -318,24 +436,32 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
     let counted = Counted::new();
     let repository = pushed(&counted, "calls-pushed");
     let name = repository.name();
-    let calls = counted.calls();
-    let history = GitHistory::new(calls.clone());
+    let history = GitHistory::new();
     let weir = Weir;
+    let now = Arc::new(AtomicU64::new(1_000));
+    let fetcher = counted.fetcher(&now);
     counted.reset();
     assert!(
         history.default_branch(&name).is_err(),
         "a copy with no origin/HEAD names no default branch"
     );
-    assert_eq!(
-        history.record_default_branch(&name),
-        Ok("main".into()),
-        "the record"
-    );
-    assert_eq!(counted.count(), 1, "the calls to a remote of the record");
+    assert_eq!(fetcher.record_default_branch(&name), Ok(()), "the record");
     assert_eq!(
         origin_head(&repository),
         "refs/remotes/origin/main",
         "origin/HEAD as the record left it"
+    );
+    assert_eq!(
+        fetcher.head(&name, "origin", "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: Revision::new(repository.head())
+        },
+        "the launch's head of origin's main"
+    );
+    assert_eq!(
+        counted.count(),
+        1,
+        "the calls to a remote of the record and the launch's head"
     );
     counted.reset();
     for _ in 0..100 {
@@ -370,7 +496,7 @@ fn a_launchs_record_of_the_default_branch_calls_once() {
     let common = history
         .common_dir(&unreached.name())
         .expect("the common git directory");
-    let words = history
+    let words = fetcher
         .record_default_branch(&unreached.name())
         .expect_err("a record with origin out of reach");
     assert!(

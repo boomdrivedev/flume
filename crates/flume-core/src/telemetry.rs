@@ -1443,6 +1443,10 @@ pub(crate) mod tests {
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
         history: std::sync::Arc<flume_fakes::FakeHistory>,
+        /// The host's fetcher each engine of the world reads each act's
+        /// base through, over the fake git on the fake host's clock
+        /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+        fetcher: std::sync::Arc<flume_fakes::FakeFetcher>,
     }
 
     impl World {
@@ -1492,6 +1496,7 @@ pub(crate) mod tests {
             resolver.with_terminal("fake", terminal.clone());
             World {
                 history: Arc::new(FakeHistory::new(git.clone())),
+                fetcher: Arc::new(FakeFetcher::new(git.clone(), host.clone())),
                 git,
                 queue,
                 host,
@@ -1522,6 +1527,7 @@ pub(crate) mod tests {
                     send_backs: 2,
                 },
             )
+            .with_fetcher(self.fetcher.clone())
             .with_telemetry(self.telemetry.clone())
         }
 

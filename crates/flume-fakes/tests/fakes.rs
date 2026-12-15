@@ -1152,6 +1152,19 @@ fn the_fakes_checks_name_the_base_and_log_nothing() {
 }
 
 #[test]
+fn the_fake_gives_its_refresh_unless_it_keeps_no_copy() {
+    // Forming the refresh is no act of the merge queue: the fake names
+    // its own command, or none once it keeps no copy, and logs no call
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let at = place_ref();
+    assert_eq!(queue.refresh(&at), Some("queue-refresh".to_string()));
+    queue.keep_no_copy();
+    assert_eq!(queue.refresh(&at), None, "it keeps no copy");
+    assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+}
+
+#[test]
 fn the_fake_merge_queue_keeps_each_claim_until_its_release() {
     let queue = FakeMergeQueue::new(FakeGit::new());
     let at = place_ref();
@@ -1322,9 +1335,186 @@ fn the_merge_queues_outcomes_are_planned() {
         },
     );
     assert!(matches!(
-        queue.base_revision("/r", "main"),
-        BaseRevision::Refused { .. }
+        queue.base_lives("/r", "main"),
+        BaseLives::Refused { .. }
     ));
+}
+
+/// seam-fakes' "A head, a refusal and a record": the fake fetcher answers
+/// each head from the fake git's remote, bringing the copy up, refuses as
+/// scripted, records a default branch, and logs each ask in order.
+#[test]
+fn the_fake_fetcher_answers_from_the_fake_git() {
+    let git = FakeGit::new();
+    let host = Arc::new(FakeHost::default());
+    let first = git.init("/r", "main");
+    git.set_origin("/r", "main", &first);
+    let second = git.commit("/r", "main", &["a"]);
+    git.push_remote("/r", "origin", "main", &second);
+    let history = FakeHistory::new(git.clone());
+    assert_eq!(
+        history.origin_held("/r", "main"),
+        OriginBranch::At {
+            revision: first.clone()
+        },
+        "the copy lags origin until a fetch"
+    );
+    let fetcher = FakeFetcher::new(git.clone(), host.clone());
+    assert_eq!(
+        fetcher.copies("/r"),
+        CopiesRead::Read { copies: vec![] },
+        "no copy before a fetch"
+    );
+    assert_eq!(
+        fetcher.head("/r", "origin", "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: second.clone()
+        }
+    );
+    assert_eq!(
+        history.origin_held("/r", "main"),
+        OriginBranch::At {
+            revision: second.clone()
+        },
+        "the head brought the copy up"
+    );
+    assert_eq!(
+        fetcher.copies("/r"),
+        CopiesRead::Read {
+            copies: vec![RemoteCopy {
+                remote: "origin".into(),
+                began: Some(rfc3339_of(host.now())),
+                ended: Some(rfc3339_of(host.now())),
+                refused: None,
+            }]
+        },
+        "the copy of the launch's fetch"
+    );
+    fetcher.refuse("/r", "origin", "could not read from remote");
+    assert_eq!(
+        fetcher.head("/r", "origin", "main", HeadFor::Take),
+        RemoteHead::Refused {
+            reason: "could not read from remote".into()
+        }
+    );
+    let CopiesRead::Read { copies } = fetcher.copies("/r") else {
+        panic!("the copies read");
+    };
+    assert_eq!(
+        copies[0].refused.as_deref(),
+        Some("could not read from remote"),
+        "the refusal stands beside the last answered fetch"
+    );
+    fetcher.answer("/r", "origin");
+    assert_eq!(
+        fetcher.head("/r", "origin", "trial", HeadFor::Move),
+        RemoteHead::Lacks
+    );
+    assert_eq!(
+        fetcher.head("/r", "upstream", "main", HeadFor::Submit),
+        RemoteHead::NoRemote
+    );
+    fetcher.log.clear();
+    let head = fetcher.head("/r", "origin", "main", HeadFor::Launch);
+    assert_eq!(
+        head,
+        RemoteHead::At {
+            revision: second.clone()
+        }
+    );
+    fetcher.refuse("/r", "origin", "could not read from remote");
+    assert!(matches!(
+        fetcher.head("/r", "origin", "main", HeadFor::Take),
+        RemoteHead::Refused { .. }
+    ));
+    fetcher.answer("/r", "origin");
+    git.default_unrecorded("/r");
+    assert!(history.default_branch("/r").is_err(), "the copy names none");
+    assert_eq!(fetcher.record_default_branch("/r"), Ok(()));
+    assert_eq!(history.default_branch("/r"), Ok("main".to_string()));
+    assert_eq!(
+        fetcher.log.calls(),
+        vec![
+            "head /r origin main launch",
+            "head /r origin main take",
+            "record_default_branch /r",
+        ]
+    );
+    git.init("/s", "main");
+    assert_eq!(
+        fetcher.record_default_branch("/s"),
+        Ok(()),
+        "a repository with no origin is recorded with no call"
+    );
+    git.default_unrecorded("/t");
+    git.init("/t", "main");
+    git.record_sets_none("/t");
+    assert_eq!(fetcher.record_default_branch("/t"), Ok(()));
+    assert!(
+        history.default_branch("/t").is_err(),
+        "a record that sets no default branch leaves the copy naming none"
+    );
+    git.origin_fails("/t", "origin does not appear to be a git repository");
+    let Err(words) = fetcher.record_default_branch("/t") else {
+        panic!("a record of an origin out of reach is refused");
+    };
+    assert!(
+        words.contains("origin does not appear to be a git repository")
+            && words.contains("remote set-head origin"),
+        "{words}"
+    );
+}
+
+/// seam-fakes' "A base the fake merge queue scripts": a base scripted at
+/// a revision lives on the fake merge queue's remote, where the fake
+/// fetcher reads its head.
+#[test]
+fn a_base_the_fake_merge_queue_scripts_lives_on_its_remote() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    let fetcher = FakeFetcher::new(git.clone(), Arc::new(FakeHost::default()));
+    assert_eq!(
+        queue.base_lives("/r", "main"),
+        BaseLives::Local,
+        "a base not scripted lives in the host's own branch"
+    );
+    let at = Revision::new("d00d");
+    queue.set_base(
+        "/r",
+        "main",
+        BaseRevision::At {
+            revision: at.clone(),
+        },
+    );
+    assert_eq!(
+        queue.base_lives("/r", "main"),
+        BaseLives::Remote {
+            remote: QUEUE_REMOTE.into()
+        }
+    );
+    assert_eq!(QUEUE_REMOTE, "queue");
+    assert_eq!(
+        fetcher.head("/r", QUEUE_REMOTE, "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: at.clone()
+        }
+    );
+    assert_eq!(
+        queue.base_held("/r", "main"),
+        BaseRevision::At { revision: at },
+        "the held base is the scripted revision"
+    );
+    queue.set_base("/r", "trial", BaseRevision::Unlanded);
+    assert_eq!(queue.base_lives("/r", "trial"), BaseLives::Unlanded);
+    assert_eq!(
+        queue.log.of("base_lives"),
+        vec![
+            "base_lives /r main",
+            "base_lives /r main",
+            "base_lives /r trial"
+        ]
+    );
 }
 
 /// seam-contracts' "A repository's read with no branch": the seam's own
@@ -3843,6 +4033,46 @@ fn the_fake_stores_give_each_drive_in_order() {
     }
 }
 
+/// seam-contracts' "The store of the host": the fake stores give the
+/// store of `host`, `flume_host`, which takes a message's delivery that the
+/// store of `local` never holds, and the drives read `local` alone
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[test]
+fn the_fake_store_of_the_host_is_no_drive() {
+    let stores = FakeDriveStores::default();
+    let host = stores.store(HOST_STORE);
+    assert_eq!(host.id(), "flume_host");
+    let delivery = flume_seams::Event::read(
+        "v4.Delivery",
+        serde_json::json!({
+            "format": "weir-delivery/3",
+            "key": "message/east/planner/0a1b2c3d",
+            "readers": ["east/planner"],
+            "message": "ops messages east/planner:\nthe nightly job failed",
+            "recorded_at": "2026-12-13T09:20:00Z",
+            "expires_at": "2026-12-20T09:20:00Z"
+        }),
+    )
+    .expect("a delivery");
+    assert_eq!(host.commit(std::slice::from_ref(&delivery)), Ok(1));
+    let given = host.deliveries(0).expect("the store of the host reads");
+    assert_eq!(given.len(), 1);
+    let weir_delivery::Event::Delivery(message) = &given[0].event else {
+        panic!("the store of the host gives no delivery")
+    };
+    assert_eq!(message.key().as_str(), "message/east/planner/0a1b2c3d");
+    assert_eq!(stores.store(LOCAL_DRIVE).deliveries(0), Ok(vec![]));
+    assert_eq!(stores.drives(), Ok(vec!["local".to_string()]));
+    assert_eq!(stores.host().events(), vec![delivery]);
+    let open: Vec<String> = stores
+        .open_stores()
+        .into_iter()
+        .map(|(drive, _)| drive)
+        .collect();
+    assert_eq!(open, ["local"]);
+    assert!(Arc::ptr_eq(&stores.open(HOST_STORE), &stores.host()));
+}
+
 /// seam-contracts' "A drive with no store": the store of a drive a test
 /// opened no fake of refuses each read and commit, naming the drive.
 #[test]
@@ -4121,9 +4351,10 @@ fn two_fake_programs_give_two_ways_to_stop_short() {
 }
 
 /// seam-fakes' "An event of a version the fake does not speak": the fake
-/// drive store speaks flume-events' spoken versions until a test gives it
-/// others, and refuses a commit whole at an event of a version it does not
-/// speak, naming the event, as weir-resident's commit refuses it
+/// drive store speaks flume-events' spoken versions, 1, 2, 4 and 5, until a
+/// test gives it others, and refuses a commit whole at an event of a
+/// version it does not speak, naming the event, as weir-resident's commit
+/// refuses it
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 #[test]
 fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
@@ -4140,8 +4371,9 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     )
     .expect("a launch of version 3");
 
-    assert_eq!(flume_seams::SPOKEN, [1, 2, 4]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && !store.speaks(3));
+    assert_eq!(flume_seams::SPOKEN, [1, 2, 4, 5]);
+    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && store.speaks(5));
+    assert!(!store.speaks(3));
     let refused = store
         .commit(std::slice::from_ref(&launched))
         .expect_err("the store does not speak version 3");

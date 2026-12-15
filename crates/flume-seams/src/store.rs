@@ -1,7 +1,7 @@
 //! The store seam's answers, and the host's own documents it keeps
 //! beside the places' held state.
 
-use crate::{AccountMove, HeldDocument, HeldState, MoveOn, PlaceId, Seconds, SentNote};
+use crate::{AccountMove, HeldDocument, HeldState, MoveOn, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -107,9 +107,10 @@ pub trait Store: Send + Sync {
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
-/// an intent by its digest, the host's watch, one for the host, or the
-/// notes or the live controls of a drive, one of each for each drive. The
-/// host keeps no document of deliveries: each is an event of the store of
+/// an intent by its digest, the host's watch, one for the host, the notes
+/// or the live controls of a drive, one of each for each drive, or a kept
+/// branch by its repository and branch. The host keeps no document of
+/// deliveries: each is an event of the store of
 /// its drive
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -133,6 +134,15 @@ pub enum HostKey {
     Controls {
         drive: String,
     },
+    /// The branch `branch` of the clone at `repository`, the folder as the
+    /// place names it, that a tidy kept, kept on the host whose clone holds
+    /// it and apart from every drive
+    /// (one-live-place-for-each-repository-kind-and-name,
+    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    Kept {
+        repository: String,
+        branch: String,
+    },
 }
 
 impl std::fmt::Display for HostKey {
@@ -143,6 +153,9 @@ impl std::fmt::Display for HostKey {
             HostKey::Watch => write!(f, "the host's watch"),
             HostKey::Notes { drive } => write!(f, "the notes of the drive {drive}"),
             HostKey::Controls { drive } => write!(f, "the live controls of the drive {drive}"),
+            HostKey::Kept { repository, branch } => {
+                write!(f, "the kept branch `{branch}` of `{repository}`")
+            }
         }
     }
 }
@@ -155,8 +168,8 @@ pub struct HostVersioned {
 }
 
 /// A host's own document: an account's spent time and reading, an
-/// intent's affinity, the host's watch, a drive's notes, or a drive's live
-/// controls.
+/// intent's affinity, the host's watch, a drive's notes, a drive's live
+/// controls, or a kept branch's record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostDocument {
@@ -165,6 +178,25 @@ pub enum HostDocument {
     Watch(Watched),
     Notes(DriveNotes),
     Controls(DriveControls),
+    Kept(KeptBranch),
+}
+
+/// The record of a branch that a place's tidy kept, because it holds a
+/// change its base lacks: the place's kind and name, the place, the
+/// branch's head when it was kept, and when, by the host's clock. A later
+/// launch of the same repository, kind and name takes the branch up by
+/// naming its head, and the record goes with the take-up or with a tidy
+/// that removes the branch. It is a fact of the host whose clone holds the
+/// branch, so it never syncs
+/// (one-live-place-for-each-repository-kind-and-name,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptBranch {
+    pub kind: String,
+    pub name: String,
+    pub place: PlaceId,
+    pub head: Revision,
+    pub kept_at: Seconds,
 }
 
 /// A drive's live controls on this host, a document of the host's own: for

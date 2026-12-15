@@ -236,15 +236,15 @@ impl Engine {
     }
 
     /// The head of a base place's branch where the merge queue says it
-    /// lives, where work lands on it; as git gives the branch where the
-    /// merge queue lands no such branch: a submit's read. Nothing is read
-    /// at its location.
+    /// lives, where work lands on it, read through the host's fetcher for
+    /// a submit; as git gives the branch where the merge queue lands no
+    /// such branch: a submit's read. Nothing is read at its location.
     pub(crate) fn base_place_head(
         &self,
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
     ) -> Result<Revision, String> {
-        self.revision_of(&place.repository, &place.branch, queue)
+        self.revision_of(&place.repository, &place.branch, queue, HeadFor::Submit)
     }
 
     /// The head of a base place's branch where the merge queue says it
@@ -267,20 +267,24 @@ impl Engine {
     }
 
     /// The revision `branch` of `repository` stands at where the merge
-    /// queue says it lives, where work lands on it; as git gives the branch
-    /// where the merge queue lands no such branch: a base place's head, or
-    /// the base a take takes in, each an act's read
-    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+    /// queue says it lives, where work lands on it, read through the
+    /// host's fetcher for `act`, a submit or a take; as git gives the
+    /// branch where the merge queue lands no such branch: a base place's
+    /// head, or the base a take takes in, each an act's read. An engine
+    /// built with no fetcher refuses it
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
     pub(crate) fn revision_of(
         &self,
         repository: &str,
         branch: &str,
         queue: &dyn MergeQueue,
+        act: HeadFor,
     ) -> Result<Revision, String> {
-        match queue.base_revision(repository, branch) {
-            BaseRevision::At { revision } => Ok(revision),
-            BaseRevision::Refused { reason } => Err(reason),
-            BaseRevision::Unlanded => self
+        let fetcher = self.fetcher()?;
+        match self.where_lives(repository, branch, Some(queue), act, fetcher) {
+            Some(read) => read.map(|(revision, _)| revision),
+            None => self
                 .history
                 .head(repository, branch)
                 .ok_or_else(|| format!("{repository} has no branch {branch}")),

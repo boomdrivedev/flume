@@ -889,3 +889,12 @@ before settles. A change named with no version SHALL run change@8
 
 - **WHEN** a change named with no version and one named change@7 are launched by a flume that holds change@1 to change@8
 - **THEN** status names the first `flume/change@8` and the second `flume/change@7`, change@7's apply and verify hold no question for the caller, and change@7 hashes to the hash its release recorded
+
+### Requirement: flume's own kinds tell no agent to call a remote
+
+No declaration or prompt of flume's own kinds, at any version, SHALL name `git fetch`, `git pull`, `git ls-remote` or `git remote update`. A conflict's fix merges the revision the merge queue names, which the host's clone holds, and needs no fetch (`an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`).
+
+#### Scenario: Every own kind read
+
+- **WHEN** the unit test `no_own_kind_tells_an_agent_to_call_a_remote` reads the declaration and each prompt of every version of flume's own fix, chore and change
+- **THEN** none names `git fetch`, `git pull`, `git ls-remote` or `git remote update`

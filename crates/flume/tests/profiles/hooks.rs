@@ -120,6 +120,7 @@ impl Host {
                 ..self.world.defaults.clone()
             },
         )
+        .with_fetcher(self.world.fetcher.clone())
     }
 
     /// The place's own folder in the state directory.
@@ -441,7 +442,9 @@ fn a_subagents_push_is_refused() {
 fn an_agent_merges_the_base_for_a_conflict() {
     // A conflict's fix merges the base into the place's branch, which is
     // the agent's own commit in its place: never refused, nothing
-    // recorded.
+    // recorded. The revision the merge queue tested against is in the
+    // host's clone, so the merge needs no fetch
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
     let host = Host::new("merge");
     let agent = host.launch("fix");
     let ran = host.hook(
@@ -449,11 +452,169 @@ fn an_agent_merges_the_base_for_a_conflict() {
         "pre-tool-use",
         json!({
             "tool_name": "Bash",
-            "tool_input": { "command": "git fetch origin && git merge 4f2a9c1" },
+            "tool_input": { "command": "git merge 4f2a9c1" },
             "tool_use_id": "toolu_merge",
         }),
     );
     assert_eq!(decision(&ran), None);
+    let status = host.status(&agent.place);
+    assert_eq!(status["places"][0]["refused_acts"], json!([]), "{status}");
+}
+
+/// The copy of `origin` the fake merge queue keeps, its last fetch begun
+/// at `began` and ended two seconds after.
+fn origin_copy(began: Seconds) -> RemoteCopy {
+    RemoteCopy {
+        remote: "origin".into(),
+        began: Some(rfc3339_of(began)),
+        ended: Some(rfc3339_of(began + 2)),
+        refused: None,
+    }
+}
+
+#[test]
+fn the_core_answers_what_keeps_a_places_copy() {
+    // The place's merge queue keeps the copy where it names a refresh,
+    // with each copy's age at the host's clock; none where it keeps no
+    // copy; and a place that does not stand could not be read
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("refresh");
+    let agent = host.launch("fix");
+    let began = flume_seams::Host::now(host.world.host.as_ref());
+    host.world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    host.world.host.advance(90);
+    let place = PlaceId::new(agent.place.clone());
+    assert_eq!(
+        host.engine().refresh(&place),
+        flume_core::Refresh::Kept {
+            command: "queue-refresh".into(),
+            copies: flume_core::CopiesStatus::Read(vec![flume_core::CopyStatus {
+                remote: "origin".into(),
+                began: Some(rfc3339_of(began)),
+                ended: Some(rfc3339_of(began + 2)),
+                refused: None,
+                age: Some(90),
+            }]),
+        }
+    );
+    host.world.queue.keep_no_copy();
+    assert_eq!(host.engine().refresh(&place), flume_core::Refresh::NotKept);
+    let gone = PlaceId::new(format!("{}-gone", agent.place));
+    assert_eq!(
+        host.engine().refresh(&gone),
+        flume_core::Refresh::CouldNotRead {
+            reason: format!("no place {gone} stands on this host"),
+        }
+    );
+}
+
+/// The words of the hook's refusal, as Claude Code reads them; it fails
+/// where the hook refused nothing.
+fn refusal(ran: &str) -> String {
+    let answer = decision(ran).expect("a refusal");
+    assert_eq!(answer["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(answer["hookSpecificOutput"]["permissionDecision"], "deny");
+    answer["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// `line` run by `agent` through the PreToolUse hook.
+fn bash(host: &Host, agent: &Agent, line: &str) -> String {
+    host.hook(
+        agent,
+        "pre-tool-use",
+        json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": line },
+            "tool_use_id": "toolu_remote",
+        }),
+    )
+}
+
+#[test]
+fn an_agent_tries_to_fetch() {
+    // The guard refuses a fetch where the place's merge queue keeps the
+    // host's copy, naming the act, each copy as status prints it and the
+    // refresh; status reports it, and the stage goes on
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("fetch");
+    let agent = host.launch("fix");
+    host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    let began = flume_seams::Host::now(host.world.host.as_ref());
+    host.world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    host.world.host.advance(150);
+    let reason = refusal(&bash(&host, &agent, "git fetch origin main"));
+    assert!(reason.contains("`git fetch`"), "{reason}");
+    assert!(reason.contains("`queue-refresh`"), "{reason}");
+    assert!(
+        reason.contains(&format!(
+            "copy of origin: fetched 2m ago, at {}",
+            rfc3339_of(began)
+        )),
+        "{reason}"
+    );
+    let status = host.status(&agent.place);
+    let place = &status["places"][0];
+    assert!(
+        place["refused_acts"].to_string().contains("git fetch"),
+        "{status}"
+    );
+    assert_eq!(place["current"], "code", "{status}");
+}
+
+#[test]
+fn a_refusal_names_copies_that_could_not_be_read() {
+    // Where the copies cannot be read, the refusal still names the act
+    // and the refresh, with why the copies could not be read
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("pull");
+    let agent = host.launch("fix");
+    host.world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::CouldNotRead {
+            reason: "the merge queue's host is down".into(),
+        },
+    );
+    let reason = refusal(&bash(&host, &agent, "git pull"));
+    assert!(reason.contains("`git pull`"), "{reason}");
+    assert!(reason.contains("`queue-refresh`"), "{reason}");
+    assert!(
+        reason.contains("copies: could not be read: the merge queue's host is down"),
+        "{reason}"
+    );
+    let status = host.status(&agent.place);
+    assert!(
+        status["places"][0]["refused_acts"]
+            .to_string()
+            .contains("git pull"),
+        "{status}"
+    );
+}
+
+#[test]
+fn a_fetch_goes_where_no_merge_queue_keeps_the_copy() {
+    // A merge queue that names no refresh keeps no copy, and flume
+    // fetches for itself: the fetch goes, and nothing is recorded
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let host = Host::new("fetch-kept-by-none");
+    let agent = host.launch("fix");
+    host.world.queue.keep_no_copy();
+    assert_eq!(
+        decision(&bash(&host, &agent, "git fetch origin main")),
+        None
+    );
     let status = host.status(&agent.place);
     assert_eq!(status["places"][0]["refused_acts"], json!([]), "{status}");
 }

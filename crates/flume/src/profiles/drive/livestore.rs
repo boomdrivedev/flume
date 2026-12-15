@@ -995,22 +995,24 @@ fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> Sql
     )
 }
 
-/// flume's store as the cloud speaks it: the versions that the cloud speaks,
-/// 1, 2 and 4 and not 3, the generated check of an event against its
-/// version, and the field of each event that names its maker, all as
-/// flume-events gives them. weir-resident's commit holds each event to it
-/// before LiveStore takes any, so a delivery is taken and an event of
-/// version 3, which the cloud would refuse, is refused on the host
-/// (a-refused-push-waits-on-its-copy-and-is-shown).
+/// flume's store as the cloud speaks it: the versions that flume writes,
+/// 1, 2, 4 and 5 and not 3, each one that the cloud speaks, the generated
+/// check of an event against its version, and the field of each event that
+/// names its maker, all as flume-events gives them. weir-resident's commit
+/// holds each event to it before LiveStore takes any, so a delivery and a
+/// host's decline are taken and an event of version 3, which flume does not
+/// write, is refused on the host
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
+/// a-refused-push-waits-on-its-copy-and-is-shown).
 pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
     versions: flume_events::SPOKEN,
     check: flume_events::check,
     makers: flume_events::MAKERS,
 };
 
-/// flume's store speaking every version of its schema, with the check and
-/// the makers of [`SPOKEN`]. A test opens a store with it, so the events of
-/// version 3, which the cloud does not speak, run over the profile
+/// flume's store speaking every version of its schema, 1 to 5, with the
+/// check and the makers of [`SPOKEN`]. A test opens a store with it, so the
+/// events of version 3, which flume does not write, run over the profile
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Spoken {
     versions: flume_events::VERSIONS,

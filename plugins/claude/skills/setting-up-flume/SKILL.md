@@ -29,6 +29,7 @@ flume host answers it, so the host's service manager must run
 | `merge_queue.profile`, `merge_queue.ready` | the merge queue named, and whether it lands the default branch |
 | `merge_queue.words` | what is missing, where the merge queue is not ready |
 | `kinds[].kind`, `kinds[].lands`, `kinds[].refused` | each kind flume can run there, whether it lands, and the words a launch of it is refused with by the binding |
+| `copies.read[].remote`, `copies.read[].age` | each remote's copy of the repository that the merge queue keeps, and the seconds since its last fetch began; absent where no merge queue is named |
 
 When `binding` is `could_not_read`, its `reason` says why. Correct that
 first.
@@ -74,9 +75,10 @@ writes `.config/sluice.toml` and gates the default branch.
 
 ## 5. Read back
 
-Where the default branch lands on `origin`, run `git fetch origin`
-first: the report reads `origin` as it was last fetched. Then run
-`flume status --binding` again. The setup is complete when
-`merge_queue.ready` is `true` and each kind the user will launch has no
-`refused`. Tell the user each kind that is still refused, with its
-words.
+Where the default branch lands on `origin`, run `sluice refresh` first:
+it has sluice host bring the host's copy of the repository up from
+`origin`. The report reads `origin` as that copy was last fetched, and
+`copies` gives its age. Then run `flume status --binding` again. The
+setup is complete when `merge_queue.ready` is `true` and each kind the
+user will launch has no `refused`. Tell the user each kind that is still
+refused, with its words.

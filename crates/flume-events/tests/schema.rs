@@ -301,23 +301,25 @@ fn version_five_holds_a_hosts_decline() {
     );
 }
 
-/// drive-store-schema's "The spoken versions and the maker of a move": the
-/// cloud speaks versions 1, 2 and 4, each one of the schema's, the version
-/// of a delivery's events among them and versions 3 and 5 not, the version
-/// of a host's decline is 5, and the one event that names its maker is
+/// drive-store-schema's "The spoken versions and the maker of a move":
+/// flume writes versions 1, 2, 4 and 5, each one of the schema's and each
+/// one that the cloud speaks, the version of a delivery's events and the
+/// version of a decline among them and version 3 not, the version of a
+/// host's decline is 5, and the one event that names its maker is
 /// `v1.MoveMade`, by its field `by`, which its schema requires
-/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
+/// (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
+/// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
 /// an-event-that-names-its-maker-is-pushed-by-its-maker).
 #[test]
 fn the_store_as_the_cloud_speaks_it() {
-    assert_eq!(flume_events::SPOKEN, [1, 2, 4]);
+    assert_eq!(flume_events::SPOKEN, [1, 2, 4, 5]);
     assert_eq!(flume_events::DELIVERIES, 4);
     assert!(flume_events::VERSIONS.contains(&flume_events::DELIVERIES));
     assert!(flume_events::SPOKEN.contains(&flume_events::DELIVERIES));
     assert!(!flume_events::SPOKEN.contains(&3));
     assert_eq!(flume_events::DECLINES, 5);
     assert!(flume_events::VERSIONS.contains(&flume_events::DECLINES));
-    assert!(!flume_events::SPOKEN.contains(&flume_events::DECLINES));
+    assert!(flume_events::SPOKEN.contains(&flume_events::DECLINES));
     for spoken in flume_events::SPOKEN {
         assert!(
             flume_events::VERSIONS.contains(spoken),

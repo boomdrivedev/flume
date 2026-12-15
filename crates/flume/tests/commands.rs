@@ -216,18 +216,20 @@ impl MergeQueue for StandInQueue {
     fn step(&self, _repository: &str, _base: &str) -> Stepped {
         Stepped::MovesOnItsOwn
     }
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
+    /// The base in the repository's own branch, where the stand-in lands
+    /// it, read with no call.
+    fn base_lives(&self, _repository: &str, _base: &str) -> BaseLives {
+        BaseLives::Local
+    }
+    /// The base as the stand-in reads it at each ask: it keeps no copy
+    /// apart from the repository.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
         match flume::git::Reader::at(repository).commit(base) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
             Err(reason) => BaseRevision::Refused { reason },
         }
-    }
-    /// The base as the stand-in reads it at each ask: it keeps no copy
-    /// apart from the repository.
-    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
-        self.base_revision(repository, base)
     }
     /// No copy of a remote: the stand-in's branches live on none.
     fn copies(&self, _repository: &str) -> CopiesRead {
@@ -321,8 +323,8 @@ impl MergeQueue for HoldingQueue {
         Self::record(&format!("step {base}"));
         Stepped::Stepped
     }
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        StandInQueue.base_revision(repository, base)
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
+        StandInQueue.base_lives(repository, base)
     }
     fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
         StandInQueue.base_held(repository, base)
@@ -369,6 +371,9 @@ impl Place for Inside {
         location: &str,
     ) -> MakeOutcome {
         self.0.make(repository, revision, branch, location)
+    }
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.0.take_up(repository, branch, head, location)
     }
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.ready(place, revision)
@@ -2610,7 +2615,10 @@ fn store_asks_flume_host() {
     // status gives it, the store brought into line before the answer
     // (each-tool-keeps-its-own-store-for-each-drive). The store has no
     // backend, so its sync is none
-    // (flume-store-gives-each-open-stores-sync-read-at-the-ask).
+    // (flume-store-gives-each-open-stores-sync-read-at-the-ask). The
+    // document gives flume's store of the host apart, under `host`, with
+    // no backend, and never among the stores of the drives
+    // (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     let host = Host::new("store-asked");
     let repository = repository("store-asked", None);
     let kinds = kinds_file(&host, false);
@@ -2636,6 +2644,11 @@ fn store_asks_flume_host() {
         stores["stores"].as_array().map(Vec::len),
         Some(1),
         "a host that is not attached serves local alone: {stores}"
+    );
+    assert_eq!(
+        stores["host"],
+        json!({"store": "flume_host", "sync": {"backend": "none"}}),
+        "{stores}"
     );
     let document = local_store(&stores);
     assert_eq!(document["store"], json!("flume_local"), "{document}");
@@ -2671,6 +2684,10 @@ fn store_asks_flume_host() {
     assert!(
         host.state().join("stores/flume_local").is_dir(),
         "flume host keeps no store's folder"
+    );
+    assert!(
+        host.state().join("stores/flume_host").is_dir(),
+        "flume host keeps no folder of its store of the host"
     );
 }
 
