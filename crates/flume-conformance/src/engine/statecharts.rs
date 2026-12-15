@@ -89,6 +89,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_lost_session_retried,
         },
         Scenario {
+            name: "statechart: a retry naming a session of a stage's entry that is over is refused naming the session of the entry that works, and opens no agent of it",
+            cites: &["30", "49", "175"],
+            run: a_retry_of_an_entry_that_is_over,
+        },
+        Scenario {
+            name: "statechart: an agent of a passed stage's session working on holds the next stage's session waiting, which starts once that agent is quiet and ended, and counts nothing it committed",
+            cites: &["25", "30", "31", "175"],
+            run: an_earlier_agent_ended_before_a_later_session_starts,
+        },
+        Scenario {
+            name: "statechart: a session entered while the host has no room counts what the place commits while it waits, delivering on it with no commit of its own, and a commit made before its entry counts not",
+            cites: &["25", "70", "175"],
+            run: a_session_counts_from_its_entry,
+        },
+        Scenario {
+            name: "statechart: a session's second start, a retry after its first start committed, stopped short and was let go at its time, delivers on the first start's commit",
+            cites: &["25", "49", "175"],
+            run: a_second_start_delivers_on_the_firsts_commit,
+        },
+        Scenario {
             name: "statechart: each session reads its own report, `{{file}}` filled with its file, delivered only where its own is committed",
             cites: &["24", "175"],
             run: each_personas_own_report,
@@ -1289,6 +1309,208 @@ fn a_lost_session_retried(_: &()) -> Outcome {
         "the other session"
     );
     ensure_eq!(world.terminal.log.count("open"), 3, "agents opened");
+    Ok(())
+}
+
+/// `bt`'s place `a` with test's first entry having found work, build
+/// entered again: `room` says whether the host has room for its session
+/// as it is entered.
+fn build_entered_again(world: &World, room: bool) -> Result<PlaceId, String> {
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![build_test(BUILD_TEST, 2, false)]);
+    let id = to_test(world, 1)?;
+    if !room {
+        world.host.set_bound(Some(0));
+    }
+    stops_short(
+        world,
+        ("bt", "a"),
+        "main.test#1/1",
+        "The parser drops a trailing comment.",
+        StopKind::FoundWork,
+    )?;
+    settles(world, &id, 3);
+    let entered = session(world, &id, "main.build#2/1").map(|(state, _)| state);
+    ensure!(
+        entered.is_some_and(|state| (state == StageState::WaitingForRoom) != room),
+        "build's second entry is {entered:?}"
+    );
+    Ok(id)
+}
+
+fn a_retry_of_an_entry_that_is_over(_: &()) -> Outcome {
+    let world = World::new();
+    let id = build_entered_again(&world, true)?;
+    let opened = world.terminal.log.count("open");
+    let answer = world.engine.retry(
+        &id,
+        Retry::Stage("main.build#1/1".into()),
+        Some("Mend the parser.".into()),
+        false,
+    );
+    let refusal = answer
+        .refusal()
+        .ok_or("the retry of build's first entry was taken")?;
+    ensure!(
+        refusal.contains("main.build#2/1"),
+        "the refusal names not the session of the entry that works: {refusal}"
+    );
+    ensure_eq!(world.terminal.log.count("open"), opened, "agents opened");
+    ensure_eq!(
+        session(&world, &id, "main.build#1/1"),
+        Some((StageState::Delivered, false)),
+        "build's first entry"
+    );
+    Ok(())
+}
+
+/// `bt` whose build runs two sessions joined by any, so it passes at the
+/// first delivery while the other works on.
+fn any_build_test() -> Kind {
+    let mut kind = build_test(BUILD_TEST, 2, false);
+    if let Some(build) = kind
+        .statechart
+        .as_mut()
+        .and_then(|statechart| statechart.stages.get_mut("main.build"))
+    {
+        build.agents = listed(2);
+        build.join = Join::Any;
+    }
+    kind
+}
+
+fn an_earlier_agent_ended_before_a_later_session_starts(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![any_build_test()]);
+    launched(&world.engine.launch(&launch("bt", "a", None)))?;
+    let id = World::id("bt", "a");
+    world.settle(&id);
+    let other = World::identity("bt", "a", "main.build#1/2", 1);
+    world.terminal.set_state(&other, AgentState::Working);
+    world.commit("bt/a", &["build.rs"]);
+    settles(&world, &id, 4);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("test".to_string()),
+        "the region, build passed at its first delivery"
+    );
+    ensure_eq!(
+        session(&world, &id, "main.build#1/2"),
+        Some((StageState::Begun, true)),
+        "build's working session"
+    );
+    ensure_eq!(
+        session(&world, &id, "main.test#1/1"),
+        Some((StageState::WaitingForRoom, false)),
+        "test's session, while build's agent works on"
+    );
+    // The working agent commits test's report before it is quiet: test's
+    // count has not begun, so the report is not test's.
+    world.commit("bt/a", &["report.md"]);
+    world.terminal.set_state(&other, AgentState::Waiting);
+    settles(&world, &id, 4);
+    ensure_eq!(
+        session(&world, &id, "main.build#1/2"),
+        Some((StageState::Stopped, false)),
+        "build's session once its agent was quiet"
+    );
+    ensure!(
+        world.terminal.log.count("close") >= 2,
+        "build's working agent was not closed"
+    );
+    let test = session(&world, &id, "main.test#1/1");
+    ensure!(
+        test.is_some_and(|(state, live)| live && state != StageState::Delivered),
+        "test's session once build's agent ended, its agent making no commit: {test:?}"
+    );
+    Ok(())
+}
+
+fn a_session_counts_from_its_entry(_: &()) -> Outcome {
+    for committed in [true, false] {
+        let world = World::new();
+        let id = build_entered_again(&world, false)?;
+        if committed {
+            world.commit("bt/a", &["mend.rs"]);
+        }
+        world.host.set_bound(None);
+        settles(&world, &id, 4);
+        let build = session(&world, &id, "main.build#2/1");
+        if committed {
+            ensure_eq!(
+                build,
+                Some((StageState::Delivered, false)),
+                "build's second entry, its agent making no commit after one made while it waited"
+            );
+        } else {
+            ensure!(
+                build.is_some_and(|(state, live)| live && state != StageState::Delivered),
+                "build's second entry, with no commit since its entry: {build:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn a_second_start_delivers_on_the_firsts_commit(_: &()) -> Outcome {
+    let world = World::new();
+    let id = build_entered_again(&world, true)?;
+    settles(&world, &id, 2);
+    ensure_eq!(
+        session(&world, &id, "main.build#2/1"),
+        Some((StageState::Begun, true)),
+        "build's second entry"
+    );
+    // The agent commits as it works, then stops short.
+    let first = World::identity("bt", "a", "main.build#2/1", 1);
+    world.terminal.set_state(&first, AgentState::Working);
+    let head = world.commit("bt/a", &["mend.rs"]);
+    stops_short(
+        &world,
+        ("bt", "a"),
+        "main.build#2/1",
+        "Which comment style do I keep?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.terminal.set_state(&first, AgentState::Waiting);
+    world.settle(&id);
+    // Its time passes, and the agent kept open for its answer is let go.
+    world.host.advance(2 * 60 * 60);
+    settles(&world, &id, 2);
+    ensure_eq!(
+        session(&world, &id, "main.build#2/1"),
+        Some((StageState::EndedShort, false)),
+        "build's second entry, its agent let go"
+    );
+    let answer = world.engine.retry(
+        &id,
+        Retry::Stage("main.build#2/1".into()),
+        Some("Keep the line comments.".into()),
+        false,
+    );
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    settles(&world, &id, 4);
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let build = held
+        .stages
+        .iter()
+        .find(|stage| stage.name == "main.build#2/1")
+        .ok_or("the session is gone")?;
+    ensure_eq!(build.starts, 2, "the session's starts");
+    ensure_eq!(
+        build.state,
+        StageState::Delivered,
+        "the session, its second start making no commit"
+    );
+    ensure_eq!(
+        build.end.as_ref().and_then(|end| end.head.clone()),
+        Some(head),
+        "the head it delivered at, the first start's commit"
+    );
     Ok(())
 }
 

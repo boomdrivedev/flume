@@ -365,6 +365,14 @@ impl Engine {
             }
             Retry::Submission => None,
         };
+        // A session of a stage's entry that is over is never retried, before
+        // anything of it is ended or answered: an agent of it would work
+        // beside the stage's later entry or the stages after it, so the
+        // refusal names the sessions of the entry that works
+        // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+        if let Some(words) = index.and_then(|at| crate::chart::over(&held, at)) {
+            return Answer::refused(words);
+        }
         // A command stage's session: its run run again, a working one ended
         // first with no force; refused with words, since a command takes
         // no prompt (a-caller-stops-or-retries-a-command-with-no-force).
@@ -557,7 +565,9 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not open the agent: {reason}"))
             }
-            Start::Unrecorded(reason) | Start::Lapsed(reason) => Answer::refused(reason),
+            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => {
+                Answer::refused(reason)
+            }
             Start::Unresolved(reason) => Answer::refused(reason),
             Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
         }
@@ -1866,9 +1876,10 @@ impl Engine {
                 "{name} asks for {}, which has nothing to fill it",
                 part.name()
             )),
-            Start::Unrecorded(reason) | Start::Unresolved(reason) | Start::Lapsed(reason) => {
-                Answer::refused(reason)
-            }
+            Start::Unrecorded(reason)
+            | Start::Unresolved(reason)
+            | Start::Lapsed(reason)
+            | Start::Over(reason) => Answer::refused(reason),
             Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
         }
     }

@@ -113,6 +113,11 @@ pub(crate) enum Start {
     Refused(PromptPart),
     /// Another agent of the place's is live.
     AgentLive,
+    /// The session's stage no longer works at the entry it was recorded
+    /// for, with the words that say so: nothing is written and nothing
+    /// opened
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    Over(String),
     /// The terminal refused to open the agent.
     NotOpened(String),
     /// flume's store refused the start's run, with its words: no start is
@@ -243,10 +248,29 @@ fn another_program(account: &str, program: &str, earlier: &str) -> String {
     )
 }
 
+/// Begins the count of `stage` at its entry where it holds none: a stage
+/// that waits to make the start `start`, at `at`, the branch's head then
+/// `head` and `made_from` lines of `made.jsonl` held then. So what is made
+/// in the place while the stage waits for room counts as its own, and a
+/// stage that started at once counts from that start, as
+/// [`carried_count`] begins it
+/// (a-deliverable-counts-only-when-made-since-its-stage-started).
+fn entered(stage: &mut StageHeld, start: u32, at: Seconds, head: &Revision, made_from: usize) {
+    if stage.counts.is_none() {
+        stage.counts = Some(Counted {
+            start,
+            at,
+            head: head.clone(),
+            made_from,
+        });
+    }
+}
+
 /// The count a start of `stage` carries, its own point `own` where it
 /// begins one: a stage with no count, never started, delivered since, sent
 /// back to by a fix round or held before stages kept their count, begins
-/// its count at this start, which carries none; a repetition given a group
+/// its count at this start, which carries none, unless it waited for room
+/// since, which began its count at its entry; a repetition given a group
 /// carries the count of the stage's last start where that start was given
 /// the same group, by number and title, and counts from itself otherwise;
 /// every other start, a repetition given no group among them, carries the
@@ -554,6 +578,18 @@ impl Engine {
         };
         if let Some(words) = self.lease_lapsed(&read.state) {
             return Err(Start::Lapsed(words));
+        }
+        // A session of a statechart stage's entry that is over starts no
+        // agent, whatever would start it: a retry, a wait for room, or the
+        // start after a spent account or an unsettled agent. Before any
+        // other session starts, the agent of each such session is ended as
+        // a stop with no force would, so none works on beside it
+        // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+        if let Some(words) = crate::chart::over(&read.state, index) {
+            return Err(Start::Over(words));
+        }
+        if read.state.chart.is_some() {
+            self.end_over_agents(id, &read.state, index);
         }
         // A command stage's session is no agent's: its run takes a path of
         // its own.
@@ -896,6 +932,30 @@ impl Engine {
             if live {
                 return Step::Write(Err(Start::AgentLive));
             }
+            // A statechart session waits while the agent of a session whose
+            // entry is over stands, read not quiet when it was to be ended
+            // above. Its count has not begun, so nothing that agent commits
+            // counts as this session's
+            // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+            // a-deliverable-counts-only-when-made-since-its-stage-started).
+            if held.place.kind.is_statechart()
+                && held
+                    .live_starts()
+                    .any(|(at, _)| !crate::chart::works(held, at))
+            {
+                if let Admit::Queue(queue) = admit {
+                    let stage = &mut held.stages[index];
+                    stage.state = StageState::WaitingForRoom;
+                    stage.room = Some(RoomWait {
+                        order: queue.next_order(),
+                        words: words.clone(),
+                        carry: after.clone(),
+                        ..RoomWait::default()
+                    });
+                    held.current = Some(index);
+                }
+                return Step::Write(Err(Start::WaitingForRoom));
+            }
             let (resolution, (terminal, named), opens_in) = match &resolution {
                 Ok((resolution, terminal, opens_in)) => (resolution, terminal, opens_in),
                 Err(reason) => {
@@ -1006,6 +1066,9 @@ impl Engine {
                         carry: after.clone(),
                         ..RoomWait::default()
                     });
+                    if resumes.is_none() {
+                        entered(stage, identity.start, now, &head, made_from);
+                    }
                     held.current = Some(index);
                     return Step::Write(Err(Start::WaitingForRoom));
                 }
@@ -1028,6 +1091,7 @@ impl Engine {
                             carry: after.clone(),
                             ..RoomWait::default()
                         });
+                        entered(stage, identity.start, now, &head, made_from);
                         held.current = Some(index);
                     }
                     return Step::Write(Err(Start::Unrecorded(format!(
