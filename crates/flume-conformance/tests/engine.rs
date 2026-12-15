@@ -88,6 +88,14 @@ fn flume_host_gives_each_launch_and_end_past_a_number() {
     pass_all("launches", &engine::launches::scenarios(), || ());
 }
 
+/// A launch that takes up the branch flume kept for its repository, kind
+/// and name, and the tidy that records it, run alone as the drive store's
+/// scenarios are (one-live-place-for-each-repository-kind-and-name).
+#[test]
+fn a_launch_takes_up_the_branch_flume_kept() {
+    pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone among its drives, the fake a scenario of one
 /// store reads, beside the fake store of the host, `flume_host`, which is

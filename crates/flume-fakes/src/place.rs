@@ -1,7 +1,7 @@
 use crate::{lock, FakeGit, Log};
 use flume_seams::{
     BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
-    ReadyStep, Removed, Revision,
+    ReadyStep, Removed, Revision, TakenUp,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -246,6 +246,28 @@ impl Place for FakePlace {
             .worktrees
             .insert(location.into(), (repository.into(), branch.into()));
         MakeOutcome::Made
+    }
+
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.log
+            .push(format!("take_up {repository} {branch} {head} {location}"));
+        let mut state = lock(&self.state);
+        if let Some(reason) = &state.refusal {
+            return TakenUp::Refused {
+                reason: reason.clone(),
+            };
+        }
+        match self.git.branch_head(repository, branch) {
+            Some(standing) if &standing == head => {}
+            standing => return TakenUp::NotAt { head: standing },
+        }
+        if state.worktrees.contains_key(location) || state.occupied.contains(location) {
+            return TakenUp::LocationExists;
+        }
+        state
+            .worktrees
+            .insert(location.into(), (repository.into(), branch.into()));
+        TakenUp::Made
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {

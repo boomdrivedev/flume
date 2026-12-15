@@ -14,7 +14,9 @@ pub mod relay;
 use crate::git::ChildCall;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
-use flume_seams::{read_span, AgentState, EndKey, HoldOn, Launch, PlaceId, Reading, StopKind};
+use flume_seams::{
+    read_span, AgentState, EndKey, HoldOn, Launch, PlaceId, Reading, Revision, StopKind,
+};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -667,6 +669,12 @@ struct LaunchArgs {
     /// drive, `local`, otherwise.
     #[arg(long)]
     drive: Option<String>,
+    /// Take up the branch flume kept for the launch's repository, kind and
+    /// name, at this head: a commit's full id, the branch's head now, which
+    /// a refusal of a launch over a kept branch names. The place is a
+    /// worktree on that branch at that head, and no branch is cut.
+    #[arg(long, value_name = "HEAD")]
+    take_up: Option<String>,
 }
 
 /// What a command prints, where, and its exit status.
@@ -1600,6 +1608,7 @@ fn launch_at(
             .filter(|place| !place.is_empty())
             .map(PlaceId::new),
         drive: args.drive.clone(),
+        take_up: args.take_up.clone().map(Revision::new),
     })
 }
 
@@ -1699,6 +1708,35 @@ mod tests {
         assert_eq!((named.kind.as_str(), named.name.as_str()), ("fix", "one"));
         let none = launched(&["flume", "launch", "--kind", "fix", "--name", "one"]);
         assert_eq!(none.drive, None);
+    }
+
+    /// command-line's "A head named on the command line": the launch the
+    /// core is given names the head `--take-up` gives, whole, and none with
+    /// no `--take-up` (one-live-place-for-each-repository-kind-and-name).
+    #[test]
+    fn launch_passes_its_head_to_take_up_to_the_core() {
+        use clap::Parser;
+        let launched = |words: &[&str]| {
+            let cli = Cli::try_parse_from(words).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {words:?}");
+            };
+            launch_at(args, &|_| None, "/r".into(), "main".into()).expect("a launch")
+        };
+        let head = "5598233e9f0c2b3a5598233e9f0c2b3a5598233e";
+        let named = launched(&[
+            "flume",
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--take-up",
+            head,
+        ]);
+        assert_eq!(named.take_up, Some(Revision::new(head)));
+        let none = launched(&["flume", "launch", "--kind", "fix", "--name", "one"]);
+        assert_eq!(none.take_up, None);
     }
 
     /// command-line's "A command's git": a command's core, built with a

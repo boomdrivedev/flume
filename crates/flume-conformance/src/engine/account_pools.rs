@@ -1049,7 +1049,8 @@ pub fn affinity(world: &World, intent: &IntentKey) -> Option<Affinity> {
         HostDocument::Account(_)
         | HostDocument::Watch(_)
         | HostDocument::Notes(_)
-        | HostDocument::Controls(_) => None,
+        | HostDocument::Controls(_)
+        | HostDocument::Kept(_) => None,
     }
 }
 
@@ -1636,7 +1637,8 @@ fn spent_until(world: &World, pool: &str, account: &str) -> Option<AccountSpent>
         HostDocument::Intent(_)
         | HostDocument::Watch(_)
         | HostDocument::Notes(_)
-        | HostDocument::Controls(_) => None,
+        | HostDocument::Controls(_)
+        | HostDocument::Kept(_) => None,
     }
 }
 

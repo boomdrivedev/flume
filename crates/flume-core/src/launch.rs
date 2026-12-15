@@ -44,6 +44,17 @@
 //! the branch of a live place is refused, unless that place is a base place
 //! whose submission is not open and whose work is not over
 //! (no-place-checks-out-its-base-and-no-two-live-places-share-a-branch).
+//! A launch whose branch stands, and whose record of a kept branch, among
+//! the host's own documents, names the launch's kind and name, takes the
+//! branch up only where it names the branch's head now: the place is a
+//! worktree on that branch at that head, no branch cut, and the record
+//! goes with the take-up, before readiness and the first stage. One that
+//! names no head, or another head, is refused naming the branch and its
+//! head; one that names a head where flume kept no branch for it, or where
+//! no branch stands, is refused; each before anything is made, the branch
+//! and its record left as they stood. Every other branch that stands
+//! refuses the launch as before
+//! (one-live-place-for-each-repository-kind-and-name).
 
 use crate::own::Table;
 use crate::reading::reads_change;
@@ -1079,6 +1090,25 @@ impl Engine {
                 Lack::Repository.of(format!("the place's location could not be found: {reason}"))
             })?;
         let id = PlaceId::new(location.clone());
+        // A branch that stands is taken up only where flume kept it for the
+        // launch's kind and name and the launch names its head; that is
+        // decided before anything is made
+        // (one-live-place-for-each-repository-kind-and-name).
+        let take_up = match (checkouts, &launch.take_up) {
+            (Some(_), Some(head)) => {
+                return Err(Lack::Repository.of(format!(
+                    "a standing role's place has no branch to take up at {head}"
+                )))
+            }
+            (Some(_), None) => None,
+            (None, named) => self.kept_branch(
+                repository,
+                &kind.name,
+                &launch.name,
+                &branch,
+                named.as_ref(),
+            )?,
+        };
         // The launch's parameters are kept whole in the place's own folder,
         // and the place records the file's path alone
         // (a-launch-carries-parameters-that-flume-never-reads).
@@ -1306,7 +1336,64 @@ impl Engine {
             branch,
             location,
             params,
+            take_up,
         })
+    }
+
+    /// The kept branch that a launch of `kind` named `name` takes up on
+    /// `branch`, as design decision 3's table says: none where the branch
+    /// does not stand and the launch names no head, or the branch stands
+    /// with no record for the launch's kind and name and the launch names
+    /// no head, so the place seam's make refuses it as before; the head and
+    /// the record's version where the record names the launch's kind and
+    /// name and the launch names the branch's head now; and otherwise a
+    /// refusal, naming the branch and its head. A record the store cannot
+    /// read refuses the launch, naming it, and is never read as absent
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn kept_branch(
+        &self,
+        repository: &str,
+        kind: &str,
+        name: &str,
+        branch: &str,
+        named: Option<&Revision>,
+    ) -> Result<Option<TakeUp>, Lacking> {
+        let refused = |words: String| Err(Lack::Repository.of(words));
+        let Some(standing) = self.history.head(repository, branch) else {
+            return match named {
+                Some(head) => refused(format!("no branch {branch} stands to take up at {head}")),
+                None => Ok(None),
+            };
+        };
+        let key = HostKey::Kept {
+            repository: repository.to_string(),
+            branch: branch.to_string(),
+        };
+        let record = match self.store.read_host(&key) {
+            None => None,
+            Some(HostVersioned {
+                version,
+                document: HostDocument::Kept(kept),
+            }) => (kept.kind == kind && kept.name == name).then_some(version),
+            Some(_) => {
+                return refused(format!(
+                    "{key} could not be read: the host's store holds another document under it"
+                ))
+            }
+        };
+        match (record, named) {
+            (Some(version), Some(head)) if *head == standing => Ok(Some(TakeUp {
+                head: standing,
+                record: version,
+            })),
+            (Some(_), _) => refused(format!(
+                "the branch {branch} that flume kept for {kind}--{name} stands at {standing}; a launch takes it up only where it names that head"
+            )),
+            (None, Some(head)) => refused(format!(
+                "the branch {branch} stands, and flume kept it for no place of the {kind} {name}, so no launch takes it up at {head}"
+            )),
+            (None, None) => Ok(None),
+        }
     }
 
     /// Makes the place that `resolution` resolved `launch` to: its
@@ -1327,6 +1414,7 @@ impl Engine {
             branch,
             location,
             params,
+            take_up,
         } = resolution;
         let repository = &launch.repository;
         let kind = held.place.kind.clone();
@@ -1357,16 +1445,54 @@ impl Engine {
         if held.place.standing_role() {
             return self.open_standing_role(&held, place_seam.as_ref());
         }
-        let refused = match place_seam.make(repository, &base_revision, &branch, &location) {
-            MakeOutcome::Made => None,
-            MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
-            MakeOutcome::Refused { reason } => {
-                Some(format!("the place could not be made: {reason}"))
+        let refused = match &take_up {
+            // A kept branch is taken up at its head, touching neither the
+            // branch nor its record where the take-up is refused
+            // (one-live-place-for-each-repository-kind-and-name).
+            Some(TakeUp { head, .. }) => {
+                match place_seam.take_up(repository, &branch, head, &location) {
+                    TakenUp::Made => None,
+                    TakenUp::NotAt { head: Some(at) } => Some(format!(
+                        "the branch {branch} stands at {at}, not at {head}, and was not taken up"
+                    )),
+                    TakenUp::NotAt { head: None } => {
+                        Some(format!("no branch {branch} stands to take up at {head}"))
+                    }
+                    TakenUp::LocationExists => {
+                        Some(format!("something already stands at {location}"))
+                    }
+                    TakenUp::Refused { reason } => {
+                        Some(format!("the place could not be made: {reason}"))
+                    }
+                }
             }
+            None => match place_seam.make(repository, &base_revision, &branch, &location) {
+                MakeOutcome::Made => None,
+                MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
+                MakeOutcome::LocationExists => {
+                    Some(format!("something already stands at {location}"))
+                }
+                MakeOutcome::Refused { reason } => {
+                    Some(format!("the place could not be made: {reason}"))
+                }
+            },
         };
         if let Some(reason) = refused {
             return Err(self.refuse_launch(&id, reason));
+        }
+        // The kept branch's record goes with its take-up. A removal that
+        // does not land refuses nothing, since a record of a live place's
+        // branch takes no launch: the place's location is taken.
+        if let Some(TakeUp { record, .. }) = &take_up {
+            let key = HostKey::Kept {
+                repository: repository.clone(),
+                branch: branch.clone(),
+            };
+            if let Written::Moved = self.store.write_host(&key, Some(*record), None) {
+                self.log(&format!(
+                    "{key} was not removed once the place {id} took it up: it moved"
+                ));
+            }
         }
         // flume host claims the worktree as the place's one submitter
         // before readiness and before any stage starts; a refused claim
@@ -1481,6 +1607,16 @@ pub(crate) struct Resolution {
     pub branch: String,
     pub location: String,
     pub params: Option<String>,
+    /// The kept branch the place takes up, none where it cuts its branch.
+    pub take_up: Option<TakeUp>,
+}
+
+/// A kept branch a launch takes up: the head it names, the branch's head
+/// now, and the version its record was read at, which the take-up removes
+/// (one-live-place-for-each-repository-kind-and-name).
+pub(crate) struct TakeUp {
+    pub head: Revision,
+    pub record: u64,
 }
 
 impl Engine {
