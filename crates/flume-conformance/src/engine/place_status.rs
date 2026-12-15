@@ -201,7 +201,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_home_given_and_its_variable_masked,
         },
         Scenario {
-            name: "status: an account whose 7-day window reads 95% used under a threshold of 90 gives what holds it past its threshold, 7-day until its reset with its one start due when the reading is an hour old, and that window past, in the JSON form",
+            name: "status: an account whose 7-day window reads 95% used under a threshold of 90 gives what holds it past its threshold, 7-day until its reset, and that window past, in the JSON form",
             cites: &["56", "185"],
             run: an_account_past_its_threshold,
         },
@@ -2358,13 +2358,12 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     running: 2,
                     bound: Some(4),
                     spent_until: None,
-                    spent_due: None,
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
+                    usage_unread: None,
                     past: None,
-                    tried_at: None,
                     home: None,
                     home_unread: None,
                 },
@@ -2374,13 +2373,12 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     running: 0,
                     bound: None,
                     spent_until: Some(until),
-                    spent_due: Some(until - 3600),
                     spent_unread: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
+                    usage_unread: None,
                     past: None,
-                    tried_at: None,
                     home: None,
                     home_unread: None,
                 },
@@ -2671,7 +2669,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
     let accounts = &json["pools"][0]["accounts"];
     ensure_eq!(
         accounts[0]["past"],
-        serde_json::json!({"window": "7-day", "until": monday, "due": now + 3600}),
+        serde_json::json!({"window": "7-day", "until": monday}),
         "what holds work-1 past its threshold"
     );
     ensure_eq!(

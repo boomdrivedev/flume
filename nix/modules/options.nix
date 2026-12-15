@@ -102,6 +102,7 @@ let
     program = unset types.str "The agent program the account runs.";
     env = unset (types.attrsOf types.str) "The account's environment, each value as written, a variable of the host user's login environment named by `$NAME` (29). It holds no credential.";
     agents = unset positive "The agents running under the account at once, a whole number from 1; no bound of its own where unset (144).";
+    usage = unset types.str "The path of the host's own reading of the account, `{read_at, windows}`, each window `{name, used, resets_at}`; `~` and `$NAME` read against the host user's login environment. flume reads it at each choice and in status, and takes it where it is newer than a session's report; no host's reading where unset (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).";
   };
 
   pool = {
@@ -110,7 +111,7 @@ let
       "least-busy"
       "most-left"
     ]) "How the pool chooses an account for a start.";
-    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets or its reading is an hour old, when one start may try it; flume's 100 where unset (185).";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets; flume's 100 where unset (an-account-past-its-threshold-takes-no-new-start).";
     accounts = unset (types.listOf (table account)) "The pool's accounts, in order.";
   };
 

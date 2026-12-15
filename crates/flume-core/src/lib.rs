@@ -74,7 +74,7 @@ mod wait;
 mod wake;
 mod worktree_claims;
 
-pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, THRESHOLD, TRIED_AFTER};
+pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, RESET_NEAR, THRESHOLD};
 pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;

@@ -1,19 +1,24 @@
 //! A pool's accounts as the queue reads them under the room lock: each
-//! account's agents of flume's running and when the latest of them
-//! started, its spent mark where the host's own document records it
-//! spent, its reading as that document holds it, the windows its agent
-//! program last reported in a session flume started, and the threshold
-//! that reading holds it past, and the choice of an account at a start,
-//! the strategy over the usable accounts in order, an account usable only
-//! where its program can run the stage. A [`Hold`] decides until when a
-//! reading past its threshold, or a spent mark, holds its account: until
-//! its reset, or for an hour from its mark, whichever comes first, and
-//! then while the one start that tries it runs with nothing renewed
+//! account's agents of flume's running, its spent mark where the host's
+//! own document records it spent, its reading, and the threshold that
+//! reading holds it past, and the choice of an account at a start, the
+//! strategy over the usable accounts in order, an account usable only
+//! where its program can run the stage. Its reading is the newer of the
+//! windows its agent program last reported in a session flume started,
+//! as its document holds them, and the host's own reading of it in the
+//! file its `usage` names
+//! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+//! A reading past its threshold holds its account until the reset its
+//! window names, and a spent mark until the reset its record names, and
+//! no start takes the account before then. A reading taken after the mark
+//! that gives the window of the mark's reset under its limit ends the
+//! pause
 //! (an-account-past-its-threshold-takes-no-new-start,
-//! a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+//! a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
+//! a-held-seat-takes-no-start-before-the-reset-its-reading-names).
 
 use crate::room::Queue;
-use crate::settings::{cannot_run, refused, RunsOn};
+use crate::settings::{self, cannot_run, refused, RunsOn};
 use crate::{Engine, Past, ReadingStatus, WindowStatus};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -24,16 +29,19 @@ use std::collections::BTreeMap;
 /// (an-account-past-its-threshold-takes-no-new-start).
 pub const THRESHOLD: u32 = 100;
 
-/// How long a hold stands from its mark, a reading's `taken_at` or a
-/// spent mark's `recorded_at`, before flume may start one agent on its
-/// account, whose report or record renews it
-/// (an-account-past-its-threshold-takes-no-new-start,
-/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
-pub const TRIED_AFTER: Seconds = 60 * 60;
-
-/// How long a reading is fresh from when flume took it, by the host's
+/// How long a reading is fresh from when it was read, by the host's
 /// clock.
 pub const FRESH: Seconds = 15 * 60;
+
+/// How far a window's reset may lie from a spent mark's end and still be
+/// the reset of the limit the mark records: its record names the reset
+/// to the minute or the hour, and a reading to the second
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+pub const RESET_NEAR: Seconds = 60 * 60;
+
+/// A window's use, in hundredths of a percent, at which the account
+/// reached its limit.
+const LIMIT: u32 = 10_000;
 
 /// Why an account whose program's profile builds no windows, or that no
 /// profile binds, has no reading.
@@ -54,33 +62,47 @@ pub(crate) struct PoolRoom {
 }
 
 /// An account of a pool: as the configuration declares it, flume's agents
-/// running on it and when the latest of them started, none where none
-/// runs, its spent mark, none where it is not spent at the host's clock,
-/// the words in which flume read no reset where that mark is the hour,
-/// and its reading, with the host's clock and its pool's threshold,
-/// [`THRESHOLD`] where the pool states none, the queue read it at.
+/// running on it, the time its spent mark holds it until, none where it
+/// is not spent at the host's clock or a reading ended the pause, the
+/// words in which flume read no reset where that mark is the hour, its
+/// reading, why the host's reading its `usage` names was not read, none
+/// where it names none or it was read, with the host's clock and its
+/// pool's threshold, [`THRESHOLD`] where the pool states none, the queue
+/// read it at.
 #[derive(Clone, Debug)]
 pub(crate) struct AccountRoom {
     pub account: Account,
     pub running: u32,
-    pub latest: Option<Seconds>,
-    pub spent: Option<Hold>,
+    pub spent: Option<Seconds>,
     pub spent_unread: Option<String>,
     pub reading: Reading,
+    pub usage_unread: Option<String>,
     pub threshold: u32,
     pub now: Seconds,
 }
 
-/// An account's reading as the queue reads it from the account's own
-/// document.
+/// An account's reading as the queue reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reading {
-    /// The document holds none, with why: [`NO_WINDOWS`] or
-    /// [`NONE_REPORTED`].
+    /// Neither the account's document nor the host holds one, with why:
+    /// [`NO_WINDOWS`] or [`NONE_REPORTED`].
     None(String),
-    /// The reading flume took from a session it started, as the document
-    /// holds it.
+    /// The reading flume took from a session it started, as the account's
+    /// document holds it.
     Taken(AccountReading),
+    /// The host's own reading, read later than any the document holds,
+    /// its agent empty and its session none.
+    Host(AccountReading),
+}
+
+impl Reading {
+    /// The windows and when they were read, none where there is none.
+    pub fn read(&self) -> Option<&AccountReading> {
+        match self {
+            Reading::Taken(reading) | Reading::Host(reading) => Some(reading),
+            Reading::None(_) => None,
+        }
+    }
 }
 
 /// Whether the window's reset has passed at `now`: it names one at `now`
@@ -100,121 +122,100 @@ pub(crate) fn used_now(window: &UsageWindow, now: Seconds) -> u32 {
     }
 }
 
-/// When flume took the reading, a time later than `now` read as `now`.
+/// When the reading was read, a time later than `now` read as `now`.
 fn taken_at(reading: &AccountReading, now: Seconds) -> Seconds {
     reading.taken_at.min(now)
 }
 
 /// Whether the reading is fresh at `now`: less than [`FRESH`] past when
-/// flume took it.
+/// it was read.
 pub(crate) fn fresh(reading: &AccountReading, now: Seconds) -> bool {
     now < taken_at(reading, now).saturating_add(FRESH)
 }
 
-/// A hold on an account, a reading past its threshold or a spent mark:
-/// when it ends, and when its one start is due, [`TRIED_AFTER`] from its
-/// mark, where that comes before its end. It holds before that, and from
-/// then while the one start that tries it runs and has renewed nothing.
-/// The choice, the soonest time, a move and status each read it, so one
-/// rule says until when an account is held
-/// (an-account-past-its-threshold-takes-no-new-start,
-/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Hold {
-    pub until: Seconds,
-    pub due: Option<Seconds>,
-}
-
-impl Hold {
-    /// The hold until `until` of a mark made at `mark`, a mark later than
-    /// `now` read as `now`.
-    pub fn of(mark: Seconds, until: Seconds, now: Seconds) -> Hold {
-        let due = mark.min(now).saturating_add(TRIED_AFTER);
-        Hold {
-            until,
-            due: (due < until).then_some(due),
-        }
-    }
-
-    /// When its one start went: `latest`, when the latest of flume's
-    /// agents running on its account started, where its one start is due
-    /// at `now` and `latest` came at or after that time. Nothing renewed
-    /// the hold since: a renewal marks it after that start, so its due
-    /// time is after it.
-    pub fn tried(&self, now: Seconds, latest: Option<Seconds>) -> Option<Seconds> {
-        let due = self.due.filter(|due| *due <= now)?;
-        latest.filter(|latest| *latest >= due)
-    }
-
-    /// Whether it holds its account at `now`: before its end, and before
-    /// its one start is due or while that start is out.
-    pub fn holds(&self, now: Seconds, latest: Option<Seconds>) -> bool {
-        now < self.until
-            && (self.due.is_none_or(|due| now < due) || self.tried(now, latest).is_some())
-    }
-
-    /// When it next lets a start take its account: when its one start is
-    /// due while that start is not out, its end otherwise.
-    pub fn back(&self, now: Seconds, latest: Option<Seconds>) -> Seconds {
-        match self.due {
-            Some(due) if self.tried(now, latest).is_none() => due,
-            _ => self.until,
-        }
-    }
-}
-
-/// The hold of `window` of `reading` past `threshold`, a whole
-/// percentage, at `now`, where its use now is at the threshold or past
-/// it: until its reset, its one start due when the reading is an hour
-/// old where that comes first, or, where it names no reset, until the
-/// reading stops being fresh, while it is; none otherwise
+/// Until when `window` of `reading` holds its account past `threshold`,
+/// a whole percentage, at `now`, where its use now is at the threshold or
+/// past it: until its reset, however old the reading, or, where it names
+/// no reset, until the reading stops being fresh, while it is; none
+/// otherwise. No start takes the account before then
 /// (an-account-past-its-threshold-takes-no-new-start).
 pub(crate) fn hold_of(
     reading: &AccountReading,
     window: &UsageWindow,
     threshold: u32,
     now: Seconds,
-) -> Option<Hold> {
+) -> Option<Seconds> {
     if used_now(window, now) < threshold.saturating_mul(100) {
         return None;
     }
-    let taken = taken_at(reading, now);
-    let until = match window.resets_at {
-        Some(resets_at) => resets_at,
-        None if fresh(reading, now) => taken.saturating_add(FRESH),
-        None => return None,
-    };
-    Some(Hold::of(taken, until, now))
-}
-
-/// The hold of what holds an account past its threshold.
-pub(crate) fn past_hold(past: &Past) -> Hold {
-    Hold {
-        until: past.until,
-        due: past.due,
+    match window.resets_at {
+        Some(resets_at) => Some(resets_at),
+        None if fresh(reading, now) => Some(taken_at(reading, now).saturating_add(FRESH)),
+        None => None,
     }
 }
 
 /// What holds the account whose reading is `reading` past `threshold` at
-/// `now` by that reading, whether or not its one start is due: of the
-/// windows that hold it, the one that holds it latest, equals in the
-/// reading's order, with when its one start is due; none where none
-/// holds it.
+/// `now`: of the windows that hold it, the one that holds it latest,
+/// equals in the reading's order; none where none holds it.
 pub(crate) fn past(reading: &AccountReading, threshold: u32, now: Seconds) -> Option<Past> {
     reading
         .windows
         .iter()
         .filter_map(|window| {
-            hold_of(reading, window, threshold, now).map(|hold| Past {
+            hold_of(reading, window, threshold, now).map(|until| Past {
                 window: window.name.clone(),
-                until: hold.until,
-                due: hold.due,
+                until,
             })
         })
         .fold(None, |latest: Option<Past>, past| match latest {
             Some(latest) if latest.until >= past.until => Some(latest),
             _ => Some(past),
         })
+}
+
+/// Whether `reading` ends the pause of the spent mark `spent` at `now`:
+/// the mark's reset was read and no agent marked it again while an
+/// earlier pause stood, the reading was read after flume recorded the
+/// mark, and it gives at least one window that resets within
+/// [`RESET_NEAR`] of the mark's end, each such window under its limit
+/// now. A reading that gives no window of that reset leaves the pause
+/// as it stands
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+pub(crate) fn ends_pause(reading: &AccountReading, spent: &AccountSpent, now: Seconds) -> bool {
+    if spent.unread || spent.again || taken_at(reading, now) <= spent.recorded_at {
+        return false;
+    }
+    let mut near = reading.windows.iter().filter(|window| {
+        window
+            .resets_at
+            .is_some_and(|resets_at| resets_at.abs_diff(spent.until) <= RESET_NEAR)
+    });
+    let first = near.next();
+    first.is_some_and(|first| {
+        std::iter::once(first)
+            .chain(near)
+            .all(|window| used_now(window, now) < LIMIT)
+    })
+}
+
+/// The time the spent mark `spent` holds its account until at `now`,
+/// none where it has passed or `reading` ends its pause.
+pub(crate) fn spent_until(
+    spent: &AccountSpent,
+    reading: &Reading,
+    now: Seconds,
+) -> Option<Seconds> {
+    if spent.until <= now {
+        return None;
+    }
+    if reading
+        .read()
+        .is_some_and(|reading| ends_pause(reading, spent, now))
+    {
+        return None;
+    }
+    Some(spent.until)
 }
 
 /// What the account whose reading is `reading` has left at `now`, in
@@ -229,98 +230,68 @@ pub(crate) fn left(reading: &AccountReading, now: Seconds) -> Option<u32> {
         .iter()
         .map(|window| used_now(window, now))
         .max()
-        .map(|most| 10_000u32.saturating_sub(most))
+        .map(|most| LIMIT.saturating_sub(most))
 }
 
 impl AccountRoom {
-    /// What holds it past its threshold by its reading, whether or not
-    /// its one start is due, none where nothing does.
+    /// What holds it past its threshold by its reading, none where
+    /// nothing does.
     pub fn past(&self) -> Option<Past> {
-        match &self.reading {
-            Reading::Taken(reading) => past(reading, self.threshold, self.now),
-            Reading::None(_) => None,
-        }
+        self.reading
+            .read()
+            .and_then(|reading| past(reading, self.threshold, self.now))
     }
 
-    /// Whether its spent mark holds it now.
-    fn spent_holds(&self) -> bool {
-        self.spent
-            .is_some_and(|spent| spent.holds(self.now, self.latest))
-    }
-
-    /// What holds it past its threshold now, none where nothing does or
-    /// its one start is due and not out.
-    fn past_holds(&self) -> Option<Hold> {
-        self.past()
-            .map(|past| past_hold(&past))
-            .filter(|hold| hold.holds(self.now, self.latest))
-    }
-
-    /// When its spent mark's one start is due, where that comes before
-    /// the time it is spent until.
-    pub fn spent_due(&self) -> Option<Seconds> {
-        self.spent.and_then(|spent| spent.due)
-    }
-
-    /// When the one start that tries it went, where that start's agent
-    /// runs and has renewed neither its reading past its threshold nor
-    /// its spent mark; none otherwise.
-    pub fn tried(&self) -> Option<Seconds> {
-        self.spent
-            .into_iter()
-            .chain(self.past().map(|past| past_hold(&past)))
-            .find_map(|hold| hold.tried(self.now, self.latest))
-    }
-
-    /// Its reading as status gives it: when flume took it and how old it
-    /// is, from which agent and session, whether it is fresh, and each
-    /// window with its
-    /// use now, whether its reset has passed and whether it holds the
-    /// account past its threshold, as the choice reads it; or why it has
-    /// none.
+    /// Its reading as status gives it: when it was read and how old it
+    /// is, from which agent and session, or from the host's reading,
+    /// whether it is fresh, and each window with its use now, whether its
+    /// reset has passed and whether it holds the account past its
+    /// threshold, as the choice reads it; or why it has none.
     pub fn reading_status(&self) -> Option<ReadingStatus> {
-        Some(match &self.reading {
-            Reading::None(why) => ReadingStatus::Unread {
-                unread: why.clone(),
-            },
-            Reading::Taken(reading) => ReadingStatus::Read {
-                read_at: reading.taken_at,
-                age: self.now - taken_at(reading, self.now),
-                agent: reading.agent.clone(),
-                session: reading.session.clone(),
-                fresh: fresh(reading, self.now),
-                windows: reading
-                    .windows
-                    .iter()
-                    .map(|window| WindowStatus {
-                        name: window.name.clone(),
-                        used: used_now(window, self.now),
-                        resets_at: window.resets_at,
-                        reset: reset_passed(window, self.now),
-                        past: hold_of(reading, window, self.threshold, self.now).is_some(),
-                    })
-                    .collect(),
-            },
+        let (reading, host) = match &self.reading {
+            Reading::None(why) => {
+                return Some(ReadingStatus::Unread {
+                    unread: why.clone(),
+                })
+            }
+            Reading::Taken(reading) => (reading, false),
+            Reading::Host(reading) => (reading, true),
+        };
+        Some(ReadingStatus::Read {
+            read_at: reading.taken_at,
+            age: self.now - taken_at(reading, self.now),
+            agent: reading.agent.clone(),
+            session: reading.session.clone(),
+            host,
+            fresh: fresh(reading, self.now),
+            windows: reading
+                .windows
+                .iter()
+                .map(|window| WindowStatus {
+                    name: window.name.clone(),
+                    used: used_now(window, self.now),
+                    resets_at: window.resets_at,
+                    reset: reset_passed(window, self.now),
+                    past: hold_of(reading, window, self.threshold, self.now).is_some(),
+                })
+                .collect(),
         })
     }
 
     /// What it has left by a fresh reading, none where it has none.
     pub fn left(&self) -> Option<u32> {
-        match &self.reading {
-            Reading::Taken(reading) => left(reading, self.now),
-            Reading::None(_) => None,
-        }
+        self.reading
+            .read()
+            .and_then(|reading| left(reading, self.now))
     }
 
     /// Why the account cannot take a start now, none where it can: spent,
-    /// past its threshold, or at its own bound. A spent mark or a reading
-    /// past its threshold an hour old lets one start take it, and none
-    /// other while that start's agent runs and has renewed nothing.
+    /// past its threshold, or at its own bound.
     pub fn short(&self) -> Option<MoveWhy> {
-        if self.spent_holds() {
+        if self.spent.is_some() {
             return Some(MoveWhy::Spent);
         }
-        if self.past_holds().is_some() {
+        if self.past().is_some() {
             return Some(MoveWhy::Threshold);
         }
         self.account
@@ -378,15 +349,13 @@ impl AccountRoom {
         }
     }
 
-    /// When it is back: the latest of the times its spent mark and what
-    /// holds it past its threshold next let a start take it, each while it
-    /// holds; none where it is only full.
+    /// When it is back: the latest of the time it is spent until and the
+    /// time its reading stops holding it past its threshold; none where it
+    /// is only full.
     pub fn back(&self) -> Option<Seconds> {
         self.spent
-            .filter(|_| self.spent_holds())
             .into_iter()
-            .chain(self.past_holds())
-            .map(|hold| hold.back(self.now, self.latest))
+            .chain(self.past().map(|past| past.until))
             .max()
     }
 }
@@ -733,6 +702,56 @@ impl Engine {
             _ => NO_WINDOWS.into(),
         }
     }
+
+    /// The account `account`'s reading, of `kept`, the one a session flume
+    /// started reported, as its document holds it, and the host's own
+    /// reading in the file its `usage` names, read now: the host's where
+    /// it was read later than `kept`, `kept` otherwise; and why the host's
+    /// was not read, where its `usage` names one. Its `usage` is read with
+    /// its `~` and `$VAR` against the host user's login environment, and
+    /// nothing of the host's reading is written or kept; nothing is asked
+    /// of the program
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    pub(crate) fn account_reading(
+        &self,
+        account: &Account,
+        kept: Option<AccountReading>,
+    ) -> (Reading, Option<String>) {
+        let (host, unread) = match account
+            .usage
+            .as_deref()
+            .map(|usage| self.host_reading(usage))
+        {
+            None => (None, None),
+            Some(Ok(host)) => (Some(host), None),
+            Some(Err(why)) => (None, Some(why)),
+        };
+        let reading = match (kept, host) {
+            (Some(kept), Some(host)) if host.read_at <= kept.taken_at => Reading::Taken(kept),
+            (_, Some(host)) => Reading::Host(AccountReading {
+                taken_at: host.read_at,
+                agent: String::new(),
+                session: None,
+                windows: host.windows,
+            }),
+            (Some(kept), None) => Reading::Taken(kept),
+            (None, None) => Reading::None(self.no_reading(account)),
+        };
+        (reading, unread)
+    }
+
+    /// The host's reading in the file `usage` names, its `~` and `$VAR`
+    /// read against the host user's login environment; or why there is
+    /// none, in words that name no path.
+    fn host_reading(&self, usage: &str) -> Result<HostUsage, String> {
+        let path =
+            settings::expand(usage, |variable| self.host.login(variable)).map_err(|variable| {
+                format!(
+                    "its usage names ${variable}, which the host user's login environment lacks"
+                )
+            })?;
+        self.host.usage(&path)
+    }
 }
 
 impl Engine {
@@ -988,47 +1007,25 @@ mod tests {
     }
 
     #[test]
-    fn a_window_with_a_reset_holds_until_it_or_for_an_hour() {
+    fn a_window_with_a_reset_holds_until_it_however_old_the_reading() {
         let monday = NOW + 3 * 24 * 3600;
         let read = taken(NOW, vec![window("7-day", 9_500, Some(monday))]);
         let held = Past {
             window: "7-day".into(),
             until: monday,
-            due: Some(NOW + TRIED_AFTER),
         };
         assert_eq!(past(&read, 90, NOW), Some(held.clone()));
         assert_eq!(
             past(&read, 90, NOW + 3 * 3600),
             Some(held.clone()),
-            "an old reading"
+            "a reading three hours old"
+        );
+        assert_eq!(
+            past(&read, 90, monday - 1),
+            Some(held),
+            "a reading days old, the second before its reset"
         );
         assert_eq!(past(&read, 90, monday), None);
-        let hold = past_hold(&held);
-        assert!(hold.holds(NOW + TRIED_AFTER - 1, None));
-        assert!(!hold.holds(NOW + TRIED_AFTER, None), "its one start due");
-        assert!(
-            !hold.holds(NOW + TRIED_AFTER, Some(NOW + TRIED_AFTER - 1)),
-            "an agent started before its one start was due"
-        );
-        assert!(
-            hold.holds(NOW + TRIED_AFTER + 60, Some(NOW + TRIED_AFTER)),
-            "its one start out"
-        );
-        assert_eq!(hold.back(NOW, None), NOW + TRIED_AFTER);
-        assert_eq!(
-            hold.back(NOW + TRIED_AFTER + 60, Some(NOW + TRIED_AFTER)),
-            monday
-        );
-        let soon = taken(NOW, vec![window("5-hour", 9_500, Some(NOW + 1800))]);
-        assert_eq!(
-            past(&soon, 90, NOW),
-            Some(Past {
-                window: "5-hour".into(),
-                until: NOW + 1800,
-                due: None,
-            }),
-            "a reset before the hour"
-        );
     }
 
     #[test]
@@ -1039,34 +1036,102 @@ mod tests {
             Some(Past {
                 window: "weekly".into(),
                 until: NOW + FRESH,
-                due: None,
             })
         );
         assert_eq!(past(&read, 90, NOW + FRESH), None);
     }
 
+    /// A spent mark recorded now until `until`, its reset read.
+    fn mark(until: Seconds) -> AccountSpent {
+        AccountSpent {
+            until,
+            words: Some("a usage limit".into()),
+            recorded_at: NOW,
+            unread: false,
+            again: false,
+        }
+    }
+
     #[test]
-    fn a_spent_mark_holds_until_its_reset_or_for_an_hour() {
+    fn a_spent_mark_holds_until_its_reset() {
         let monday = NOW + 3 * 24 * 3600;
+        let none = Reading::None(NONE_REPORTED.into());
+        assert_eq!(spent_until(&mark(monday), &none, NOW), Some(monday));
         assert_eq!(
-            Hold::of(NOW, monday, NOW),
-            Hold {
-                until: monday,
-                due: Some(NOW + TRIED_AFTER),
-            }
+            spent_until(&mark(monday), &none, NOW + 3600),
+            Some(monday),
+            "an hour on, no start"
+        );
+        assert_eq!(spent_until(&mark(monday), &none, monday), None);
+    }
+
+    #[test]
+    fn a_later_reading_of_the_marks_window_under_its_limit_ends_the_pause() {
+        let monday = NOW + 3 * 24 * 3600;
+        let at = |taken_at, used, resets_at| {
+            Reading::Host(AccountReading {
+                taken_at,
+                agent: String::new(),
+                session: None,
+                windows: vec![window("7-day", used, Some(resets_at))],
+            })
+        };
+        let later = NOW + 300;
+        assert_eq!(
+            spent_until(&mark(monday), &at(later, 0, monday), later),
+            None,
+            "reset by hand, read after the mark"
         );
         assert_eq!(
-            Hold::of(NOW, NOW + TRIED_AFTER, NOW),
-            Hold {
-                until: NOW + TRIED_AFTER,
-                due: None,
-            },
+            spent_until(&mark(monday), &at(later, 0, monday + 1800), later),
+            None,
+            "a reset read to the second, within the hour"
+        );
+        assert_eq!(
+            spent_until(&mark(monday), &at(later, LIMIT, monday), later),
+            Some(monday),
+            "still at its limit"
+        );
+        assert_eq!(
+            spent_until(&mark(monday), &at(NOW, 0, monday), later),
+            Some(monday),
+            "read no later than the mark"
+        );
+        assert_eq!(
+            spent_until(&mark(monday), &at(later, 0, NOW + 4 * 3600), later),
+            Some(monday),
+            "no window of the mark's reset"
+        );
+        let two = Reading::Taken(AccountReading {
+            windows: vec![
+                window("five_hour", 1_000, Some(monday - 600)),
+                window("seven_day", LIMIT, Some(monday)),
+            ],
+            ..taken(later, vec![])
+        });
+        assert_eq!(
+            spent_until(&mark(monday), &two, later),
+            Some(monday),
+            "one window of that reset still at its limit"
+        );
+        let again = AccountSpent {
+            again: true,
+            ..mark(monday)
+        };
+        assert_eq!(
+            spent_until(&again, &at(later, 0, monday), later),
+            Some(monday),
+            "marked again after a reading ended a pause"
+        );
+        let unread = AccountSpent {
+            unread: true,
+            until: NOW + 3600,
+            ..mark(monday)
+        };
+        assert_eq!(
+            spent_until(&unread, &at(later, 0, NOW + 3600), later),
+            Some(NOW + 3600),
             "the hour with no reset read"
-        );
-        assert_eq!(
-            Hold::of(NOW + 600, monday, NOW).due,
-            Some(NOW + TRIED_AFTER),
-            "a mark to come"
         );
     }
 
@@ -1098,7 +1163,6 @@ mod tests {
             Some(Past {
                 window: "7-day".into(),
                 until: NOW + 3 * 24 * 3600,
-                due: Some(NOW + TRIED_AFTER),
             })
         );
     }
@@ -1121,11 +1185,6 @@ mod tests {
         assert_eq!(left(&reset, NOW), Some(10_000), "a window reset");
     }
 
-    /// A spent mark made now until `until`.
-    fn spent_until(until: Seconds) -> Hold {
-        Hold::of(NOW, until, NOW)
-    }
-
     fn room(spent_until: Option<Seconds>, reading: Reading, agents: Option<u32>) -> AccountRoom {
         AccountRoom {
             account: Account {
@@ -1133,12 +1192,13 @@ mod tests {
                 program: "agent".into(),
                 env: BTreeMap::new(),
                 agents,
+                usage: None,
             },
             running: 1,
-            latest: Some(NOW - 600),
-            spent: spent_until.map(self::tests::spent_until),
+            spent: spent_until,
             spent_unread: None,
             reading,
+            usage_unread: None,
             threshold: 90,
             now: NOW,
         }
@@ -1154,6 +1214,7 @@ mod tests {
                 program: program.into(),
                 env: BTreeMap::new(),
                 agents: None,
+                usage: None,
             },
             running,
             ..room(None, Reading::None(NONE_REPORTED.into()), None)
@@ -1195,8 +1256,8 @@ mod tests {
                 pool.usable(&programs(&["nothing-here"])),
                 Usable::NoProgram
             ));
-            pool.accounts[1].spent = Some(spent_until(NOW + 600));
-            pool.accounts[0].spent = Some(spent_until(NOW + 60));
+            pool.accounts[1].spent = Some(NOW + 600);
+            pool.accounts[0].spent = Some(NOW + 60);
             assert!(pool.strategy(&other).is_none());
             assert!(matches!(
                 pool.usable(&other),
@@ -1232,7 +1293,7 @@ mod tests {
             Some("agent-2")
         );
         let mut pool = two_programs(Strategy::FillFirst);
-        pool.accounts[0].spent = Some(spent_until(NOW + 600));
+        pool.accounts[0].spent = Some(NOW + 600);
         assert_eq!(
             pool.strategy(&both).map(|room| room.account.name.as_str()),
             Some("other-1")
@@ -1286,27 +1347,9 @@ mod tests {
         );
         assert_eq!(room(spent, past.clone(), None).back(), Some(NOW + 3600));
         assert_eq!(
-            room(Some(NOW + 7200), past.clone(), None).back(),
-            Some(NOW + TRIED_AFTER),
-            "spent until 7200, its one start due at the hour"
-        );
-        let mut tried = room(Some(NOW + 7200), past, None);
-        tried.now = NOW + TRIED_AFTER + 60;
-        tried.latest = Some(NOW + TRIED_AFTER);
-        assert_eq!(
-            (tried.short(), tried.back(), tried.tried()),
-            (
-                Some(MoveWhy::Spent),
-                Some(NOW + 7200),
-                Some(NOW + TRIED_AFTER)
-            ),
-            "its one start out"
-        );
-        tried.latest = Some(NOW - 600);
-        assert_eq!(
-            (tried.short(), tried.tried()),
-            (None, None),
-            "its one start due"
+            room(Some(NOW + 7200), past, None).back(),
+            Some(NOW + 7200),
+            "spent until 7200, past until 3600"
         );
         assert_eq!(
             room(None, Reading::None(NO_WINDOWS.into()), Some(1)).back(),
@@ -1330,6 +1373,7 @@ mod tests {
                 age: 120,
                 agent: "flume:r:fix--one:code:1".into(),
                 session: Some("s-1".into()),
+                host: false,
                 fresh: true,
                 windows: vec![
                     WindowStatus {

@@ -351,6 +351,7 @@ fn s105_the_agents_account_spent_within_the_hour_and_a_retry_answers() {
             words: Some("You've hit your session limit".into()),
             recorded_at: now,
             unread: false,
+            again: false,
         }),
         reading: None,
     });

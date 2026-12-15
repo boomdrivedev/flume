@@ -1,7 +1,6 @@
 # The module's settings, over options.nix evaluated alone beside a
 # system's `assertions`: every key renders its file, and only the keys
-# flume reads are declared. An account's `usage` is not among them, since
-# flume refuses it
+# flume reads are declared, an account's `usage` among them
 # (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 # An undeclared key passes as written, two modules' tables merge into one
 # file, and a string shaped as a credential fails, naming its path and
@@ -278,9 +277,10 @@ in
             "env"
             "name"
             "program"
+            "usage"
           ]
         )
-        "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env and agents and refuses usage";
+        "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env, agents and usage";
 
   "The root of the host's clones" =
     t.expect (failures [ { host.clones = homed; } ] == [ ])

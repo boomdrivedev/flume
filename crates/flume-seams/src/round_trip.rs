@@ -4505,12 +4505,14 @@ fn streams_and_pools_as_the_configuration_names_them() {
                 program: "agent".into(),
                 env: BTreeMap::from([("AGENT_HOME".into(), "~/.agent-work-1".into())]),
                 agents: Some(4),
+                usage: None,
             },
             Account {
                 name: "work-2".into(),
                 program: "agent".into(),
                 env: BTreeMap::new(),
                 agents: None,
+                usage: None,
             },
         ],
     };
@@ -4571,6 +4573,7 @@ fn a_pool_and_a_reading() {
             program: "agent".into(),
             env: BTreeMap::new(),
             agents: None,
+            usage: None,
         }],
     };
     round_trips(pool.clone());
@@ -4999,6 +5002,7 @@ fn the_hosts_own_documents_and_their_keys() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 47_400,
                 unread: false,
+                again: false,
             }),
             reading: None,
         }),
@@ -5008,6 +5012,7 @@ fn the_hosts_own_documents_and_their_keys() {
         words: Some("You've hit your weekly limit \u{b7} resets soon (UTC)".into()),
         recorded_at: 47_400,
         unread: true,
+        again: false,
     };
     round_trips(unread.clone());
     // A document written before reads as a reset read.
@@ -5018,11 +5023,20 @@ fn the_hosts_own_documents_and_their_keys() {
     }))
     .expect("a spent document written before");
     assert!(!before.unread);
-    assert!(serde_json::to_value(&before)
-        .expect("json")
-        .get("unread")
-        .is_none());
+    assert!(!before.again, "a document written before is no mark again");
+    let json = serde_json::to_value(&before).expect("json");
+    assert!(json.get("unread").is_none());
+    assert!(json.get("again").is_none());
     assert_eq!(serde_json::to_value(&unread).expect("json")["unread"], true);
+    // A pause an agent marked again while an earlier pause stood, which
+    // no reading ends before its time.
+    let again = AccountSpent {
+        unread: false,
+        again: true,
+        ..unread.clone()
+    };
+    round_trips(again.clone());
+    assert_eq!(serde_json::to_value(&again).expect("json")["again"], true);
     round_trips(HostVersioned {
         version: 4,
         document: HostDocument::Intent(two_programs()),
@@ -7331,6 +7345,7 @@ fn an_accounts_document() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 1_793_887_000,
                 unread: false,
+                again: false,
             }),
             reading: Some(reading.clone()),
         }),
@@ -7358,6 +7373,7 @@ fn an_accounts_document() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 47_400,
                 unread: false,
+                again: false,
             }),
             reading: None,
         })

@@ -731,12 +731,14 @@ fn the_modules_files_read_whole() {
                 program: "scribe".into(),
                 env: BTreeMap::from([("SCRIBE_HOME".into(), "$HOME/.scribe-work-1".into())]),
                 agents: Some(4),
+                usage: None,
             },
             Account {
                 name: "work-2".into(),
                 program: "scribe".into(),
                 env: BTreeMap::from([("SCRIBE_HOME".into(), "~/.scribe-work-2".into())]),
                 agents: None,
+                usage: None,
             },
         ]
     );

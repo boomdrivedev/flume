@@ -1841,14 +1841,14 @@ fn threshold_lines(stream: &StreamStatus) -> Vec<String> {
 }
 
 /// A pool's lines: its strategy and threshold, then each account's
-/// program, agents running, bound and spent time with when its one start
-/// is due, under it its configuration home, or why it cannot be read, the
-/// words in which no reset was read where that time is the hour, its
-/// reading, what holds it past its threshold with when its one start is
-/// due, and the one start out, which takes no other until its agent
-/// reports or ends. The home is the one path it gives, and never a
+/// program, agents running, bound and the time it is spent until, under
+/// it its configuration home, or why it cannot be read, the words in
+/// which no reset was read where that time is the hour, its reading, why
+/// the host's reading was not read, and what holds it past its threshold
+/// and until when. The home is the one path it gives, and never a
 /// reading's (status-names-each-accounts-configuration-home,
-/// an-account-past-its-threshold-takes-no-new-start).
+/// an-account-past-its-threshold-takes-no-new-start,
+/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 fn pool_lines(pool: &PoolStatus) -> Vec<String> {
     let mut lines = vec![format!(
         "  pool {}, {}, threshold {}%:",
@@ -1869,9 +1869,6 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
         };
         if let Some(until) = account.spent_until {
             line.push_str(&format!(", spent until {until}"));
-            if let Some(due) = account.spent_due {
-                line.push_str(&format!(", its one start due at {due}"));
-            }
         }
         lines.push(line);
         if let Some(home) = &account.home {
@@ -1886,19 +1883,13 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
         if let Some(reading) = &account.reading {
             lines.push(format!("      {}", reading_line(reading)));
         }
+        if let Some(words) = &account.usage_unread {
+            lines.push(format!("      the host's reading not read: {words}"));
+        }
         if let Some(past) = &account.past {
-            let mut line = format!(
+            lines.push(format!(
                 "      past its threshold in {} until {}",
                 past.window, past.until
-            );
-            if let Some(due) = past.due {
-                line.push_str(&format!(", its one start due at {due}"));
-            }
-            lines.push(line);
-        }
-        if let Some(tried) = account.tried_at {
-            lines.push(format!(
-                "      one start out since {tried}: it takes no other until that agent reports or ends"
             ));
         }
     }
@@ -1921,8 +1912,9 @@ fn age(seconds: Seconds) -> String {
 
 /// An account's reading as a person reads it: each window's use and
 /// reset, or, where its reset has passed, when it reset and that no
-/// reading has come since, then when flume took it, from which agent and
-/// how long ago, stale where it is not fresh; or why there is none
+/// reading has come since, then when it was taken, from which agent or
+/// from the host's reading, and how long ago, stale where it is not
+/// fresh; or why there is none
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn reading_line(reading: &ReadingStatus) -> String {
     match reading {
@@ -1930,10 +1922,16 @@ fn reading_line(reading: &ReadingStatus) -> String {
             read_at,
             age: old,
             agent,
+            host,
             fresh,
             windows,
             ..
         } => {
+            let from = if *host {
+                "the host's reading".to_string()
+            } else {
+                agent.clone()
+            };
             let mut parts: Vec<String> = windows
                 .iter()
                 .map(|window| match window.resets_at {
@@ -1949,9 +1947,9 @@ fn reading_line(reading: &ReadingStatus) -> String {
                 })
                 .collect();
             parts.push(if *fresh {
-                format!("taken at {read_at} from {agent}, {} ago", age(*old))
+                format!("taken at {read_at} from {from}, {} ago", age(*old))
             } else {
-                format!("stale, taken at {read_at} from {agent}, {} ago", age(*old))
+                format!("stale, taken at {read_at} from {from}, {} ago", age(*old))
             });
             parts.join(" · ")
         }
@@ -4130,11 +4128,10 @@ mod tests {
                         running: 2,
                         bound: Some(4),
                         spent_until: None,
-                        spent_due: None,
                         spent_unread: None,
                         reading: None,
+                        usage_unread: None,
                         past: None,
-                        tried_at: None,
                         home: None,
                         home_unread: None,
                     },
@@ -4144,11 +4141,10 @@ mod tests {
                         running: 0,
                         bound: None,
                         spent_until: Some(54_000),
-                        spent_due: None,
                         spent_unread: None,
                         reading: None,
+                        usage_unread: None,
                         past: None,
-                        tried_at: None,
                         home: None,
                         home_unread: None,
                     },
@@ -4158,13 +4154,12 @@ mod tests {
                         running: 0,
                         bound: None,
                         spent_until: Some(51_000),
-                        spent_due: None,
                         spent_unread: Some(
                             "You've hit your weekly limit \u{b7} resets Nov 8, 12am (UTC)".into(),
                         ),
                         reading: None,
+                        usage_unread: None,
                         past: None,
-                        tried_at: None,
                         home: None,
                         home_unread: None,
                     },
@@ -4935,19 +4930,19 @@ mod tests {
             running: 0,
             bound: None,
             spent_until: None,
-            spent_due: None,
             spent_unread: None,
             reading,
+            usage_unread: None,
             past,
-            tried_at: None,
             home: None,
             home_unread: None,
         }
     }
 
     /// A pool's threshold and its accounts' readings, each taken from an
-    /// agent, stale where it is not fresh, and an account no session
-    /// reported for with why it has none.
+    /// agent or from the host's reading, stale where it is not fresh, an
+    /// account no session reported for with why it has none, and one
+    /// whose host's reading was not read with why.
     #[test]
     fn a_pools_threshold_and_its_accounts_readings() {
         let window = |name: &str, used, resets_at, past| WindowStatus {
@@ -4970,6 +4965,7 @@ mod tests {
                         age: 120,
                         agent: code.into(),
                         session: Some("s-1".into()),
+                        host: false,
                         fresh: true,
                         windows: vec![
                             window("five_hour", 4_200, Some(61_200), false),
@@ -4985,6 +4981,7 @@ mod tests {
                         age: 1200,
                         agent: code.into(),
                         session: None,
+                        host: false,
                         fresh: false,
                         windows: vec![window("five_hour", 1_000, Some(61_200), false)],
                     }),
@@ -5004,16 +5001,42 @@ mod tests {
                         age: 0,
                         agent: code.into(),
                         session: Some("s-4".into()),
+                        host: false,
                         fresh: true,
                         windows: vec![window("seven_day", 9_500, Some(313_200), true)],
                     }),
                     Some(Past {
                         window: "seven_day".into(),
                         until: 313_200,
-                        due: Some(57_600),
                     }),
                 ),
                 read("work-5", None, None),
+                read(
+                    "work-6",
+                    Some(ReadingStatus::Read {
+                        read_at: 53_700,
+                        age: 300,
+                        agent: String::new(),
+                        session: None,
+                        host: true,
+                        fresh: true,
+                        windows: vec![window("7-day", 10_000, Some(313_200), true)],
+                    }),
+                    Some(Past {
+                        window: "7-day".into(),
+                        until: 313_200,
+                    }),
+                ),
+                AccountStatus {
+                    usage_unread: Some("the file is missing".into()),
+                    ..read(
+                        "work-7",
+                        Some(ReadingStatus::Unread {
+                            unread: flume_core::NONE_REPORTED.into(),
+                        }),
+                        None,
+                    )
+                },
             ],
         };
         assert_eq!(
@@ -5028,8 +5051,14 @@ mod tests {
                 "      no reading: no session flume started has reported its windows",
                 "    work-4 (agent): 0 agents running, no bound of its own",
                 "      seven_day 95% (resets 313200) · taken at 54000 from flume:r:fix--one:code:1, 0s ago",
-                "      past its threshold in seven_day until 313200, its one start due at 57600",
+                "      past its threshold in seven_day until 313200",
                 "    work-5 (agent): 0 agents running, no bound of its own",
+                "    work-6 (agent): 0 agents running, no bound of its own",
+                "      7-day 100% (resets 313200) · taken at 53700 from the host's reading, 5m ago",
+                "      past its threshold in 7-day until 313200",
+                "    work-7 (agent): 0 agents running, no bound of its own",
+                "      no reading: no session flume started has reported its windows",
+                "      the host's reading not read: the file is missing",
             ]
         );
     }
@@ -5078,14 +5107,12 @@ mod tests {
     }
 
     #[test]
-    fn a_held_seats_age_and_its_one_start_in_the_persons_form() {
+    fn a_held_seat_and_a_spent_one_in_the_persons_form() {
         // The conformance suite's work-1, past its threshold of 90 by a
-        // reading twenty minutes old, and work-2, spent until Monday:
-        // each reading's age, and when each one start is due; then,
-        // once work-1's reading is an hour old, its one start out.
-        use flume_conformance::engine::account_pools::{
-            a_held_seat_and_a_spent_one, the_held_seats_one_start, READER,
-        };
+        // reading twenty minutes old, and work-2, spent until Monday: each
+        // reading's age, and each held until Monday; an hour on, the same,
+        // with no start due before Monday.
+        use flume_conformance::engine::account_pools::{a_held_seat_and_a_spent_one, READER};
         let (world, now, monday) = a_held_seat_and_a_spent_one().unwrap();
         let taken = now - 20 * 60;
         let lines = || {
@@ -5095,41 +5122,47 @@ mod tests {
             };
             pool_lines(host.pools.iter().find(|pool| pool.name == "work").unwrap())
         };
-        assert_eq!(
-            lines(),
+        let held = |old: &str| {
             vec![
                 "  pool work, fill-first, threshold 90%:".to_string(),
                 "    work-1 (agent): 0 agents running, no bound of its own".to_string(),
                 format!(
-                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, 20m ago"
+                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, {old} ago"
                 ),
+                format!("      past its threshold in seven_day until {monday}"),
                 format!(
-                    "      past its threshold in seven_day until {monday}, its one start due at {}",
-                    taken + 3600
-                ),
-                format!(
-                    "    work-2 (agent): 0 agents running, no bound of its own, spent until {monday}, its one start due at {}",
-                    now + 3600
+                    "    work-2 (agent): 0 agents running, no bound of its own, spent until {monday}"
                 ),
                 "      no reading: no session flume started has reported its windows".to_string(),
             ]
-        );
-        the_held_seats_one_start(&world, now).unwrap();
+        };
+        assert_eq!(lines(), held("20m"));
+        world.host.advance(3600);
+        assert_eq!(lines(), held("1h 20m"), "an hour on");
+    }
+
+    #[test]
+    fn a_spent_seat_the_host_reads_in_the_persons_form() {
+        // The conformance suite's work-1, spent until Monday, which the
+        // host's reading gives at 100% until Monday: spent until Monday,
+        // its reading from the host's, past its threshold until Monday.
+        use flume_conformance::engine::account_pools::a_spent_seat_the_host_reads;
+        let (world, now, monday) = a_spent_seat_the_host_reads(10_000).unwrap();
+        let host = match world.engine().status(None) {
+            Answer::Status { host, .. } => host,
+            other => panic!("status answered {other:?}"),
+        };
+        let lines = pool_lines(host.pools.iter().find(|pool| pool.name == "work").unwrap());
         assert_eq!(
-            lines()[1..5].to_vec(),
+            lines[1..4].to_vec(),
             vec![
-                "    work-1 (agent): 1 agents running, no bound of its own".to_string(),
                 format!(
-                    "      seven_day 91% (resets {monday}) · stale, taken at {taken} from {READER}, 1h ago"
+                    "    work-1 (agent): 0 agents running, no bound of its own, spent until {monday}"
                 ),
                 format!(
-                    "      past its threshold in seven_day until {monday}, its one start due at {}",
-                    taken + 3600
+                    "      7-day 100% (resets {monday}) · taken at {now} from the host's reading, 0s ago"
                 ),
-                format!(
-                    "      one start out since {}: it takes no other until that agent reports or ends",
-                    taken + 3600
-                ),
+                format!("      past its threshold in 7-day until {monday}"),
             ]
         );
     }
