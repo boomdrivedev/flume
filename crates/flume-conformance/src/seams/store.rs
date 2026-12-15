@@ -375,6 +375,7 @@ fn the_hosts_own_documents<H: StoreHarness>(harness: &H) -> Outcome {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 100,
                 unread: false,
+                again: false,
             }),
             reading: Some(AccountReading {
                 taken_at: 90,

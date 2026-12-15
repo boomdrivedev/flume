@@ -2784,6 +2784,7 @@ fn a_streams_pool_and_the_hosts() {
             program: "agent".into(),
             env: BTreeMap::from([("AGENT_HOME".into(), "/scratch/work-1".into())]),
             agents: Some(4),
+            usage: None,
         }],
     };
     host.set_pool("work", Some(pool.clone()));
@@ -2821,6 +2822,45 @@ fn a_streams_pool_and_the_hosts() {
     assert_eq!(host.pool("work"), Some(pool));
     host.set_host_pool(None);
     assert_eq!(host.pool_for("default"), None, "read as it stands now");
+}
+
+/// The host's own reading of an account as a test scripts it by its
+/// path, or why there is none; a path no test scripted is a missing file,
+/// and each read is logged with its path
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+#[test]
+fn the_hosts_reading_by_its_path() {
+    let host = FakeHost::default();
+    let read = HostUsage {
+        read_at: 54_000,
+        windows: vec![UsageWindow {
+            name: "7-day".into(),
+            used: 10_000,
+            resets_at: Some(313_200),
+        }],
+    };
+    host.set_usage("/home/user/usage/work-1.json", Ok(read.clone()));
+    host.set_usage(
+        "/home/user/usage/work-2.json",
+        Err("the file is not JSON: expected value".into()),
+    );
+    assert_eq!(host.usage("/home/user/usage/work-1.json"), Ok(read));
+    assert_eq!(
+        host.usage("/home/user/usage/work-2.json"),
+        Err("the file is not JSON: expected value".to_string())
+    );
+    assert_eq!(
+        host.usage("/home/user/usage/work-3.json"),
+        Err("the file is missing".to_string())
+    );
+    assert_eq!(
+        host.log.of("usage"),
+        vec![
+            "usage /home/user/usage/work-1.json",
+            "usage /home/user/usage/work-2.json",
+            "usage /home/user/usage/work-3.json",
+        ]
+    );
 }
 
 /// The stream the host names for a repository and kind, else the

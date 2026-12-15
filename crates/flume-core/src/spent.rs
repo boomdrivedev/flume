@@ -1,10 +1,12 @@
 //! A spent account. When a settle reads that a live start's agent stopped
 //! at its account's usage limit, flume records the account spent in the
 //! host's own documents. It stays spent until the reset that the agent's
-//! record names, or for an hour, so no start of any flume process on the
-//! host takes it before then, but one: once it has been spent for an
-//! hour, one start may take it, and that start's record of the limit
-//! marks it spent again from then
+//! record names, so no start of any flume process on the host takes it
+//! before then; or, where the record names none, for an hour. A reading
+//! taken after the mark that gives the window of its reset under its
+//! limit ends the pause, and the record of an agent that started after
+//! that reading and reached the limit again marks the account spent from
+//! then, a pause no reading ends
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 //! Once the agent is quiet, flume ends it and starts its stage again with
 //! flume's own words, on another usable account of the pool or waiting
@@ -15,7 +17,7 @@
 //! caller. The end of a start under no account is read as any other end
 //! is, and no other agent on the account is ended for it.
 
-use crate::accounts::Hold;
+use crate::accounts::{spent_until, Reading};
 use crate::reading::AgentReading;
 use crate::start::{StartReason, Starts};
 use crate::{Engine, Step};
@@ -50,9 +52,10 @@ impl Engine {
     /// already recorded is kept, a pause that stands with no reset read is
     /// not lengthened by reading the same limit again, and the reading
     /// that the account's document holds is kept as it stood. The record
-    /// of the one start that tries a spent account an hour on, a start
-    /// that began once its one start was due, marks it spent again from
-    /// now, until the reset it names or the one that stands.
+    /// of a start that began after the standing mark was recorded, which
+    /// only a reading that ended the pause let take the account, marks it
+    /// spent again from now, until the reset it names or the one that
+    /// stands, and marks that no reading ends the new pause.
     pub(crate) fn record_spent(
         &self,
         account: &AccountHeld,
@@ -70,13 +73,9 @@ impl Engine {
             let document = account_document(read.as_ref());
             let marked = document.spent.as_ref().filter(|spent| spent.until > now);
             let standing = marked.map(|spent| spent.until);
-            let tried = marked.is_some_and(|spent| {
-                Hold::of(spent.recorded_at, spent.until, now)
-                    .due
-                    .is_some_and(|due| began >= due)
-            });
+            let again = marked.is_some_and(|spent| began > spent.recorded_at);
             let (until, unread) = match (until, standing) {
-                (until, Some(standing)) if tried => (until.unwrap_or(standing), false),
+                (until, Some(standing)) if again => (until.unwrap_or(standing), false),
                 (Some(until), Some(standing)) if standing >= until => return,
                 (Some(until), _) => (until, false),
                 (None, Some(_)) => return,
@@ -88,6 +87,7 @@ impl Engine {
                     words: Some(words.to_string()),
                     recorded_at: now,
                     unread,
+                    again,
                 }),
                 reading: document.reading,
             });
@@ -99,15 +99,29 @@ impl Engine {
     }
 
     /// Whether the host's documents hold the account `account` spent now,
-    /// as a settle of any flume process on the host recorded it.
+    /// as a settle of any flume process on the host recorded it, and no
+    /// reading of it, as the queue reads one, ended the pause.
     pub(crate) fn spent_now(&self, account: &AccountHeld) -> bool {
         let key = HostKey::Account {
             pool: account.pool.clone(),
             account: account.name.clone(),
         };
-        account_document(self.store.read_host(&key).as_ref())
-            .spent
-            .is_some_and(|spent| spent.until > self.host.now())
+        let document = account_document(self.store.read_host(&key).as_ref());
+        let Some(spent) = document.spent else {
+            return false;
+        };
+        let declared = self.host.pool(&account.pool).and_then(|pool| {
+            pool.accounts
+                .into_iter()
+                .find(|declared| declared.name == account.name)
+        });
+        let reading = match declared {
+            Some(declared) => self.account_reading(&declared, document.reading).0,
+            None => document
+                .reading
+                .map_or_else(|| Reading::None(String::new()), Reading::Taken),
+        };
+        spent_until(&spent, &reading, self.host.now()).is_some()
     }
 
     /// Reads the live start `start` of the stage at `index` as spent, and

@@ -159,13 +159,14 @@ variables alone (56, 143, 145 to 147, 161).
 
 ### Requirement: Status gives the host's pools
 
-Status SHALL give, for the host, each pool with its strategy and its
-threshold, and each account with its agents running, its bound, the
-time it stops being spent, the words in which no reset was read while
-it is spent for the hour 146 gives, its reading and its age, or why it
-has none, and, while it is past its threshold, the window that holds it
-and until when; and no value of an account's environment and no path
-but its configuration home (56, 144 to 146, 184, 185, C.4; core.14).
+Status SHALL give, for the host, each pool with its strategy and
+threshold, and each account with its agents running, its bound, the time
+it stops being spent, the words in which no reset was read for the hour
+146 gives, its reading, its age and whether it is the host's, or why it
+has none, why the host's reading was not read, and the window that holds
+it past its threshold and until when; and no value of its environment
+and no path but its configuration home (56, 144 to 146, 184, 185;
+core.14).
 
 #### Scenario: A pool with a spent account
 
@@ -185,7 +186,12 @@ but its configuration home (56, 144 to 146, 184, 185, C.4; core.14).
 #### Scenario: An account past its threshold
 
 - **WHEN** status is asked while work-1's reading, taken now, gives `seven_day` 95% used, resetting Monday at 08:00, its pool stating a threshold of 90
-- **THEN** work-1 gives `past` with `seven_day`, Monday at 08:00 and its one start due an hour from now, and its window `past` (56, 185)
+- **THEN** work-1 gives `past` with `seven_day` and Monday at 08:00, and its window `past` (56, 185)
+
+#### Scenario: The host's reading in the person's form
+
+- **WHEN** the person's form is given of a pool whose work-6 reads `7-day` 100% from the host's reading, taken five minutes ago, and whose work-7's host's reading was not read because its file is missing
+- **THEN** work-6's line gives `7-day 100% (resets <its reset>) · taken at <when> from the host's reading, 5m ago` and `past its threshold in 7-day until <its reset>`, and work-7's gives `the host's reading not read: the file is missing` (56, 184)
 
 ### Requirement: Status gives an agent's mode
 

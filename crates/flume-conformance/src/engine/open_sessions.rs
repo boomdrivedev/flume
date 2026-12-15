@@ -1668,6 +1668,7 @@ fn unsettled_after_a_retry(_: &()) -> Outcome {
                 .into_iter()
                 .collect(),
             agents: None,
+            usage: None,
         }],
     );
     world.host.set_host_pool(Some("work"));

@@ -327,12 +327,15 @@ impl Strategy {
 
 /// An account of a pool: its name, the agent program it runs, the
 /// environment that signs that program in, each value as the
-/// configuration wrote it, and how many agents run on it at once, none
-/// when it states none. Its environment is an agent's whole environment
-/// beyond the login environment
-/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). It
-/// names no reading: its reading is what its program reports in a
-/// session flume started, kept in the account's own document
+/// configuration wrote it, how many agents run on it at once, none when
+/// it states none, and its `usage`, the path of the host's own reading of
+/// it as the configuration wrote it, its `~` and `$VAR` read only when
+/// the reading is asked, none when it names none. Its environment is an
+/// agent's whole environment beyond the login environment
+/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). Its
+/// reading is what its program reports in a session flume started, kept
+/// in the account's own document, or the host's reading where that is
+/// newer
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
@@ -342,6 +345,20 @@ pub struct Account {
     pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agents: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<String>,
+}
+
+/// The host's own reading of an account, as the file its `usage` names
+/// holds it: when the host read the account's allowance, by the host's
+/// clock, and each of its usage windows. flume reads it and never writes
+/// or keeps it
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started,
+/// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostUsage {
+    pub read_at: Seconds,
+    pub windows: Vec<UsageWindow>,
 }
 
 /// A pool of accounts, in order, the strategy by which one is chosen at
@@ -1110,6 +1127,12 @@ pub trait Host: Send + Sync {
     /// them, never of the calling command's session. None when it lacks
     /// it (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     fn login(&self, name: &str) -> Option<String>;
+
+    /// The host's own reading of an account in the file at `path`, an
+    /// absolute path, as it stands now, read and never written; or why
+    /// there is none, in words that name no path
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    fn usage(&self, path: &str) -> Result<HostUsage, String>;
 
     /// A line written to the host's log, for what fails nothing, as a
     /// clue that failed to show.

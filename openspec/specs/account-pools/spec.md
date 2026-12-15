@@ -70,9 +70,9 @@ Where an agent's own record says its account reached a usage limit,
 flume SHALL record the account spent in the host's own documents until
 the reset the record names, or for an hour where it names none its
 profile reads, marking that hour so status gives the words, and no
-start of any flume process on the host SHALL take it before then but
-the one start an hour on; flume SHALL ask no agent program or its maker
-whether a limit has reset (146, 151, 153).
+start of any flume process on the host SHALL take it before then, but
+where a reading ends the pause; flume SHALL ask no agent program or its
+maker whether a limit has reset (146, 151, 153).
 
 #### Scenario: A reset at 15:00
 
@@ -83,6 +83,16 @@ whether a limit has reset (146, 151, 153).
 
 - **WHEN** the record names a usage limit and no reset its profile reads
 - **THEN** the account is spent for an hour from the reading, its document marks the hour, and status gives the agent's words with the account while the hour stands (56, 146)
+
+#### Scenario: A reset days away
+
+- **WHEN** work-1, a pool's one account, is marked spent now until Monday, the reset its record names, and a fix starts on the pool
+- **THEN** the fix waits with Monday its pool's soonest time an hour on and a day on, and starts on work-1 once Monday passes (145, 146)
+
+#### Scenario: An hour at a time with no reset read
+
+- **WHEN** work-1, a pool's one account, is spent for the hour because its agent's record named no reset, and the stage waits
+- **THEN** the stage starts on work-1 once the hour passes, and that agent's record of the limit with no reset spends it for the next hour, the stage waiting again (145, 146)
 
 ### Requirement: A spent agent's stage starts again on another account
 
@@ -229,11 +239,11 @@ flume's agents running and then in the pool's order (145, 184).
 
 An account whose reading gives a window used to its pool's threshold
 or past it SHALL take no new start under any strategy until that window
-resets or the reading is one hour old, whichever comes first, or, where
-the window names no reset, while the reading is fresh. Its running
-agents SHALL go on, neither ended nor moved for it, and an intent's
-affinity SHALL move off it, saying which window and until when (31,
-147, 185).
+resets, however old the reading, or, where the window names no reset,
+while the reading is fresh. flume SHALL start no agent on it to read it
+again. Its running agents SHALL go on, neither ended nor moved for it,
+and an intent's affinity SHALL move off it, saying which window and
+until when (31, 147, 185).
 
 #### Scenario: Past ninety percent
 
@@ -243,7 +253,12 @@ affinity SHALL move off it, saying which window and until when (31,
 #### Scenario: An old reading holds
 
 - **WHEN** work-1's reading, taken at 13:00, gives its `7-day` window 95% used, resetting Monday at 08:00, its pool stating a threshold of 90
-- **THEN** work-1 takes no start before 14:00, and takes one at 14:00 (185)
+- **THEN** work-1 takes no start at 14:00, the waiting stage naming Monday at 08:00 its pool's soonest time, and takes it once Monday at 08:00 passes (185)
+
+#### Scenario: A reset days away, an hour on and a day on
+
+- **WHEN** work-1, a pool's one account, reads `seven_day` 91% used, resetting days away, its pool stating a threshold of 90, and a fix starts on the pool
+- **THEN** the fix waits with the reset its pool's soonest time an hour on and a day on, and starts on work-1 once the reset passes (145, 185)
 
 #### Scenario: A window with no reset
 
@@ -270,29 +285,12 @@ affinity SHALL move off it, saying which window and until when (31,
 Where no account of a stage's pool is usable, status SHALL give as the
 pool's soonest time the earliest at which an account of the stage's
 program takes a start: where it is neither spent nor past its
-threshold, or where the one start of each is due and none is out
-(145, 185).
+threshold (145, 185).
 
 #### Scenario: Every account past its threshold or spent
 
 - **WHEN** a most-left pool stating a threshold of 90 holds work-1, past its threshold in `7-day` until Monday at 08:00 by a reading taken at 13:00, and work-2, spent at 13:00 until 13:45 though its reading gives it 50% used
-- **THEN** the stage waits for room on the host and not on its caller, status gives 13:45 as the pool's soonest time, a reading of 10% for work-2 at 13:30 leaves its pause, and the first settle after 13:45 starts the stage on work-2 (S88)
-
-### Requirement: A reading leaves a spent pause as it stands
-
-A spent account SHALL stay paused until its reset, or until it has been
-spent for an hour, whatever its reading says, and flume SHALL record no
-account spent from a reading (146, 185).
-
-#### Scenario: A reading under the threshold while spent
-
-- **WHEN** work-2 is spent at 13:00 until 15:00, and its reading written at 13:30 gives it 10% used
-- **THEN** work-2 takes no start before 14:00, and takes one at 14:00 (146, S88)
-
-#### Scenario: A reading at its limit
-
-- **WHEN** work-1's reading gives a window 100% used, and no agent's own record said its account reached a usage limit
-- **THEN** no spent time is written for work-1, and work-1 takes no start by its threshold (146, 153, 185)
+- **THEN** the stage waits for room on the host and not on its caller, status gives 13:45 as the pool's soonest time, a reading of 10% for work-2 at 13:30, its `5-hour` window resetting at 17:00, leaves its pause, and the first settle after 13:45 starts the stage on work-2 (S88)
 
 ### Requirement: A lost conversation's start takes the account that holds it first
 
@@ -324,50 +322,6 @@ lost start's account SHALL be recorded as any stage's is (49, 145, 147).
 - **WHEN** a lost talk is retried while every account of its pool is spent, the soonest until 15:00
 - **THEN** talk waits for room, and the start that takes work-1 once its reset passes carries the conversation from work-1 (145, 179)
 
-### Requirement: An account's reading is what its program reported
-
-An account's reading SHALL be the windows its agent program last
-reported for it in a session flume started, kept in the account's own
-document and asked of no program, maker or host's file. It SHALL be
-fresh for fifteen minutes from when flume took it, a window past its
-reset reading as nothing used; an account with none SHALL be refused
-nothing, status saying why (146, 153, 171, 184, 211; core.32).
-
-#### Scenario: A fresh reading
-
-- **WHEN** work-1's reading, taken two minutes ago, gives its `five_hour` window 40% used and its `seven_day` window 80%
-- **THEN** status gives both windows with their resets and the reading fresh, and work-1 has 20 left (184)
-
-#### Scenario: A stale reading
-
-- **WHEN** work-1's reading was taken twenty minutes ago and no session has reported for it since
-- **THEN** status gives it stale, and a most-left pool ranks work-1 with the accounts that have no reading (184)
-
-#### Scenario: A window past its reset
-
-- **WHEN** work-1's reading gives its `five_hour` window 95% used, resetting an hour ago
-- **THEN** the window reads as nothing used, and work-1 is not past its threshold (184, 185)
-
-#### Scenario: An account no session reported for
-
-- **WHEN** work-3's document holds no reading, and its program's profile reports windows
-- **THEN** work-3 has no reading, status gives `no session flume started has reported its windows`, and a start on its pool is not refused (184)
-
-#### Scenario: A program whose profile gives no windows
-
-- **WHEN** a pool's other-1 runs a program whose profile reports no windows
-- **THEN** other-1 has no reading, status gives `its program's profile gives no windows`, and a start of that program on the pool is taken (171, 174, 184)
-
-#### Scenario: An account flume runs no agent on
-
-- **WHEN** work-2's reading was taken three hours ago, no agent of flume's has run on it since, and its `seven_day` window is 95% used, resetting Monday at 08:00, its pool stating a threshold of 90
-- **THEN** status gives the reading stale and three hours old, work-2 takes one start now, and a second start waits on that start's agent (184, 185)
-
-#### Scenario: Nothing asked of the program
-
-- **WHEN** flume chooses an account of a most-left pool whose accounts hold readings, and status is asked
-- **THEN** each reading is as the account's document holds it, and the fake agent's log shows no `windows` read by the choice or by status (184; core.32)
-
 ### Requirement: A live start's report is taken as its account's reading
 
 The core SHALL take the windows a live current start's program
@@ -396,12 +350,13 @@ under no account or a secret not the start's SHALL take nothing (153,
 ### Requirement: An account's spent time and its reading each keep the other
 
 Taking an account's reading SHALL keep its spent time, and recording it
-spent SHALL keep its reading; a reading SHALL never set, shorten or
-lengthen a spent time (146, 153, 185).
+spent SHALL keep its reading; a reading SHALL never set or lengthen a
+spent time, and SHALL end a pause only as a newer reading of the
+pause's window does (146, 153, 185).
 
 #### Scenario: A spent time and a reading
 
-- **WHEN** work-1 is recorded spent at 13:00 until 13:30, then a reading of 10% used is taken for it, then a later usage limit names 13:50
+- **WHEN** work-1 is recorded spent at 13:00 until 13:30, then a reading of 10% used, its `five_hour` window resetting at 13:50, is taken for it at 13:00, then a later usage limit names 13:50
 - **THEN** work-1's document holds the reading and a spent time of 13:50, and work-1 takes no start before 13:50 (146, 185)
 
 ### Requirement: A pool names the program of a stage whose layers name none
@@ -555,49 +510,105 @@ pool can start (`a-stream-may-hold-its-own-threshold-below-its-pools`).
 - **WHEN** `vpp`, at priority 20 and stating `threshold = 60`, and `willdan`, at priority 10 and stating none, take a fill-first pool stating a threshold of 90; work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00, and work-2's 70% used, resetting at 16:00; and a stage in `vpp` and then a stage in `willdan` are due to start
 - **THEN** the stage in `vpp` waits for room on the host and not on its caller, status giving 16:00 as the pool's soonest time; the stage in `willdan` starts on work-1, though the stage in `vpp` stands before it; and the first settle after 16:00 starts the stage in `vpp` on work-2
 
-### Requirement: An hour-old reading past its threshold takes one start
+### Requirement: A newer reading of the pause's window ends a spent pause
 
-Once the reading that holds an account past its threshold is one hour
-old, before the window resets, one start MAY take the account, and no
-other while that start's agent runs and has not reported. Its report
-SHALL renew the reading, and a reading still past the threshold SHALL
-hold the account again for an hour (145, 185;
-`an-account-past-its-threshold-takes-no-new-start`).
+A reading taken after flume marked an account spent, its reset read,
+SHALL end the pause where it gives a window resetting within an hour of
+the pause's end, and each such window reads under 100% used. A reading
+that gives none, or was taken no later than the mark, SHALL leave the
+pause. The record of an agent that started after the mark and reached
+the limit again SHALL mark it spent again from then, a pause no reading
+ends before its time (146, 184, 185).
 
-#### Scenario: One start, then its report
+#### Scenario: A reading under the threshold while spent
 
-- **WHEN** a pool stating a threshold of 90 holds work-1 alone, its reading taken at 13:00 giving `seven_day` 91% used, resetting Monday; fix one starts on the pool, then fix two; one's agent reports `seven_day` 91% at 14:00; fix three starts after two; two's agent reports 0%; then fix four starts
-- **THEN** one waits until 14:00 and starts on work-1 then; two waits on one's report, its pool's soonest time Monday, then until 15:00, and starts on work-1 then; three waits on two's report and starts on work-1 once two reports 0%, and four starts on work-1 beside it (145, 185)
+- **WHEN** work-2 is spent at 13:00 until 15:00, and its reading written at 13:30 gives its `5-hour` window, resetting at 17:00, 10% used
+- **THEN** work-2 takes no start before 15:00, and takes one once 15:00 passes (146, S88)
 
-### Requirement: A spent account takes one start an hour on
+#### Scenario: A reading at its limit
 
-Once an account has been spent for an hour, before its reset, one start
-MAY take it, and no other while that start's agent runs. That agent's
-record saying the account is still spent SHALL mark it spent again from
-then (145, 146;
-`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
+- **WHEN** work-1's reading gives a window 100% used, and no agent's own record said its account reached a usage limit
+- **THEN** no spent time is written for work-1, and work-1 takes no start by its threshold (146, 153, 185)
 
-#### Scenario: Tried again after an hour
+#### Scenario: A reset by hand the host reads
 
-- **WHEN** work-1, a pool's one account, is marked spent at 13:00 until Monday at 08:00, and fix one and then fix two start on the pool; then one's agent's record says work-1 reached its limit at 14:01, naming Monday at 08:00
-- **THEN** one waits until 14:00 and starts on work-1 then, two waits on that start with Monday at 08:00 its pool's soonest time, work-1 is marked spent again at 14:01, and two waits until 15:01 and starts on work-1 then (145, 146)
+- **WHEN** work-1, a pool's one account whose `usage` names the host's reading, is spent until Monday, the host's reading five minutes on gives its `7-day` window 100% used resetting Monday, a fix waits, and the host's reading five minutes later gives that window 0%
+- **THEN** the fix waits with Monday its pool's soonest time, then starts on work-1 at the next settle, and status gives work-1 no spent time; its agent's record of the limit, naming Monday, marks work-1 spent again with `again`, and a second fix waits with Monday its soonest time though the host's reading gives 0% (146, 184)
 
-### Requirement: Status gives a reading's age and a hold's one start
+#### Scenario: A reading of another window, or no later than the mark
+
+- **WHEN** work-1 is spent until Monday, the host's reading taken at the mark gives its `7-day` window 0% resetting Monday, and one taken later gives only a `5-hour` window 0% resetting in four hours
+- **THEN** a fix waits with Monday its pool's soonest time after each (146, 184)
+
+### Requirement: An account's reading is its sessions' report or the host's newer one
+
+An account's reading SHALL be the windows its program last reported in
+a session flume started, kept in its document, or the host's reading in
+the file its `usage` names, read at each choice and status and never
+written, where that was read later. Neither SHALL be asked of a program
+or its maker. A reading SHALL be fresh fifteen minutes, a window past
+its reset reading as nothing used; an account with none SHALL be refused
+nothing, status saying why (146, 153, 184, 211).
+
+#### Scenario: A fresh reading
+
+- **WHEN** work-1's reading, taken two minutes ago, gives its `five_hour` window 40% used and its `seven_day` window 80%
+- **THEN** status gives both windows with their resets and the reading fresh, and work-1 has 20 left (184)
+
+#### Scenario: A stale reading
+
+- **WHEN** work-1's reading was taken twenty minutes ago and no session has reported for it since
+- **THEN** status gives it stale, and a most-left pool ranks work-1 with the accounts that have no reading (184)
+
+#### Scenario: A window past its reset
+
+- **WHEN** work-1's reading gives its `five_hour` window 95% used, resetting an hour ago
+- **THEN** the window reads as nothing used, and work-1 is not past its threshold (184, 185)
+
+#### Scenario: An account no session reported for
+
+- **WHEN** work-3's document holds no reading, its program's profile reports windows, and its configuration names no `usage`
+- **THEN** work-3 has no reading, status gives `no session flume started has reported its windows`, and a start on its pool is not refused (184)
+
+#### Scenario: A program whose profile gives no windows
+
+- **WHEN** a pool's other-1 runs a program whose profile reports no windows
+- **THEN** other-1 has no reading, status gives `its program's profile gives no windows`, and a start of that program on the pool is taken (171, 174, 184)
+
+#### Scenario: An account flume runs no agent on
+
+- **WHEN** work-2's reading was taken three hours ago, no agent of flume's has run on it since, and its `seven_day` window is 95% used, resetting Monday at 08:00, its pool stating a threshold of 90
+- **THEN** status gives the reading stale and three hours old, and a fix waits with Monday at 08:00 its pool's soonest time (184, 185)
+
+#### Scenario: Nothing asked of the program
+
+- **WHEN** flume chooses an account of a most-left pool whose accounts hold readings, and status is asked
+- **THEN** each reading is as the account's document holds it, and the fake agent's log shows no `windows` read by the choice or by status (184; core.32)
+
+#### Scenario: The host's reading newer than a session's
+
+- **WHEN** work-1's `usage` names the host's reading, its session's reading, taken twenty minutes ago, gives `seven_day` 91% used under a threshold of 90, and the host's reading, read thirty minutes ago, gives `7-day` 30%; then the host's reading is read now with 30%
+- **THEN** a first fix starts on work-2 and a second on work-1, status gives work-1's reading from the host, `host` and no `agent`, read now, its `7-day` window 30%, work-1's document keeps its session's reading, and the fake host's log shows each read of the file by its path (184)
+
+#### Scenario: A host's reading not read
+
+- **WHEN** work-1's `usage` names a missing file, and work-2's names `$USAGE_HOME`, which the login environment lacks
+- **THEN** a fix starts on work-1, status gives each no reading, `usage_unread` `the file is missing` for work-1 and `its usage names $USAGE_HOME, which the host user's login environment lacks` for work-2, and no path (184)
+
+### Requirement: Status gives a reading's age and a hold's end
 
 Status SHALL give each account's reading with its age at the host's
 clock, and, for an account past its threshold or spent, the window that
-holds it and until when, when its one start is due where that comes
-before, and when that start went while its agent runs and has renewed
-nothing, in the JSON form, as `reading.age`, `past.due`, `spent_due`
-and `tried_at`, and in the person's form (184, 185, 146;
-`an-account-past-its-threshold-takes-no-new-start`).
+holds it and until when, in the JSON form as `reading.age`, `past` and
+`spent_until`, and in the person's form, the same an hour on, with no
+time a start is due before then (146, 184, 185).
 
 #### Scenario: A held seat and a spent one
 
 - **WHEN** a pool stating a threshold of 90 holds work-1, its reading taken twenty minutes ago giving `seven_day` 91% used, resetting Monday, and work-2, marked spent now until Monday
-- **THEN** status gives work-1's reading 1200 seconds old, `20m ago` in the person's form, `past` with `seven_day`, Monday and its one start due when the reading is an hour old, and work-2 spent until Monday with its one start due an hour from now
+- **THEN** status gives work-1's reading 1200 seconds old, `20m ago` in the person's form, and `past` with `seven_day` and Monday, and work-2 spent until Monday, with no `spent_due` or `tried_at`; an hour on, the same, the reading 4800 seconds old
 
-#### Scenario: The one start out
+#### Scenario: A spent seat the host reads
 
-- **WHEN** the same, once work-1's reading is an hour old, and a fix starts on work-1
-- **THEN** status gives work-1's reading 3600 seconds old, `tried_at` the time that start went, and the person's form `one start out since <that time>: it takes no other until that agent reports or ends`
+- **WHEN** work-1, whose `usage` names the host's reading, is spent until Monday, and the host's reading gives its `7-day` window 100% resetting Monday
+- **THEN** the person's form gives work-1 spent until Monday, its reading `from the host's reading`, and past its threshold in `7-day` until Monday

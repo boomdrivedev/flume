@@ -202,7 +202,7 @@ its last agent ran, and a conversation goes to no other program.
 | Key | Values | Meaning |
 |---|---|---|
 | `strategy` | `"fill-first"`, `"least-busy"`, `"most-left"` | how an account is chosen. `fill-first`: the first usable one in order. `least-busy`: the usable one running the fewest of flume's agents, equals in order. `most-left`: the usable one with the most of its allowance left by its reading ([an account's reading](/flume/guides/agent-settings/#an-accounts-reading)). Required. |
-| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which the account takes no new start until that window resets, under every strategy ([a threshold](/flume/guides/agent-settings/#a-threshold)). `90` where left out. |
+| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which the account takes no new start until that window resets, under every strategy ([a threshold](/flume/guides/agent-settings/#a-threshold)). `100` where left out. |
 | `accounts` | a list of tables | the pool's accounts, in order, at least one |
 
 Each account:
@@ -213,16 +213,19 @@ Each account:
 | `program` | a string | the program it runs, such as `claude` or `codex`; it takes only stages of that program. A stage whose layers name no program takes it where that program can run the stage, and then runs that program ([a pool chooses the program](/flume/guides/agent-settings/#a-pool-chooses-the-program)). A pool with no account of a program that can run a stage refuses that stage | refused |
 | `env` | a table of strings | its agents' environment, over the login environment, beside the [drive variables](#drive_variables) | no variable |
 | `agents` | a whole number from 1 | the bound on agents running under it at once | no bound of its own |
+| `usage` | a path | the file of your host's own reading of the account, which flume takes as its reading where it is newer than its sessions' ([the host's reading](/flume/guides/agent-settings/#the-hosts-reading)) | no host's reading |
 
 In `env`, a leading `~` is your home and `$VAR` or `${VAR}` a variable
 of your login environment, read at each start. A variable the login
 environment lacks refuses that start, naming it and the account.
 
-An account names nothing for its reading: its reading is the usage
-windows its agent program reports in the sessions flume starts, which
-flume keeps in the account's own document ([an account's
-reading](/flume/guides/agent-settings/#an-accounts-reading)). An
-account that names any other key, `usage` among them, is refused.
+An account's reading is the usage windows its agent program reports in
+the sessions flume starts, which flume keeps in the account's own
+document, or your host's own reading in the file its `usage` names,
+where that is newer ([an account's
+reading](/flume/guides/agent-settings/#an-accounts-reading)). Its
+`usage` reads `~` and `$VAR` as `env` does, at each read, and status
+gives it as `<set>`. An account that names any other key is refused.
 
 ### `[telemetry]`
 
@@ -517,9 +520,10 @@ flume refuses the file, naming the key, for:
 - a `strategy` other than `fill-first`, `least-busy` and `most-left`;
 - a pool's or a stream's `threshold` that is not a whole number from 1
   to 100;
-- an account naming a key other than `name`, `program`, `env` and
-  `agents`, such as `usage`, refused as `[pools.<pool>.accounts[<n>]]
-  usage is no word of an account`;
+- an account naming a key other than `name`, `program`, `env`,
+  `agents` and `usage`, such as `reading`, refused as
+  `[pools.<pool>.accounts[<n>]] reading is no word of an account`;
+- an account's `usage` that is empty or not a string;
 - a stream's `pool` or `[host] pool` naming a pool no `[pools]` table
   declares;
 - a pool with no accounts, or two accounts of one name;

@@ -435,6 +435,7 @@ fn spent_until(until: Seconds) -> HostDocument {
             words: Some("You've hit your session limit · resets 3pm (UTC)".into()),
             recorded_at: until - 3600,
             unread: false,
+            again: false,
         }),
         reading: None,
     })
@@ -620,6 +621,7 @@ fn an_accounts_document_an_earlier_release_wrote() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 47_400,
                 unread: false,
+                again: false,
             }),
             reading: None,
         }

@@ -8,8 +8,9 @@
 //! login environment, a start's hold and its end, which [`hold`] makes,
 //! the room lock at `$XDG_STATE_HOME/flume/room.lock`,
 //! and the lock `flume kinds lock` holds while it writes a lock of kinds,
-//! at `$XDG_STATE_HOME/flume/kinds-lock.lock`. It reads no file a host writes
-//! for an account's reading
+//! at `$XDG_STATE_HOME/flume/kinds-lock.lock`, and the host's own reading
+//! of an account from the file its `usage` names, which [`usage`] reads
+//! and nothing writes
 //! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 //! Its attachments to the cloud are [`attach`]'s, and flume host's socket
 //! to the cloud of each of them, which carries the host's capacity and the
@@ -29,11 +30,12 @@ pub mod process;
 pub mod repositories;
 pub mod roles;
 pub mod socket;
+pub mod usage;
 
 use config::HostConfig;
 use flume_seams::{
-    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool,
-    PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
+    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
+    Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
     StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
@@ -428,6 +430,13 @@ impl Host for RealHost {
 
     fn login(&self, name: &str) -> Option<String> {
         self.login_environment().get(name).cloned()
+    }
+
+    /// The host's reading in the file at `path` as it stands now, read
+    /// and never written
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    fn usage(&self, path: &str) -> Result<HostUsage, String> {
+        usage::read(Path::new(path))
     }
 
     /// The sources as this command read the configuration: each command

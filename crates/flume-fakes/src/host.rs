@@ -1,10 +1,10 @@
 use crate::{lock, Log};
 use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
-    HostSource, HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, NamedBy, Pool,
-    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused, RoleRun, RolesUnread,
-    RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay,
-    StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
+    NamedBy, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused,
+    RoleRun, RolesUnread, RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold,
+    Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,9 +24,9 @@ use std::sync::{Arc, Condvar, Mutex};
 /// host user's login environment, an exclusive room lock, and what
 /// another process does while a command sleeps, whether it has a scope
 /// to hold a start's processes in, what an end of a hold leaves, and what
-/// another process does while a hold ends. It reads no
-/// configuration file, and holds no account's reading, which is the
-/// windows its agent program reports
+/// another process does while a hold ends, and the host's own reading of
+/// an account by the path it is read at. It reads no configuration file
+/// and no reading's file
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 pub struct FakeHost {
     state: Mutex<HostState>,
@@ -116,6 +116,9 @@ struct HostState {
     display: Display,
     /// The pools the configuration declares, by name.
     pools: BTreeMap<String, Pool>,
+    /// The host's own reading of an account, or why there is none, by
+    /// the path it is read at.
+    usage: BTreeMap<String, Result<HostUsage, String>>,
     /// The label named for a repository and kind, or a kind, by the
     /// repository, none for every repository, and the kind.
     labels_named: BTreeMap<(Option<String>, String), String>,
@@ -198,6 +201,7 @@ impl Default for FakeHost {
                 pool: None,
                 display: Display::default(),
                 pools: BTreeMap::new(),
+                usage: BTreeMap::new(),
                 sources: BTreeMap::new(),
                 labels_named: BTreeMap::new(),
                 configuration: HostConfiguration::default(),
@@ -615,6 +619,14 @@ impl FakeHost {
         };
     }
 
+    /// The host's reading at `path`, or why there is none, in place of
+    /// any set before; every path no test set answers that the file is
+    /// missing
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    pub fn set_usage(&self, path: &str, usage: Result<HostUsage, String>) {
+        lock(&self.state).usage.insert(path.to_string(), usage);
+    }
+
     /// The configuration declares the source `name` by its file, its
     /// packages in `kinds_dir`, in place of any it declared under that
     /// name.
@@ -903,6 +915,15 @@ impl Host for FakeHost {
 
     fn login(&self, name: &str) -> Option<String> {
         lock(&self.state).login.get(name).cloned()
+    }
+
+    fn usage(&self, path: &str) -> Result<HostUsage, String> {
+        self.log.push(format!("usage {path}"));
+        lock(&self.state)
+            .usage
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| Err("the file is missing".to_string()))
     }
 
     fn log(&self, line: &str) {

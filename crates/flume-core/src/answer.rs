@@ -1819,14 +1819,15 @@ fn threshold() -> u32 {
 
 /// An account of a pool: the program it runs, flume's agents running on
 /// it, its own bound, none where it states none, the time it is spent
-/// until, none where it is not spent, and when its one start is due where
-/// that comes first, and, where that time is an hour on because flume
-/// read no reset in its agent's words, those words, its reading or why it
-/// has none, what holds it past its threshold, none where nothing does,
-/// and when the one start that tries it after an hour went, while that
-/// start's agent runs and has renewed nothing
+/// until, none where it is not spent or a reading ended its pause, and,
+/// where that time is an hour on because flume read no reset in its
+/// agent's words, those words, its reading or why it has none, why the
+/// host's reading its `usage` names was not read, none where it names
+/// none or it was read, and what holds it past its threshold, none where
+/// nothing does
 /// (an-account-past-its-threshold-takes-no-new-start,
-/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another);
+/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
+/// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started);
 /// and its configuration home, the value of the
 /// variable its program's profile names in its environment, read against
 /// the host user's login environment as a start reads it, none where the
@@ -1843,27 +1844,25 @@ pub struct AccountStatus {
     pub bound: Option<u32>,
     pub spent_until: Option<Seconds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spent_due: Option<Seconds>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spent_unread: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<ReadingStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub past: Option<Past>,
+    pub usage_unread: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tried_at: Option<Seconds>,
+    pub past: Option<Past>,
     #[serde(default)]
     pub home: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_unread: Option<String>,
 }
 
-/// An account's reading as status gives it: when flume took it, its age
-/// in seconds at the host's clock, the agent
-/// whose start's program reported it, by its identity, and its session,
-/// none where its record named none, whether it is fresh at the host's
-/// clock, and each of its windows; or why it has none, in words that name
-/// no path
+/// An account's reading as status gives it: when it was read, its age in
+/// seconds at the host's clock, the agent whose start's program reported
+/// it, by its identity, and its session, none where its record named
+/// none, or, where it is the host's own reading, no agent and `host`,
+/// whether it is fresh at the host's clock, and each of its windows; or
+/// why it has none, in words that name no path
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -1872,10 +1871,12 @@ pub enum ReadingStatus {
         read_at: Seconds,
         #[serde(default)]
         age: Seconds,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        host: bool,
         fresh: bool,
         windows: Vec<WindowStatus>,
     },
@@ -1903,18 +1904,14 @@ pub struct WindowStatus {
     pub past: bool,
 }
 
-/// What holds an account past its threshold: the window, when it stops
-/// holding it, its reset, or, where it names none, when the reading stops
-/// being fresh, and when its one start is due, the reading an hour old,
-/// where that comes first; the account takes that start then, and no
-/// other until its agent reports or ends
+/// What holds an account past its threshold: the window, and when it
+/// stops holding it, its reset, or, where it names none, when the reading
+/// stops being fresh; the account takes no start before then
 /// (an-account-past-its-threshold-takes-no-new-start).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Past {
     pub window: String,
     pub until: Seconds,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub due: Option<Seconds>,
 }
 
 /// Hundredths of a percent as a percentage, a whole number where it is

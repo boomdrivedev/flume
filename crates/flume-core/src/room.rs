@@ -21,7 +21,7 @@
 //! the queue passes over it as over a stage whose stream has no room
 //! (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
 
-use crate::accounts::{AccountRoom, Hold, PoolRoom, Programs, Reading, Usable, THRESHOLD};
+use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Usable, THRESHOLD};
 use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
@@ -834,9 +834,7 @@ impl Queue {
     }
 
     /// One more of flume's agents running on the account `name` of
-    /// `pool`, started at the queue's clock, as a start the queue admits
-    /// takes it: a start the account takes on an hour-old hold is its one
-    /// start, and the next stage the queue reads finds it out.
+    /// `pool`, as a start the queue admits takes it.
     pub fn take_account(&mut self, pool: &str, name: &str) {
         if let Some(room) = self
             .pools
@@ -844,7 +842,6 @@ impl Queue {
             .and_then(|room| room.account_mut(name))
         {
             room.running = room.running.saturating_add(1);
-            room.latest = room.latest.max(Some(room.now));
         }
     }
 
@@ -1015,9 +1012,12 @@ impl Engine {
     }
 
     /// The host's queue as the store holds it now, each account of each
-    /// pool with its spent time and its reading as its own document holds
-    /// them now, one read, asking nothing of its program
-    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    /// pool with its spent time and the reading its own document holds
+    /// now, one read, beside the host's own reading of it where its
+    /// `usage` names one, asking nothing of its program; a reading that
+    /// ends a spent pause leaves the account unspent
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started,
+    /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     pub(crate) fn queue(&self) -> Queue {
         let every = self.store.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
@@ -1032,9 +1032,8 @@ impl Engine {
             })
             .collect();
         let mut running = 0u32;
-        // Each account's agents running, and when the latest of them
-        // started, which tells an hour-old hold's one start out.
-        let mut on_accounts: BTreeMap<(String, String), (u32, Option<Seconds>)> = BTreeMap::new();
+        // Each account's agents running.
+        let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
         for held in every.iter().map(|read| &read.state) {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
@@ -1062,11 +1061,10 @@ impl Engine {
                 let Some(account) = start.account.as_ref() else {
                     continue;
                 };
-                let (count, latest) = on_accounts
+                let count = on_accounts
                     .entry((account.pool.clone(), account.name.clone()))
                     .or_default();
                 *count = count.saturating_add(1);
-                *latest = (*latest).max(Some(start.started_at));
             }
         }
         let stream_pools: BTreeMap<String, Option<String>> = streams
@@ -1095,26 +1093,23 @@ impl Engine {
                         account: account.name.clone(),
                     };
                     let document = account_document(self.store.read_host(&key).as_ref());
-                    let (spent, spent_unread) = match document.spent {
-                        Some(spent) if spent.until > now => (
-                            Some(Hold::of(spent.recorded_at, spent.until, now)),
-                            spent.words.filter(|_| spent.unread),
-                        ),
-                        _ => (None, None),
+                    let (reading, usage_unread) = self.account_reading(&account, document.reading);
+                    let (spent, spent_unread) = match document
+                        .spent
+                        .and_then(|spent| Some((spent_until(&spent, &reading, now)?, spent)))
+                    {
+                        Some((until, spent)) => (Some(until), spent.words.filter(|_| spent.unread)),
+                        None => (None, None),
                     };
-                    let reading = match document.reading {
-                        Some(reading) => Reading::Taken(reading),
-                        None => Reading::None(self.no_reading(&account)),
-                    };
-                    let (running, latest) = on_accounts
+                    let running = on_accounts
                         .get(&(name.clone(), account.name.clone()))
                         .copied()
                         .unwrap_or_default();
                     AccountRoom {
                         reading,
+                        usage_unread,
                         account,
                         running,
-                        latest,
                         spent,
                         spent_unread,
                         threshold,
@@ -1402,12 +1397,11 @@ impl Engine {
                             program: room.account.program.clone(),
                             running: room.running,
                             bound: room.account.agents,
-                            spent_until: room.spent.map(|spent| spent.until),
-                            spent_due: room.spent_due(),
+                            spent_until: room.spent,
                             spent_unread: room.spent_unread.clone(),
                             reading: room.reading_status(),
+                            usage_unread: room.usage_unread.clone(),
                             past: room.past(),
-                            tried_at: room.tried(),
                             home,
                             home_unread,
                         }
@@ -1586,6 +1580,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::accounts::Reading;
 
     /// 16:00 and 17:00 of the host's first day.
     const NOW: Seconds = 16 * 3600;
@@ -1604,11 +1599,12 @@ mod tests {
                 program: "agent".into(),
                 env: BTreeMap::new(),
                 agents: None,
+                usage: None,
             },
             running: 0,
-            latest: None,
             spent: None,
             spent_unread: None,
+            usage_unread: None,
             reading: Reading::Taken(AccountReading {
                 taken_at: NOW,
                 agent: "flume:r:fix--one:code:1".into(),

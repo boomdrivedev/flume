@@ -944,10 +944,12 @@ struct Leaf {
 
 /// Every value `value` at `at` holds, pushed onto `values` by its dotted
 /// key: a unit of [`LOCAL_KEYS`] whole, an array of tables by index
-/// (`pools.work.accounts[0].name`), an `env` table's values as `<set>`
-/// and never as written, and every other leaf as TOML writes it; each
-/// local where it lies at or under a unit of `taken`, else managed
-/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+/// (`pools.work.accounts[0].name`), an `env` table's values and an
+/// account's `usage` as `<set>` and never as written, and every other
+/// leaf as TOML writes it; each local where it lies at or under a unit of
+/// `taken`, else managed
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it,
+/// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<ConfigValue>) {
     let layer = if at.listed && taken.iter().any(|unit| as_read(&at.path).starts_with(unit)) {
         ConfigLayer::Local
@@ -962,6 +964,8 @@ fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<Co
         })
     };
     let env = at.path.last().is_some_and(|name| name == "env");
+    let reading = at.path.first().is_some_and(|name| name == "pools")
+        && at.path.last().is_some_and(|name| name == "usage");
     match value {
         Value::Table(table) if at.secret || env || !(at.listed && is_unit(&at.path, value)) => {
             for (name, inner) in table {
@@ -976,7 +980,9 @@ fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<Co
                 values_of(inner, inner_at, taken, values);
             }
         }
-        _ if at.secret || env || own_credential(&at.path, value) => push(SET.to_string()),
+        _ if at.secret || env || reading || own_credential(&at.path, value) => {
+            push(SET.to_string())
+        }
         Value::Array(items)
             if !items.is_empty()
                 && items.iter().all(Value::is_table)
@@ -1454,13 +1460,13 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
 
 /// The `pools` table: each pool's strategy, its optional threshold and
 /// its accounts in order, each with a name, a program, an `env` kept as
-/// written and an optional bound
-/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). A pool
-/// with no accounts, two accounts of one name, an account with no name or
-/// program, a value either cannot hold, or a key either does not know is
-/// refused naming it. An account's `usage` is such a key: it names no
-/// reading, since its program reports it
-/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// written, an optional bound and an optional `usage`, the path of the
+/// host's own reading of it kept as written
+/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one,
+/// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// A pool with no accounts, two accounts of one name, an account with no
+/// name or program, a value either cannot hold, or a key either does not
+/// know is refused naming it.
 fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
     let pools = pools
         .as_table()
@@ -1496,7 +1502,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
             let account = account.as_table().ok_or(format!("[{at}] is not a table"))?;
             only(
                 account,
-                &["name", "program", "env", "agents"],
+                &["name", "program", "env", "agents", "usage"],
                 &at,
                 "an account",
             )?;
@@ -1511,6 +1517,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
                     .ok_or(format!("[{at}] names no program"))?,
                 env: env_of(account, &at)?,
                 agents: bound_of(account, "agents", &at)?,
+                usage: usage_of(account, &at)?,
                 name,
             });
         }
@@ -1542,6 +1549,17 @@ fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
         .ok_or(format!(
             "[{at}] threshold is not a whole percentage from 1 to 100"
         ))
+}
+
+/// An account's `usage`, the path of the host's own reading of it kept
+/// as written, its `~` and `$VAR` read only when the reading is asked;
+/// none where it is left out
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+fn usage_of(account: &Table, at: &str) -> Result<Option<String>, String> {
+    match text_of(account, "usage", at)? {
+        Some(usage) if usage.is_empty() => Err(format!("[{at}] usage is empty")),
+        usage => Ok(usage),
+    }
 }
 
 /// An `env` table of variables, each value kept as written.
@@ -3200,12 +3218,14 @@ label = "inception"
                     program: "agent".into(),
                     env: BTreeMap::from([("AGENT_HOME".into(), "~/.agent-work-1".into())]),
                     agents: Some(4),
+                    usage: None,
                 },
                 Account {
                     name: "work-2".into(),
                     program: "agent".into(),
                     env: BTreeMap::from([("AGENT_HOME".into(), "~/.agent-work-2".into())]),
                     agents: None,
+                    usage: None,
                 },
             ],
             "in order, each env kept as written"
@@ -3852,13 +3872,17 @@ label = "inception"
         }
     }
 
-    /// A most-left pool: its strategy and its threshold, and an account
-    /// naming no reading (an-account-past-its-threshold-takes-no-new-start).
+    /// A most-left pool: its strategy and its threshold, an account naming
+    /// no reading, and one whose `usage` names the host's reading of it,
+    /// kept as written
+    /// (an-account-past-its-threshold-takes-no-new-start,
+    /// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     #[test]
     fn a_most_left_pool() {
         let config = HostConfig::parse(
             "[pools.work]\nstrategy = \"most-left\"\nthreshold = 85\n\
-             accounts = [{ name = \"work-1\", program = \"agent\" }]\n",
+             accounts = [{ name = \"work-1\", program = \"agent\" },\n\
+             { name = \"work-2\", program = \"agent\", usage = \"~/.local/state/usage/work-2.json\" }]\n",
         )
         .unwrap();
         let work = &config.pools["work"];
@@ -3866,12 +3890,22 @@ label = "inception"
         assert_eq!(work.threshold, Some(85));
         assert_eq!(
             work.accounts,
-            vec![Account {
-                name: "work-1".into(),
-                program: "agent".into(),
-                env: BTreeMap::new(),
-                agents: None,
-            }]
+            vec![
+                Account {
+                    name: "work-1".into(),
+                    program: "agent".into(),
+                    env: BTreeMap::new(),
+                    agents: None,
+                    usage: None,
+                },
+                Account {
+                    name: "work-2".into(),
+                    program: "agent".into(),
+                    env: BTreeMap::new(),
+                    agents: None,
+                    usage: Some("~/.local/state/usage/work-2.json".into()),
+                },
+            ]
         );
         for threshold in [1, 100] {
             let config = HostConfig::parse(&format!(
@@ -3883,22 +3917,44 @@ label = "inception"
         }
     }
 
-    /// An account's `usage` is no word of an account, refused naming the
-    /// account and the key, with no alias kept, whatever it holds
+    /// An account's `usage` that is empty or no string is refused naming
+    /// the account and the key, and one that names a path is given as
+    /// `<set>` among the values, never as written
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     #[test]
-    fn an_accounts_usage_is_no_word_of_an_account() {
-        for usage in ["\"~/.local/state/usage/work-1.json\"", "\"\"", "7"] {
+    fn an_accounts_usage() {
+        for (usage, words) in [
+            ("\"\"", "[pools.work.accounts[0]] usage is empty"),
+            ("7", "[pools.work.accounts[0]] usage is not a string"),
+        ] {
             let text = format!(
                 "[pools.work]\nstrategy = \"fill-first\"\n\
                  accounts = [{{ name = \"work-1\", program = \"agent\", usage = {usage} }}]\n"
             );
-            assert_eq!(
-                HostConfig::parse(&text).unwrap_err(),
-                "[pools.work.accounts[0]] usage is no word of an account",
-                "{text}"
-            );
+            assert_eq!(HostConfig::parse(&text).unwrap_err(), words, "{text}");
         }
+        let config = HostConfig::layers(
+            "[pools.work]\nstrategy = \"fill-first\"\n\
+             accounts = [{ name = \"work-1\", program = \"agent\", usage = \"~/.local/state/usage/work-1.json\" }]\n",
+            None,
+        )
+        .unwrap();
+        let values: Vec<(&str, &str)> = config
+            .configuration
+            .values
+            .iter()
+            .map(|value| (value.key.as_str(), value.value.as_str()))
+            .collect();
+        assert!(
+            values.contains(&("pools.work.accounts[0].usage", SET)),
+            "{values:?}"
+        );
+        assert!(
+            !values
+                .iter()
+                .any(|(_, value)| value.contains("usage/work-1")),
+            "the path in {values:?}"
+        );
     }
 
     /// A threshold and a strategy that refuse: each names its key, and the
