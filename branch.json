@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-takes-up-a-branch-it-kept",
+  "log": "sluice/log@1",
+  "base": "13a3ff2c34cca8fc33c723529cebe40a3161486b",
+  "verified": true,
+  "covered_by": {
+    "at": "13a3ff2c34cca8fc33c723529cebe40a3161486b",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 23
+  },
+  "window": 4,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "13a3ff2c34cca8fc33c723529cebe40a3161486b",
+  "kept": "2026-12-15T04:11:04Z"
+}
