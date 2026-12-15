@@ -6,13 +6,15 @@
 # cliff.toml, and tags the commit main landed
 # (`no-file-of-a-tree-carries-a-version@18dd08b92756`,
 # `a-versions-tag-names-the-commit-that-main-landed@ade12a012b73`).
-# check-release.sh, root:release, holds this file to nix:build's inputs.
+# check-release.sh, root:release, holds this file to nix:build's inputs,
+# and its signer to the workflow release.
 #
-# The signer of main's job, the acceptance of a version and the
-# installations come with main's job, which runs `timber publish` and
-# then `timber follow`
-# (`mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`).
-# Until that job lands, nothing publishes flume.
+# Main's job, the job publish of the workflow release
+# (.github/workflows/release.yml), runs `timber publish` and then
+# `timber follow` by one step of timber's own action
+# (`mains-ci-job-runs-timber-follow-after-its-publish@32704d75221d`), and
+# signs as main below. The policy declares no installation and no
+# channel, so the follow moves nothing.
 
 # flume, the one component, which packs no output: each host takes flume
 # through Boomdrive's flake at the version's tag, built by flume's flake
@@ -54,3 +56,16 @@ prefix = "v"
 [version]
 features_always_bump_minor = true
 breaking_always_bump_major = false
+
+# main, the job publish of the workflow release on main, which signs each
+# claim and each move with its workflow identity: one workflow on one ref
+# (`timber-signs-in-a-ci-job-by-its-workflow-identity@e93c0bf8dc9e`). It
+# signs the provenance of each version it publishes and each move the
+# policy makes. check-release.sh holds the listing to the workflow's file.
+[signers.main]
+workflow = "https://github.com/boomdrivedev/flume/.github/workflows/release.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
+# A version of flume is accepted on its provenance, signed by main.
+[acceptance]
+require = [{ kind = "provenance", signers = ["main"] }]
