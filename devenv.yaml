@@ -12,12 +12,12 @@ inputs:
       nixpkgs:
         follows: nixpkgs
   # Rex, which the Rex terminal profile drives: Rex's own flake, by the URL
-  # its release 0.1.0-preview.14 keeps for good, the release whose commands
+  # its stable release 1.0.1 keeps for good, the release whose commands
   # and fields the profile reads
   # (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is). It
   # packages Rex's release binary for aarch64-darwin and Linux.
   rex:
-    url: https://pkgs.superlogical.com/rex/nix/preview/0.1.0-preview.14.tar.gz
+    url: https://pkgs.superlogical.com/rex/nix/stable/1.0.1.tar.gz
     inputs:
       nixpkgs:
         follows: nixpkgs

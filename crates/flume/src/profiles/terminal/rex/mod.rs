@@ -1,7 +1,6 @@
 //! The terminal profile over Rex, every command, field and refusal it reads
-//! checked against the Rex the tree pins from Rex's flake, 0.1.0-preview.14
-//! at API revision 12
-//! (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
+//! checked against the Rex the tree pins from Rex's flake, 1.0.1 at API
+//! revision 12 (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
 //!
 //! Each of the host's terminal sessions under Rex is a Rex server of
 //! flume's own, listening at `<state>/terminal/rex/<session>.sock` with its
@@ -95,12 +94,12 @@
 //! which are Rex's own, one call for each run of them, clearing nothing,
 //! pressing no Enter of its own and reading no receipt. A key goes to
 //! `send-key` only where the pinned Rex was read to type it as the person
-//! typed it: Rex 0.1.0-preview.14's `send-key` names none of `!`, `"`, `#`,
+//! typed it: Rex 1.0.1's `send-key` names none of `!`, `"`, `#`,
 //! `$`, `%`, `&`, `(`, `)`, `*`, `:`, `<`, `?`, `@`, `^`, `_`, `{`, `|`,
 //! `}` and `~`, nor any character outside ASCII, and types each capital as
 //! its small letter; bare, such a character goes in as the text it is by
 //! `send`, each run of them one `send`; led, it is refused, named as a key
-//! Rex 0.1.0-preview.14 cannot type, nothing sent for it, and the keys
+//! Rex 1.0.1 cannot type, nothing sent for it, and the keys
 //! around it are typed. So is every led key Rex was read to type otherwise
 //! than typed: `ctrl+shift+` with a character or `space`, which types
 //! nothing or drops its ctrl and its shift; `ctrl+` with one of `i`, `m`,
@@ -158,7 +157,7 @@ pub const RELAY_EVERY: Duration = Duration::from_millis(250);
 /// on the host: a read that waits holds the person's screen.
 pub const RELAY_BOUND: Duration = Duration::from_secs(1);
 
-/// The printable characters of ASCII Rex 0.1.0-preview.14's `send-key`
+/// The printable characters of ASCII Rex 1.0.1's `send-key`
 /// names none of, bare or led, as the tools layer reads them from the
 /// pinned Rex; every character outside ASCII is refused there too, and
 /// each capital, which it takes, it types as its small letter. Bare, each
@@ -1647,7 +1646,7 @@ pub fn screen_rows(captured: &str, rows: usize) -> String {
     lines[lines.len().saturating_sub(rows)..].concat()
 }
 
-/// What Rex 0.1.0-preview.14 is given for a key flume names.
+/// What Rex 1.0.1 is given for a key flume names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RexKey {
     /// The key by `send-key`, by flume's name, which is Rex's own.
@@ -1660,7 +1659,7 @@ pub enum RexKey {
     Refused(String),
 }
 
-/// A key as Rex 0.1.0-preview.14 takes it, by `send-key` by flume's name
+/// A key as Rex 1.0.1 takes it, by `send-key` by flume's name
 /// only where the pinned Rex was read to type it as the person typed it:
 ///
 /// - a character of [`SEND_KEY_REFUSES`], one outside ASCII, or a
@@ -1676,7 +1675,7 @@ pub enum RexKey {
 ///
 /// No escape sequence is built for a key refused.
 pub fn rex_key(key: &Key) -> RexKey {
-    let refused = || RexKey::Refused(format!("{key} is a key Rex 0.1.0-preview.14 cannot type"));
+    let refused = || RexKey::Refused(format!("{key} is a key Rex 1.0.1 cannot type"));
     let led = key.ctrl || key.alt || key.shift;
     match key.name {
         KeyName::Char(one)
@@ -2535,7 +2534,7 @@ impl Terminal for Rex {
         match view {
             View::Terminal => Attached::Refused {
                 reason: format!(
-                    "Rex 0.1.0-preview.14 has no terminal client, and only its app shows a \
+                    "Rex 1.0.1 has no terminal client, and only its app shows a \
                      session, so no window shows the Rex session {part}"
                 ),
             },
@@ -3308,7 +3307,7 @@ mod tests {
             .expect_err("ctrl+é is refused");
         assert_eq!(
             refused,
-            "ctrl+\u{e9} is a key Rex 0.1.0-preview.14 cannot type; nothing was sent for it, \
+            "ctrl+\u{e9} is a key Rex 1.0.1 cannot type; nothing was sent for it, \
              and the keys around it were typed"
         );
         assert_eq!(
@@ -3323,7 +3322,7 @@ mod tests {
         let cannot = |name: &str| {
             assert_eq!(
                 rex_key(&name.parse().unwrap()),
-                RexKey::Refused(format!("{name} is a key Rex 0.1.0-preview.14 cannot type")),
+                RexKey::Refused(format!("{name} is a key Rex 1.0.1 cannot type")),
                 "{name}"
             );
         };
@@ -3416,7 +3415,7 @@ mod tests {
             .expect_err("the four led ones");
         for name in ["ctrl+shift+a", "alt+shift+a", "ctrl+i", "shift+A"] {
             assert!(
-                refused.contains(&format!("{name} is a key Rex 0.1.0-preview.14 cannot type")),
+                refused.contains(&format!("{name} is a key Rex 1.0.1 cannot type")),
                 "{refused}"
             );
         }
@@ -3433,8 +3432,8 @@ mod tests {
             .typed(&keys(&["alt+!", "~", "shift+~"]))
             .expect_err("each led one");
         assert!(
-            refused.contains("alt+! is a key Rex 0.1.0-preview.14 cannot type")
-                && refused.contains("shift+~ is a key Rex 0.1.0-preview.14 cannot type")
+            refused.contains("alt+! is a key Rex 1.0.1 cannot type")
+                && refused.contains("shift+~ is a key Rex 1.0.1 cannot type")
                 && refused
                     .ends_with("nothing was sent for them, and the keys around them were typed"),
             "{refused}"
@@ -4237,7 +4236,7 @@ mod tests {
         fs::create_dir_all(&answers).expect("the answers' folder");
         fs::write(
             answers.join("server.status"),
-            json!({"api_revision": API_REVISION, "rex_version": "0.1.0-preview.14"}).to_string(),
+            json!({"api_revision": API_REVISION, "rex_version": "1.0.1"}).to_string(),
         )
         .expect("the server's status");
         let (written, logged) = (answers.clone(), log.clone());
@@ -4352,7 +4351,7 @@ mod tests {
 
     #[test]
     fn attach_for_a_window_is_refused_and_calls_nothing() {
-        // Rex 0.1.0-preview.14 has no terminal client, and only its app
+        // Rex 1.0.1 has no terminal client, and only its app
         // shows a session; refused before any call, for a session named
         // and for the terminal's own.
         let (rex, scratch, ran) = over_records("window");
@@ -4361,7 +4360,7 @@ mod tests {
                 panic!("a window was attached");
             };
             assert!(
-                reason.contains("Rex 0.1.0-preview.14 has no terminal client")
+                reason.contains("Rex 1.0.1 has no terminal client")
                     && reason.contains("only its app shows a session")
                     && reason.contains(&format!("Rex session {part}")),
                 "{reason}"
