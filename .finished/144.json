@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 144,
+  "branch": "bolt/flume-takes-rex-stable",
+  "head": "cea7473cebedd2e3fc28340723aa209e19524462",
+  "from": {
+    "agent": "chore/flume-takes-rex-stable-1-0-1",
+    "worktree": "chore/flume-takes-rex-stable-1-0-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-takes-rex-stable-1-0-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T14:34:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "758f7cef3aaac436bb411f5d967888ba7747a5e9",
+    "on": "1c49a2165decae5edd66e329f127a6aeea189656",
+    "submissions": [
+      144
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ccb18f0dfd454bff64b2e4ee1eccb08b91359146",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 150000,
+  "span": "00-52a466a988bfff61ba82d0a7aad7297e-f0ec42ddfe5978ae-01"
+}
