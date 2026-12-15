@@ -1962,7 +1962,7 @@ fn relay_types_each_of_flumes_key_names_into_a_block() {
                 (steps, typed)
             })
     });
-    let cannot = |full: &str| format!("{full} is a key Rex 0.1.0-preview.14 cannot type");
+    let cannot = |full: &str| format!("{full} is a key Rex 1.0.1 cannot type");
     let mut unread = vec![];
     let mut by_send_key: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for ((full, step), bytes) in steps.iter().zip(&typed) {
