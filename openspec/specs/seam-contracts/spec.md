@@ -9,13 +9,14 @@ no tool but through them (core.1, core.2).
 
 ### Requirement: One interface per seam
 
-There SHALL be exactly one interface for each of the nine seams of
+There SHALL be exactly one interface for each of the ten seams of
 Part B: the place (78 to 83), the kinds (84, 85), the change (86, 87,
 127), the agent (88 to 93, 115, 116, 121, 134, 135), the terminal (94
 to 98, 122, 136 to 139, 187), the merge queue (99, 101, 117, 125, 126,
-133), the store (102 to 104, 128), the window (188, 189) and the drive
-store. Each SHALL offer the operations its section names and no
-operation of the core's, and no interface SHALL name a tool.
+133), the store (102 to 104, 128), the window (188, 189), the drive
+store and the host's fetcher. Each SHALL offer the operations its
+section names and no operation of the core's, and no interface SHALL
+name a tool.
 
 #### Scenario: Each seam's operations
 
@@ -76,28 +77,28 @@ terminal operation SHALL answer within a bound the profile states (98).
 
 ### Requirement: The base, a change's location and a place's folder
 
-The merge queue seam SHALL answer the revision the base stands at where
-its profile says the base lives, after that profile's fetch, or a
-refusal naming why, or that the merge queue lands no such base, which
-the core then reads at origin (126; 9, C.1, core.7); the change seam
-where a change lies in a place, for a prompt's change part (127); and
-the store the place's own folder beside its held state, for a report
-kept there (128, 123).
+The merge queue seam SHALL answer where the base lives, read from the
+host's copy with no call to a remote: on a remote it names, in the
+host's own branch, or that the merge queue lands no such base, which
+the core then reads at origin, or a refusal naming why (126; 9, C.1,
+core.7); the change seam where a change lies in a place, for a prompt's
+change part (127); and the store the place's own folder beside its held
+state, for a report kept there (128, 123).
 
 #### Scenario: The base where the merge queue says it lives
 
-- **WHEN** the fake merge queue says the base lives at a revision other than the local base's
+- **WHEN** the fake merge queue says the base lives on its remote, where the fake fetcher holds it at a revision other than the local base's
 - **THEN** the place is cut at that revision
 
 #### Scenario: No base revision readable
 
-- **WHEN** the fake merge queue refuses to give the base's revision, naming a failed fetch
+- **WHEN** the fake fetcher refuses the head of the base on the merge queue's remote, naming a failed fetch
 - **THEN** the launch is refused naming the fetch, and nothing is made
 
 #### Scenario: A base the merge queue lands not
 
 - **WHEN** the fake merge queue is asked for a base it lands nothing on
-- **THEN** it answers that it lands no such base, and the place's own base at a revision (126)
+- **THEN** it answers that it lands no such base, and the place's own base where it lives (126)
 
 ### Requirement: The place seam says where a place is made
 
@@ -248,14 +249,21 @@ process it starts, none by default (161).
 ### Requirement: The store keeps the host's own documents
 
 The store seam SHALL read and write the host's own documents, each
-account's spent time and reading in one document and each intent's
-affinity, by key, compare-and-set on a version as a place's held state
-is, and reached by every flume process on the host (102 to 104, 153).
+account's spent time and reading in one document, each intent's
+affinity and each kept branch's record, by its repository and branch,
+by key, compare-and-set on a version as a place's held state is, and
+reached by every flume process on the host (102 to 104, 153;
+`one-live-place-for-each-repository-kind-and-name`).
 
 #### Scenario: A host document written at a moved version
 
 - **WHEN** two writers write one key at the version both read
 - **THEN** one write lands and the other is refused as moved (103, 153)
+
+#### Scenario: A kept branch's record by its repository and branch
+
+- **WHEN** the store seam's scenario `store: a kept branch's record is read and written by its repository and branch` writes a record of the branch `fix/one` of one repository and one of `fix/one` of a second repository, then writes nothing under the first
+- **THEN** each record reads back as written under its own repository and branch, and after the third write the first reads none and the second reads as written (102, 103; `one-live-place-for-each-repository-kind-and-name`)
 
 ### Requirement: The types of streams, pools and a start's record
 
@@ -1361,7 +1369,7 @@ The seam SHALL pass flume's events, each of one version of flume's store's schem
 
 ### Requirement: The stores of the host's drives
 
-The core SHALL reach the store of each drive through one interface, beside the drive store seam: the store of a drive by its id, which refuses each read and commit, naming the drive and why, where none is open for it; and the id of each drive whose store is open, in order of the id, or why they cannot be read. It SHALL name no tool (`each-tool-keeps-its-own-store-for-each-drive`).
+The core SHALL reach the store of each drive through one interface, beside the drive store seam: the store of a drive by its id, which refuses each read and commit, naming the drive and why, where none is open for it; the store of the host by `host`; and the id of each drive whose store is open, in order of the id, never `host`, or why they cannot be read. It SHALL name no tool (`each-tool-keeps-its-own-store-for-each-drive`).
 
 #### Scenario: A drive with no store
 
@@ -1372,6 +1380,11 @@ The core SHALL reach the store of each drive through one interface, beside the d
 
 - **WHEN** a test opens the fake stores of `local` and `drv-a`, and the core asks for the drives
 - **THEN** it reads `drv-a` and `local`, in that order, and each store's id is `flume_<drive>`
+
+#### Scenario: The store of the host
+
+- **WHEN** the test `the_fake_store_of_the_host_is_no_drive` asks the fake stores for the store of `host`, commits a message's `v4.Delivery` to it, and asks for the drives
+- **THEN** the store's id is `flume_host`, it gives the delivery, the store of `local` gives none, and the drives read `local` alone
 
 ### Requirement: The host gives the drives that its attachments name
 
@@ -1625,8 +1638,8 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 #### Scenario: A store as the cloud speaks it
 
-- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2, 3, 4 and 5, and commits a `v4.Delivery` to the first
-- **THEN** the first speaks versions 1, 2 and 4 and not 3 or 5, takes the delivery and gives it among its delivery events after 0, and the second speaks all five
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2, 3, 4 and 5, and commits a `v4.Delivery` and a `v5.LaunchDeclined` to the first
+- **THEN** the first speaks versions 1, 2, 4 and 5 and not 3, takes the delivery and the decline, gives the delivery among its delivery events after 0, and the second speaks all five
 
 ### Requirement: A start holds since when its agent was read unread
 
@@ -1850,15 +1863,16 @@ run none of it and read nothing it reports
 The merge queue seam SHALL give `base_held`, a base where its profile
 says it lives as the host's copy holds it, and `copies`, the age of
 each remote's copy of a repository as the merge queue keeps it, each
-with no call to a remote. `base_revision` SHALL stay the read of an
-act alone: a launch's base, a launch from a take, a submit and a take,
-never an offer's decision
+with no call to a remote. It SHALL read no head where a remote holds
+it: an act alone, a launch's base, a launch from a take, a move, a
+submit and a take, asks the host's fetcher for that head, never an
+offer's decision
 (`sluice-host-alone-fetches-and-only-when-an-act-asks`; 126).
 
 #### Scenario: The calls of reads under load
 
 - **WHEN** 100 rounds of a settle, a status of every place, a status of each of five live bolts, a status of the repository, a wake of a live role's address and a decision of a drive's offers, with one offer into a stream with no room, run over the fakes, six seconds of the fake host's clock apart
-- **THEN** the fakes log no `origin_branch` and no `base_revision` for them, the offer's base is read with `base_held` at each decision, and the offer is declined once, naming `room`
+- **THEN** the fake fetcher logs no `head` and no `record_default_branch` for them, the offer's base is read with `base_held` at each decision, and the offer is declined once, naming `room`
 
 ### Requirement: The merge queue seam reads a repository once
 
@@ -1873,26 +1887,6 @@ it SHALL read no submission
 
 - **WHEN** the unit test `a_repository_is_read_with_its_copies_and_only_the_branches_asked` asks the fake merge queue, which keeps the seam's own `read_repository`, with no branch, then with two
 - **THEN** the first gives no submission and the repository's copies, reading no submission, and the second gives one submission for each branch, read once
-
-### Requirement: Git's history records the default branch for a launch alone
-
-Git's history SHALL give the record of a repository's default branch: a
-call to `origin` that a launch alone makes, never an offer's decision,
-and only where the copy names none, after which the default branch
-reads from the copy with no call. It SHALL be refused, naming the
-remote's words and the command that records it, where `origin` is out
-of reach. The count of the calls to a remote SHALL count each record
-(`a-host-fetches-only-for-an-act-even-under-load`; 20, 126).
-
-#### Scenario: The history's record
-
-- **WHEN** the history scenarios give a repository whose `origin` holds the made default branch and whose copy names none, record its default branch, then read it, then make its copy name none again with `origin` out of reach and record it
-- **THEN** the first read before the record gives none, the record gives the made default branch, the read after it gives the same, and the last record is refused naming `remote set-head origin` while the read gives none, against the fake history and against git (20, 126)
-
-#### Scenario: The calls of a launch over a copy with no default branch
-
-- **WHEN** 100 decisions of an offer naming no base into a stream with no room run over the fakes in a repository whose copy names no default branch, then a fix is launched there, then 100 rounds of a settle, a status of every place and a decision run, six seconds of the fake host's clock apart, then a second fix is launched there
-- **THEN** the fakes log one `record_default_branch`, at the first launch, and none for the decisions, the rounds or the second launch
 
 ### Requirement: The drive store gives its launch and end events after a number
 
@@ -1962,3 +1956,36 @@ The kinds seam SHALL give a repository's binding at a named branch as the host's
 
 - **WHEN** the test `the_binding_is_read_at_a_branch_the_copy_names` reads the binding of a clone whose copy names no default branch of `origin`, which is out of reach, at its default branch, then at `main`
 - **THEN** the first read is refused naming no default branch, the second gives origin's `main`'s binding as the copy holds it, and the tracking ref does not move
+
+### Requirement: The merge queue's refresh
+
+The merge-queue seam SHALL give refresh: for a place, the one-line command that has the merge queue's resident bring the host's copy of the place's repository up from its remotes, or none where the merge queue keeps no copy and flume fetches for itself. Forming it SHALL ask the merge queue nothing and run nothing. A profile that names no refresh SHALL keep no copy (`an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`).
+
+#### Scenario: A profile that names no refresh
+
+- **WHEN** the unit test `a_merge_queue_names_no_refresh_unless_its_profile_does` asks a merge queue that gives only the seam's required parts for the refresh of a place
+- **THEN** it gives none
+
+### Requirement: The fetcher seam reads a head for an act
+
+The fetcher seam SHALL answer the head of a branch on a remote now, for a launch, a move, a submit or a take: its revision, that the remote lacks the branch, that the repository has no such remote, or a refusal naming why. It SHALL record a default branch that the copy lacks, at a launch's ask, and give the age of each copy it keeps, with no call (`sluice-host-alone-fetches-and-only-when-an-act-asks`, points 7 and 10).
+
+#### Scenario: The fetcher's scenarios over the fake
+
+- **WHEN** the fetcher seam's scenarios run against the fake fetcher: a head on `origin` the fake git holds, one it lacks, one on a remote the repository lacks, one the fake refuses, a record of a default branch, and the copies after a launch
+- **THEN** each answers as its scenario says, and the fake's log gives each ask with its act in order
+
+### Requirement: The place seam takes up a kept branch
+
+The place seam's take-up SHALL make a worktree at a place's location on
+a branch that stands, with no hook run, only where the branch's head is
+the head it is given. It SHALL refuse where the branch stands at another
+head or stands not, naming the head it stands at or that none stands,
+and where something stands at the location. A refused take-up SHALL
+leave the branch where it stood and nothing of its own at the location
+(78, 83; `one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: Take-up over each place profile
+
+- **WHEN** the place seam's scenario `place: take-up makes a worktree on a branch that stands at the head named, and refuses another head, a branch that stands not and an occupied location` runs against the fake and against the git worktree profile
+- **THEN** the worktree reads the branch at the head named, a take-up naming another head is refused naming the branch's head, one of a branch that stands not is refused, one over an occupied location is refused, and after each refusal the branch's head and the location are as they stood (78, 83)

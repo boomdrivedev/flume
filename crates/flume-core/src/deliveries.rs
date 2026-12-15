@@ -22,11 +22,21 @@ use crate::{lock, Answer, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
     event_of_delivery, ConfirmedBy, DeliveredBy, Delivery, EndDelivery, EndOf, HeldState, OwedTo,
-    Owing, Position, Seconds, Secret, DELIVERIES,
+    Owing, Position, Seconds, Secret, DELIVERIES, HOST_STORE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use weir_delivery::{Confirmed, Delivered, Numbered, Recorded};
+
+/// The store `id` of `drive` in words: flume's store of the host, by its
+/// id, for `host`, and the store of the drive otherwise
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+fn store_named(drive: &str, id: &str) -> String {
+    match drive {
+        HOST_STORE => format!("flume's store of the host, {id},"),
+        _ => format!("flume's store {id} of the drive {drive}"),
+    }
+}
 
 /// The host's `seconds` as an event's time: RFC 3339 in UTC, to the
 /// second.
@@ -424,8 +434,8 @@ impl Engine {
         let store = self.drives.store(drive);
         let given = store.deliveries(after).map_err(|why| {
             format!(
-                "the deliveries of flume's store {} of the drive {drive} could not be read: {why}",
-                store.id()
+                "the deliveries of {} could not be read: {why}",
+                store_named(drive, store.id())
             )
         })?;
         let mut reading = lock(&self.reading);
@@ -447,12 +457,14 @@ impl Engine {
         Ok(read)
     }
 
-    /// The deliveries of every store the host serves that speaks the
-    /// version of deliveries, each read after the last number this engine
-    /// read of it; a store that cannot be read named so, and its failure
-    /// logged (a-reader-keeps-its-own-position).
+    /// The deliveries of every store the host keeps that speaks the
+    /// version of deliveries, the store of each drive it serves and then
+    /// its store of the host, under `host`, each read after the last number
+    /// this engine read of it; a store that cannot be read named so, and
+    /// its failure logged (a-reader-keeps-its-own-position,
+    /// a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
     pub(crate) fn read_deliveries(&self) -> Arc<Read> {
-        let drives = match self.drives.drives() {
+        let mut drives = match self.drives.drives() {
             Ok(drives) => drives,
             Err(why) => {
                 self.log(&format!(
@@ -461,6 +473,7 @@ impl Engine {
                 vec![]
             }
         };
+        drives.push(HOST_STORE.to_string());
         let mut read = Read::default();
         for drive in drives {
             if !self.drives.store(&drive).speaks(DELIVERIES) {
@@ -524,8 +537,8 @@ impl Engine {
             .map_err(|why| format!("flume's store {} took no delivery: {why}", store.id()))?;
         store.commit(&events).map_err(|why| {
             format!(
-                "flume's store {} of the drive {drive} refused a delivery's events: {why}",
-                store.id()
+                "{} refused a delivery's events: {why}",
+                store_named(drive, store.id())
             )
         })?;
         if let Err(why) = self.read_store(drive) {
@@ -611,6 +624,10 @@ impl Engine {
                 return;
             }
         };
+        let named = match drive {
+            HOST_STORE => format!("the store of the host, {}", self.drives.store(drive).id()),
+            _ => format!("the store of the drive {drive}"),
+        };
         for key in keys {
             let numbered = store
                 .events
@@ -626,15 +643,14 @@ impl Engine {
                     let readers: Vec<String> =
                         delivery.readers().iter().map(ToString::to_string).collect();
                     self.log(&format!(
-                        "recorded the delivery {key}, numbered {number} in the store of the drive \
-                         {drive}, {of}, owed to {}, expiring at {}",
+                        "recorded the delivery {key}, numbered {number} in {named}, {of}, owed to \
+                         {}, expiring at {}",
                         and_list(&readers),
                         delivery.expires_at()
                     ));
                 }
                 None => self.log(&format!(
-                    "recorded the delivery {key} in the store of the drive {drive}, {of}, which \
-                     gives it no number yet"
+                    "recorded the delivery {key} in {named}, {of}, which gives it no number yet"
                 )),
             }
         }
@@ -1106,9 +1122,11 @@ mod tests {
         // owed to `ops`
         // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let (engine, fakes) = engine();
-        engine
-            .record_message("east/planner", None, "first")
-            .unwrap();
+        delivered(
+            &fakes.local,
+            "fix--one/0a1b2c3d/stage/plan/1/delivered",
+            &["east/planner"],
+        );
         let key = "fix--one/0a1b2c3d/stage/code/1/delivered".to_string();
         delivered(&fakes.local, &key, &["ops"]);
         for by in [DeliveredBy::Notice, DeliveredBy::Inbox, DeliveredBy::Wait] {
@@ -1340,13 +1358,15 @@ mod tests {
     }
 
     #[test]
-    fn a_message_is_a_delivery_of_the_store_of_local() {
+    fn a_message_is_a_delivery_of_the_store_of_the_host() {
         // deliveries' "A message recorded": a message to `east/planner` is
-        // one `v4.Delivery` of the store of `local`, keyed
+        // one `v4.Delivery` of flume's store of the host, keyed
         // `message/east/planner/<token>`, its one reader the address, none
-        // in an attached drive's store; and a store of `local` that speaks
-        // no version of deliveries records none, refusing the message
-        // (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local).
+        // in the store of `local` or of an attached drive, and given with
+        // `host` as the drive of its store; and a store of the host that
+        // speaks no version of deliveries records none, refusing the
+        // message and naming `flume_host`
+        // (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
         let (engine, fakes) = engine();
         let attached = fakes.drives.open("east");
         attached.speak(flume_seams::VERSIONS);
@@ -1354,11 +1374,24 @@ mod tests {
             .record_message("east/planner", Some("ops"), "the nightly job failed")
             .unwrap();
         assert!(key.starts_with("message/east/planner/"), "{key}");
-        assert_eq!(delivery_keys(&fakes.local), vec![key.clone()]);
+        assert_eq!(delivery_keys(&fakes.drives.host()), vec![key.clone()]);
+        assert!(delivery_keys(&fakes.local).is_empty());
         assert!(delivery_keys(&attached).is_empty());
+        assert!(
+            fakes
+                .host
+                .logged
+                .calls()
+                .iter()
+                .any(|line| line.starts_with(&format!(
+                    "recorded the delivery {key}, numbered 1 in the store of the host, flume_host,"
+                ))),
+            "{:?}",
+            fakes.host.logged.calls()
+        );
         let owes = engine.owing();
         let message = &owes.deliveries[&key];
-        assert_eq!(message.drive, "local");
+        assert_eq!(message.drive, HOST_STORE);
         assert_eq!(message.readers, ["east/planner"]);
         assert_eq!(
             message.message,
@@ -1366,35 +1399,39 @@ mod tests {
         );
 
         let (unspoken, fakes) = self::engine();
-        fakes.local.speak(&[1, 2]);
+        fakes.drives.host().speak(&[1, 2]);
         let refused = unspoken
             .record_message("east/planner", None, "look")
             .unwrap_err();
         assert!(refused.contains("was not recorded"), "{refused}");
+        assert!(refused.contains("flume_host"), "{refused}");
         assert!(
-            fakes.local.taken().is_empty(),
+            fakes.drives.host().taken().is_empty(),
             "{:?}",
-            commits(&fakes.local)
+            commits(&fakes.drives.host())
         );
+        assert!(fakes.local.taken().is_empty());
     }
 
     #[test]
     fn a_confirm_commits_in_the_store_that_holds_its_key() {
         // end-delivery's "A recipient confirms an end by its key", over two
-        // stores: `ops` confirming the key of an end of an attached drive
-        // commits its confirm in that drive's store alone, its position
-        // there moving and its position in `local`'s store staying none,
-        // the message there still owed; a key no store holds is refused
-        // naming the key, and nothing is committed
+        // stores, and deliveries' "One position in each store": `ops`
+        // confirming the key of an end of an attached drive commits its
+        // confirm in that drive's store alone, its position there moving
+        // and its position in the store of the host staying none, the
+        // message there still owed; a key no store holds is refused naming
+        // the key, and nothing is committed
         // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
         let (engine, fakes) = engine();
         let attached = fakes.drives.open("east");
         attached.speak(flume_seams::VERSIONS);
         let end = "fix--one/0a1b2c3d/stage/code/1/delivered".to_string();
         let message = "message/east/ops/1b2c3d4e".to_string();
+        let host = fakes.drives.host();
         delivered(&attached, &end, &["ops"]);
-        delivered(&fakes.local, &message, &["ops"]);
-        let (local_taken, attached_taken) = (fakes.local.taken().len(), attached.taken().len());
+        delivered(&host, &message, &["ops"]);
+        let (host_taken, attached_taken) = (host.taken().len(), attached.taken().len());
         let answer = engine.confirm("ops", std::slice::from_ref(&end));
         let Answer::Confirmed { position, .. } = &answer else {
             panic!("{answer:?}");
@@ -1405,14 +1442,20 @@ mod tests {
                 .map(|position| (position.drive.as_str(), position.number)),
             Some(("east", 1))
         );
-        assert_eq!(fakes.local.taken().len(), local_taken, "local committed");
+        assert_eq!(
+            host.taken().len(),
+            host_taken,
+            "the store of the host committed"
+        );
+        assert!(fakes.local.taken().is_empty(), "local committed");
         assert_eq!(
             commits(&attached)[attached_taken..],
             [vec!["v4.Confirmation".to_string(), "v4.Known".to_string()]]
         );
         let owes = engine.owing();
         assert_eq!(owes.position("east", "ops").map(|p| p.number), Some(1));
-        assert_eq!(owes.position("local", "ops"), None);
+        assert_eq!(owes.position(HOST_STORE, "ops"), None);
+        assert_eq!(owes.deliveries[&message].drive, HOST_STORE);
         assert!(owes.deliveries[&message]
             .owed
             .iter()
@@ -1423,7 +1466,8 @@ mod tests {
             why.contains("fix--none/0a1b2c3d/over/done") && why.contains("`key`"),
             "{why}"
         );
-        assert_eq!(fakes.local.taken().len(), local_taken);
+        assert_eq!(host.taken().len(), host_taken);
+        assert!(fakes.local.taken().is_empty());
     }
 
     #[test]

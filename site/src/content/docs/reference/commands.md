@@ -111,11 +111,21 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--stream <stream>` | The stream the place runs in, one the host's configuration declares or an attached drive's own. Where none is named: the intent's stream, else the one the host's configuration names for the repository and kind, the repository or the kind, else the stream of the place's drive where an attachment of the host names it, else `default`. Fixed at the launch. |
 | `--intent <name>` | The intent the place serves, by name. Places of one intent keep to one account while it is usable. Where none is named, the repository and base name the intent. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
+| `--take-up <head>` | The head of the branch that flume kept for the launch's name, which the launch takes up: a commit's full id, the branch's head now, as the refusal of a launch over the kept branch names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
 
 The answer is the place's status. A launch is refused whole, leaving
 nothing it made, when:
 
-- the place, its branch or its directory already stands;
+- the place or its directory already stands;
+- its branch already stands, unless flume kept that branch for the
+  launch's repository, kind and name and the launch names its head with
+  `--take-up`;
+- flume kept its branch for the launch's repository, kind and name, and
+  the launch names no head, or a head that is not the branch's head
+  now: the refusal names the branch and its head;
+- it names a head with `--take-up` where flume kept no branch for the
+  launch's kind and name, its branch standing with no such record or
+  not standing at all;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -158,6 +168,19 @@ $ flume launch --kind deploy --name x --brief x
 refused: the kind deploy resolves to no declaration
 $ flume launch --kind chore --name 'bad..name' --brief x
 refused: the name bad..name gives no valid branch: chore/bad..name
+```
+
+A launch over the branch that flume kept for the same repository, kind
+and name is refused until it names the branch's head, and then takes
+the branch up at that head:
+
+```console
+$ flume launch --kind fix --name one --brief x
+refused: the branch fix/one that flume kept for fix--one stands at 5598233e9f0c2b3a5598233e9f0c2b3a5598233e; a launch takes it up only where it names that head
+$ flume launch --kind fix --name one --brief x --take-up 5598233e9f0c2b3a5598233e9f0c2b3a5598233e
+launched ~/.local/share/flume/places/f5f5e14159a8/fix--one
+~/.local/share/flume/places/f5f5e14159a8/fix--one: fix@1 (flume), live
+  branch fix/one from main, head 5598233e9f0c2b3a5598233e9f0c2b3a5598233e
 ```
 
 Every launch that is not refused is taken: one that finds the host at
@@ -244,10 +267,12 @@ runs in, or the one `--repository` names, as it holds its default
 branch: the `[profiles]` table of its `.config/flume.toml`, the merge
 queue it binds and whether that queue lands the default branch, and each
 kind flume can run there, whether it lands and why a launch of it there
-would be refused. It reads the branch as `origin` was last fetched, else
-the repository's own, and fetches, writes and launches nothing; where
-`origin` moved since, run `git fetch` first. Where the merge queue is not
-ready, it names what is missing:
+would be refused. It reads the branch as the host's copy of `origin`
+last fetched it, else the repository's own, gives that copy's age, and
+fetches, writes and launches nothing. Where `origin` moved since, run
+the merge queue's refresh first, `sluice refresh` under sluice, which
+brings the host's copy up. Where the merge queue is not ready, it names
+what is missing:
 
 ```console
 $ flume status --binding
@@ -651,7 +676,11 @@ or is done and whose agent stopped:
 
 It keeps a place
 holding uncommitted or unignored work, and a branch with commits the
-base lacks, naming each. What it closed or kept in a multiplexer is
+base lacks, naming each. A branch it keeps is recorded on the host, with
+its place's repository, kind and name and its head, so that a later
+launch of the same kind and name takes it up by naming its head,
+[`flume launch --take-up`](#flume-launch); a tidy that removes the
+branch removes its record. What it closed or kept in a multiplexer is
 named with that multiplexer, `profile` in the JSON form.
 
 ```console
@@ -747,14 +776,16 @@ Either ask may name a `place` by its location, and ask each place's
 in the merge queue, and after each change of flume's state folder.
 
 A client may instead ask of flume's stores, one for each drive flume
-host serves, which every process of flume's but flume host reaches
-through these asks:
+host serves and its store of the host, which every process of flume's
+but flume host reaches through these asks. An ask that names `host` in
+the place of a drive reaches the store of the host:
 
 - `{"ask":"read"}`: flume host brings each store into line, answers one
-  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …]}}`
-  line, each open store in order of its drive's id with its live
-  controls and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, and each store
-  that is not open with why, and closes the connection;
+  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …], "host": {"store": "flume_host", "sync": {…}}}}`
+  line, each open store of a drive in order of its drive's id with its
+  live controls and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, each store
+  of a drive that is not open with why, and the store of the host apart
+  with its `sync`, and closes the connection;
 - `{"ask":"place","drive":<id>,"place":<id>}`: that place's facts alone,
   read from the store of that drive with no run of the lead, as
   `{"place": {…}}`, or `{"place": null}` where the store does not hold
@@ -803,14 +834,19 @@ host then holds none until the next ask.
 
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
-names, and each drive that a place it holds names
+names, and each drive that a place it holds names, but never a drive
+named `host`; beside them it keeps its store of the host, `flume_host`,
+which belongs to no drive, reads no `host.toml` and never syncs, and
+holds each message to a role's address
 ([flume's stores](/flume/reference/state/)). Each place's
 events go to the store of its drive. flume host opens every store at
-its start, before it binds its socket. The store of `local` that does
-not open refuses its start. The store of another drive that does not
-open stays closed with its words, which flume host says once on its
-standard error; the other stores serve, and each run of the lead opens
-it again. Each run, and each ask that names a drive, reads the
+its start, before it binds its socket, its store of the host first.
+Its start rests on the store of the host: where that store does not
+open, flume host does not start, binds no socket, and the host's
+service manager starts it again. The store of a drive that does not
+open, `local`'s among them, stays closed with its words, which flume
+host says once on its standard error; the other stores serve, and each
+run of the lead opens it again. Each run, and each ask that names a drive, reads the
 accounts' `host.toml` files again, and opens a store again where they
 give it another file or another backend: a drive that no file names
 any more stops syncing, and a drive that a file names once flume host
@@ -1030,7 +1066,9 @@ Asks flume host to read flume's stores: for each drive it serves, in
 order of the drive's id, its store's id, `flume_<drive>`, the drive,
 each place the store holds, each live control the store holds with each
 host's answer of it, in the store's settled order, and the store's sync,
-or, for a store that is not open, why. flume host brings each store
+or, for a store that is not open, why; and, apart from them under
+`host`, its store of the host's id, `flume_host`, and its sync, which
+is always none. flume host brings each store
 into line before it reads it, and does no member's move and no live
 control for the read. It answers only after each run that a change heard
 before the read calls for, and that run does the members' moves and the
@@ -1038,15 +1076,16 @@ live controls. With or without `--json`, it prints
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": []}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 A host that is not attached serves `local` alone, so its document holds
-one store, `flume_local`. A store that is not open is in `closed`, with
+one store, `flume_local`, beside its store of the host, which is never
+among `stores`. A store that is not open is in `closed`, with
 its id, its drive and why, and the open stores answer as ever:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": […], "controls": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}]}
+{"stores": [{"store": "flume_local", "drive": "local", "places": […], "controls": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 Each open store's `sync` says whether anything of the store leaves the
@@ -1547,7 +1586,8 @@ nothing. `message`, with `target`, `words`, `within` and `answers`;
 `launch`, with `kind`, `name`, `brief` and the command's other
 switches by their long names, `base`, `recipient`, `hold`,
 `hold_submission`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
-`intent` and `drive`, a list where the switch is given again and again;
+`intent`, `drive` and `take_up`, a list where the switch is given again
+and again;
 `wake`, with `address`; `hibernate`, with `place` and `force`; and
 `resume`, with `place`: each call is run as the command line runs the
 same words, every default, check and refusal the command's, its result

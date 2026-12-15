@@ -1160,11 +1160,13 @@ pub struct EndRead {
     pub end: EndStatus,
 }
 
-/// A message the inbox collected: its delivery's key, the drive whose
-/// store holds it, `local`, the address it waits at, who sent it where its
-/// first line names one, when it was recorded, its words, and whether this
-/// inbox confirmed it and it is expired for the recipient
-/// (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local).
+/// A message the inbox collected: its delivery's key, the drive of the
+/// store that holds it, `host` for flume's store of the host and `local`
+/// for a message an earlier release recorded there, the address it waits
+/// at, who sent it where its first line names one, when it was recorded,
+/// its words, and whether this inbox confirmed it and it is expired for
+/// the recipient
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectedMessage {
     pub key: String,

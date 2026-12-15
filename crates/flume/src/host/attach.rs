@@ -466,7 +466,10 @@ impl Accounts {
     }
 
     /// Each drive that a `host.toml` of the accounts folder that reads
-    /// names, by its id, in order of the id ([`attached_drives`]).
+    /// names, by its id, in order of the id ([`attached_drives`]); never a
+    /// drive `host`, whose store id, `flume_host`, names flume's store of
+    /// the host (a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+    /// no-drives-id-is-host).
     pub fn drives(&self) -> Vec<String> {
         attached_drives(&self.folder)
             .into_iter()
@@ -545,7 +548,8 @@ fn attaching(accounts: &Path, drive: &str) -> Result<Option<(PathBuf, Attachment
 /// its id with the name the first file to name it gives, in the order of
 /// the accounts' ids, each once, in order of the id; none where the folder
 /// does not exist or cannot be read. A file that does not read names no
-/// drive (a-places-drive-is-the-one-its-launch-names).
+/// drive (a-places-drive-is-the-one-its-launch-names). A drive `host` is
+/// left out.
 pub fn attached_drives(accounts: &Path) -> Vec<AttachedDrive> {
     let mut drives: std::collections::BTreeMap<String, Option<String>> =
         std::collections::BTreeMap::new();
@@ -554,7 +558,15 @@ pub fn attached_drives(accounts: &Path) -> Vec<AttachedDrive> {
         .iter()
         .filter_map(|path| read_attachment(path).ok().flatten())
     {
-        for drive in attachment.drives {
+        // A drive `host` would have the store id `flume_host`, which names
+        // flume's store of the host, so the host serves no such drive
+        // (a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+        // no-drives-id-is-host).
+        for drive in attachment
+            .drives
+            .into_iter()
+            .filter(|drive| drive.id != flume_seams::HOST_STORE)
+        {
             drives.entry(drive.id).or_insert(drive.name);
         }
     }

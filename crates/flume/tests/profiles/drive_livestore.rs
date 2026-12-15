@@ -143,9 +143,10 @@ impl DriveStoreHarness for Harness {
 /// `offers_takes_and_declines_in_settled_order` and
 /// `launch_and_end_events_after_a_number` among them: the harness opens
 /// each store in a scratch state folder of its own through
-/// `profiles::drive_store`, which speaks versions 1, 2 and 4, takes a
-/// `v4.Delivery` and refuses `v3.PlaceLaunched`, and opens it again
-/// speaking every version, 1 to 5, where a scenario asks it.
+/// `profiles::drive_store`, which speaks versions 1, 2, 4 and 5 and not
+/// version 3, takes a `v4.Delivery` and a `v5.LaunchDeclined` and refuses
+/// `v3.PlaceLaunched`, and opens it again speaking every version, 1 to 5,
+/// where a scenario asks it.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {

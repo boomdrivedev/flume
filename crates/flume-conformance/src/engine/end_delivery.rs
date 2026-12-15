@@ -213,7 +213,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_named_places_end_after_another_places,
         },
         Scenario {
-            name: "end delivery: an inbox with --confirm naming no place, a message and a later end owed to east/planner past its position and a delivery to another between them, gives both, names none left owed and moves the position to the end's number",
+            name: "end delivery: an inbox with --confirm naming no place, a message owed to east/planner in the store of the host past its position there, and an end owed to it in the store of local after a delivery to another, gives both, names none left owed, and moves its position in the store of the host to the message's number and its position in the store of local to the end's number",
             cites: &["43"],
             run: every_owed_delivery_given,
         },
@@ -3178,11 +3178,13 @@ fn a_named_places_end_after_another_places(_: &()) -> Outcome {
     Ok(())
 }
 
-/// Every owed delivery given: a message and, after a delivery to another,
-/// an end owed to `east/planner`, whose position stands before both; its
-/// inbox with `--confirm` naming no place gives both, names none left owed,
-/// and its position stands at the end's number
-/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
+/// Every owed delivery given: a message owed to `east/planner` in the store
+/// of the host, past its position there, and, after a delivery to another,
+/// an end owed to it in the store of `local`; its inbox with `--confirm`
+/// naming no place gives both, names none left owed, and its position in
+/// each store stands at the number of what it confirmed there
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
+/// a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 fn every_owed_delivery_given(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_stream("east", Some(Stream::default()));
@@ -3223,10 +3225,10 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
     let end = world
         .delivery_key("fix--theirs", "stage/code/1/delivered")
         .ok_or("no delivery of the end")?;
-    // The store numbers each event among every event it took, so the
-    // numbers skip; the message lies past the position, the other's
-    // delivery after it, and the end after both
-    // (a-reader-keeps-its-own-position).
+    // Each store numbers each event among every event it took, so the
+    // numbers skip; the fourth message lies past the position in the
+    // store of the host, and the end after the other's delivery in the
+    // store of local (a-reader-keeps-its-own-position).
     let third = number_of(&world, &before[2])?;
     let between = world
         .delivery_key("fix--other", "stage/code/1/delivered")
@@ -3237,16 +3239,27 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
         number_of(&world, &end)?,
     );
     ensure!(
-        third < numbers.0 && numbers.0 < numbers.1 && numbers.1 < numbers.2,
+        third < numbers.0 && numbers.1 < numbers.2,
         "the third message's number {third}, and the fourth's, the other's and the end's: {numbers:?}"
     );
+    let owing = world.owing();
     ensure_eq!(
-        world
-            .owing()
-            .position(LOCAL_DRIVE, "east/planner")
-            .map(|position| position.number),
-        Some(third),
-        "the position before"
+        (
+            owing.deliveries.get(&fourth).map(|d| d.drive.as_str()),
+            owing.deliveries.get(&end).map(|d| d.drive.as_str())
+        ),
+        (Some(HOST_STORE), Some(LOCAL_DRIVE)),
+        "the stores of the message and the end"
+    );
+    ensure_eq!(
+        (
+            owing
+                .position(HOST_STORE, "east/planner")
+                .map(|position| position.number),
+            owing.position(LOCAL_DRIVE, "east/planner")
+        ),
+        (Some(third), None),
+        "the positions before"
     );
     let answer = world.engine().inbox("east/planner", None, true);
     let Answer::Inbox {
@@ -3272,13 +3285,18 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
         "what the inbox gave"
     );
     ensure!(left_owed.is_empty(), "left owed: {left_owed:?}");
+    let owing = world.owing();
     ensure_eq!(
-        world
-            .owing()
-            .position(LOCAL_DRIVE, "east/planner")
-            .map(|position| position.number),
-        Some(numbers.2),
-        "the position after"
+        (
+            owing
+                .position(HOST_STORE, "east/planner")
+                .map(|position| position.number),
+            owing
+                .position(LOCAL_DRIVE, "east/planner")
+                .map(|position| position.number)
+        ),
+        (Some(numbers.0), Some(numbers.2)),
+        "the positions after"
     );
     Ok(())
 }

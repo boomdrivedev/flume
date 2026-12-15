@@ -30,9 +30,9 @@ The sluice profile SHALL submit a place from its worktree by one `submit` ask on
 ### Requirement: Read, base and the place's data
 
 The profile SHALL read each branch's newest entry as "One read for every
-branch asked at once" says; answer the base at `origin/<base>` after one
-fetch where `.config/sluice.toml` lands the base on a remote and the
-local base otherwise; and give the place profile the readiness, `sluice
+branch asked at once" says; answer where the base lives, on the remote
+`.config/sluice.toml` lands it on and the host's own branch otherwise,
+with no fetch; and give the place profile the readiness, `sluice
 equip <base> --at <revision> --json` with the reading of its steps, the
 teardown (`sluice release`) and the base's ref, reading no `[tests]` key
 for a place (9, 11, 20, 126, C.1, C.6, core.3).
@@ -44,8 +44,8 @@ for a place (9, 11, 20, 126, C.1, C.6, core.3).
 
 #### Scenario: A fetch that fails
 
-- **WHEN** the base lands on a remote that refuses the fetch
-- **THEN** base answers why, and the launch is refused naming it (9, core.7)
+- **WHEN** the base lands on a remote that refuses the host's fetcher
+- **THEN** the profile answers the remote it lives on, the fetcher answers why, and the launch is refused naming it (9, core.7)
 
 #### Scenario: What the policy says of a place
 
@@ -67,13 +67,14 @@ for a place (9, 11, 20, 126, C.1, C.6, core.3).
 The profile's base SHALL answer that sluice lands no such base where
 `.config/sluice.toml` names no table for the base, its own or a
 pattern's, or no revision of the base holds a policy, so the core reads
-the base at origin; and SHALL answer the local base where the base's
-table names no remote, sluice landing it there (126, C.1, C.6).
+the base at origin; and SHALL answer that the base lives in the host's
+own branch where the base's table names no remote, sluice landing it
+there (126, C.1, C.6).
 
 #### Scenario: A base the policy names no table for
 
 - **WHEN** base is asked of `trial`, a branch made from main whose policy names a table for main alone
-- **THEN** it answers that sluice lands no such base, and main's at a revision (126, C.6)
+- **THEN** it answers that sluice lands no such base, and that main lives on the remote its table names (126, C.6)
 
 ### Requirement: sluice makes and removes a base place's branch
 
@@ -460,3 +461,21 @@ branch asked SHALL ask no base's records
 
 - **WHEN** the stand-in sluice host's overview names `main` and `train/x` and gives `copies`, and the profile reads the repository for `fix/one`, then another repository for no branch
 - **THEN** the first read gives what read-submission and copies give, asking `overview` once and then `status` of `main` and of `train/x`, and the second gives no submission and the one copy, asking `overview` alone
+
+### Requirement: sluice's refresh is `sluice refresh`
+
+The sluice profile SHALL give a place's refresh as `sluice refresh`, the command that has sluice host, the host's one fetcher of the repository, bring each remote's copy up, run in the place's worktree. It SHALL form it as text, asking sluice host nothing and running no `sluice` command (`the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch`, `an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`).
+
+#### Scenario: A place's refresh
+
+- **WHEN** the unit test `a_places_refresh_is_sluice_refresh` asks the profile for the refresh of a place on `bolt/a-piece` over a stand-in sluice host that logs every ask
+- **THEN** the answer is `sluice refresh`, the stand-in logged no ask, and no `sluice` command ran
+
+### Requirement: Where sluice lands a base is read with no call
+
+The sluice profile SHALL say where a base lives from the policy as the host's copy holds it, with no git process, no call to a remote and no `sluice` command: the remote its table names, the host's own branch where it names none, that sluice lands no such base, or why the policy could not be read (`sluice-host-alone-fetches-and-only-when-an-act-asks`, point 10).
+
+#### Scenario: Where each base lives, with no call
+
+- **WHEN** the unit test `where_a_base_lives_is_read_with_no_call` reads where `main`, landed on `origin`, `local`, landed in the host's refs, and `trial`, named by no table, live, in a clone whose `origin` counts each `upload-pack`, and the profile's `sluice` is no program
+- **THEN** `main` lives on `origin`, `local` in the host's own branch, and sluice lands no `trial`, `origin` answers no call, and no program ran

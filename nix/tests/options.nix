@@ -255,6 +255,7 @@ in
     t.expect (hostKeys ? multiplexer) "host declares no multiplexer"
     ++ t.expect (hostKeys ? ends_expire) "host declares no ends_expire"
     ++ t.expect (hostKeys ? clones) "host declares no clones"
+    ++ t.expect (hostKeys ? fetcher) "host declares no fetcher"
     ++ t.expect (!(hostKeys ? terminal)) "host declares terminal, the word written before multiplexer"
     ++ t.expect (labelKeys ? owed) "a label declares no owed"
     ++ t.expect (labelKeys ? reserved) "a label declares no reserved"
@@ -301,6 +302,27 @@ in
         !(builtins.tryEval (rooted given)).success
       ) "settings.host.clones = ${builtins.toJSON given} evaluates"
     ) unrootable;
+
+  # host-module's "The fetcher rendered": `host.fetcher` set renders
+  # under `[host]`, and left unset renders no `fetcher`.
+  "The host's fetcher" =
+    t.expect (failures [ { host.fetcher = "sluice"; } ] == [ ])
+      "settings.host.fetcher = \"sluice\" fails: ${toString (failures [ { host.fetcher = "sluice"; } ])}"
+    ++
+      t.expect (lib.hasInfix "[host]\nfetcher = \"sluice\"\n" (text [ { host.fetcher = "sluice"; } ]))
+        "settings.host.fetcher = \"sluice\" renders ${
+          builtins.toJSON (text [ { host.fetcher = "sluice"; } ])
+        }"
+    ++ t.expect (
+      !(unrooted.host ? fetcher)
+    ) "a [host] that sets no fetcher renders one: ${builtins.toJSON unrooted}"
+    ++
+      t.expect
+        (
+          lib.hasInfix "flume fetches for itself at a launch alone where unset" hostKeys.fetcher.description
+          && lib.hasInfix "sluice" hostKeys.fetcher.description
+        )
+        "host.fetcher's description says not what holds unset and the sluice profile: ${hostKeys.fetcher.description}";
 
   "A key the module does not declare" =
     t.expect (failures undeclared == [ ]) "the undeclared keys fail: ${toString (failures undeclared)}"

@@ -51,6 +51,6 @@ tasks:
   # single one, so no test-files stands beside it (.moon/workspace.yml).
   test:
     script: 'bash tests/hooks.sh && ../claude.sh plugin test .'
-    inputs: ['**/*', '/plugins/claude.sh', '/crates/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['**/*', '/plugins/claude.sh', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/crates/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/plugin-claude'}
     tags: [check-fast]

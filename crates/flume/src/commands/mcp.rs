@@ -99,7 +99,8 @@ fn tools() -> Value {
                     "agent": texts("Each agent setting, as `[<stage>.]<field>=<value>`."),
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
-                    "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it.")
+                    "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
+                    "take_up": text("The head of the kept branch that the launch takes up: the full id of the head of the branch flume kept for the launch's repository, kind and name, which a refusal of a launch over a kept branch names.")
                 },
                 "required": ["kind", "name"],
                 "additionalProperties": false
@@ -179,6 +180,7 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
                 ("stream", "stream"),
                 ("intent", "intent"),
                 ("drive", "drive"),
+                ("take_up", "take-up"),
             ] {
                 flag(&mut words, key, long);
             }
@@ -704,6 +706,44 @@ mod tests {
                 ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
                     .map(str::to_string)
                     .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "A head named over MCP": the `launch` tool's input
+    /// takes `take_up`, a string, which the tool turns into `--take-up`
+    /// (one-live-place-for-each-repository-kind-and-name).
+    #[test]
+    fn the_launch_tools_input_takes_a_head_to_take_up() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        assert_eq!(
+            launch["inputSchema"]["properties"]["take_up"]["type"],
+            "string"
+        );
+        let head = "5598233e9f0c2b3a5598233e9f0c2b3a5598233e";
+        assert_eq!(
+            words(
+                "launch",
+                &json!({"kind": "fix", "name": "one", "take_up": head})
+            ),
+            Some(
+                [
+                    "launch",
+                    "--kind",
+                    "fix",
+                    "--name",
+                    "one",
+                    "--take-up",
+                    head
+                ]
+                .map(str::to_string)
+                .to_vec()
             )
         );
     }

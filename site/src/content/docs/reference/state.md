@@ -53,6 +53,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     workspaces/<digest>.json        a repository and base's workspace
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each drive an attachment or a held place names
+  stores/flume_host/                flume's store of the host, which belongs to no drive: each message to a role's address, its hand-overs and its confirms; it reads no host.toml and never syncs
     eventlog.db                     the store's events, kept by LiveStore's leader, each delivery, hand-over, confirm and known name among them
     state<hash>.db                  the tables the events make: places with their launch, stream, priority and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases, controls and control_answers
     leader.lock                     held while flume host has the store open
@@ -71,6 +72,15 @@ lets the store's files go. A place's events go to the store of its
 drive, the one its launch named where an attachment of the host named
 it, `local` otherwise; its document keeps its drive, as `drive` in its
 `place`, and holds none for `local`.
+
+Beside the stores of the drives, flume host keeps one store of the
+host, `flume_host` in `stores/flume_host/`, which belongs to no drive.
+It opens it through weir-resident as it opens a drive's store, with
+`host` in the place of a drive's id and no attachment: it reads no
+`host.toml`, has no sync backend and never syncs, and nothing of it
+leaves the host. It holds each message to a role's address. No list of
+the host's drives holds it, and flume host serves no drive named
+`host`, whose store would have that id.
 
 The store of `local` has no sync backend, and nothing of it leaves the
 host. The store of a drive that an attachment names syncs with its
@@ -138,9 +148,10 @@ events: a launch commits `PlaceLaunched` of version 1, with no stream
 and no priority, a change of priority commits nothing, and no wait for
 room reaches the store.
 
-flume's store speaks versions 1, 2 and 4 of its schema, as the cloud
-does, and not versions 3 or 5. So every host records each end's delivery, its
-hand-overs and its confirms in its drive's store. Version 4 holds every
+flume's store speaks versions 1, 2, 4 and 5 of its schema, as the cloud
+does. The cloud speaks version 3 too, but flume writes no event of it. So
+every host records each end's delivery, its hand-overs and its confirms in
+its drive's store, and each decline of an offer. Version 4 holds every
 delivery of an end, each hand-over of it, each confirm and each name a
 recipient has confirmed under, as the events `Delivery`, `Handover`,
 `Confirmation` and `Known`, each holding the fields that weir's delivery
@@ -161,7 +172,10 @@ write that records the end commits its `Delivery` first, with the run's
 end and the waits that write commits, and marks the end's delivery
 recorded; where the store refuses it, flume writes nothing and the next
 settle reads the end again. A message to a role's address is a delivery
-of the store of `local`. A delivery's number is its place in its store's
+of the store of the host, which reads no `host.toml` and never syncs; a
+message an earlier release recorded in the store of `local` stays a
+delivery of that store until it is confirmed or expires. A delivery's
+number is its place in its store's
 settled order: the events the cloud confirmed, where the store has a
 backend, and every event of its log where it has none. A host reads,
 hands over and confirms only the deliveries its own copy of a store
@@ -187,9 +201,8 @@ Version 5 holds a host's decline of a launch the cloud offers,
 `LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, the
 first thing it `lack`s, `repository`, `kind`, `stream` or `room`, flume's
 `words` for why, from 1 to 1,000 characters, and `at`. It names no
-place, and goes into the store's event log and into no table. Until
-flume's store speaks version 5, a host commits no decline, and takes and
-launches the offers of its store all the same.
+place, and goes into the store's event log and into no table. A host
+declines each offer it cannot take, once for each lack it names.
 
 The cloud's planning offers each launch of a drive in the drive's store
 by `LaunchOffered`: the `launch`, the `lease`'s number and its

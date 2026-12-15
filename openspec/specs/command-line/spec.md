@@ -642,12 +642,12 @@ and asks lines.
 
 ### Requirement: store asks flume host for flume's store
 
-`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's stores and print their document: for each store of the host, in order of its drive's id, its id, its drive and each place that it holds, and for each store that is not open, its id, its drive and why. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
+`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's stores and print their document: for each drive's store, in order of the drive's id, its id, its drive and each place that it holds, and for each store that is not open, its id, its drive and why. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
 
 #### Scenario: Asked through the resident
 
 - **WHEN** a place is launched on a scratch host whose `flume host` the kit serves, and `flume store --json` is asked
-- **THEN** the answer's stores name the store `flume_local` of the drive `local`, which holds the place under the `store_id` that `flume status --json` gives it
+- **THEN** the answer's stores name the store `flume_local` of the drive `local` alone, which holds the place under the `store_id` that `flume status --json` gives it, and the answer's `host` names `flume_host` with the sync `{"backend": "none"}`
 
 #### Scenario: No flume host
 
@@ -956,3 +956,31 @@ own, with a record that names the command's process
 
 - **WHEN** `flume launches --help` runs, and `flume launches` runs with no `--after`
 - **THEN** the help names `--after` and `--drive` and says that the read records nothing; the second is refused naming `--after`, exits non-zero and reads nothing
+
+### Requirement: The stores' document gives the store of the host apart
+
+flume host's answer to a `read` ask, which `flume store` prints, SHALL give its store of the host under `host`, with its id, `flume_host`, and its sync read at the ask, apart from `stores` and `closed`, which SHALL never hold it (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`, `flume-store-gives-each-open-stores-sync-read-at-the-ask`).
+
+#### Scenario: A read of a host's stores
+
+- **WHEN** the unit test `a_read_gives_the_store_of_the_host_apart` asks `read` of flume host's socket, served in the kit over the store of `local` that holds one place and the store of the host that holds one message
+- **THEN** the document's `host` is `{"store": "flume_host", "sync": {"backend": "none"}}`, its `stores` hold `flume_local` alone with the place, and its `closed` is empty
+
+### Requirement: launch takes up a kept branch by its head
+
+`flume launch` SHALL take `--take-up <head>`, and the launch's JSON form and the `launch` tool over MCP the field `take_up`, each passed to the core whole as the head of the kept branch that the launch takes up. The binary SHALL read no branch itself. `flume launch --help` SHALL say that the flag takes up the branch flume kept for the launch's name at that head (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: A head named on the command line
+
+- **WHEN** the command-line test `launch_passes_its_head_to_take_up_to_the_core` parses `flume launch --kind fix --name one --take-up 5598233e9f0c2b3a5598233e9f0c2b3a5598233e`
+- **THEN** the launch the core is given names that head to take up, and a launch parsed with no `--take-up` names none
+
+#### Scenario: A head named over MCP
+
+- **WHEN** the unit test `the_launch_tools_input_takes_a_head_to_take_up` reads the `launch` tool's input of `flume mcp` and calls the tool with `take_up`
+- **THEN** the input takes `take_up`, a string, and the tool turns it into `--take-up`
+
+#### Scenario: A kept branch refused and then taken up
+
+- **WHEN** the command-line test `a_launch_takes_up_the_branch_flume_kept_by_its_head` launches a fix with its stage held, commits on its branch, drops it and tidies it, then runs `flume launch` of the same fix with no `--take-up`, and then with `--take-up` and the branch's head
+- **THEN** the tidy prints the kept branch, the first launch prints a refusal naming the branch and its head and exits non-zero with nothing made, and the second answers the place on that branch at that head

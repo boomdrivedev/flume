@@ -3,9 +3,9 @@
 # check-tools or check-live, or none with a comment above it saying why the
 # gate cannot run it (.moon/workspace.yml names the layers). A task carries
 # check-static, the gate's tag, exactly where it is a format, lint,
-# typecheck or schema-generated task, each of which runs no test, or a
-# calls task, the count of the calls to a remote under load that each gate
-# runs (a-host-fetches-only-for-an-act-even-under-load), and keeps its
+# typecheck, schema-generated or fence task, each of which runs no test, or
+# a calls task, the count of the calls to a remote under load that each
+# gate runs (a-host-fetches-only-for-an-act-even-under-load), and keeps its
 # layer's tag beside it; and every branch .config/sluice.toml names
 # requires "#check-static" alone (the user, 2026-12-03). The projects are
 # those .moon/workspace.yml lists, each read from its moon.yml.
@@ -71,7 +71,7 @@ for project in $projects; do
     [ -n "$name" ] || continue
     count=$((count + 1))
     case $name in
-    format | lint | typecheck | schema-generated | calls)
+    format | lint | typecheck | schema-generated | calls | fence)
       if [ "$static" -eq 0 ]; then
         echo "check-layers: $file: $name is a $name task and carries no check-static tag" >&2
         status=1
@@ -79,7 +79,7 @@ for project in $projects; do
       ;;
     *)
       if [ "$static" -gt 0 ]; then
-        echo "check-layers: $file: $name carries check-static and is no format, lint, typecheck, schema-generated or calls task" >&2
+        echo "check-layers: $file: $name carries check-static and is no format, lint, typecheck, schema-generated, calls or fence task" >&2
         status=1
       fi
       ;;
@@ -114,5 +114,5 @@ elif [ "$required" -ne "$branches" ] || [ "$static_required" -ne "$branches" ]; 
   status=1
 fi
 
-[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint, typecheck, schema-generated and calls task alone; $branches branches, each requiring #check-static alone"
+[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint, typecheck, schema-generated, calls and fence task alone; $branches branches, each requiring #check-static alone"
 exit "$status"

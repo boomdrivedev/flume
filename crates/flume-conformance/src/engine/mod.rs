@@ -26,6 +26,7 @@ pub mod held_state;
 pub mod hibernation;
 pub mod host_layers;
 pub mod host_queue;
+pub mod kept_branches;
 pub mod kind_sources;
 pub mod labels;
 pub mod launch_offers;
