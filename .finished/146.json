@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 146,
+  "branch": "bolt/flume-publishes-through-timbers-action",
+  "head": "d4a559710c2c840cf60d7c92fc2bcc59fd1ed706",
+  "from": {
+    "agent": "chore/flume-releases-through-timbers-action",
+    "worktree": "chore/flume-releases-through-timbers-action",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-releases-through-timbers-action",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T20:26:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7a4b3d7dab1907b022fa0cb7afc816781f340994",
+    "on": "4f7e1abc16ac5cf0d4eacf717358067c403791fe",
+    "submissions": [
+      146
+    ]
+  },
+  "result": "passed",
+  "landed_as": "56b2e95a8aa0f1e6e9b952ad60f27cc54b8e3eed",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 31000,
+  "span": "00-042f3d35274d675f220660543b5dcefc-817522d97b57cf6b-01"
+}
