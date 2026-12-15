@@ -1600,6 +1600,7 @@ fn launch_at(
             .filter(|place| !place.is_empty())
             .map(PlaceId::new),
         drive: args.drive.clone(),
+        take_up: None,
     })
 }
 

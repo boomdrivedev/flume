@@ -805,11 +805,15 @@ fn a_launch() {
         intent: Some("the-surfaces".into()),
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
         drive: Some("drv-a".into()),
+        take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
     });
     // A launch that names no drive writes none, and reads back with none
-    // (a-places-drive-is-the-one-its-launch-names).
+    // (a-places-drive-is-the-one-its-launch-names); and one that names no
+    // head to take up writes none
+    // (one-live-place-for-each-repository-kind-and-name).
     let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
     assert!(json.get("drive").is_none(), "{json}");
+    assert!(json.get("take_up").is_none(), "{json}");
     // A role's run's launch reports to its address, written `role-run`.
     round_trips(RecipientsFrom::RoleRun);
     assert_eq!(
