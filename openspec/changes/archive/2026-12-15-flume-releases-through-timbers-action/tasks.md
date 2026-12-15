@@ -43,7 +43,7 @@
 
 ## 3. The change
 
-- [ ] 3.1 The change validates and archives into the spec `versioning`.
+- [x] 3.1 The change validates and archives into the spec `versioning`.
   True when
   `sluice exec bolt/flume-publishes-through-timbers-action -- moon run root:changes root:specs`
   passes before and after `openspec archive`.
