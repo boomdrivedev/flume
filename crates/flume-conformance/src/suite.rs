@@ -155,6 +155,10 @@ impl Place for LaxPlace {
         self.0.place.make(repository, revision, branch, location)
     }
 
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.0.place.take_up(repository, branch, head, location)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.place.ready(place, revision)
     }

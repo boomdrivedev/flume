@@ -6404,6 +6404,19 @@ fn the_place_seams_answers() {
     ] {
         round_trips(made);
     }
+    for taken in [
+        TakenUp::Made,
+        TakenUp::NotAt {
+            head: Some(Revision::new("c3")),
+        },
+        TakenUp::NotAt { head: None },
+        TakenUp::LocationExists,
+        TakenUp::Refused {
+            reason: "disk full".into(),
+        },
+    ] {
+        round_trips(taken);
+    }
     round_trips(readiness());
     round_trips(PlaceRead::Live {
         branch: "bump/one".into(),
