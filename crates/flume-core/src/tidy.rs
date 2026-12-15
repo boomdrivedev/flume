@@ -5,6 +5,18 @@
 //! (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
 //! Its branch goes only through remove-branch's judgement, and is named
 //! once when kept (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+//! A branch that remove-branch keeps is recorded among the host's own
+//! documents, by its repository and branch, with the place's kind and
+//! name, the place, the branch's head and the time, so a later launch of
+//! the same repository, kind and name takes it up by naming its head. The
+//! record is written by compare-and-set at the version read, and the
+//! place's held state goes only once it is written: a write that does not
+//! land keeps the place, logged, for the next settle's tidy to keep the
+//! branch and record it again. A branch that remove-branch removes or
+//! reads gone takes its record with it. A branch that the merge queue
+//! keeps, and a standing role's place, which has none, get no record
+//! (one-live-place-for-each-repository-kind-and-name,
+//! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 //! Nothing is removed while the merge queue cannot be read. Every hold
 //! of its starts ends before anything of it is removed, and an end that
 //! leaves a process keeps it, named with the host's words
@@ -243,19 +255,32 @@ impl Engine {
                 .place
                 .remove_branch(&place.repository, &place.branch, &place.base),
         };
+        // remove-branch's answer, and none for a base place or a standing
+        // role's place, whose branch it never judged.
+        let judged = !base && !place.standing_role();
         match removed {
-            BranchRemoved::Kept { commits } => tidied.branches_kept.push(BranchKept {
-                place: id.clone(),
-                branch: place.branch.clone(),
-                commits,
-                reason: None,
-            }),
+            BranchRemoved::Kept { commits } => {
+                if let Err(words) = self.record_kept(place) {
+                    self.log(&format!(
+                        "the place {id} was not removed: the record of its kept branch {} could not be written: {words}",
+                        place.branch
+                    ));
+                    return false;
+                }
+                tidied.branches_kept.push(BranchKept {
+                    place: id.clone(),
+                    branch: place.branch.clone(),
+                    commits,
+                    reason: None,
+                })
+            }
             BranchRemoved::Refused { reason } => tidied.branches_kept.push(BranchKept {
                 place: id.clone(),
                 branch: place.branch.clone(),
                 commits: vec![],
                 reason: Some(reason),
             }),
+            BranchRemoved::Removed | BranchRemoved::Gone if judged => self.forget_kept(place),
             BranchRemoved::Removed | BranchRemoved::Gone => {}
         }
         // Each terminal its agents opened in tidies what it made for the
@@ -339,6 +364,54 @@ impl Engine {
         match seam.remove_checkouts(&place.location, &crate::standing_role::checkouts(place)) {
             Removed::Removed => None,
             Removed::Refused { step, words } => Some(Kept::Teardown { step, words }),
+        }
+    }
+
+    /// The record of the place's branch, kept by remove-branch, written
+    /// under its repository and branch at the version read, with the
+    /// place's kind and name, the place, the branch's head and the time; or
+    /// why it was not written
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn record_kept(&self, place: &PlaceRecord) -> Result<(), String> {
+        let key = HostKey::Kept {
+            repository: place.repository.clone(),
+            branch: place.branch.clone(),
+        };
+        let head = self
+            .history
+            .head(&place.repository, &place.branch)
+            .ok_or_else(|| format!("the head of {} could not be read", place.branch))?;
+        let record = HostDocument::Kept(KeptBranch {
+            kind: place.kind.name.clone(),
+            name: place.name.clone(),
+            place: place.id.clone(),
+            head,
+            kept_at: self.host.now(),
+        });
+        let at = self.store.read_host(&key).map(|read| read.version);
+        match self.store.write_host(&key, at, Some(&record)) {
+            Written::Written { .. } => Ok(()),
+            Written::Moved => Err(format!("{key} moved while it was written")),
+        }
+    }
+
+    /// The record of the place's branch removed, where one stands, once
+    /// remove-branch removed the branch or read it gone. A removal that
+    /// does not land is logged and keeps nothing: a launch that names a
+    /// head over a branch that does not stand is refused all the same
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn forget_kept(&self, place: &PlaceRecord) {
+        let key = HostKey::Kept {
+            repository: place.repository.clone(),
+            branch: place.branch.clone(),
+        };
+        let Some(at) = self.store.read_host(&key).map(|read| read.version) else {
+            return;
+        };
+        if let Written::Moved = self.store.write_host(&key, Some(at), None) {
+            self.log(&format!(
+                "{key} was not removed with its branch: it moved while it was removed"
+            ));
         }
     }
 
