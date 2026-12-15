@@ -4960,9 +4960,33 @@ fn the_hosts_own_documents_and_their_keys() {
         HostKey::Intent {
             digest: "d1".into(),
         },
+        HostKey::Kept {
+            repository: "/r".into(),
+            branch: "fix/one".into(),
+        },
     ] {
         round_trips(key);
     }
+    // A kept branch's record reads back as written
+    // (one-live-place-for-each-repository-kind-and-name).
+    round_trips(HostVersioned {
+        version: 2,
+        document: HostDocument::Kept(KeptBranch {
+            kind: "fix".into(),
+            name: "one".into(),
+            place: PlaceId::new("/r/places/fix--one"),
+            head: Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e"),
+            kept_at: 47_400,
+        }),
+    });
+    assert_eq!(
+        HostKey::Kept {
+            repository: "/r".into(),
+            branch: "fix/one".into()
+        }
+        .to_string(),
+        "the kept branch `fix/one` of `/r`"
+    );
     round_trips(HostVersioned {
         version: 3,
         document: HostDocument::Account(AccountDocument {
