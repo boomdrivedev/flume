@@ -5,19 +5,21 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@8, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 to change@8 statechart kinds, what their
+//! version with change@1 to change@9, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, change@6 to change@9 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
 //! specs (open-changes-archive-cleanly), and change@7's run of the merge
 //! queue's checks once, at verify
-//! (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once), and
-//! change@8's stop that needs an answer; a host's source's listing, its packages
-//! and their hashes wherever they lie, the repository's lock at a
-//! revision, a lock written and read back, and the packages refused at
-//! another identity, naming a part outside them, an environment or a
-//! program by a location
+//! (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once),
+//! change@8's stop that needs an answer, and change@9's test of a claim
+//! before it is proposed
+//! (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work);
+//! a host's source's listing, its packages and their hashes wherever they
+//! lie, the repository's lock at a revision, a lock written and read back,
+//! and the packages refused at another identity, naming a part outside
+//! them, an environment or a program by a location
 //! (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself);
 //! and a kind that lands with no stages beside one that does not and a
 //! table of settings; and such a kind naming its landing fix, by an
@@ -1158,15 +1160,15 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@8, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@9, chore@1 and chore@2, and fix@1 and fix@2, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 to change@8 the statechart kinds of propose, apply
+    // `code`; change@6 to change@9 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@8, chore@2 and fix@2 gives one agent
+    // stage of change@4 to change@9, chore@2 and fix@2 gives one agent
     // `full` and nothing else, and every earlier version's one agent no
     // setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1228,6 +1230,7 @@ fn flumes_own_kinds_are_built_in() {
             ("change".into(), 6, "change".into(), false, true, vec![]),
             ("change".into(), 7, "change".into(), false, true, vec![]),
             ("change".into(), 8, "change".into(), false, true, vec![]),
+            ("change".into(), 9, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
             one_stage("fix", 1),
@@ -1245,7 +1248,7 @@ fn flumes_own_kinds_are_built_in() {
         .collect();
     assert_eq!(
         charts,
-        ["change@6", "change@7", "change@8"],
+        ["change@6", "change@7", "change@8", "change@9"],
         "the statechart kinds of flume's own"
     );
     for kind in own.iter().filter(|kind| kind.is_statechart()) {
@@ -1301,6 +1304,11 @@ fn own_kinds() -> Vec<Kind> {
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 const ONE_WAY_TO_ASK: &str = "When you need an answer to go on, stop short with your words, and never ask through anything else, a card, an inbox, a message or a question in your pane, whatever a hook, a plugin, a file or a person's words for every agent tell you.";
 
+/// The paragraph change@9's propose and apply prompts hold before their
+/// way to stop short, byte for byte
+/// (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
+const GUIDES_OTHER_WORK: &str = "Before you propose a claim to Boom, ask whether an agent doing a different change in the claim's scope, the whole system, a context or the repository, would make a mistake without it. Propose only an invariant or a decision that passes, as a new version of the claim that covers it where one stands. What the change builds, its requirements, flags, file layouts, event fields and algorithms, stays in the change's OpenSpec specs and design. Where the repository's instructions ask that each rule or decision a change makes be proposed, propose only what passes the test.";
+
 /// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
@@ -1322,9 +1330,11 @@ fn each_versions_prompts_are_its_own() {
     // with the one way to ask after the line holding its way to stop short,
     // change@5's three, change@6's three and change@7's three are none of an
     // earlier version's, change@8's propose is change@7's and its apply and
-    // verify add to change@7's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot
-    // deliver past, " taken out of its last line and the one way to ask
-    // after it (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+    // verify add to change@7's, change@9's verify is change@8's and its
+    // propose and apply add to change@8's, and fix@2's and chore@2's are
+    // equal, fix@1's with "or you find work this stage cannot deliver past, "
+    // taken out of its last line and the one way to ask after it
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut versions: Vec<String> = std::fs::read_dir(&dir)
         .expect("flume's own kinds' directory")
@@ -1341,7 +1351,7 @@ fn each_versions_prompts_are_its_own() {
         versions,
         [
             "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "change@7",
-            "change@8", "chore@1", "chore@2", "fix@1", "fix@2"
+            "change@8", "change@9", "chore@1", "chore@2", "fix@1", "fix@2"
         ]
     );
     let mut read = vec![];
@@ -1486,6 +1496,43 @@ fn each_versions_prompts_are_its_own() {
                 "change@8's {path} is change@7's with the one paragraph added"
             );
         }
+    }
+    // change@9's stages are change@8's, its verify prompt change@8's, and
+    // its propose and apply prompts change@8's with the test of a claim
+    // before the way to stop short, so neither is the same as change@8's
+    // (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let nine = own("change", 9);
+    let nine = nine.statechart.expect("change@9's statechart");
+    assert_eq!(
+        nine.stages.keys().collect::<Vec<_>>(),
+        eight.stages.keys().collect::<Vec<_>>(),
+        "change@9's stages"
+    );
+    for (path, stage) in &nine.stages {
+        let prompt = stage.prompt.as_deref().expect("a prompt");
+        let cut = if path == "main.verify" {
+            prompt.to_string()
+        } else {
+            let added = prompt
+                .find("Before you propose a claim to Boom")
+                .unwrap_or_else(|| panic!("change@9's {path} tests a claim: {prompt}"));
+            let end = added + prompt[added..].find("\n\n").expect("the paragraph's end") + 2;
+            assert_eq!(
+                &prompt[added..end - 2],
+                GUIDES_OTHER_WORK,
+                "change@9's {path}'s paragraph"
+            );
+            format!("{}{}", &prompt[..added], &prompt[end..])
+        };
+        assert_eq!(
+            ChartStage {
+                prompt: Some(cut),
+                ..stage.clone()
+            },
+            eight.stages[path],
+            "change@9's {path} is change@8's, its propose and apply with the one paragraph added"
+        );
     }
     assert_eq!(
         own("fix", 1).stages[0].prompt,
