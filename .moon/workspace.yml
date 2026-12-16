@@ -27,7 +27,11 @@
 #                 toolchain, specs,
 #                 changes and their check's cases, hooks, layers,
 #                 target folders and versions; the flake's format, lint, evaluation and
-#                 tests. CI runs it on Linux and macOS
+#                 tests. CI runs it on Linux and macOS, less the tasks
+#                 tagged devenv, each of which runs a tool or reads a
+#                 variable that only the devenv shell gives and runs in a
+#                 host's devenv shell (root:layers holds devenv beside
+#                 check-fast alone)
 #   check-tools   the sluice and herdr profiles against the pinned tools,
 #                 the herdr plugin linked into the pinned herdr, and the
 #                 walkthroughs with a stand-in agent program

@@ -12,7 +12,8 @@ tasks:
   # ignores (boomdrive-design's ruling of 2026-11-19): moon 2.6.1 walks the
   # file system for a root task's globs whatever hasher.walkStrategy says,
   # so each path .gitignore names is negated here, one for one, and a path
-  # added there is added here.
+  # added there is added here. treefmt, with the configuration devenv.nix
+  # builds from treefmt.nix, is the devenv shell's (devenv).
   format:
     command: 'treefmt --ci'
     inputs:
@@ -34,7 +35,7 @@ tasks:
       - '!/.claude/settings.json'
       - '/devenv.nix'
       - '/devenv.lock'
-    tags: [check-fast, check-static]
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # The licence of each crate that the workspace's build resolves, for
   # every target and every feature, against the list deny.toml holds, by
@@ -48,7 +49,7 @@ tasks:
   lint:
     command: 'cargo deny --locked --workspace --config deny.toml check licenses'
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # The fence of flume's calls to a remote
   # (a-host-fetches-only-for-an-act-even-under-load), as sluice's root:fence
@@ -89,26 +90,28 @@ tasks:
       - '!/site/shots/**/*'
       - '/devenv.nix'
       - '/devenv.lock'
-    tags: [check-fast, check-static]
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # root:lint's cases, each a scratch workspace of its own whose crate
   # takes a path crate under a licence on deny.toml's list or off it, by
-  # a feature or for another platform among them, read by cargo-deny with
-  # the tree's deny.toml (check-licenses-cases.sh).
+  # a feature or for another platform among them, read by the cargo-deny
+  # devenv.nix pins with the tree's deny.toml (check-licenses-cases.sh).
   lint-cases:
     command: 'sh check-licenses-cases.sh'
     inputs: ['/deny.toml', '/check-licenses-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # The commit hooks devenv.nix installs, driven in a fresh worktree of a
   # scratch clone (check-hooks.sh): convco, treefmt and clippy each run on
   # the main checkout's config, with no PREK_ALLOW_NO_CONFIG, and convco
   # takes a commit `git revert` wrote and refuses a message with no type.
-  # The clone's git is fenced to the scratch (tests/git-fence.sh).
+  # The clone's git is fenced to the scratch (tests/git-fence.sh). The
+  # shims and the config are the devenv shell's FLUME_HOOKS and
+  # FLUME_HOOKS_CONFIG.
   hooks:
     command: 'sh check-hooks.sh'
     inputs: ['/check-hooks.sh', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/treefmt.nix', '/.versionrc', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
   # Claude Code, OpenSpec, herdr, sluice, nix, nixfmt, statix, deadnix,
@@ -118,7 +121,7 @@ tasks:
   # outside the tree, so it never replays.
   toolchain:
     command: 'sh check-toolchain.sh'
-    tags: [check-fast]
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}
   # The Claude Code marketplace, which spans the plugins: it validates by
   # the pinned Claude Code, over a copy whose entries name the version a
@@ -128,7 +131,7 @@ tasks:
   marketplace:
     command: 'bash check-marketplace.sh'
     inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # No file of the tree carries flume's version, and nothing of it makes a
   # version, a tag or a release, which timber's publish names and tags
@@ -164,7 +167,7 @@ tasks:
   release:
     command: 'sh check-release.sh'
     inputs: ['/.config/timber.toml', '/.github/workflows/release.yml', '/nix/moon.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}
   # check-release.sh's cases, each a scratch repository of its own that
   # holds a copy of the tree's .config/timber.toml and
@@ -172,11 +175,12 @@ tasks:
   # cases planted, or whose HEAD does not reach v0.55.0,
   # check its exit and its words, which name the file and the break
   # (a-version-belongs-to-a-declared-component; check-release-cases.sh).
-  # nix:build's inputs are this repository's, as moon gives them.
+  # nix:build's inputs are this repository's, as moon gives them. nix is
+  # devenv's.
   release-cases:
     command: 'sh check-release-cases.sh'
     inputs: ['/.config/timber.toml', '/.github/workflows/release.yml', '/nix/moon.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
   # fails a warning as an error, by the openspec devenv.nix pins
