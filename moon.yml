@@ -237,8 +237,8 @@ tasks:
   # Every task of every project carries exactly one layer tag, or a comment
   # saying why the gate cannot run it; check-static stands on each format,
   # lint, typecheck, schema-generated, calls and fence task and no other;
-  # and every branch of .config/sluice.toml requires "#check-static" alone
-  # (check-layers.sh).
+  # devenv stands only beside check-fast; and every branch of
+  # .config/sluice.toml requires "#check-static" alone (check-layers.sh).
   layers:
     command: 'sh check-layers.sh'
     inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/.config/sluice.toml', '/check-layers.sh']

@@ -6,7 +6,7 @@
 
 ## 2. The tag devenv
 
-- [ ] 2.1 `check-layers.sh` fails each task that carries the tag `devenv` without `check-fast`, naming the task and its `moon.yml`, and its head comment says so (design decision 2). True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:layers` passes.
+- [x] 2.1 `check-layers.sh` fails each task that carries the tag `devenv` without `check-fast`, naming the task and its `moon.yml`, and its head comment says so (design decision 2). True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:layers` passes.
 - [ ] 2.2 These 21 check-fast tasks carry `devenv` after their layer tags, each with a comment above it naming the tool or the variable that only the devenv shell gives, where its comment names none: `root:format`, `root:lint`, `root:fence`, `root:lint-cases`, `root:hooks`, `root:toolchain`, `root:marketplace`, `root:release`, `root:release-cases`, `models:typecheck`, `nix:format`, `nix:lint`, `nix:typecheck`, `nix:test`, `plugin-claude:format`, `plugin-claude:validate`, `plugin-claude:engine-types`, `plugin-claude:typecheck`, `plugin-claude:test`, `plugin-herdr:lint` and `site:build`. `.moon/workspace.yml`'s comment on the check-fast layer and the `check-fast` row of `CLAUDE.md`'s table say that CI runs the layer on Linux and macOS, less the tasks tagged `devenv`, which run in a host's devenv shell (design decision 2). True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:layers root:format` passes, and `devenv shell -- moon query tasks "taskTag=devenv"` gives those 21 tasks and no other.
 
 ## 3. The workflow
