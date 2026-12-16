@@ -323,6 +323,12 @@ impl Fetcher for GitFetcher {
             Err(reason) => CopiesRead::CouldNotRead { reason },
         }
     }
+
+    /// None: flume fetches for itself, so an agent's call to a remote goes
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn refresh(&self) -> Option<String> {
+        None
+    }
 }
 
 #[cfg(test)]

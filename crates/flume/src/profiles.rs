@@ -1089,4 +1089,49 @@ mod tests {
         assert_eq!(local.fetcher, None);
         assert_eq!(named(&local), Ok(fetcher::git::NAME));
     }
+
+    /// The refresh of the fetcher that `config` binds, built as the core
+    /// builds it.
+    fn refresh_of(config: &HostConfig) -> Option<String> {
+        let state =
+            std::env::temp_dir().join(format!("flume-fetcher-refresh-{}", std::process::id()));
+        let built = fetcher(
+            &state,
+            config.fetcher.as_deref(),
+            crate::git::direct(&state),
+            Arc::new(|| 0),
+        )
+        .expect("the fetcher is bound");
+        let refresh = built.refresh();
+        let _ = std::fs::remove_dir_all(&state);
+        refresh
+    }
+
+    /// fetcher-profile's "The refresh of each fetcher bound": the sluice
+    /// fetcher gives the sluice merge queue profile's own refresh, and the
+    /// git fetcher none, each bound from `[host] fetcher` as every
+    /// command's core binds it
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    #[test]
+    fn each_fetcher_says_whether_flume_fetches_for_itself() {
+        let sluice = HostConfig::layers("[host]\nfetcher = \"sluice\"\n", None).unwrap();
+        let place = PlaceRef {
+            repository: "/r".into(),
+            location: "/r/places/fix--one".into(),
+            branch: "fix/one".into(),
+            base: "main".into(),
+            drive: "local".into(),
+        };
+        let queue = merge_queue::sluice::Sluice::new().refresh(&place);
+        assert_eq!(refresh_of(&sluice), Some("sluice refresh".to_string()));
+        assert_eq!(
+            refresh_of(&sluice),
+            queue,
+            "the sluice merge queue profile's refresh"
+        );
+        let git = HostConfig::layers("[host]\nfetcher = \"git\"\n", None).unwrap();
+        assert_eq!(refresh_of(&git), None, "flume's own git fetcher");
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(refresh_of(&none), None, "no fetcher named");
+    }
 }

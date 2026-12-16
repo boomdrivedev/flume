@@ -16,6 +16,11 @@ use std::sync::{Arc, Mutex};
 /// fetched, when the last fetch the remote answered began and ended on
 /// the fake host's clock, and the words of a refusal that stands since
 /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+///
+/// It gives its refresh as `fetcher-refresh`, naming no tool, until a
+/// test sets it to fetch for flume itself, after which it gives none; it
+/// logs no ask for either, since forming a command is no act
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 pub struct FakeFetcher {
     git: Arc<FakeGit>,
     host: Arc<FakeHost>,
@@ -33,6 +38,8 @@ struct FetcherState {
     /// Each remote's copy as its fetches left it, by the repository and
     /// the remote.
     fetched: BTreeMap<(String, String), Fetched>,
+    /// Whether it is set to fetch for flume itself, naming no refresh.
+    for_itself: bool,
 }
 
 /// When a remote's last answered fetch began and ended, and the words of
@@ -72,6 +79,12 @@ impl FakeFetcher {
     /// place of those its fetches left.
     pub fn set_copies(&self, repository: &str, answer: CopiesRead) {
         lock(&self.state).scripted.insert(repository.into(), answer);
+    }
+
+    /// It fetches for flume itself from now on, as flume's own git fetcher
+    /// does: refresh names none.
+    pub fn fetch_for_itself(&self) {
+        lock(&self.state).for_itself = true;
     }
 
     /// The head as the fake git's remote holds it, or the scripted
@@ -163,5 +176,9 @@ impl Fetcher for FakeFetcher {
                 })
                 .collect(),
         }
+    }
+
+    fn refresh(&self) -> Option<String> {
+        (!lock(&self.state).for_itself).then(|| "fetcher-refresh".to_string())
     }
 }

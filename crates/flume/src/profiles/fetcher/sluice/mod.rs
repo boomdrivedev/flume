@@ -27,7 +27,7 @@
 //! flumes-reads-start-no-git-process).
 
 use crate::git::Reader;
-use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice};
+use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice, REFRESH};
 use flume_seams::{CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN};
 use serde_json::Value;
 
@@ -190,6 +190,15 @@ impl Fetcher for SluiceFetcher {
     /// profile reads them.
     fn copies(&self, repository: &str) -> CopiesRead {
         self.queue.copies(repository)
+    }
+
+    /// `sluice refresh`, the merge queue profile's own text, formed with
+    /// no ask of sluice host and no `sluice` command: sluice host, not
+    /// flume, fetches the host's clones
+    /// (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn refresh(&self) -> Option<String> {
+        Some(REFRESH.into())
     }
 }
 

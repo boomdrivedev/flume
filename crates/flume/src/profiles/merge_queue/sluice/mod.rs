@@ -196,6 +196,13 @@ pub const NAME: &str = "sluice";
 /// Where a repository's sluice policy lives in its tree.
 pub const POLICY: &str = ".config/sluice.toml";
 
+/// The repository's refresh, with no branch, run in a place's worktree:
+/// sluice host, the host's one fetcher of its clone, brings each remote's
+/// copy up, every branch an agent meant to fetch with it. The merge queue
+/// profile and the sluice fetcher both give it
+/// (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
+pub const REFRESH: &str = "sluice refresh";
+
 /// The words of a `refused` record that carries none of the forge's, as
 /// sluice `44e33d4` prints every record but a waiting submit's report
 /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
@@ -1206,11 +1213,7 @@ impl MergeQueue for Sluice {
     }
 
     fn refresh(&self, _place: &PlaceRef) -> Option<String> {
-        // The repository's refresh, with no branch: sluice host, the
-        // host's one fetcher of its clone, brings each remote's copy up,
-        // every branch an agent meant to fetch with it
-        // (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
-        Some("sluice refresh".into())
+        Some(REFRESH.into())
     }
 
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {

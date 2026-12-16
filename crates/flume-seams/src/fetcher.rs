@@ -90,4 +90,13 @@ pub trait Fetcher: Send + Sync {
     /// whose binding names no merge queue
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn copies(&self, repository: &str) -> CopiesRead;
+
+    /// The one-line command that has the host's fetcher bring the host's
+    /// copy of a repository up from its remotes, run in a place's
+    /// worktree, where the host's fetcher is a resident other than flume;
+    /// none where flume fetches for itself. Forming it asks nothing and
+    /// runs nothing. Each profile states it, with no default, since it
+    /// says whether flume fetches for itself
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn refresh(&self) -> Option<String>;
 }
