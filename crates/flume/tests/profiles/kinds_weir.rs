@@ -1786,13 +1786,16 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@8's propose, apply and
+    // The newest versions a bare name runs, change@9's propose, apply and
     // verify and fix@2's and chore@2's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
     // change@5's three do rendered at their versions; no prompt of
     // change@3, fix@1 or chore@1 holds that sentence
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+    // change@9's propose and apply hold the test of a claim, which names
+    // no merge, submit or push
+    // (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
@@ -1800,13 +1803,23 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         [
             "fix@2's code",
             "chore@2's code",
-            "change@8's propose",
-            "change@8's apply",
-            "change@8's verify"
+            "change@9's propose",
+            "change@9's apply",
+            "change@9's verify"
         ],
         "the versions a bare name runs"
     );
+    let test = GUIDES_OTHER_WORK.to_lowercase();
+    for asked in ["merge", "submit", "push"] {
+        assert!(!test.contains(asked), "the test of a claim names {asked}");
+    }
     for (named, prompt) in &newest {
+        if *named == "change@9's propose" || *named == "change@9's apply" {
+            assert!(
+                prompt.contains(GUIDES_OTHER_WORK),
+                "{named} tests a claim: {prompt}"
+            );
+        }
         assert!(!prompt.contains("{{"), "{named}: a part left unfilled");
         asks_nothing_it_may_not(prompt);
         assert!(
@@ -1870,17 +1883,17 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
     // bare fix runs flume/fix@2, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@8, each
+    // status `full` from `kind`; a bare change runs flume/change@9, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 8);
+    let id = chart_change_at_verify(&world, "plan", "change", 9);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@8"),
+        Some("flume/change@9"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
