@@ -4131,6 +4131,7 @@ fn flumes_own_as_packages() {
             ("flume/change@6".to_string(), length),
             ("flume/change@7".to_string(), length),
             ("flume/change@8".to_string(), length),
+            ("flume/change@9".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
             ("flume/fix@1".to_string(), length),
