@@ -182,7 +182,7 @@ pub struct Engine {
     /// The host's fetcher, through which each act reads the head of its
     /// base and a launch records a default branch the copy lacks; none in
     /// an engine built with none, which refuses each act's read of its
-    /// base (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// base (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fetcher: Option<Arc<dyn Fetcher>>,
     defaults: Defaults,
     telemetry: Arc<dyn Telemetry>,
@@ -324,7 +324,7 @@ impl Engine {
 
     /// The engine reading each act's base through `fetcher`, the host's
     /// fetcher, which the host's configuration names
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fn with_fetcher(self, fetcher: Arc<dyn Fetcher>) -> Engine {
         Engine {
             fetcher: Some(fetcher),
@@ -335,7 +335,7 @@ impl Engine {
     /// The host's fetcher the engine was built with; refused, naming that
     /// it has none, for an engine built with none, so a builder that
     /// forgets it fails at once and never reads a copy that may lag
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn fetcher(&self) -> Result<&dyn Fetcher, String> {
         self.fetcher.as_deref().ok_or_else(|| {
             "this engine was built with no fetcher, so it reads no base for an act".to_string()

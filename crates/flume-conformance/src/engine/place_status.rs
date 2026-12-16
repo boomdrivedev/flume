@@ -610,7 +610,7 @@ fn a_repositorys_copy(_: &()) -> Outcome {
 /// place-status' "A repository that binds no merge queue": the place and
 /// the repository give the copy the host's fetcher keeps, from the
 /// launch's head, with no call to a remote
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn a_repository_that_binds_no_merge_queue(_: &()) -> Outcome {
     let world = World::new();
     let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;

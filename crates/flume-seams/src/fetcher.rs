@@ -5,7 +5,7 @@
 //! it keeps. It is the host's seam, as the terminal is, and no
 //! repository's: the host's configuration names its profile, and no
 //! repository's binding does
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 //! a-host-fetches-only-for-an-act-even-under-load).
 
 use crate::{CopiesRead, Revision};
@@ -19,7 +19,7 @@ pub const ORIGIN: &str = "origin";
 
 /// The act a head is read for. A profile may answer an act from the
 /// host's copy, with no call, where its rule says only a launch fetches
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HeadFor {
@@ -71,7 +71,7 @@ pub enum RemoteHead {
 /// The host's fetcher, bound once for the host by the profile its
 /// configuration names, never guessed and never a repository's
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
-/// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
 pub trait Fetcher: Send + Sync {
     /// The head of `branch` on `remote` of `repository` now, for `act`:
     /// the one call to a remote that an act makes for its base, and never
@@ -90,4 +90,13 @@ pub trait Fetcher: Send + Sync {
     /// whose binding names no merge queue
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn copies(&self, repository: &str) -> CopiesRead;
+
+    /// The one-line command that has the host's fetcher bring the host's
+    /// copy of a repository up from its remotes, run in a place's
+    /// worktree, where the host's fetcher is a resident other than flume;
+    /// none where flume fetches for itself. Forming it asks nothing and
+    /// runs nothing. Each profile states it, with no default, since it
+    /// says whether flume fetches for itself
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn refresh(&self) -> Option<String>;
 }

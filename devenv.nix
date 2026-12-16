@@ -452,7 +452,7 @@ let
   # fetcher's head ask, `refresh`, from 0.129.0, which the sluice fetcher
   # asks for each act's base and refuses a sluice host before it
   # (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
-  # flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+  # flume-reads-whether-a-host-runs-sluice-from-one-fact).
   # sluice publishes no x86_64-darwin build. Its builds are Nix's: on
   # Linux the loader and libgcc_s, on macOS libiconv, are store paths of the
   # machine that built them, set here to this tree's. Bump the version and

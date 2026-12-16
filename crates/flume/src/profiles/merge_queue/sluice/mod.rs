@@ -110,7 +110,7 @@
 //! The profile says where it lives from the policy as the host's copy
 //! holds it, and fetches nothing: an act reads its head there through the
 //! host's fetcher
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names); status
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact); status
 //! and a settle read it as the host's copy holds it, with no call to a
 //! remote, and read the age of each copy from the `copies` of sluice
 //! host's overview, which status reads from the one ask of the overview
@@ -195,6 +195,13 @@ pub const NAME: &str = "sluice";
 
 /// Where a repository's sluice policy lives in its tree.
 pub const POLICY: &str = ".config/sluice.toml";
+
+/// The repository's refresh, with no branch, run in a place's worktree:
+/// sluice host, the host's one fetcher of its clone, brings each remote's
+/// copy up, every branch an agent meant to fetch with it. The merge queue
+/// profile and the sluice fetcher both give it
+/// (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
+pub const REFRESH: &str = "sluice refresh";
 
 /// The words of a `refused` record that carries none of the forge's, as
 /// sluice `44e33d4` prints every record but a waiting submit's report
@@ -342,7 +349,7 @@ impl Sluice {
     /// each repository in flume's own process, and the host's fetcher
     /// makes each call to a remote
     /// (flumes-reads-start-no-git-process,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fn new() -> Sluice {
         Sluice {
             program: "sluice".into(),
@@ -1206,11 +1213,7 @@ impl MergeQueue for Sluice {
     }
 
     fn refresh(&self, _place: &PlaceRef) -> Option<String> {
-        // The repository's refresh, with no branch: sluice host, the
-        // host's one fetcher of its clone, brings each remote's copy up,
-        // every branch an agent meant to fetch with it
-        // (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
-        Some("sluice refresh".into())
+        Some(REFRESH.into())
     }
 
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
@@ -1401,7 +1404,7 @@ impl MergeQueue for Sluice {
     /// remote and no sluice command: the host's fetcher reads the head
     /// there for an act
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
         match lands(repository, base) {
             Ok(Lands::On(remote)) => BaseLives::Remote { remote },

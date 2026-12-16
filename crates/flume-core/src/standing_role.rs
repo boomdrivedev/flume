@@ -105,7 +105,7 @@ impl Engine {
     /// fetcher for no head: the start that opens the role's agent moves
     /// each checkout to its base's tip read through the fetcher, the one
     /// ask of a standing role's start
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn checkouts_of(
         &self,
         address: &str,

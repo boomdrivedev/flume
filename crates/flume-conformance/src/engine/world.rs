@@ -47,7 +47,7 @@ pub struct World {
     pub history: Arc<FakeHistory>,
     /// The host's fetcher every engine of the world reads each act's base
     /// through, over the fake git on the fake host's clock
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fetcher: Arc<FakeFetcher>,
     /// The claims of the hand-overs in flight, one list every engine of
     /// the world shares, as flume host holds them for every process
