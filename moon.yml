@@ -221,6 +221,18 @@ tasks:
     inputs: ['/try-again.sh', '/check-try-again.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # The targets CI's fast job runs, which fast-targets.sh picks by moon
+  # query tasks (check-fast-targets.sh): over a scratch workspace of two
+  # projects, a task tagged check-fast and devenv in the first, it picks
+  # each task tagged check-fast alone, and over this workspace each task
+  # tagged check-fast but those tagged devenv, as `moon query tasks`
+  # gives their tags. moon is .prototools', and jq devenv's on a host and
+  # the runner's in CI.
+  fast-targets:
+    command: 'sh check-fast-targets.sh'
+    inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/fast-targets.sh', '/check-fast-targets.sh', '/.prototools', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # Each task that builds a binary of the workspace builds it in a target
   # folder of its own, its CARGO_TARGET_DIR (check-targets.sh): cargo
   # writes `<folder>/debug/<binary>` again at each build, and a gate runs
