@@ -16,7 +16,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 3. The fake's change@9
 
-- [ ] 3.1 `flumes_own` in `crates/flume-conformance/src/fake_harness.rs` appends to its change@9's propose and apply prompts, after a blank line, "Before you propose a claim, load the skill that says which claims the store holds, and follow it.", and its doc comment says change@9's propose and apply point to the skill that says which claims the store holds. The fake still names no tool. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_kinds_pass_the_kinds_scenarios`, and `devenv shell -- cargo test -p flume-conformance --test no_tool`.
+- [x] 3.1 `flumes_own` in `crates/flume-conformance/src/fake_harness.rs` appends to its change@9's propose and apply prompts, after a blank line, "Before you propose a claim, load the skill that says which claims the store holds, and follow it.", and its doc comment says change@9's propose and apply point to the skill that says which claims the store holds. The fake still names no tool. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_kinds_pass_the_kinds_scenarios`, and `devenv shell -- cargo test -p flume-conformance --test no_tool`.
 
 ## 4. The design of change@9
 
