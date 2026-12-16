@@ -572,10 +572,13 @@ fn bash(host: &Host, agent: &Agent, line: &str) -> String {
 
 #[test]
 fn an_agent_tries_to_fetch() {
-    // The guard refuses a fetch where the place's merge queue keeps the
-    // host's copy, naming the act, each copy as status prints it and the
-    // refresh; status reports it, and the stage goes on
-    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    // agent-profile's "An agent fetches" and "The refusal's words": the
+    // guard refuses a fetch where the host's fetcher names a refresh,
+    // naming the act, that the host's fetcher alone calls the remote, each
+    // copy as status prints it and the place's merge queue's refresh, not
+    // the fetcher's; status reports it, and the stage goes on
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+    // flume-reads-whether-a-host-runs-sluice-from-one-fact).
     let host = Host::new("fetch");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -589,7 +592,12 @@ fn an_agent_tries_to_fetch() {
     host.world.host.advance(150);
     let reason = refusal(&bash(&host, &agent, "git fetch origin main"));
     assert!(reason.contains("`git fetch`"), "{reason}");
+    assert!(
+        reason.contains("This host's fetcher alone calls the repository's remote"),
+        "{reason}"
+    );
     assert!(reason.contains("`queue-refresh`"), "{reason}");
+    assert!(!reason.contains("fetcher-refresh"), "{reason}");
     assert!(
         reason.contains(&format!(
             "copy of origin: fetched 2m ago, at {}",
