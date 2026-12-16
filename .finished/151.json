@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 151,
+  "branch": "bolt/flumes-checks-outside-the-gate-run-without-nix",
+  "head": "250e6fbca39c42c0c471de11cb4589c78813aaf3",
+  "from": {
+    "agent": "change/flumes-checks-outside-the-gate-install-no-nix",
+    "worktree": "change/flumes-checks-outside-the-gate-install-no-nix",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-checks-outside-the-gate-install-no-nix",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T10:34:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6c46fed3aa08e7260ecc35d3b581fdd2485a3508",
+    "on": "8030a68e74cceaa197e6b24e5abbaa2e1fe31003",
+    "submissions": [
+      151
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d8bcf34812125efa91037d31be1a7b6008f3517f",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 125000,
+  "span": "00-e761240343e3dea672a04d60bdebedc6-fbfd57f42cc08749-01"
+}

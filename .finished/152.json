@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 152,
+  "branch": "bolt/flumes-checks-outside-the-gate-run-without-nix",
+  "head": "24191714e112b8d531bad9dd9d66330a53ca876d",
+  "from": {
+    "agent": "fix/flumes-checks-outside-the-gate-run-without-nix--flumes-fast-job-runs-only-the-tasks-it-picks",
+    "worktree": "fix/flumes-checks-outside-the-gate-run-without-nix--flumes-fast-job-runs-only-the-tasks-it-picks",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flumes-checks-outside-the-gate-run-without-nix--flumes-fast-job-runs-only-the-tasks-it-picks",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T11:14:29Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "bb1f3abb19f71e1f032c1ffb561c1816dfd2db88",
+    "on": "d8bcf34812125efa91037d31be1a7b6008f3517f",
+    "submissions": [
+      152
+    ]
+  },
+  "result": "passed",
+  "landed_as": "859c8c2422671925be7d7f5b6064c66772ec7aca",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 157000,
+  "span": "00-5e8a0907dc89f2c057f713f1581b3976-58afd6873e8a54e8-01"
+}

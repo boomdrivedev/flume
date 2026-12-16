@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 153,
+  "branch": "bolt/flumes-checks-outside-the-gate-run-without-nix",
+  "head": "f47f114278110c5d2b0e72e865bd8c785e6b5518",
+  "from": {
+    "agent": "fix/flumes-checks-outside-the-gate-run-without-nix--flumes-version-check-holds-proto",
+    "worktree": "fix/flumes-checks-outside-the-gate-run-without-nix--flumes-version-check-holds-proto",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flumes-checks-outside-the-gate-run-without-nix--flumes-version-check-holds-proto",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T11:24:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "907db49a82b6e4289b8fcd5b21f62d690da59d2e",
+    "on": "859c8c2422671925be7d7f5b6064c66772ec7aca",
+    "submissions": [
+      153
+    ]
+  },
+  "result": "passed",
+  "landed_as": "54d76658631ca7a7f99be761c3a0f882ddc8aeba",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 160000,
+  "span": "00-64e8fb6c392840b3262e506fa0c81602-dedbead381604376-01"
+}
