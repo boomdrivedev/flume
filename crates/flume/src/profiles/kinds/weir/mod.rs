@@ -27,8 +27,8 @@
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
-//! of its own with its prompts beside it, change@1 to change@8, chore@1 and
-//! chore@2, and fix@1 and fix@2 side by side, change@6 to change@8
+//! of its own with its prompts beside it, change@1 to change@9, chore@1 and
+//! chore@2, and fix@1 and fix@2 side by side, change@6 to change@9
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -141,22 +141,26 @@ const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
-/// beside it under `prompts/`: change@1 to change@8 side by side, then
+/// beside it under `prompts/`: change@1 to change@9 side by side, then
 /// chore@1 and chore@2, then fix@1 and fix@2, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@8, chore@2
+/// ascending order so its last is its newest. change@4 to change@9, chore@2
 /// and fix@2 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
-/// to change@8 work each change through OpenSpec's own commands,
+/// to change@9 work each change through OpenSpec's own commands,
 /// change@6 is change@5 as a statechart kind, its stages propose, apply and
 /// verify
 /// (each-next-version-of-a-family-kind-is-a-statechart-kind), change@7
 /// is change@6's statechart whose prompts run the place's merge queue's
 /// checks once, at verify, and never at a task
 /// (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once),
-/// and change@8 is change@7 whose apply and verify ask their caller by a
+/// change@8 is change@7 whose apply and verify ask their caller by a
 /// stop that needs an answer
-/// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
+/// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles),
+/// and change@9 is change@8 whose propose and apply propose a claim only
+/// where an agent doing a different change in its scope would make a
+/// mistake without it
+/// (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -305,6 +309,24 @@ const OWN: &[Own] = &[
         ],
     },
     Own {
+        identity: "flume/change@9",
+        declaration: include_str!("own/change@9/kind.toml"),
+        prompts: &[
+            (
+                "prompts/propose.md",
+                include_str!("own/change@9/prompts/propose.md"),
+            ),
+            (
+                "prompts/apply.md",
+                include_str!("own/change@9/prompts/apply.md"),
+            ),
+            (
+                "prompts/verify.md",
+                include_str!("own/change@9/prompts/verify.md"),
+            ),
+        ],
+    },
+    Own {
         identity: "flume/chore@1",
         declaration: include_str!("own/chore@1/kind.toml"),
         prompts: &[(
@@ -384,7 +406,7 @@ impl Kinds for Weir {
     /// Each version of flume's own kinds as a package, read through
     /// weir-kinds' package reader over its declaration and prompts by
     /// their paths within its version's directory, at the identity it is
-    /// held at, with its content's hash over those paths and bytes; six
+    /// held at, with its content's hash over those paths and bytes; nine
     /// versions of `change` and two each of `chore` and `fix` among them.
     fn flumes_own(&self) -> Vec<Packaged> {
         OWN.iter()
