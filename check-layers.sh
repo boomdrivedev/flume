@@ -6,9 +6,13 @@
 # typecheck, schema-generated or fence task, each of which runs no test, or
 # a calls task, the count of the calls to a remote under load that each
 # gate runs (a-host-fetches-only-for-an-act-even-under-load), and keeps its
-# layer's tag beside it; and every branch .config/sluice.toml names
-# requires "#check-static" alone (the user, 2026-12-03). The projects are
-# those .moon/workspace.yml lists, each read from its moon.yml.
+# layer's tag beside it; a task carries devenv, the tag of a check-fast
+# task that runs a tool or reads a variable only the devenv shell gives,
+# and which CI's fast job leaves to a host's devenv shell, only beside
+# check-fast, and is named with its moon.yml where it carries it without;
+# and every branch .config/sluice.toml names requires "#check-static"
+# alone (the user, 2026-12-03). The projects are those
+# .moon/workspace.yml lists, each read from its moon.yml.
 set -eu
 
 status=0
@@ -35,11 +39,11 @@ for project in $projects; do
     continue
   }
   # One line per task: its name, the number of layer tags it carries, the
-  # number of check-static tags, and whether a comment stands directly
-  # above it.
+  # number of check-static tags, whether a comment stands directly above
+  # it, the number of check-fast tags, and whether it carries devenv.
   tasks=$(awk '
     function done() {
-      if (name != "") print name, layers, static, commented
+      if (name != "") print name, layers, static, commented, fast, devenv
       name = ""
     }
     /^tasks:/ { on = 1; next }
@@ -52,6 +56,8 @@ for project in $projects; do
       sub(/:$/, "", name)
       layers = 0
       static = 0
+      fast = 0
+      devenv = 0
       commented = comment
       comment = 0
       next
@@ -64,10 +70,13 @@ for project in $projects; do
       n = gsub(/check-(fast|tools|live)/, "", line)
       layers += n
       static += gsub(/check-static/, "", line)
+      line = $0
+      fast += gsub(/check-fast/, "", line)
+      if ($0 ~ /(^|[^A-Za-z0-9_-])devenv([^A-Za-z0-9_-]|$)/) devenv = 1
     }
     END { done() }
   ' "$file")
-  while read -r name layers static commented; do
+  while read -r name layers static commented fast devenv; do
     [ -n "$name" ] || continue
     count=$((count + 1))
     case $name in
@@ -86,6 +95,10 @@ for project in $projects; do
     esac
     if [ "$static" -gt 0 ] && [ "$layers" -eq 0 ]; then
       echo "check-layers: $file: $name carries check-static and no layer tag beside it" >&2
+      status=1
+    fi
+    if [ "$devenv" -gt 0 ] && [ "$fast" -eq 0 ]; then
+      echo "check-layers: $file: $name carries devenv and no check-fast tag beside it" >&2
       status=1
     fi
     if [ "$layers" -gt 1 ]; then
@@ -114,5 +127,5 @@ elif [ "$required" -ne "$branches" ] || [ "$static_required" -ne "$branches" ]; 
   status=1
 fi
 
-[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint, typecheck, schema-generated, calls and fence task alone; $branches branches, each requiring #check-static alone"
+[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint, typecheck, schema-generated, calls and fence task alone, devenv beside check-fast alone; $branches branches, each requiring #check-static alone"
 exit "$status"
