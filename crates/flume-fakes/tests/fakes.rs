@@ -1465,6 +1465,19 @@ fn the_fake_fetcher_answers_from_the_fake_git() {
     );
 }
 
+/// seam-contracts' "The fake fetcher's refresh": forming the refresh is no
+/// act of the fetcher, so the fake names its own command, or none once it
+/// fetches for flume itself, and logs no ask
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+#[test]
+fn the_fake_fetcher_gives_its_refresh_unless_flume_fetches_for_itself() {
+    let fetcher = FakeFetcher::new(FakeGit::new(), Arc::new(FakeHost::default()));
+    assert_eq!(fetcher.refresh(), Some("fetcher-refresh".to_string()));
+    fetcher.fetch_for_itself();
+    assert_eq!(fetcher.refresh(), None, "flume fetches for itself");
+    assert_eq!(fetcher.log.calls(), Vec::<String>::new(), "the fake's log");
+}
+
 /// seam-fakes' "A base the fake merge queue scripts": a base scripted at
 /// a revision lives on the fake merge queue's remote, where the fake
 /// fetcher reads its head.

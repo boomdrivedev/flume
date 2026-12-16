@@ -1,7 +1,7 @@
 //! The host's fetcher through sluice host, each host's one fetcher of the
 //! clones under the host's clone root, on a host whose configuration
 //! names `sluice` (sluice-host-alone-fetches-and-only-when-an-act-asks,
-//! point 10; flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! point 10; flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //!
 //! A head is one `refresh` ask on sluice host's socket, through the sluice
 //! profile's socket client, naming the repository as its folder, the
@@ -27,7 +27,7 @@
 //! flumes-reads-start-no-git-process).
 
 use crate::git::Reader;
-use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice};
+use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice, REFRESH};
 use flume_seams::{CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN};
 use serde_json::Value;
 
@@ -190,6 +190,15 @@ impl Fetcher for SluiceFetcher {
     /// profile reads them.
     fn copies(&self, repository: &str) -> CopiesRead {
         self.queue.copies(repository)
+    }
+
+    /// `sluice refresh`, the merge queue profile's own text, formed with
+    /// no ask of sluice host and no `sluice` command: sluice host, not
+    /// flume, fetches the host's clones
+    /// (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn refresh(&self) -> Option<String> {
+        Some(REFRESH.into())
     }
 }
 

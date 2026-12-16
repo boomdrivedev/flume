@@ -21,11 +21,14 @@
 //! whose place has none; it is the early word, and sluice refuses whatever
 //! passes it, a submit from a place's worktree that flume host did not
 //! send (a-worktree-names-its-one-submitter).
-//! In that session it refuses a call to a remote too, where the place's
-//! merge queue keeps the host's copy, naming the merge queue's refresh and
-//! each copy's age; where none keeps it, or flume cannot read the place's
-//! binding, the call goes
-//! (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+//! In that session it refuses a call to a remote too, where the host's
+//! fetcher names a refresh, whatever the place's binding names: the
+//! host's fetcher alone calls the remote there. The refusal names the
+//! place's merge queue's refresh and each copy's age where its merge queue
+//! names a refresh, else the host's fetcher's. Where the host's fetcher is
+//! flume's own, or no core with a host's fetcher is built, the call goes
+//! (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //! A hook never fails and never holds up a start or a turn: what
 //! it cannot do it leaves undone, and it always exits 0; it answers only
 //! through the JSON Claude Code reads, a refused command's reason, a
@@ -458,13 +461,14 @@ fn guard_reason(act: &str) -> String {
 }
 
 /// The words a refused call to a remote is answered with: the act, that
-/// the place's merge queue alone calls the remote and only when an act
-/// needs it, each copy of the repository as `flume status` prints it, and
-/// the refresh to run
-/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+/// the host's fetcher alone calls the remote and only when an act needs
+/// it, each copy of the repository as `flume status` prints it, and the
+/// refresh to run
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn remote_reason(act: &str, command: &str, copies: &CopiesStatus) -> String {
     let mut lines = vec![format!(
-        "This place's merge queue alone calls its repository's remote, and only when an act needs it, so an agent flume started never runs `{act}` in a place. The host's copy of the repository:"
+        "This host's fetcher alone calls the repository's remote, and only when an act needs it, so an agent flume started never runs `{act}` in a place. The host's copy of the repository:"
     )];
     let copies = copies_lines(Some(copies), "  ");
     if copies.is_empty() {
@@ -476,10 +480,12 @@ fn remote_reason(act: &str, command: &str, copies: &CopiesStatus) -> String {
 }
 
 /// The words refusing `line`, which runs the call to a remote `act`, and
-/// the refusal recorded, where the core answers that the place's merge
-/// queue keeps the host's copy; none where it keeps none, the place or its
-/// binding cannot be read, or no core is built, and nothing recorded then
-/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+/// the refusal recorded, where the core answers that the host's fetcher
+/// names a refresh, whatever the place's binding names; none where the
+/// host's fetcher names none, the core was built with no host's fetcher,
+/// or no core is built, and nothing recorded then
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn remote_refused(
     start: &Start,
     build: &dyn Fn() -> Result<Engine, String>,
@@ -589,10 +595,10 @@ pub fn hook(
                     }
                     return denied(&guard_reason(&act));
                 }
-                // A call to a remote is refused only where the place's
-                // merge queue keeps the host's copy, so the core is built
-                // only for a line that calls one
-                // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+                // A call to a remote is refused only where the host's
+                // fetcher names a refresh, which the core reads, so the
+                // core is built only for a line that calls one
+                // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
                 guard::remote_call(line)
                     .and_then(|act| remote_refused(start, build, line, &act))
                     .map(|reason| denied(&reason))

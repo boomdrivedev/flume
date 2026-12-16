@@ -9,7 +9,7 @@
 //! nothing. It makes no call to a remote and starts no git: the host's
 //! fetcher reads a branch on a remote for an act and records a default
 //! branch the copy lacks
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 //! a-host-fetches-only-for-an-act-even-under-load).
 
 use crate::git::{valid_branch, Reader, REMOTE};

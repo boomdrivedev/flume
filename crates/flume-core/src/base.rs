@@ -273,7 +273,7 @@ impl Engine {
     /// head, or the base a take takes in, each an act's read. An engine
     /// built with no fetcher refuses it
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn revision_of(
         &self,
         repository: &str,

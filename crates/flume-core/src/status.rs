@@ -6,7 +6,7 @@
 //! remote, and each place gives the age of each copy of its repository
 //! that its merge queue keeps, or the host's fetcher where it binds none
 //! (a-host-fetches-only-for-an-act-even-under-load,
-//! flume-reads-each-acts-base-through-the-fetcher-its-host-names). The
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact). The
 //! places are read side by side: each repository's merge queue once for
 //! all its places asked, and each live agent once for its place and its
 //! base's count. A place's kind is named by its identity and where it
@@ -183,7 +183,7 @@ impl Engine {
     /// one read, the repositories side by side, and the fetcher's copies
     /// of each repository once, with no call
     /// (a-host-fetches-only-for-an-act-even-under-load,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn repository_reads(&self, held: &[HeldState]) -> BTreeMap<usize, RepositoryReading> {
         let mut asks: Vec<Ask> = vec![];
         let mut fetched: BTreeMap<String, Option<CopiesStatus>> = BTreeMap::new();
@@ -258,7 +258,7 @@ impl Engine {
     /// The copies of `repository` that the host's fetcher keeps, with
     /// their age at `now`, read with no call; none for an engine built
     /// with no fetcher
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn fetcher_copies(&self, repository: &str, now: Seconds) -> Option<CopiesStatus> {
         let fetcher = self.fetcher().ok()?;
         Some(CopiesStatus::of(fetcher.copies(repository), now))

@@ -1,7 +1,7 @@
 //! Git's history, which the core reads beside the seams. It is no seam:
 //! every repository flume serves is a git repository. It reads the host's
 //! copy and makes no call to a remote: the host's fetcher makes each one
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};

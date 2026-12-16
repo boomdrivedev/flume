@@ -27,7 +27,7 @@
 //! Its `[host] fetcher`, the managed layer's alone, names the profile of
 //! the host's fetcher, through which each act reads its base, a word the
 //! profiles bind, flume's own fetch at a launch where it is left out
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //! Its `[telemetry]`, the managed layer's alone, says whether flume sends
 //! telemetry and to which collector on the host's loopback
 //! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -226,7 +226,7 @@ pub struct HostConfig {
     /// The profile of the host's fetcher, `[host] fetcher`, the managed
     /// layer's alone, as written; none where it gives none, and then the
     /// host's fetcher is flume's own fetch at a launch
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fetcher: Option<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
     /// then flume sends nothing
@@ -1866,7 +1866,7 @@ fn clones_of(host: &Table) -> Result<Option<String>, String> {
 /// `[host] fetcher`, the profile of the host's fetcher, as written: a
 /// word, which the profiles bind; none where the table gives none; any
 /// other form refused naming the key
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn fetcher_of(host: &Table) -> Result<Option<String>, String> {
     match host.get("fetcher") {
         None => Ok(None),
