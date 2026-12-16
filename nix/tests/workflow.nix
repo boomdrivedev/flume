@@ -5,12 +5,13 @@
 # its conventional check, convco's own release at the hook's version
 # checked by its digest; its steps that download from GitHub run through
 # try-again.sh; its Node.js, OpenSpec and convco, held to devenv.nix's
-# nodeVersion, openspecVersion and convcoVersion
-# (tools-at-their-pinned-versions); and no job of its own that makes a
-# version, a tag or a release, which timber's publish makes, held by the
-# workflow's text: .github/workflows/ci.yml read line by line, as yamlfmt
-# lays it out. GitHub runs it; the gate holds what it says, and CI's flake
-# job runs these cases with nix:build.
+# nodeVersion, openspecVersion and convcoVersion, and the proto its fast
+# job's action takes from .moon/toolchains.yml, held to the proto
+# devenv.nix builds (tools-at-their-pinned-versions); and no job of its
+# own that makes a version, a tag or a release, which timber's publish
+# makes, held by the workflow's text: .github/workflows/ci.yml read line
+# by line, as yamlfmt lays it out. GitHub runs it; the gate holds what it
+# says, and CI's flake job runs these cases with nix:build.
 t:
 let
   inherit (t) lib;
@@ -18,6 +19,7 @@ let
 
   workflow = builtins.readFile ../../.github/workflows/ci.yml;
   devenv = builtins.readFile ../../devenv.nix;
+  toolchains = builtins.readFile ../../.moon/toolchains.yml;
   lines = lib.splitString "\n" workflow;
 
   # The lines after the line `head`, up to the next at its own indent or
@@ -138,11 +140,41 @@ let
     map builtins.head (builtins.filter (m: m != null) (map (builtins.match pattern) from));
   pinOf = binding: text: matching "  ${binding} = \"([^\"]*)\";" (lib.splitString "\n" text);
 
+  # proto's version in each of the two files that name it, each read in its
+  # own block, so no other tool's version is taken for it: the `version:`
+  # under `proto:` of .moon/toolchains.yml, which moon and the fast job's
+  # action read, and the `version =` of devenv.nix's binding `proto`, which
+  # the devenv shell builds.
+  protoOfToolchains =
+    text:
+    matching "  version: ['\"]?([^'\" ]+)['\"]? *" (
+      uncommented (blockAfter "" "proto:" (lib.splitString "\n" text))
+    );
+  protoOfDevenv =
+    text:
+    matching "      version = \"([^\"]*)\";" (blockAfter "  " "proto =" (lib.splitString "\n" text));
+
   # One line for each of Node.js, OpenSpec and convco whose version in the
-  # workflow is not devenv.nix's, naming the tool and the two versions.
+  # workflow is not devenv.nix's, and one where proto's version in
+  # .moon/toolchains.yml is not devenv.nix's, naming the tool and the two
+  # versions.
   versionsOff =
-    workflowText: devenvText:
-    lib.concatMap (
+    workflowText: toolchainsText: devenvText:
+    let
+      ours = protoOfDevenv devenvText;
+      named = protoOfToolchains toolchainsText;
+    in
+    (
+      if ours == [ ] then
+        [ "devenv.nix's proto names no version" ]
+      else if named == [ ] then
+        [ ".moon/toolchains.yml names no version of proto" ]
+      else
+        map (v: ".moon/toolchains.yml names proto ${v}, devenv.nix's proto ${builtins.head ours}") (
+          builtins.filter (v: v != builtins.head ours) named
+        )
+    )
+    ++ lib.concatMap (
       p:
       let
         ours = pinOf p.binding devenvText;
@@ -209,34 +241,33 @@ let
       [ "      - run: sh try-again.sh nix shell nixpkgs#convco -c true && curl " ]
       workflow;
 
-  # The workflow with one tool's version changed, each in a copy of its
-  # own.
+  # One tool's version changed, each in a copy of its own of the file CI
+  # takes it from, with the one line versionsOff is to give for it and what
+  # the file lacked where the copy is the file.
   changed = "0.0.1";
   pinned = binding: builtins.head (pinOf binding devenv ++ [ "" ]);
+  inWorkflow = tool: binding: before: {
+    workflow =
+      builtins.replaceStrings [ "${before}${pinned binding}\n" ] [ "${before}${changed}\n" ]
+        workflow;
+    inherit toolchains;
+    line = "the workflow names ${tool} ${changed}, devenv.nix's ${binding} ${pinned binding}";
+    lacked = "the workflow names no ${tool} ${pinned binding}";
+  };
+  proto = builtins.head (protoOfDevenv devenv ++ [ "" ]);
   copies = {
-    "Node.js" = {
-      binding = "nodeVersion";
-      text =
+    "Node.js" = inWorkflow "Node.js" "nodeVersion" "node-version: ";
+    OpenSpec = inWorkflow "OpenSpec" "openspecVersion" "@fission-ai/openspec@";
+    convco = inWorkflow "convco" "convcoVersion" "CONVCO_VERSION: ";
+    proto = {
+      inherit workflow;
+      toolchains =
         builtins.replaceStrings
-          [ "node-version: ${pinned "nodeVersion"}\n" ]
-          [ "node-version: ${changed}\n" ]
-          workflow;
-    };
-    OpenSpec = {
-      binding = "openspecVersion";
-      text =
-        builtins.replaceStrings
-          [ "@fission-ai/openspec@${pinned "openspecVersion"}\n" ]
-          [ "@fission-ai/openspec@${changed}\n" ]
-          workflow;
-    };
-    convco = {
-      binding = "convcoVersion";
-      text =
-        builtins.replaceStrings
-          [ "CONVCO_VERSION: ${pinned "convcoVersion"}\n" ]
-          [ "CONVCO_VERSION: ${changed}\n" ]
-          workflow;
+          [ "proto:\n  version: '${proto}'\n" ]
+          [ "proto:\n  version: '${changed}'\n" ]
+          toolchains;
+      line = ".moon/toolchains.yml names proto ${changed}, devenv.nix's proto ${proto}";
+      lacked = ".moon/toolchains.yml names no proto '${proto}' on the line after proto:";
     };
   };
 in
@@ -368,7 +399,7 @@ in
 
   "The workflow's versions are devenv.nix's" =
     let
-      off = versionsOff workflow devenv;
+      off = versionsOff workflow toolchains devenv;
     in
     t.expect (off == [ ]) (lib.concatStringsSep "; " off);
 
@@ -376,14 +407,14 @@ in
     lib.mapAttrsToList (
       tool: copy:
       let
-        off = versionsOff copy.text devenv;
-        line = "the workflow names ${tool} ${changed}, devenv.nix's ${copy.binding} ${pinned copy.binding}";
+        off = versionsOff copy.workflow copy.toolchains devenv;
       in
-      t.expect (copy.text != workflow)
-        "the copy with ${tool}'s version changed was not changed: the workflow names no ${tool} ${pinned copy.binding}"
+      t.expect (
+        copy.workflow != workflow || copy.toolchains != toolchains
+      ) "the copy with ${tool}'s version changed was not changed: ${copy.lacked}"
       ++ t.expect (
-        off == [ line ]
-      ) "the copy with ${tool} ${changed} is found as ${builtins.toJSON off}, not ${line}"
+        off == [ copy.line ]
+      ) "the copy with ${tool} ${changed} is found as ${builtins.toJSON off}, not ${copy.line}"
     ) copies
   );
 }

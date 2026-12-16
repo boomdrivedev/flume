@@ -43,7 +43,7 @@ tasks:
   # (.moon/workspace.yml).
   test:
     script: 'sh nix/check.sh test'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*', '/.github/workflows/**/*']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/.moon/toolchains.yml', '/crates/**/*', '/.github/workflows/**/*']
     tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer: the package built for the host's system, which needs the
