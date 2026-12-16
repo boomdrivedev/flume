@@ -2,7 +2,7 @@
 
 ## 1. The shell's pins
 
-- [ ] 1.1 `devenv.nix` names `nodeVersion = "24.20.0"` and asserts it against `pkgs.nodejs.version`, the Node.js that nixpkgs' OpenSpec runs under, beside `openspecVersion`. It names `convcoVersion = "0.6.3"` and asserts it against `config.git-hooks.hooks.convco.package.version`, the convco that the commit-msg hook's `conventional` runs. Each is a top-level binding of the `let`, written `<name>Version = "<version>";` as the file's other pins are, and each has a comment that says what it pins, that CI's workflow names it too, and that `nix:test` holds the two equal (design decisions 1 and 4). True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:format` passes, its equip evaluating the shell with both asserts.
+- [x] 1.1 `devenv.nix` names `nodeVersion = "24.20.0"` and asserts it against `pkgs.nodejs.version`, the Node.js that nixpkgs' OpenSpec runs under, beside `openspecVersion`. It names `convcoVersion = "0.6.3"` and asserts it against `config.git-hooks.hooks.convco.package.version`, the convco that the commit-msg hook's `conventional` runs. Each is a top-level binding of the `let`, written `<name>Version = "<version>";` as the file's other pins are, and each has a comment that says what it pins, that CI's workflow names it too, and that `nix:test` holds the two equal (design decisions 1 and 4). True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:format` passes, its equip evaluating the shell with both asserts.
 
 ## 2. The tag devenv
 

@@ -69,6 +69,15 @@ let
     '';
   };
 
+  # convco, which the commit-msg hook's conventional below runs: nixpkgs'
+  # build as devenv.lock gives it, asserted to be this version, so a lock
+  # that moves it fails to evaluate (tools-at-their-pinned-versions). CI's
+  # conventional job downloads convco's own release at this version too
+  # (.github/workflows/ci.yml), and nix:test holds the two equal
+  # (nix/tests/workflow.nix), so a session and CI hold a commit to one
+  # convco.
+  convcoVersion = "0.6.3";
+
   # The convco hook's check of a message (.versionrc), which takes one
   # `git revert` wrote, its first line starting `Revert "`, as CI's
   # `convco check --ignore-reverts` takes the commit: `--from-stdin`, how a
@@ -76,7 +85,13 @@ let
   # runs the hook on a revert committed after a conflict or `--no-commit`.
   conventional = pkgs.writeShellApplication {
     name = "conventional";
-    runtimeInputs = [ config.git-hooks.hooks.convco.package ];
+    runtimeInputs = [
+      (
+        assert lib.assertMsg (config.git-hooks.hooks.convco.package.version == convcoVersion)
+          "devenv.lock's nixpkgs gives convco ${config.git-hooks.hooks.convco.package.version}, devenv.nix pins ${convcoVersion}";
+        config.git-hooks.hooks.convco.package
+      )
+    ];
     text = ''
       IFS= read -r first <"$1" || true
       case "$first" in
@@ -348,23 +363,35 @@ let
   # ten, propose, explore, new, continue, apply, ff, sync, archive,
   # bulk-archive and verify.
   openspecVersion = "1.14.3";
-  openspec = pkgs.openspec.overrideAttrs (
-    finalAttrs: _: {
-      version = openspecVersion;
-      src = pkgs.fetchFromGitHub {
-        owner = "Fission-AI";
-        repo = "OpenSpec";
-        tag = "v${finalAttrs.version}";
-        hash = "sha256-tdTX0nkDe/aNZgLckh6/B6BtoSb40w0Y5qzg+d1LjHU=";
-      };
-      pnpmDeps = pkgs.fetchPnpmDeps {
-        inherit (finalAttrs) pname version src;
-        pnpm = pkgs.pnpm_10;
-        fetcherVersion = 3;
-        hash = "sha256-fKm4sBdTDeQfIiE0k301jtRbiuJrBE7YIEBu8RZxuXI=";
-      };
-    }
-  );
+  # Node.js, which nixpkgs' build of OpenSpec above runs under: nixpkgs'
+  # as devenv.lock gives it, asserted to be this version, so a lock that
+  # moves it fails to evaluate (tools-at-their-pinned-versions). CI's fast
+  # job takes this Node.js by actions/setup-node and OpenSpec at
+  # openspecVersion from npm (.github/workflows/ci.yml), and nix:test holds
+  # each of the two equal to this file's (nix/tests/workflow.nix), so the
+  # shell's OpenSpec and CI's run under one Node.js.
+  nodeVersion = "24.20.0";
+  openspec =
+    assert lib.assertMsg (
+      pkgs.nodejs.version == nodeVersion
+    ) "devenv.lock's nixpkgs gives Node.js ${pkgs.nodejs.version}, devenv.nix pins ${nodeVersion}";
+    pkgs.openspec.overrideAttrs (
+      finalAttrs: _: {
+        version = openspecVersion;
+        src = pkgs.fetchFromGitHub {
+          owner = "Fission-AI";
+          repo = "OpenSpec";
+          tag = "v${finalAttrs.version}";
+          hash = "sha256-tdTX0nkDe/aNZgLckh6/B6BtoSb40w0Y5qzg+d1LjHU=";
+        };
+        pnpmDeps = pkgs.fetchPnpmDeps {
+          inherit (finalAttrs) pname version src;
+          pnpm = pkgs.pnpm_10;
+          fetcherVersion = 3;
+          hash = "sha256-fKm4sBdTDeQfIiE0k301jtRbiuJrBE7YIEBu8RZxuXI=";
+        };
+      }
+    );
 
   # herdr, which the terminal profile drives: the release its commands are
   # checked against. One binary per platform; bump the version and the
