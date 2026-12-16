@@ -516,10 +516,12 @@ pub trait MergeQueue: Send + Sync {
 
     /// The command, one line, that has the merge queue's resident bring
     /// the host's copy of the place's repository up from its remotes, run
-    /// in the place's worktree; or none, where the merge queue keeps no
-    /// copy and flume fetches for itself. Forming it asks the merge queue
-    /// nothing and runs nothing. A profile that names none keeps no copy
-    /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    /// in the place's worktree, which a refusal of a call to a remote
+    /// quotes; or none, where the profile names none. Forming it asks the
+    /// merge queue nothing and runs nothing. It never says whether flume
+    /// fetches for itself: the host's fetcher says that, never the merge
+    /// queue (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn refresh(&self, _place: &crate::PlaceRef) -> Option<String> {
         None
     }
@@ -649,6 +651,6 @@ mod tests {
             base: "main".into(),
             drive: crate::local_drive(),
         };
-        assert_eq!(Required.refresh(&place), None, "it keeps no copy");
+        assert_eq!(Required.refresh(&place), None, "its profile names none");
     }
 }
