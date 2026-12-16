@@ -393,6 +393,12 @@ pins, and SHALL run every check-fast task but those tagged `devenv`
 - **THEN** each pair is one version
 - **AND** where the workflow names another version of either, the case fails and names the tool and the two versions
 
+#### Scenario: The fast job's proto is devenv.nix's
+
+- **WHEN** `nix:test` reads the version of proto that `.moon/toolchains.yml` names, which `moonrepo/setup-toolchain` installs in the job `fast`, and the `version` of the proto that `devenv.nix` builds
+- **THEN** the two are one version
+- **AND** where `.moon/toolchains.yml` names another version, the case fails and names proto and the two versions
+
 ### Requirement: Only CI's flake job installs Nix
 
 No job of `.github/workflows/ci.yml` but `flake`, which builds flume's

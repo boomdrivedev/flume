@@ -9,6 +9,8 @@
 let
   # proto from its own release build: nixpkgs trails it by minor versions or
   # more. Linux takes the static musl build, so no loader needs patching.
+  # Its version is the one .moon/toolchains.yml names, which moon and CI's
+  # fast job take; nix:test fails where the two differ.
   proto =
     let
       version = "0.63.1";
