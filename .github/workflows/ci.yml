@@ -1,18 +1,22 @@
-# flume on GitHub: the fast layer runs in the devenv shell a session uses,
-# on Linux and macOS, so CI and `sluice exec` hold a tree to the same rules
-# (tools-at-their-pinned-versions). The flake's package is built on each
-# runner's system (nix:build), which the gate's sandbox cannot run. flume's
-# own gate is sluice (.config/sluice.toml); this is the public check. It
-# makes no version, tag or release: timber's publish, which the workflow
-# release runs (release.yml), names each version of a landing on main from
-# its Conventional Commits under cliff.toml and tags
-# the commit main landed, so each new tag names a commit of main's history
+# flume on GitHub: the fast layer, the flake's package and the commits'
+# messages, on each pull request and each push to main. flume's own gate
+# is sluice (.config/sluice.toml); this is the public check. Only the job
+# flake installs Nix, because it builds flume's package; the jobs fast and
+# conventional take their tools without Nix, at the versions the tree
+# pins, and enter no devenv shell
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages,
+# tools-at-their-pinned-versions). The workflow makes no version, tag or
+# release: timber's publish, which the workflow release runs
+# (release.yml), names each version of a landing on main from its
+# Conventional Commits under cliff.toml and tags the commit main landed,
+# so each new tag names a commit of main's history
 # (a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it,
 # a-versions-tag-names-the-commit-that-main-landed). Each step that
-# downloads from GitHub, the devenv shell's inputs, the flake's, convco's
-# nixpkgs and weir's crates, runs through try-again.sh, which runs it again
-# where GitHub turned a download away for a moment and fails at once on any
-# other failure.
+# downloads from GitHub, the fast job's moon run, whose cargo fetches
+# weir's crates, the flake job's devenv shell, which fetches its inputs
+# and the flake's, and convco's release, runs through try-again.sh, which
+# runs it again where GitHub turned a download away for a moment and fails
+# at once on any other failure.
 name: ci
 
 on:
@@ -24,6 +28,20 @@ permissions:
   contents: read
 
 jobs:
+  # The fast layer, less the tasks tagged devenv, on Linux and macOS with
+  # no Nix and no devenv shell. It takes what a fresh machine takes
+  # (a-pool-names-the-setup-of-its-machines): Rust's toolchain from
+  # rust-toolchain.toml by the runner's rustup, as devenv's
+  # flume:proto:install does first, so that proto finds it whole; then
+  # proto at .moon/toolchains.yml's version, which moon's own action reads,
+  # and .prototools' moon and Rust by proto's install; then Node.js and
+  # OpenSpec, which flume's own tests and root:specs run, at devenv.nix's
+  # nodeVersion and openspecVersion, which nix:test holds these to
+  # (nix/tests/workflow.nix). A task tagged devenv runs a tool or reads a
+  # variable only the devenv shell gives, and runs in a host's devenv
+  # shell (root:layers). bindgen takes the runner's libclang: LLVM's on
+  # Linux, Xcode's on macOS
+  # (flumes-crates-take-bindgens-libclang-from-nixpkgs-through-one-list).
   fast:
     strategy:
       fail-fast: false
@@ -38,11 +56,14 @@ jobs:
           fetch-depth: 0
       - if: github.event_name == 'pull_request'
         run: git branch main origin/main
-      - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v16
+      - run: rustup toolchain install
+      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
-          name: devenv
-      - run: nix profile add nixpkgs#devenv
+          auto-install: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.20.0
+      - run: npm install --global @fission-ai/openspec@1.14.3
       - uses: actions/cache@v4
         with:
           path: |
@@ -51,11 +72,16 @@ jobs:
             ~/.cargo/git
           key: fast-${{ runner.os }}-${{ hashFiles('Cargo.lock', '.prototools') }}
           restore-keys: fast-${{ runner.os }}-
-      - run: sh try-again.sh devenv shell -- moon run ':#check-fast'
+      - run: sh try-again.sh moon run ':#check-fast' --query 'taskTag!=devenv'
 
   # The flake's package, built for each runner's system in the devenv
   # shell: a package that no longer builds, a git crate's hash a weir bump
   # left behind among causes, fails here before a landing on main does.
+  # It installs Nix, takes devenv's cache and adds devenv, because it
+  # builds a Nix package, the one job that may
+  # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
+  # It runs nix:test too, the flake's evaluated cases, this workflow's
+  # among them, which carries devenv and which the fast job leaves out.
   flake:
     strategy:
       fail-fast: false
@@ -69,7 +95,7 @@ jobs:
         with:
           name: devenv
       - run: nix profile add nixpkgs#devenv
-      - run: sh try-again.sh devenv shell -- moon run nix:build
+      - run: sh try-again.sh devenv shell -- moon run nix:build nix:test
 
   # The commits since the last release are conventional (.versionrc): a
   # session can skip the commit-msg hook, and timber's publish names each
@@ -79,19 +105,25 @@ jobs:
   # does not hold. Merge commits are not checked, nor a commit `git revert`
   # wrote, its message starting `Revert "`, which the commit-msg hook takes
   # too (devenv.nix) and git-cliff leaves out of a version's notes
-  # (cliff.toml). convco is the hook's: the one of the nixpkgs devenv.lock
-  # pins, which the binary cache holds, so a session and CI hold a commit to
-  # one convco (tools-at-their-pinned-versions). The registry's nixpkgs
-  # floats, and its convco 0.7.2 built from source on 2026-11-14 and
-  # failed, finding no libgit2 it takes.
+  # (cliff.toml). It installs no Nix: convco is its own release for Linux
+  # at the version of the hook's, devenv.nix's convcoVersion, which
+  # nix:test holds CONVCO_VERSION to, so a session and CI hold a commit to
+  # one convco (tools-at-their-pinned-versions). CONVCO_SHA256 is the
+  # digest of the release's convco-ubuntu.zip, read on GitHub on
+  # 2026-12-16; the archive is checked against it before it is unpacked.
   conventional:
     runs-on: ubuntu-latest
+    env:
+      CONVCO_VERSION: 0.6.3
+      CONVCO_SHA256: 9c9998df44cebdace0813d12297685261ff91497e742d7afbb57f147b4bd81ec
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: cachix/install-nix-action@v31
+      - run: sh try-again.sh curl --fail --silent --show-error --location --output "$RUNNER_TEMP/convco-ubuntu.zip" "https://github.com/convco/convco/releases/download/v$CONVCO_VERSION/convco-ubuntu.zip"
+      - run: echo "$CONVCO_SHA256  $RUNNER_TEMP/convco-ubuntu.zip" | sha256sum --check --strict
       - run: |
+          unzip -q "$RUNNER_TEMP/convco-ubuntu.zip" -d "$RUNNER_TEMP/convco"
+          chmod 755 "$RUNNER_TEMP/convco/convco"
           last="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-          nixpkgs="$(jq -r '.nodes.nixpkgs.locked | "github:\(.owner)/\(.repo)/\(.rev)"' devenv.lock)"
-          sh try-again.sh nix shell "$nixpkgs#convco" -c convco check --ignore-reverts ${last:+"$last..HEAD"}
+          "$RUNNER_TEMP/convco/convco" check --ignore-reverts ${last:+"$last..HEAD"}
