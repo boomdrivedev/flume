@@ -537,7 +537,7 @@ fn landed_only_of_that_branch<H: MergeQueueHarness>(harness: &H) -> Outcome {
 /// Where the base lives, on a remote the merge queue names, read with no
 /// call, and its revision as the host's copy holds it there; the merge
 /// queue fetches nothing, and the host's fetcher reads the head there
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn the_base_where_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let elsewhere = harness.base_elsewhere(&place.repository, &place.base);

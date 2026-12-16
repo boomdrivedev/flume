@@ -74,7 +74,7 @@ impl Resolver for WithKinds {
 /// next command builds one, each act reading its base through the git
 /// fetcher over the scratch repositories it names, its records in a
 /// scratch state folder of the test process's own
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
     let fetches = std::env::temp_dir().join(format!("flume-engine-fetches-{}", std::process::id()));
     let host = world.host.clone();

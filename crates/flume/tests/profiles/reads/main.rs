@@ -8,7 +8,7 @@
 //! the sluice fetcher's head for a launch, which a stand-in sluice host
 //! answers, starts none; an act, a checkout's move, starts git
 //! (flumes-reads-start-no-git-process,
-//! flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //!
 //! The test has no libtest harness, so its `main` puts the counting `git`
 //! first on the path before any thread starts: a change of the

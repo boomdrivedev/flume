@@ -1445,7 +1445,7 @@ pub(crate) mod tests {
         history: std::sync::Arc<flume_fakes::FakeHistory>,
         /// The host's fetcher each engine of the world reads each act's
         /// base through, over the fake git on the fake host's clock
-        /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+        /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
         fetcher: std::sync::Arc<flume_fakes::FakeFetcher>,
     }
 

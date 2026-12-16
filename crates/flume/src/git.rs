@@ -52,7 +52,7 @@ pub type ChildCall = Arc<dyn Run>;
 /// base, and the git fetcher's one fetch of a remote; and the child call
 /// each of its processes starts through. Every read is the [`Reader`]'s
 /// (flumes-reads-start-no-git-process,
-/// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
 #[derive(Clone)]
 pub struct Git {
     /// `-C <dir>` where git finds the repository from a directory, or
@@ -331,7 +331,7 @@ impl Git {
     /// weir-bounded's limit: refused with git's words, or weir-bounded's,
     /// which name the call, the remote and the limit, where its limit
     /// stopped it
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
     /// weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote).
     pub fn fetch_remote(&self, remote: &str) -> Result<(), String> {
         let follow = format!("remote.{remote}.followRemoteHEAD=create");

@@ -8,7 +8,7 @@
 //! names; where the fetcher refuses it, the launch is refused in the
 //! fetcher's words, and nothing is made. An offer's decision is a read,
 //! and records nothing: it decides at a branch the copy names
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 //! a-host-fetches-only-for-an-act-even-under-load,
 //! flumes-reads-start-no-git-process).
 

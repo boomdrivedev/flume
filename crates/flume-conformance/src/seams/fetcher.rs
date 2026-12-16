@@ -1,7 +1,7 @@
 //! The host's fetcher: the head of a branch on a remote now, for an act;
 //! a record of a default branch the copy lacks, at a launch's ask; and the
 //! age of each copy it keeps, with no call
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 //! a-host-fetches-only-for-an-act-even-under-load).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};

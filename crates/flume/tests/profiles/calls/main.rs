@@ -12,7 +12,7 @@
 //! host, makes none
 //! (sluice-host-alone-fetches-and-only-when-an-act-asks,
 //! a-host-fetches-only-for-an-act-even-under-load,
-//! flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 #[path = "../../common/mod.rs"]
 mod common;

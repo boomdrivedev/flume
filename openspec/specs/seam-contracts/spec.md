@@ -1959,7 +1959,7 @@ The kinds seam SHALL give a repository's binding at a named branch as the host's
 
 ### Requirement: The merge queue's refresh
 
-The merge-queue seam SHALL give refresh: for a place, the one-line command that has the merge queue's resident bring the host's copy of the place's repository up from its remotes, or none where the merge queue keeps no copy and flume fetches for itself. Forming it SHALL ask the merge queue nothing and run nothing. A profile that names no refresh SHALL keep no copy (`an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`).
+The merge-queue seam SHALL give refresh: for a place, the one-line command that has the merge queue's resident bring the host's copy of the place's repository up from its remotes, which a refusal of a call to a remote quotes; or none where its profile names none. Forming it SHALL ask the merge queue nothing and run nothing. It SHALL NOT say whether flume fetches for itself: the host's fetcher says that (`flume-reads-whether-a-host-runs-sluice-from-one-fact`).
 
 #### Scenario: A profile that names no refresh
 
@@ -1989,3 +1989,12 @@ leave the branch where it stood and nothing of its own at the location
 
 - **WHEN** the place seam's scenario `place: take-up makes a worktree on a branch that stands at the head named, and refuses another head, a branch that stands not and an occupied location` runs against the fake and against the git worktree profile
 - **THEN** the worktree reads the branch at the head named, a take-up naming another head is refused naming the branch's head, one of a branch that stands not is refused, one over an occupied location is refused, and after each refusal the branch's head and the location are as they stood (78, 83)
+
+### Requirement: The fetcher's refresh
+
+The fetcher seam SHALL give refresh: the one-line command that has the host's fetcher bring the host's copy of a repository up from its remotes, run in a place's worktree, where the host's fetcher is a resident other than flume; or none where flume fetches for itself. Each profile SHALL give it, with no default. Forming it SHALL ask nothing and run nothing (`flume-reads-whether-a-host-runs-sluice-from-one-fact`).
+
+#### Scenario: The fake fetcher's refresh
+
+- **WHEN** the unit test `the_fake_fetcher_gives_its_refresh_unless_flume_fetches_for_itself` asks the fake fetcher for its refresh, sets it to fetch for flume itself, and asks again
+- **THEN** the first answer is `fetcher-refresh`, the second is none, and the fake fetcher's log holds no ask

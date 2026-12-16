@@ -109,7 +109,7 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// head; a base scripted unlanded, or refused, is said so; every other
 /// base lives in the host's own branch. It says where a base lives with
 /// no call, logged as `base_lives <repository> <base>`, and fetches
-/// nothing (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// nothing (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 ///
 /// It forecasts a branch against its base as a test scripts it, each
 /// answer standing until scripted again, or else clear at the base's
@@ -214,8 +214,9 @@ struct QueueState {
     releases_refused: Option<String>,
     /// It offers no claim, as a merge queue that holds none.
     no_claims: bool,
-    /// It keeps no copy of a repository, as a merge queue under which
-    /// flume fetches for itself, and so names no refresh.
+    /// It keeps no copy of a repository, and so names no refresh; the
+    /// host's fetcher, not the merge queue, says whether flume fetches
+    /// for itself.
     no_copy: bool,
     /// The answer scripted for each repository's copies; a repository
     /// not set has none.
@@ -340,8 +341,8 @@ impl FakeMergeQueue {
         lock(&self.state).no_claims = true;
     }
 
-    /// It keeps no copy from now on, as a merge queue under which flume
-    /// fetches for itself: refresh names none.
+    /// It keeps no copy from now on, as a merge queue whose profile names
+    /// no refresh: refresh names none.
     pub fn keep_no_copy(&self) {
         lock(&self.state).no_copy = true;
     }
