@@ -20,8 +20,11 @@ context: |
   Rules: flume's rules and decisions are claims in Boom, and this
   repository keeps none of its own. The claims that bind a file are
   `boom query --path flume:<file>`. An artifact that rests on a claim
-  names it and never restates it. A new rule or decision is proposed to
-  Boom as a claim, or as a new version of the claim that covers it.
+  names it and never restates it. A new rule or decision that guides
+  other work in its scope (the whole system, a context or this
+  repository) is proposed to Boom as a claim, or as a new version of the
+  claim that covers it; what one change builds stays in its OpenSpec
+  change (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
 
   The core names no tool. A worktree tool, a change tool, an agent
   program, a terminal and a merge queue are seams, each reached through
