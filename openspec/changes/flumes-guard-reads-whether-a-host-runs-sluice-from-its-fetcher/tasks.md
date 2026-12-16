@@ -15,7 +15,7 @@
 
 ## 3. The words a reader is given
 
-- [ ] 3.1 The guide `site/src/content/docs/guides/claude-code.mdx`, in its row of PreToolUse and its paragraph on the guard, says that the guard refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session where the host's managed configuration names sluice as the host's fetcher, `[host] fetcher = "sluice"`, whatever the place's merge queue, naming the merge queue's refresh where it names one, else the host's fetcher's, and lets the call go where flume fetches for itself. The row of `fetcher` in `site/src/content/docs/reference/configuration.md` says that the guard of an agent's call to a remote reads it too (design decision 7). True when `sluice exec bolt/flumes-guard-reads-the-hosts-fetcher -- moon run site:build` passes.
+- [x] 3.1 The guide `site/src/content/docs/guides/claude-code.mdx`, in its row of PreToolUse and its paragraph on the guard, says that the guard refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session where the host's managed configuration names sluice as the host's fetcher, `[host] fetcher = "sluice"`, whatever the place's merge queue, naming the merge queue's refresh where it names one, else the host's fetcher's, and lets the call go where flume fetches for itself. The row of `fetcher` in `site/src/content/docs/reference/configuration.md` says that the guard of an agent's call to a remote reads it too (design decision 7). True when `sluice exec bolt/flumes-guard-reads-the-hosts-fetcher -- moon run site:build` passes.
 
 ## 4. Comments cite the claim that stands
 
