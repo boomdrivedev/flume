@@ -889,7 +889,7 @@ lock records change@8, SHALL run change@8 as released
 #### Scenario: A bare change runs change@8, and change@7 is as released
 
 - **WHEN** a change named with no version, in a repository whose lock records `flume/change@8`, and one named change@7 are launched by a flume that holds change@1 to change@9
-- **THEN** status names the first `flume/change@8` and the second `flume/change@7`, change@8's propose and apply hold no test of a claim, change@7's apply and verify hold no question for the caller, and change@7 and change@8 each hash to the hash its release recorded
+- **THEN** status names the first `flume/change@8` and the second `flume/change@7`, change@8's propose and apply hold no pointer to Boom's proposing-claims skill, change@7's apply and verify hold no question for the caller, and change@7 and change@8 each hash to the hash its release recorded
 
 ### Requirement: flume's own kinds tell no agent to call a remote
 
@@ -900,15 +900,16 @@ No declaration or prompt of flume's own kinds, at any version, SHALL name `git f
 - **WHEN** the unit test `no_own_kind_tells_an_agent_to_call_a_remote` reads the declaration and each prompt of every version of flume's own fix, chore and change
 - **THEN** none names `git fetch`, `git pull`, `git ls-remote` or `git remote update`
 
-### Requirement: change@9 is change@8 whose propose and apply propose only a claim that guides other work
+### Requirement: change@9 is change@8 whose propose and apply point to Boom's proposing-claims skill
 
 flume's own change@9 SHALL be change@8's statechart at version 9, its
 verify prompt change@8's, and its propose and apply prompts change@8's
-with one paragraph before the way to stop short: the agent proposes a
-claim to Boom only where an agent doing a different change in the
-claim's scope would make a mistake without it. A change named with no
-version SHALL run change@9
-(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
+with one paragraph before the way to stop short: the agent loads and
+follows Boom's proposing-claims skill before it proposes a claim, and
+the paragraph holds no rule of its own on which claims Boom holds. A
+bare change SHALL run change@9
+(`a-rule-two-tools-apply-has-one-owner`,
+`booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills`).
 
 #### Scenario: change@9 read
 
@@ -918,7 +919,7 @@ version SHALL run change@9
 #### Scenario: propose proposes only a claim that guides other work
 
 - **WHEN** change@9's propose prompt is rendered for a place named `plan`
-- **THEN** before `flume needs` it holds, as a paragraph of its own, "Before you propose a claim to Boom, ask whether an agent doing a different change in the claim's scope, the whole system, a context or the repository, would make a mistake without it. Propose only an invariant or a decision that passes, as a new version of the claim that covers it where one stands. What the change builds, its requirements, flags, file layouts, event fields and algorithms, stays in the change's OpenSpec specs and design. Where the repository's instructions ask that each rule or decision a change makes be proposed, propose only what passes the test."
+- **THEN** before `flume needs` it holds, as a paragraph of its own, "Before you propose a claim to Boom, load Boom's proposing-claims skill, `boom:proposing-claims`, and follow it. That skill says which claims Boom holds."
 
 #### Scenario: apply proposes only a claim that guides other work
 
@@ -928,7 +929,7 @@ version SHALL run change@9
 #### Scenario: verify is change@8's
 
 - **WHEN** change@9's verify prompt is rendered for a place named `plan`
-- **THEN** it is change@8's verify rendered for the same place, and holds no test of a claim
+- **THEN** it is change@8's verify rendered for the same place, and holds no pointer to Boom's proposing-claims skill
 
 #### Scenario: A bare change runs change@9
 
