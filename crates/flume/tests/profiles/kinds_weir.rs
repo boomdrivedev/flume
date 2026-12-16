@@ -1738,10 +1738,11 @@ fn asks_nothing_it_may_not(prompt: &str) {
 
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
-    // Every prompt of fix@1, chore@1, change@1 to change@5, change@6's and
-    // change@7's propose, apply and verify among them, rendered for a place.
+    // Every prompt of fix@1, chore@1, change@1 to change@5, and change@6's
+    // to change@9's propose, apply and verify among them, rendered for a
+    // place.
     let mut prompts = vec![];
-    for version in [1, 2, 3, 4, 5, 6, 7] {
+    for version in [1, 2, 3, 4, 5, 6, 7, 8, 9] {
         let world = world_with_own_kinds(version);
         fix_begun(&world, "one").expect("a fix begun");
         prompts.push(opened(&world, "fix", "one", "code", 1));
@@ -3446,6 +3447,54 @@ fn change_9s_verify_prompt_is_change_8s() {
         !verify.contains("Before you propose a claim"),
         "change@9's verify: {verify}"
     );
+}
+
+#[test]
+fn a_bare_change_runs_change_8_where_its_lock_records_it() {
+    // A repository whose lock records flume/change@8, at the hash of the
+    // profile's built-in change@8, runs change@8 for a bare change, its
+    // propose and apply testing no claim, and change@7 named runs as
+    // released, its apply and verify asking no question of their caller
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let world = world_with_every_own_version();
+    let hash = Weir
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == "flume/change@8")
+        .map(|own| own.hash)
+        .expect("flume holds change@8");
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", 8, &hash)]);
+
+    let bare = chart_change_at_verify(&world, "plan", "change", 8);
+    assert_eq!(
+        world.status(&bare).expect("status").identity.as_deref(),
+        Some("flume/change@8"),
+        "a bare change where the lock records change@8"
+    );
+    for session in ["main.propose#1/1", "main.apply#1/1"] {
+        let prompt = chart_opened(&world, "plan", session);
+        assert!(
+            !prompt.contains("Before you propose a claim to Boom"),
+            "change@8's {session} tests a claim: {prompt}"
+        );
+    }
+
+    let named = chart_change_at_verify(&world, "seven", "change@7", 7);
+    assert_eq!(
+        world.status(&named).expect("status").identity.as_deref(),
+        Some("flume/change@7"),
+        "change@7 named"
+    );
+    for session in ["main.apply#1/1", "main.verify#1/1"] {
+        let prompt = chart_opened(&world, "seven", session);
+        assert!(
+            !prompt.contains("A question only your caller can settle"),
+            "change@7's {session} as released asks its caller: {prompt}"
+        );
+    }
 }
 
 /// The change place `name` launched at the change flume holds, written as
