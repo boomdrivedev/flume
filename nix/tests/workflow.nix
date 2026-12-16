@@ -1,6 +1,8 @@
 # CI's fast job, which installs no Nix and runs the fast layer less the
-# tasks tagged devenv; its flake job, which alone installs Nix, builds the
-# flake's package and runs nix:test
+# tasks tagged devenv, the targets fast-targets.sh picks by moon query
+# tasks and never by moon run's --query, which picks projects; its flake
+# job, which alone installs Nix, builds the flake's package and runs
+# nix:test
 # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages);
 # its conventional check, convco's own release at the hook's version
 # checked by its digest; its steps that download from GitHub run through
@@ -113,6 +115,17 @@ let
     in
     builtins.filter (name: name != "flake" && installs jobs.${name}) (builtins.attrNames jobs);
 
+  # The lines of a workflow's job fast that run moon run with --query,
+  # each a line of its shell, its comments left out. moon run's --query
+  # picks projects, not tasks: a project that holds a task the query
+  # names runs each of its tasks the target names, a task tagged devenv
+  # among them.
+  runQueries =
+    text:
+    builtins.filter (l: builtins.match ".*moon[[:space:]]+run[[:space:]].*--query.*" l != null) (
+      shellOf (uncommented ((jobsOf text).fast or [ ]))
+    );
+
   # The versions the workflow names and devenv.nix pins, tool by tool: the
   # workflow's by the pattern of the line that names it, its comments left
   # out, and devenv.nix's by its top-level binding.
@@ -183,26 +196,32 @@ let
   setupToolchain = at fast (lib.hasPrefix "      - uses: moonrepo/setup-toolchain@");
   setupNode = at fast (lib.hasPrefix "      - uses: actions/setup-node@");
   npmOpenspec = at fast (lib.hasPrefix "      - run: npm install --global @fission-ai/openspec@");
-  moonRun = at fast (
-    l: l == "      - run: sh try-again.sh moon run ':#check-fast' --query 'taskTag!=devenv'"
-  );
+  pick = at fast (l: l == pickStep);
+  moonRun = at fast (l: l == runStep);
 
   download = at conventional (lib.hasInfix "convco-ubuntu.zip\"");
   checksum = at conventional (lib.hasInfix "sha256sum --check --strict");
   unpack = at conventional (lib.hasInfix "unzip ");
   check = at conventional (lib.hasInfix "/convco\" check --ignore-reverts ");
 
+  # The job fast's steps that pick its targets and run them.
+  pickStep = "      - run: sh try-again.sh sh fast-targets.sh \"$RUNNER_TEMP/fast-targets\"";
+  runStep = "      - run: xargs sh try-again.sh moon run <\"$RUNNER_TEMP/fast-targets\"";
+  fastSteps = "${pickStep}\n${runStep}\n";
+
   # The workflow with its job fast planted to install Nix and run the fast
-  # layer in the devenv shell, as it did before, and with its job
+  # layer in the devenv shell, as it did before; with its job fast planted
+  # to pick its tasks with moon run's --query; and with its job
   # conventional planted to run the nixpkgs' convco through try-again.sh.
-  fastStep = "      - run: sh try-again.sh moon run ':#check-fast' --query 'taskTag!=devenv'\n";
   plantedFast =
     builtins.replaceStrings
-      [ fastStep ]
+      [ fastSteps ]
       [
         "      - uses: cachix/install-nix-action@v31\n      - run: sh try-again.sh devenv shell -- moon run ':#check-fast'\n"
       ]
       workflow;
+  queried = "sh try-again.sh moon run ':#check-fast' --query 'taskTag!=devenv'";
+  plantedQuery = builtins.replaceStrings [ fastSteps ] [ "      - run: ${queried}\n" ] workflow;
   plantedConventional =
     builtins.replaceStrings
       [ "      - run: sh try-again.sh curl " ]
@@ -264,9 +283,13 @@ in
           setupToolchain
           setupNode
           npmOpenspec
+          pick
           moonRun
         ])
-        "the job fast runs no rustup toolchain install, moonrepo/setup-toolchain, actions/setup-node, npm install of OpenSpec and moon run ':#check-fast' --query 'taskTag!=devenv', in that order"
+        "the job fast runs no rustup toolchain install, moonrepo/setup-toolchain, actions/setup-node, npm install of OpenSpec, sh fast-targets.sh into $RUNNER_TEMP/fast-targets and moon run over those targets, in that order"
+    ++
+      t.expect (runQueries workflow == [ ])
+        "the job fast picks its tasks with moon run's --query, which picks projects, not tasks: ${builtins.toJSON (runQueries workflow)}"
     ++ t.expect (
       setupToolchain != null
       &&
@@ -322,8 +345,11 @@ in
 
   "The workflow's downloads from GitHub" =
     t.expect (
+      pick != null
+    ) "the job fast runs no sh fast-targets.sh into $RUNNER_TEMP/fast-targets through try-again.sh"
+    ++ t.expect (
       moonRun != null
-    ) "the job fast runs no moon run ':#check-fast' --query 'taskTag!=devenv' through try-again.sh"
+    ) "the job fast runs no moon run over $RUNNER_TEMP/fast-targets through try-again.sh"
     ++ t.expect (lib.all
       (l: !lib.hasInfix "devenv shell --" l || lib.hasInfix "sh try-again.sh devenv shell --" l)
       (fast ++ flake)
@@ -355,7 +381,7 @@ in
     in
     t.expect (
       plantedFast != workflow
-    ) "the planted job fast was not planted: the workflow holds no line ${fastStep}"
+    ) "the planted job fast was not planted: the workflow holds no lines ${fastSteps}"
     ++
       t.expect (fastFound == [ "fast" ])
         "a job fast that takes cachix/install-nix-action and runs devenv shell is found as ${builtins.toJSON fastFound}, not fast"
@@ -365,6 +391,17 @@ in
     ++
       t.expect (conventionalFound == [ "conventional" ])
         "a job conventional that runs nix through try-again.sh is found as ${builtins.toJSON conventionalFound}, not conventional";
+
+  "A fast job that picks its tasks with moon run's --query" =
+    let
+      found = runQueries plantedQuery;
+    in
+    t.expect (
+      plantedQuery != workflow
+    ) "the planted job fast was not planted: the workflow holds no lines ${fastSteps}"
+    ++
+      t.expect (found == [ queried ])
+        "a job fast that runs ${queried} is found as ${builtins.toJSON found}, not as picking its tasks with moon run's --query";
 
   "The workflow's versions are devenv.nix's" =
     let
