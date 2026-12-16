@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 /// makes no call. Where no copies are scripted, it gives each remote it
 /// fetched, when the last fetch the remote answered began and ended on
 /// the fake host's clock, and the words of a refusal that stands since
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 ///
 /// It gives its refresh as `fetcher-refresh`, naming no tool, until a
 /// test sets it to fetch for flume itself, after which it gives none; it

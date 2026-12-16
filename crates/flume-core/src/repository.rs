@@ -8,7 +8,7 @@
 //! where it binds none
 //! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing,
 //! a-host-fetches-only-for-an-act-even-under-load,
-//! flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use crate::reading::reads_change;
 use crate::{side_by_side, Answer, Engine};
@@ -130,7 +130,7 @@ impl Engine {
     /// The copies of `repository` that the merge queue `binding` names
     /// keeps, with their age at the ask, or the host's fetcher where it
     /// names none; none where it names one that flume does not carry
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn repository_copies(
         &self,
         repository: &str,
@@ -608,7 +608,7 @@ mod tests {
     /// place-status' "A repository that binds no merge queue": the copies
     /// a repository's status gives where its binding names no merge queue
     /// are the host's fetcher's, read with no call, with their age at the
-    /// ask (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// ask (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     #[test]
     fn a_repository_that_binds_no_queue_gives_the_fetchers_copies() {
         use flume_seams::{Fetcher, HeadFor, Host};

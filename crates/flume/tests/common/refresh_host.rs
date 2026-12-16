@@ -2,7 +2,7 @@
 //! says its hello, logs each ask, and answers the host's fetcher's head
 //! ask, `refresh`, from the host's clone as its copy holds it, read in the
 //! test's own process with no git process and no call to a remote
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};

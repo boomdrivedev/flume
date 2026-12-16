@@ -537,7 +537,7 @@ impl Engine {
     /// as an offer's decision reads it with no call to a remote; else now,
     /// as a launch, and a launch from a won take, reads it through the
     /// host's fetcher for a launch
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn base_read(
         &self,
         repository: &str,
@@ -593,7 +593,7 @@ impl Engine {
     /// The base's current revision and where it was read, for `act`, a
     /// launch or a move of a standing role's checkout
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     /// Where the merge queue's profile says the base lives on a remote, it
     /// is the host's fetcher's head of it there; in the host's own branch,
     /// that branch. Else it is the fetcher's head of `origin/<base>`, so no
@@ -637,7 +637,7 @@ impl Engine {
     /// fetcher refuses; in the host's own branch, that branch with no ask;
     /// refused where the merge queue cannot say. None where no merge queue
     /// is bound or it lands no such base, which the caller then reads as
-    /// its act does (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// its act does (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn where_lives(
         &self,
         repository: &str,
@@ -821,7 +821,7 @@ impl Engine {
     /// standing role's checkouts or the one from a won take, reads it so;
     /// an offer's decision takes [`Engine::decided_branch`], and every
     /// other read [`History::default_branch`] alone
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
     /// a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
     pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
@@ -2476,7 +2476,7 @@ mod tests {
 
     /// launching's "An engine built with no fetcher": a launch through an
     /// engine built with none is refused, naming it, and nothing is made
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     #[test]
     fn an_engine_with_no_fetcher_reads_no_base() {
         let world = world(false);
@@ -2512,7 +2512,7 @@ mod tests {
     /// A launch's default branch where the copy names none: one record
     /// asked of the fetcher, then the default branch the record set, else
     /// the branch the copy names; refused only for the fetcher's words
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     #[test]
     fn a_launch_takes_the_branch_the_copy_names_after_its_record() {
         let world = world(true);

@@ -1,7 +1,7 @@
 //! The host's fetcher through sluice host, each host's one fetcher of the
 //! clones under the host's clone root, on a host whose configuration
 //! names `sluice` (sluice-host-alone-fetches-and-only-when-an-act-asks,
-//! point 10; flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! point 10; flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //!
 //! A head is one `refresh` ask on sluice host's socket, through the sluice
 //! profile's socket client, naming the repository as its folder, the

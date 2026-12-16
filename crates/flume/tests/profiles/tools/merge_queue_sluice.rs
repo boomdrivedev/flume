@@ -389,7 +389,7 @@ impl Harness {
     /// where it writes them.
     /// The sluice fetcher asking the pinned sluice host that the seam
     /// asks, through which each base is read for an act
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn fetcher(&self) -> SluiceFetcher {
         SluiceFetcher::over(self.seam.clone())
     }

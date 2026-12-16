@@ -774,7 +774,7 @@ fn core_built(
     )
     // Each act reads its base through the host's fetcher, which the host's
     // configuration names
-    // (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     .with_fetcher(fetcher)
     // Every process reaches the claims of the hand-overs in flight through
     // flume host's socket, and flume host gives its own cores the claims it
@@ -796,7 +796,7 @@ fn core_built(
 /// a launch alone, its records in flume's state folder `state`, its git run
 /// through `calls`, its floor read on `clock`, the host's. Any other word
 /// is refused naming `host.fetcher` and the two profiles
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 /// each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn fetcher(
     state: &Path,
@@ -833,7 +833,7 @@ fn clock_of(host: Arc<RealHost>) -> fetcher::git::Clock {
 /// The host's fetcher of this host, as [`fetcher`] builds it from the
 /// host's configuration and flume's state folder, for a command that
 /// records a default branch before it builds its core: a launch naming no
-/// base (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// base (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 pub fn host_fetcher(calls: ChildCall) -> Result<Arc<dyn Fetcher>, String> {
     let state = config::flume_state()?;
     let config = HostConfig::of_host()?;
@@ -1043,7 +1043,7 @@ mod tests {
 
     /// host-configuration's "The sluice fetcher named", "No fetcher named",
     /// "A fetcher refused" and "A fetcher in the local layer" (C.7;
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     #[test]
     fn the_hosts_fetcher_is_the_managed_layers() {
         let config = HostConfig::layers("[host]\nfetcher = \"sluice\"\n", None).unwrap();

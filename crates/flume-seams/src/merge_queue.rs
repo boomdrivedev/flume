@@ -256,7 +256,7 @@ pub enum BaseRevision {
 /// branch, where work lands with no remote; that the merge queue lands no
 /// such base, which the core then reads at origin; or why it cannot say
 /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
-/// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BaseLives {
@@ -463,7 +463,7 @@ pub trait MergeQueue: Send + Sync {
     /// cannot say. An act, a launch's base, a move of a checkout, a submit
     /// of a base place or a take, reads the head there through the host's
     /// fetcher, and the merge queue fetches nothing
-    /// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
     /// a-host-fetches-only-for-an-act-even-under-load).
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives;
 

@@ -12,7 +12,7 @@
 //! of a default branch the copy lacks, `record_default_branch`. The fake
 //! fetcher logs each, and the count is of those lines; its `copies`, read
 //! with no call, are not counted. Each act asks one head for its base
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use super::base_places::train_on;
 use super::labels::shared;
@@ -208,7 +208,7 @@ fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
 /// head of its base, naming the act, where the merge queue says the base
 /// lives on its remote, or at origin for a launch on a base it lands not,
 /// and asks nothing else
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names,
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 /// a-host-fetches-only-for-an-act-even-under-load).
 fn each_act_asks_the_fetcher_once(_: &()) -> Outcome {
     let world = World::new();

@@ -1,7 +1,7 @@
 //! The host's fetcher through git: flume's own fetch, on a host whose
 //! configuration names no fetcher or names `git`, at a launch alone, one
 //! time in each floor
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //!
 //! A move of a checkout, a submit and a take read the head of a branch as
 //! the host's copy holds it, `refs/remotes/<remote>/<branch>`, with no

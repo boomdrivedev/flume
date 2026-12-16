@@ -110,7 +110,7 @@
 //! The profile says where it lives from the policy as the host's copy
 //! holds it, and fetches nothing: an act reads its head there through the
 //! host's fetcher
-//! (flume-reads-each-acts-base-through-the-fetcher-its-host-names); status
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact); status
 //! and a settle read it as the host's copy holds it, with no call to a
 //! remote, and read the age of each copy from the `copies` of sluice
 //! host's overview, which status reads from the one ask of the overview
@@ -349,7 +349,7 @@ impl Sluice {
     /// each repository in flume's own process, and the host's fetcher
     /// makes each call to a remote
     /// (flumes-reads-start-no-git-process,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fn new() -> Sluice {
         Sluice {
             program: "sluice".into(),
@@ -1404,7 +1404,7 @@ impl MergeQueue for Sluice {
     /// remote and no sluice command: the host's fetcher reads the head
     /// there for an act
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
-    /// flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
         match lands(repository, base) {
             Ok(Lands::On(remote)) => BaseLives::Remote { remote },

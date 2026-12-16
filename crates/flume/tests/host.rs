@@ -214,7 +214,7 @@ impl FetcherHarness for Fetching {
 
 /// seam-contracts' fetcher scenarios over the git fetcher, on scratch
 /// repositories and a clock the harness steps
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 #[test]
 fn the_git_fetcher_passes_the_fetcher_scenarios() {
     pass_all("fetcher", &fetcher::scenarios(), || {

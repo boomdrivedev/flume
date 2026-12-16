@@ -105,7 +105,7 @@ fn held(place: &PlaceId) -> bool {
 /// call, then read as an offer's decision reads it, the branch the copy
 /// names where the record set none; refused only in the fetcher's words or
 /// where the copy names no branch at all
-/// (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 pub fn default_base(repository: &str, fetcher: &dyn Fetcher) -> Result<String, String> {
     let history = GitHistory::new();
     let refused = |reason: String| {

@@ -109,7 +109,7 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// head; a base scripted unlanded, or refused, is said so; every other
 /// base lives in the host's own branch. It says where a base lives with
 /// no call, logged as `base_lives <repository> <base>`, and fetches
-/// nothing (flume-reads-each-acts-base-through-the-fetcher-its-host-names).
+/// nothing (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 ///
 /// It forecasts a branch against its base as a test scripts it, each
 /// answer standing until scripted again, or else clear at the base's
