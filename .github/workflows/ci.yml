@@ -12,8 +12,9 @@
 # so each new tag names a commit of main's history
 # (a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it,
 # a-versions-tag-names-the-commit-that-main-landed). Each step that
-# downloads from GitHub, the fast job's moon run, whose cargo fetches
-# weir's crates, the flake job's devenv shell, which fetches its inputs
+# downloads from GitHub, the fast job's moon, which fetches its toolchain
+# plugins, and its moon run, whose cargo fetches weir's crates, the flake
+# job's devenv shell, which fetches its inputs
 # and the flake's, and convco's release, runs through try-again.sh, which
 # runs it again where GitHub turned a download away for a moment and fails
 # at once on any other failure.
@@ -29,7 +30,8 @@ permissions:
 
 jobs:
   # The fast layer, less the tasks tagged devenv, on Linux and macOS with
-  # no Nix and no devenv shell. It takes what a fresh machine takes
+  # no Nix and no devenv shell, each task a target that fast-targets.sh
+  # picks by moon query tasks. It takes what a fresh machine takes
   # (a-pool-names-the-setup-of-its-machines): Rust's toolchain from
   # rust-toolchain.toml by the runner's rustup, as devenv's
   # flume:proto:install does first, so that proto finds it whole; then
@@ -72,7 +74,15 @@ jobs:
             ~/.cargo/git
           key: fast-${{ runner.os }}-${{ hashFiles('Cargo.lock', '.prototools') }}
           restore-keys: fast-${{ runner.os }}-
-      - run: sh try-again.sh moon run ':#check-fast' --query 'taskTag!=devenv'
+      # fast-targets.sh picks the layer's tasks less those tagged devenv
+      # by moon query tasks, which picks tasks, and moon run runs those
+      # targets, which xargs gives it, one a word: moon run's own --query
+      # picks projects, and runs a project's task tagged devenv where
+      # another task of the project is not (root:fast-targets). moon
+      # fetches its toolchain plugins from GitHub at its first command,
+      # and cargo weir's crates.
+      - run: sh try-again.sh sh fast-targets.sh "$RUNNER_TEMP/fast-targets"
+      - run: xargs sh try-again.sh moon run <"$RUNNER_TEMP/fast-targets"
 
   # The flake's package, built for each runner's system in the devenv
   # shell: a package that no longer builds, a git crate's hash a weir bump
