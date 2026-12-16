@@ -1,9 +1,9 @@
 //! What keeps a place's copy of its repository. The guard reads it from
 //! the engine's host's fetcher, the one that reads each act's base, so
-//! one fact of the host says whether the host runs sluice: where the
-//! fetcher names a refresh, a resident other than flume keeps the copy,
-//! whatever the place's binding names; where it names none, flume fetches
-//! for itself (flume-reads-whether-a-host-runs-sluice-from-one-fact). The
+//! one fact of the host answers both: where the fetcher names a refresh,
+//! a resident other than flume keeps the copy, whatever the place's
+//! binding names; where it names none, flume fetches for itself
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact). The
 //! guard refuses an agent's call to a remote only where the copy is kept,
 //! and names the refresh in its words: the place's merge queue's, with its
 //! copies, where its binding names a merge queue that names one; else the
