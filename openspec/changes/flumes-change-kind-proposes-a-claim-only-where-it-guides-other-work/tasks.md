@@ -32,4 +32,4 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 5. The walkthrough
 
-- [ ] 5.1 `a_bare_change_runs_propose_apply_and_verify` in `crates/flume/tests/profiles/tools/walkthroughs.rs` has a bare `change` run `flume/change@9`, version 9, through propose, apply and verify to its landing. The comments of that file and of `a_change_runs_construct_code_and_verify` name change@9 as what a bare change runs. Check: `devenv shell -- env CARGO_TARGET_DIR=target/tools cargo test -p flume --features tools --test tools a_bare_change_runs_propose_apply_and_verify`.
+- [x] 5.1 `a_bare_change_runs_propose_apply_and_verify` in `crates/flume/tests/profiles/tools/walkthroughs.rs` has a bare `change` run `flume/change@9`, version 9, through propose, apply and verify to its landing. The comments of that file and of `a_change_runs_construct_code_and_verify` name change@9 as what a bare change runs. Check: `devenv shell -- env CARGO_TARGET_DIR=target/tools cargo test -p flume --features tools --test tools a_bare_change_runs_propose_apply_and_verify`.
