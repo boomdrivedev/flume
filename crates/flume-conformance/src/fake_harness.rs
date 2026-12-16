@@ -40,12 +40,15 @@ const REPOSITORY: &str = "/repository";
 /// whose prompts ask for the place's checks, `{{checks}}`, verify's to run
 /// them once and propose's and apply's to give no task them, naming no
 /// tool; then change@8, change@7 at version 8 whose apply and verify ask
-/// their caller by a stop that needs an answer
+/// their caller by a stop that needs an answer; then change@9, change@8 at
+/// version 9 whose propose and apply propose a claim only where it guides
+/// other work
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
 /// a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
-/// a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
+/// a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
+/// boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -259,7 +262,22 @@ pub fn flumes_own() -> Vec<Kind> {
             }
         }
     }
-    own.push(asking);
+    own.push(asking.clone());
+    let mut guiding = asking;
+    guiding.version = 9;
+    if let Some(chart) = guiding.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 9", 1);
+        for path in ["main.propose", "main.apply"] {
+            if let Some(stage) = chart.stages.get_mut(path) {
+                stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                    format!(
+                        "{prompt}\n\nPropose a claim only where an agent doing a different change in its scope would make a mistake without it."
+                    )
+                });
+            }
+        }
+    }
+    own.push(guiding);
     own
 }
 
