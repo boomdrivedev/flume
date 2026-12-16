@@ -3070,10 +3070,16 @@ fn change_7_rendered() -> (World, PlaceId, [String; 3]) {
     change_rendered("change@7", 7)
 }
 
-/// A change place launched by its bare name, run at change@8, flume's
-/// newest, as `change_7_rendered` carries change@7's.
+/// A change place launched at change@8 by its identity, as
+/// `change_7_rendered` carries change@7's.
 fn change_8_rendered() -> (World, PlaceId, [String; 3]) {
-    change_rendered("change", 8)
+    change_rendered("change@8", 8)
+}
+
+/// A change place launched by its bare name, run at change@9, flume's
+/// newest, as `change_7_rendered` carries change@7's.
+fn change_9_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change", 9)
 }
 
 /// A change place launched as `kind`, run at `version`, carried to its
@@ -3308,8 +3314,8 @@ fn change_7s_apply_prompt_sent_back_merges_and_undoes_an_archive() {
     assert!(undo < fix, "the fix before the archive's undoing: {words}");
 }
 
-/// That `prompt`, the prompt of change@8's `stage`, says after its way to
-/// stop short that a question only its caller can settle is a stop that
+/// That `prompt`, the prompt of `stage`, a stage of change@8 or of a
+/// version after it, says after its way to stop short that a question only its caller can settle is a stop that
 /// needs an answer, and keeps found work for what `before`, the stage its
 /// found work goes back to, settles itself
 /// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
@@ -3325,12 +3331,12 @@ fn asks_its_caller_by_a_stop_that_needs_an_answer(stage: &str, prompt: &str, bef
         &format!("Found work goes back to the {before} stage with no answer"),
         &found,
     ];
-    names_each(&format!("change@8's {stage}"), prompt, &said);
+    names_each(stage, prompt, &said);
     let way = prompt.find("flume needs").expect("the way to stop short");
     let question = prompt.find(said[0]).expect("the question");
     assert!(
         way < question,
-        "change@8's {stage} says which stop asks before its way to stop short: {prompt}"
+        "{stage} says which stop asks before its way to stop short: {prompt}"
     );
 }
 
@@ -3342,7 +3348,7 @@ fn change_8s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
     // answer, for what propose settles itself; change@7's, as released,
     // says none of it.
     let (_, _, [_, apply, _]) = change_8_rendered();
-    asks_its_caller_by_a_stop_that_needs_an_answer("apply", &apply, "propose");
+    asks_its_caller_by_a_stop_that_needs_an_answer("change@8's apply", &apply, "propose");
     let (_, _, [_, released, _]) = change_7_rendered();
     assert!(
         !released.contains("A question only your caller can settle"),
@@ -3357,11 +3363,75 @@ fn change_8s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer() {
     // to apply with no answer, for what apply settles itself; change@7's,
     // as released, says none of it.
     let (_, _, [_, _, verify]) = change_8_rendered();
-    asks_its_caller_by_a_stop_that_needs_an_answer("verify", &verify, "apply");
+    asks_its_caller_by_a_stop_that_needs_an_answer("change@8's verify", &verify, "apply");
     let (_, _, [_, _, released]) = change_7_rendered();
     assert!(
         !released.contains("A question only your caller can settle"),
         "change@7's verify as released: {released}"
+    );
+}
+
+/// That `prompt`, the prompt of `stage`, a stage of change@9, holds the
+/// test of a claim whole as a paragraph of its own, directly before the
+/// paragraph that gives its way to stop short
+/// (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
+fn proposes_only_a_claim_that_guides_other_work(stage: &str, prompt: &str) {
+    let paragraph = format!("\n\n{GUIDES_OTHER_WORK}\n\nIf you cannot go on without an answer");
+    assert_eq!(
+        prompt.matches(&paragraph).count(),
+        1,
+        "{stage} tests a claim, as a paragraph of its own, before its way to stop short: {prompt}"
+    );
+    let test = prompt.find(GUIDES_OTHER_WORK).expect("the test");
+    let way = prompt.find("flume needs").expect("the way to stop short");
+    assert!(
+        test < way,
+        "{stage} tests a claim before its way to stop short: {prompt}"
+    );
+}
+
+#[test]
+fn change_9s_propose_prompt_proposes_only_a_claim_that_guides_other_work() {
+    // change@9's propose prompt, rendered for a place launched by the bare
+    // name, has its agent propose a claim to Boom only where an agent doing
+    // a different change in the claim's scope would make a mistake without
+    // it, and keep what the change builds in its specs and design;
+    // change@8's, as released, says none of it.
+    let (_, _, [propose, _, _]) = change_9_rendered();
+    proposes_only_a_claim_that_guides_other_work("change@9's propose", &propose);
+    let (_, _, [released, _, _]) = change_8_rendered();
+    assert!(
+        !released.contains("Before you propose a claim"),
+        "change@8's propose as released: {released}"
+    );
+}
+
+#[test]
+fn change_9s_apply_prompt_proposes_only_a_claim_that_guides_other_work() {
+    // change@9's apply prompt tests a claim as its propose does, and keeps
+    // change@8's question for its caller after its way to stop short;
+    // change@8's, as released, tests no claim.
+    let (_, _, [_, apply, _]) = change_9_rendered();
+    proposes_only_a_claim_that_guides_other_work("change@9's apply", &apply);
+    asks_its_caller_by_a_stop_that_needs_an_answer("change@9's apply", &apply, "propose");
+    let (_, _, [_, released, _]) = change_8_rendered();
+    assert!(
+        !released.contains("Before you propose a claim"),
+        "change@8's apply as released: {released}"
+    );
+}
+
+#[test]
+fn change_9s_verify_prompt_is_change_8s() {
+    // change@9's verify prompt is change@8's rendered for the same place,
+    // and tests no claim: verify writes no specs or design a claim could
+    // copy.
+    let (_, _, [_, _, verify]) = change_9_rendered();
+    let (_, _, [_, _, eighth]) = change_8_rendered();
+    assert_eq!(verify, eighth, "change@9's verify is change@8's");
+    assert!(
+        !verify.contains("Before you propose a claim"),
+        "change@9's verify: {verify}"
     );
 }
 
