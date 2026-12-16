@@ -13,6 +13,8 @@ tasks:
   # the gate's sandbox does not let it write, so bun runs astro's bin itself.
   # astro keeps its telemetry setting in the user's home, which a gate's
   # sandbox may not let it write: with telemetry off it reads nothing there.
+  # Its install takes the packages the devenv shell fetched,
+  # FLUME_SITE_PACKAGES, and runs nowhere without them.
   build:
     command: 'bun ./node_modules/astro/bin/astro.mjs build'
     env:
@@ -20,7 +22,7 @@ tasks:
     inputs: ['src/**/*', 'public/**/*', 'astro.config.mjs', 'package.json', 'bun.lock', 'packages.nix', 'scripts/install.sh', 'tsconfig.json', '/devenv.nix', '/devenv.lock', '/.prototools']
     outputs: ['dist']
     deps: ['~:install']
-    tags: [check-fast]
+    tags: [check-fast, devenv]
   # No layer: it checks nothing, and build, which the gate runs, runs it
   # first. It installs bun.lock's packages with no network, from bun's cache
   # as the devenv shell fetched it outside the gate's sandbox, which lets a
