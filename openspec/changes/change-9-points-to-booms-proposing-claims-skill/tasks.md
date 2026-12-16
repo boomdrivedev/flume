@@ -20,4 +20,4 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 4. The design of change@9
 
-- [ ] 4.1 The archived design of `flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work`, `openspec/changes/archive/2026-12-16-flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work/design.md`, quotes the paragraph and the fake's line of 3.1 as change@9's, and its context, goals and risks that rest on them give change@9 as it is. Check: `sluice exec <base> -- moon run root:format`.
+- [x] 4.1 The archived design of `flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work`, `openspec/changes/archive/2026-12-16-flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work/design.md`, quotes the paragraph and the fake's line of 3.1 as change@9's, and its context, goals and risks that rest on them give change@9 as it is. Check: `sluice exec <base> -- moon run root:format`.
