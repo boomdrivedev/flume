@@ -18,7 +18,7 @@ None.
 
 ### Modified Capabilities
 
-- `the-gate`: CI's fast job takes proto at the version that `.moon/toolchains.yml` names, and `nix:test` holds it to the proto that `devenv.nix` builds.
+- `the-gate`: the requirement "CI's fast job installs no Nix" gains a scenario: `nix:test` holds the proto that `.moon/toolchains.yml` names, which the fast job installs, to the proto that `devenv.nix` builds.
 
 ## Impact
 

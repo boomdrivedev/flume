@@ -4,11 +4,9 @@
 
 CI's job `fast` SHALL run on Linux and macOS for each pull request and
 each push to main with no Nix and no devenv shell. It SHALL take Rust's
-toolchain by rustup from `rust-toolchain.toml`, proto at the version
-`.moon/toolchains.yml` names, which is the version of the proto
-`devenv.nix` builds, moon and Rust by proto from `.prototools`, and
-Node.js and OpenSpec at the versions `devenv.nix` pins, and SHALL run
-every check-fast task but those tagged `devenv`
+toolchain by rustup from `rust-toolchain.toml`, moon and Rust by proto
+from `.prototools`, and Node.js and OpenSpec at the versions `devenv.nix`
+pins, and SHALL run every check-fast task but those tagged `devenv`
 (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages`,
 `tools-at-their-pinned-versions`).
 

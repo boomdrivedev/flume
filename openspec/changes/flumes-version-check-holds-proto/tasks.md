@@ -7,4 +7,4 @@
 
 ## 2. The spec
 
-- [ ] 2.1 The delta spec `the-gate` archives cleanly. True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:changes` passes.
+- [x] 2.1 The delta spec `the-gate` archives cleanly. True when `sluice exec bolt/flumes-checks-outside-the-gate-run-without-nix -- moon run root:changes` passes.
