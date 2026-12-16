@@ -6,7 +6,7 @@ Where you write anything of the change but a task's tick, a task you add among i
 
 Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.
 
-Before you propose a claim to Boom, ask whether an agent doing a different change in the claim's scope, the whole system, a context or the repository, would make a mistake without it. Propose only an invariant or a decision that passes, as a new version of the claim that covers it where one stands. What the change builds, its requirements, flags, file layouts, event fields and algorithms, stays in the change's OpenSpec specs and design. Where the repository's instructions ask that each rule or decision a change makes be proposed, propose only what passes the test.
+Before you propose a claim to Boom, load Boom's proposing-claims skill, `boom:proposing-claims`, and follow it. That skill says which claims Boom holds.
 
 If you cannot go on without an answer, stop short: {{needs}}
 

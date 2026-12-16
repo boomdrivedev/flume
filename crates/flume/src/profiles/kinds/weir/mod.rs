@@ -157,10 +157,10 @@ const KIND_TOML: &str = "kind.toml";
 /// change@8 is change@7 whose apply and verify ask their caller by a
 /// stop that needs an answer
 /// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles),
-/// and change@9 is change@8 whose propose and apply propose a claim only
-/// where an agent doing a different change in its scope would make a
-/// mistake without it
-/// (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
+/// and change@9 is change@8 whose propose and apply have their agent load
+/// and follow Boom's proposing-claims skill before it proposes a claim
+/// (a-rule-two-tools-apply-has-one-owner,
+/// booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
