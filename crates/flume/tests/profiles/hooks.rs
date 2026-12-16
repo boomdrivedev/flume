@@ -644,16 +644,64 @@ fn a_refusal_names_copies_that_could_not_be_read() {
 }
 
 #[test]
-fn a_fetch_goes_where_no_merge_queue_keeps_the_copy() {
-    // A merge queue that names no refresh keeps no copy, and flume
-    // fetches for itself: the fetch goes, and nothing is recorded
-    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
-    let host = Host::new("fetch-kept-by-none");
+fn a_fetch_is_refused_where_the_merge_queue_names_no_refresh() {
+    // agent-profile's "A merge queue that names no refresh" and "The
+    // host's fetcher's refresh": where the host's fetcher names a refresh,
+    // a place whose merge queue names none is refused too, naming the
+    // fetcher's refresh and its copy
+    // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    let host = Host::new("fetch-fetchers-refresh");
     let agent = host.launch("fix");
+    host.world.queue.keep_no_copy();
+    let began = flume_seams::Host::now(host.world.host.as_ref());
+    host.world.fetcher.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    host.world.host.advance(150);
+    let reason = refusal(&bash(&host, &agent, "git fetch origin main"));
+    assert!(reason.contains("`git fetch`"), "{reason}");
+    assert!(reason.contains("`fetcher-refresh`"), "{reason}");
+    assert!(
+        reason.contains(&format!(
+            "copy of origin: fetched 2m ago, at {}",
+            rfc3339_of(began)
+        )),
+        "{reason}"
+    );
+    let status = host.status(&agent.place);
+    assert!(
+        status["places"][0]["refused_acts"]
+            .to_string()
+            .contains("git fetch"),
+        "{status}"
+    );
+}
+
+#[test]
+fn a_fetch_goes_where_flume_fetches_for_itself() {
+    // agent-profile's "A host whose fetcher is flume's own" and "A merge
+    // queue that keeps no copy": where the host's fetcher names no
+    // refresh, flume fetches for itself, so the fetch goes and nothing is
+    // recorded, whatever the place's merge queue names
+    // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    let host = Host::new("fetch-for-itself");
+    let agent = host.launch("fix");
+    host.world.fetcher.fetch_for_itself();
+    assert_eq!(
+        decision(&bash(&host, &agent, "git fetch origin main")),
+        None,
+        "the merge queue names queue-refresh"
+    );
+    let status = host.status(&agent.place);
+    assert_eq!(status["places"][0]["refused_acts"], json!([]), "{status}");
     host.world.queue.keep_no_copy();
     assert_eq!(
         decision(&bash(&host, &agent, "git fetch origin main")),
-        None
+        None,
+        "the merge queue keeps no copy"
     );
     let status = host.status(&agent.place);
     assert_eq!(status["places"][0]["refused_acts"], json!([]), "{status}");
