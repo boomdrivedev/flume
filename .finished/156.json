@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 156,
+  "branch": "bolt/flumes-change-kind-proposes-only-guiding-claims",
+  "head": "ea68bda4343831c530f41d8d76e10e7d3d974e44",
+  "from": {
+    "agent": "chore/flumes-license-exception-cites-the-claim-that-stands",
+    "worktree": "chore/flumes-license-exception-cites-the-claim-that-stands",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flumes-license-exception-cites-the-claim-that-stands",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T20:51:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a37918d8d92409a2da3e6a9088a027445d3dca82",
+    "on": "b577a5c1b8b1c46060ec0749e6c7c0f9170a21b6",
+    "submissions": [
+      156
+    ]
+  },
+  "result": "passed",
+  "landed_as": "db433c139ff8402ecf2a54b1073c8af064799f87",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 125000,
+  "span": "00-b72645fd1f7e8f57e15993b0158757e2-32065d1e4a901298-01"
+}

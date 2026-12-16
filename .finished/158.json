@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 158,
+  "branch": "bolt/flumes-change-kind-proposes-only-guiding-claims",
+  "head": "74c6936ec194aaa002d6d3c43f64e7f17c273d7d",
+  "from": {
+    "agent": "change/flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work",
+    "worktree": "change/flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-change-kind-proposes-a-claim-only-where-it-guides-other-work",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T22:01:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "99e52ae8af0e20b9db544eafb3fc4887a43573ad",
+    "on": "db433c139ff8402ecf2a54b1073c8af064799f87",
+    "submissions": [
+      158
+    ]
+  },
+  "result": "passed",
+  "landed_as": "59cc83d5feb0b73c9b5632883c4e66301e07cdb4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 210000,
+  "span": "00-eb6e93155df63e261091a94e076c6b21-6c268ee7e12d9018-01"
+}

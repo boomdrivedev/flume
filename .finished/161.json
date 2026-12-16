@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 161,
+  "branch": "bolt/flumes-change-kind-proposes-only-guiding-claims",
+  "head": "3c6474ca1e4ba03dd9f15fd44599cc60f24fc42b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T22:49:56Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6c1a632030221bad77f061ed6b36fc1602c394a5",
+    "on": "498f1a711af4771ffbe8888f9ee947de77fc1518",
+    "submissions": [
+      161
+    ]
+  },
+  "result": "passed",
+  "landed_as": "508f8b7ba4fac589e06a976ebba8dc857592d0d1",
+  "under_test_ms": 120000,
+  "span": "00-2fb42a1051b0e46d2e43d3e1939dc6f9-eb3cebed1732c507-01"
+}
