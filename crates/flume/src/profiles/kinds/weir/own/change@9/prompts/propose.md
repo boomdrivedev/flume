@@ -14,7 +14,7 @@ Then check that the change archives cleanly, as its archive will write the specs
 
 Commit the change on {{branch}} only once the strict check and the archive check both pass. Your deliverable is the change written: the stage is done once a commit on {{branch}} holds the change with its planning complete, passing `openspec validate {{name}} --strict` and archiving cleanly into a copy of the specs, and you are quiet.
 
-Before you propose a claim to Boom, ask whether an agent doing a different change in the claim's scope, the whole system, a context or the repository, would make a mistake without it. Propose only an invariant or a decision that passes, as a new version of the claim that covers it where one stands. What the change builds, its requirements, flags, file layouts, event fields and algorithms, stays in the change's OpenSpec specs and design. Where the repository's instructions ask that each rule or decision a change makes be proposed, propose only what passes the test.
+Before you propose a claim to Boom, load Boom's proposing-claims skill, `boom:proposing-claims`, and follow it. That skill says which claims Boom holds.
 
 If you cannot go on without an answer, stop short: {{needs}}
 

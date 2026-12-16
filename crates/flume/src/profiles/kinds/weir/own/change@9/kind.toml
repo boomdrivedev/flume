@@ -2,10 +2,10 @@
 # read through weir-kinds like any other declaration. It is change@8's
 # statechart at version 9: its verify prompt is change@8's, and its propose and
 # apply prompts are change@8's with one paragraph before the way to stop short,
-# which has the agent propose a claim to Boom only where an agent doing a
-# different change in the claim's scope would make a mistake without it, and
-# keep what the change builds in its specs and design
-# (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
+# which has the agent load and follow Boom's proposing-claims skill before it
+# proposes a claim to Boom, and holds no rule of its own on which claims Boom
+# holds (a-rule-two-tools-apply-has-one-owner,
+# booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
 # change@8 keeps the prompts it was released with, since a version's content
 # never changes (a-kinds-content-matches-its-locks-hash-at-each-launch). As
 # change@8's, apply and verify give a question only the caller can settle as a
