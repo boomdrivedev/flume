@@ -55,9 +55,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_bare_change_runs_change_6_through,
         },
         Scenario {
-            name: "run through: a bare change in a repository that locks nothing runs change@8, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            name: "run through: a bare change in a repository whose lock records flume/change@7 runs change@7, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
+            run: a_bare_change_runs_change_7_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository that locks nothing runs change@9, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
             cites: &["22", "154", "162", "27"],
-            run: a_bare_change_runs_change_8_through,
+            run: a_bare_change_runs_change_9_through,
         },
         Scenario {
             name: "fix round: change@6's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
@@ -381,9 +386,9 @@ pub fn chart_change_at_apply(world: &World, kind: &str, version: u32) -> Result<
     Ok(id)
 }
 
-/// The change@6, change@7 or change@8 place `plan` run on from apply's session at
-/// `entry` to verify's next session begun, apply's agent ticking every
-/// task.
+/// The place `plan` of change@6 or of a version after it, to change@9, run
+/// on from apply's session at `entry` to verify's next session begun,
+/// apply's agent ticking every task.
 pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
     ensure_eq!(
         super::statecharts::session(world, id, &format!("main.apply#{entry}/1")),
@@ -406,28 +411,53 @@ fn a_bare_change_runs_change_6_through(_: &()) -> Outcome {
     // A repository whose lock records change@6 runs it for a bare change
     // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let world = World::with_every_own_version();
-    let hash = world
-        .kinds
-        .flumes_own()
-        .into_iter()
-        .find(|own| own.identity.spelled == "flume/change@6")
-        .map(|own| own.hash)
-        .ok_or("flume holds no change@6")?;
-    world
-        .kinds
-        .set_lock(REPOSITORY, vec![entry("flume", "change", 6, &hash)]);
+    lock_own_change(&world, 6)?;
     runs_through(&world, "change", 6)
 }
 
-fn a_bare_change_runs_change_8_through(_: &()) -> Outcome {
-    // A repository that locks nothing runs change@8, flume's newest, for a
+fn a_bare_change_runs_change_7_through(_: &()) -> Outcome {
+    // A repository whose lock records change@7 runs it for a bare change,
+    // its verify prompted with the merge queue's checks, formed and never
+    // run (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 7)?;
+    runs_through(&world, "change", 7)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_9_through(_: &()) -> Outcome {
+    // A repository that locks nothing runs change@9, flume's newest, for a
     // bare change, its verify prompted with the merge queue's checks,
     // formed and never run
     // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
     let world = World::with_every_own_version();
-    runs_through(&world, "change", 8)?;
+    runs_through(&world, "change", 9)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+/// Sets the repository's lock to flume's own change at `version`, at the
+/// hash flume holds it at.
+fn lock_own_change(world: &World, version: u32) -> Outcome {
+    let identity = format!("flume/change@{version}");
+    let hash = world
+        .kinds
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == identity)
+        .map(|own| own.hash)
+        .ok_or_else(|| format!("flume holds no change@{version}"))?;
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", version, &hash)]);
+    Ok(())
+}
+
+/// That the place `plan`'s verify was prompted with the fake merge queue's
+/// checks for `main`, and the merge queue logged no call for them.
+fn verify_prompted_with_the_checks(world: &World) -> Outcome {
     let id = World::id("change", "plan");
-    let verify = chart_prompt(&world, &id, "main.verify#1/1")?;
+    let verify = chart_prompt(world, &id, "main.verify#1/1")?;
     ensure!(
         verify.contains("Run queue-checks main once"),
         "verify's prompt holds not the merge queue's checks: {verify}"
