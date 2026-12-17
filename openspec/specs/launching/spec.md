@@ -255,7 +255,12 @@ held, and leave nothing made (4, 19, 22, 154).
 #### Scenario: No version named
 
 - **WHEN** a repository that declares no `change` and locks nothing launches `change`
-- **THEN** the place runs change@7, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@7` (22, 154, 162)
+- **THEN** the place runs change@9, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@9` (22, 154, 162)
+
+#### Scenario: change@8 named
+
+- **WHEN** the same repository launches `change@8`
+- **THEN** the place runs change@8, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@8` (22, 154, 162)
 
 #### Scenario: change@6 named
 
@@ -284,8 +289,8 @@ held, and leave nothing made (4, 19, 22, 154).
 
 #### Scenario: A version flume does not hold
 
-- **WHEN** a launch names `change@8`
-- **THEN** it is refused naming change@8 and the versions held, 1, 2, 3, 4, 5, 6 and 7, and nothing is made (4)
+- **WHEN** a launch names `change@10`
+- **THEN** it is refused naming change@10 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8 and 9, and nothing is made (4)
 
 #### Scenario: A version the repository's declaration does not hold
 

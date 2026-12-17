@@ -85,12 +85,12 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: The kinds built in
 
 - **WHEN** flume's own kinds are read
-- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@8 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@8 the statechart kinds of propose, apply and verify
+- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@9 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@9 the statechart kinds of propose, apply and verify
 
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, and change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, and change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -867,7 +867,8 @@ flume's own change@8 SHALL be change@7's statechart at version 8, its
 propose prompt change@7's and its apply and verify prompts change@7's
 with one paragraph after the way to stop short: a question only the
 caller can settle needs an answer, and found work is what the stage
-before settles. A change named with no version SHALL run change@8
+before settles. A change named with no version, where the repository's
+lock records change@8, SHALL run change@8 as released
 (`a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles`).
 
 #### Scenario: change@8 read
@@ -887,8 +888,8 @@ before settles. A change named with no version SHALL run change@8
 
 #### Scenario: A bare change runs change@8, and change@7 is as released
 
-- **WHEN** a change named with no version and one named change@7 are launched by a flume that holds change@1 to change@8
-- **THEN** status names the first `flume/change@8` and the second `flume/change@7`, change@7's apply and verify hold no question for the caller, and change@7 hashes to the hash its release recorded
+- **WHEN** a change named with no version, in a repository whose lock records `flume/change@8`, and one named change@7 are launched by a flume that holds change@1 to change@9
+- **THEN** status names the first `flume/change@8` and the second `flume/change@7`, change@8's propose and apply hold no pointer to Boom's proposing-claims skill, change@7's apply and verify hold no question for the caller, and change@7 and change@8 each hash to the hash its release recorded
 
 ### Requirement: flume's own kinds tell no agent to call a remote
 
@@ -898,3 +899,39 @@ No declaration or prompt of flume's own kinds, at any version, SHALL name `git f
 
 - **WHEN** the unit test `no_own_kind_tells_an_agent_to_call_a_remote` reads the declaration and each prompt of every version of flume's own fix, chore and change
 - **THEN** none names `git fetch`, `git pull`, `git ls-remote` or `git remote update`
+
+### Requirement: change@9 is change@8 whose propose and apply point to Boom's proposing-claims skill
+
+flume's own change@9 SHALL be change@8's statechart at version 9, its
+verify prompt change@8's, and its propose and apply prompts change@8's
+with one paragraph before the way to stop short: the agent loads and
+follows Boom's proposing-claims skill before it proposes a claim, and
+the paragraph holds no rule of its own on which claims Boom holds. A
+bare change SHALL run change@9
+(`a-rule-two-tools-apply-has-one-owner`,
+`booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills`).
+
+#### Scenario: change@9 read
+
+- **WHEN** flume's own change@9 is read
+- **THEN** it is change@8's statechart at version 9, its verify prompt change@8's, and its propose and apply prompts change@8's with the one paragraph added before the paragraph that holds `{{needs}}`
+
+#### Scenario: propose proposes only a claim that guides other work
+
+- **WHEN** change@9's propose prompt is rendered for a place named `plan`
+- **THEN** before `flume needs` it holds, as a paragraph of its own, "Before you propose a claim to Boom, load Boom's proposing-claims skill, `boom:proposing-claims`, and follow it. That skill says which claims Boom holds."
+
+#### Scenario: apply proposes only a claim that guides other work
+
+- **WHEN** change@9's apply prompt is rendered for a place named `plan`
+- **THEN** before `flume needs` it holds the same paragraph as change@9's propose, and after `flume needs` the question for its caller that change@8's apply holds
+
+#### Scenario: verify is change@8's
+
+- **WHEN** change@9's verify prompt is rendered for a place named `plan`
+- **THEN** it is change@8's verify rendered for the same place, and holds no pointer to Boom's proposing-claims skill
+
+#### Scenario: A bare change runs change@9
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@9, in a repository that locks nothing
+- **THEN** status names `flume/change@9`, its region `main` at `propose` with one session whose agent is in `full` from its kind, and change@9 hashes to the hash its release records
