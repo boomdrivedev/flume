@@ -284,7 +284,7 @@ impl Engine {
                 "the resumed stage's prompt asks for {}, which has nothing to fill it",
                 part.name()
             )),
-            Start::AgentLive => Err(format!("an agent of the place {place} is live")),
+            Start::Holds(words) => Err(words),
             Start::NotOpened(reason) => {
                 Err(format!("the terminal did not open the agent: {reason}"))
             }

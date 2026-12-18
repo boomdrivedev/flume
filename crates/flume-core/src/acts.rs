@@ -457,6 +457,21 @@ impl Engine {
             take_move(held, answering.made.as_ref());
             held.holds
                 .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
+            // The retry replaces the run that holds the place: a wait for
+            // room ends in this write, before the fresh run starts or
+            // waits again, its words and its carry gone with it, so the
+            // retry's words reach the fresh run alone. A simple kind's
+            // place ends its one wait, whichever stage's; a statechart
+            // place the session's own, its other sessions running as their
+            // join says (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+            if let Some(index) = index {
+                let chart = held.chart.is_some();
+                for (at, stage) in held.stages.iter_mut().enumerate() {
+                    if !chart || at == index {
+                        crate::start::end_wait(stage);
+                    }
+                }
+            }
             if let Some((key, answer)) = &answer {
                 if let Some(end) = held
                     .ends
@@ -561,7 +576,7 @@ impl Engine {
                 held.stages[index].name,
                 part.name()
             )),
-            Start::AgentLive => Answer::refused(format!("an agent of the place {place} is live")),
+            Start::Holds(words) => Answer::refused(words),
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not open the agent: {reason}"))
             }
@@ -1871,7 +1886,7 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not run {name}: {reason}"))
             }
-            Start::AgentLive => Answer::refused(format!("{name}'s run is live")),
+            Start::Holds(words) => Answer::refused(words),
             Start::Refused(part) => Answer::refused(format!(
                 "{name} asks for {}, which has nothing to fill it",
                 part.name()

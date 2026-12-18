@@ -111,8 +111,11 @@ pub(crate) enum Start {
     WaitingForRoom,
     /// The prompt asks for a part with nothing to fill it.
     Refused(PromptPart),
-    /// Another agent of the place's is live.
-    AgentLive,
+    /// Another run holds the place, with the words that name it: its
+    /// stage, its run and its state. Nothing is opened, and a wait for
+    /// room of a stage that does not hold the place ends
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    Holds(String),
     /// The session's stage no longer works at the entry it was recorded
     /// for, with the words that say so: nothing is written and nothing
     /// opened
@@ -188,6 +191,62 @@ impl StartReason {
     /// is lost with its agent.
     pub(crate) fn after(self, held: &HeldState, start: &StartHeld) -> String {
         then_words(self.words(), told(held, start).as_deref())
+    }
+}
+
+/// The run that holds the place `held` against a start of the stage at
+/// `index`, by its index, with words that name its stage, its run and its
+/// state: for a simple kind's place, its live start, whichever stage's,
+/// or its current stage, another than `index`, while it waits for room;
+/// for a statechart kind's place, the session's own live start, since its
+/// sessions run side by side as their join says. None where no run holds
+/// it (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)> {
+    let live = if held.place.kind.is_statechart() {
+        held.live_starts().find(|(at, _)| *at == index)
+    } else {
+        held.live_starts().next()
+    };
+    let (at, run) = match live {
+        Some((at, start)) => (at, start.n),
+        None if held.place.kind.is_statechart() => return None,
+        None => {
+            let at = held
+                .current
+                .filter(|&at| at != index && held.stages[at].state == StageState::WaitingForRoom)?;
+            // The run that waits is the start its stage will make, or the
+            // hibernated start a resume goes on with.
+            let stage = &held.stages[at];
+            let last = stage.start.as_ref().map_or(0, |start| start.n);
+            let resumes = stage
+                .room
+                .as_ref()
+                .and_then(|room| room.carry.as_ref())
+                .is_some_and(|carry| carry.cause == CarryCause::Hibernated);
+            let run = if resumes { last } else { last + 1 };
+            (at, run)
+        }
+    };
+    let stage = &held.stages[at];
+    Some((
+        at,
+        format!(
+            "the stage {}'s run {run} holds the place {}, {}: a place runs one stage at a time",
+            stage.name,
+            held.place.id,
+            stage.state.word()
+        ),
+    ))
+}
+
+/// Takes the stage out of its wait for room, its words and its carry
+/// gone with it, so the write that does so ends the wait in flume's store
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+/// A stage that does not wait is left as it stands.
+pub(crate) fn end_wait(stage: &mut StageHeld) {
+    if stage.state == StageState::WaitingForRoom {
+        stage.state = StageState::NotReached;
+        stage.room = None;
     }
 }
 
@@ -921,16 +980,17 @@ impl Engine {
                     }
                 }
             }
-            // A simple kind's place has one agent at a time; a statechart
-            // kind's runs one per session, never two of the same
+            // A simple kind's place has one run at a time, a run that waits
+            // for room among them; a statechart kind's runs one per session,
+            // never two of the same. A start beside it is refused, naming
+            // the run that holds the place, and a wait for room that is not
+            // that run ends, so no wait outlives the start it would make
             // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
-            let live = if held.place.kind.is_statechart() {
-                held.live_starts().any(|(at, _)| at == index)
-            } else {
-                held.live_starts().next().is_some()
-            };
-            if live {
-                return Step::Write(Err(Start::AgentLive));
+            if let Some((holder, words)) = holding(held, index) {
+                if holder != index {
+                    end_wait(&mut held.stages[index]);
+                }
+                return Step::Write(Err(Start::Holds(words)));
             }
             // A statechart session waits while the agent of a session whose
             // entry is over stands, read not quiet when it was to be ended
@@ -1350,8 +1410,8 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Keep(Err(Start::NoPlace));
             }
-            if held.live_starts().any(|(at, _)| at == index) {
-                return Step::Write(Err(Start::AgentLive));
+            if let Some((_, words)) = holding(held, index).filter(|(at, _)| *at == index) {
+                return Step::Write(Err(Start::Holds(words)));
             }
             let Some(words) = held.stages[index]
                 .session

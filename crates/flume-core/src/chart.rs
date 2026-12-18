@@ -11,7 +11,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
-use crate::start::{Start, Starts};
+use crate::start::Start;
 use crate::{atoms, Act, Answer, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -162,11 +162,12 @@ impl Engine {
     /// is left, and the start waits for its end, so no agent of an entry
     /// that is over works on once a later one starts
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
-    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Each
+    /// such session not started, one that waits for room among them, reads
+    /// stopped, so its wait ends before the later session starts or waits
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
     pub(crate) fn end_over_agents(&self, id: &PlaceId, held: &HeldState, index: usize) {
-        let over: Vec<usize> = held
-            .live_starts()
-            .map(|(at, _)| at)
+        let over: Vec<usize> = (0..held.stages.len())
             .filter(|&at| at != index && !works(held, at))
             .collect();
         for at in over {

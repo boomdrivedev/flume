@@ -52,6 +52,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_of_a_begun_stage,
         },
         Scenario {
+            name: "retry: a retry of a stage whose agent is live, kept open and quiet for its answer, ends that agent before its fresh agent opens, so the two never run side by side",
+            cites: &["30", "49", "50"],
+            run: a_retry_ends_the_live_agent_before_the_next_opens,
+        },
+        Scenario {
             name: "retry: a retry of a place whose work landed is refused naming it",
             cites: &["S21", "50", "63"],
             run: s21_a_retry_of_a_landed_place,
@@ -281,6 +286,52 @@ fn a_retry_of_a_begun_stage(_: &()) -> Outcome {
     world.terminal.set_state(&work, AgentState::Waiting);
     taken(&world.engine.stop(&id, false))?;
     taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
+    Ok(())
+}
+
+/// caller-acts' "A retry of a stage whose agent is live": the place's one
+/// run ends before the retry's fresh run opens
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+fn a_retry_ends_the_live_agent_before_the_next_opens(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+    let first = World::identity("build", "one", "work", 1);
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?
+        .secret;
+    taken(&world.engine.needs(
+        &first.to_string(),
+        &secret.0,
+        "which parser?",
+        StopKind::NeedsAnswer,
+    ))?;
+    world.terminal.set_state(&first, AgentState::Waiting);
+    world.settle(&id);
+    ensure!(
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .is_some_and(|start| start.live),
+        "the asking agent was not kept open"
+    );
+    taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    let second = World::identity("build", "one", "work", 2);
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {first}"))
+        .ok_or("the kept agent was not closed")?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {second} ")))
+        .ok_or("no fresh agent opened")?;
+    ensure!(
+        closed < opened,
+        "the fresh agent opened before the kept one closed: {calls:?}"
+    );
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }

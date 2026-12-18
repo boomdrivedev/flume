@@ -14,6 +14,11 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
+            name: "stage runs: a place left with a second stage waiting for room beside its current one starts the current one alone once room frees, the second's start refused and its wait ended, so one agent opens",
+            cites: &["30", "70"],
+            run: a_second_wait_beside_the_places_run,
+        },
+        Scenario {
             name: "stage runs: A hibernating conversation over a day: talk hibernates, its pane gone through the terminal, and settles over a day read it hibernating at each, never lost or stuck, asking the terminal nothing of its agent",
             cites: &["45", "212"],
             run: a_hibernating_conversation_over_a_day,
@@ -2210,5 +2215,63 @@ fn a_hibernating_code_stage(_: &()) -> Outcome {
         "two's code did not start in the room one's code freed: {:?}",
         world.stage_state(&two, "code")
     );
+    Ok(())
+}
+
+/// stage-runs' "A second run beside the place's one": a place of two
+/// stages, `a` then `b`, left with `b` waiting for room beside its current
+/// `a`, as a flume before the rule could leave one. Once room frees, `a`
+/// starts alone; `b`'s start is refused, its wait ended and its words gone
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "ab",
+            false,
+            vec![
+                stage("a", Some(Deliverable::Commits), "A."),
+                stage("b", Some(Deliverable::Commits), "B. {{words}}"),
+            ],
+        )],
+    );
+    world.host.set_bound(Some(0));
+    launched(&world.engine.launch(&launch("ab", "one", Some("x"))))?;
+    let id = World::id("ab", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "a"),
+        Some(StageState::WaitingForRoom),
+        "a on a full host"
+    );
+    let mut held = world.held(&id).ok_or("the place holds no state")?;
+    held.stages[1].state = StageState::WaitingForRoom;
+    // Ahead of a in the queue, so its start is asked first.
+    held.stages[1].room = Some(RoomWait {
+        order: 0,
+        words: Some("Stale words.".into()),
+        ..RoomWait::default()
+    });
+    world.seed(&id, held);
+    world.host.set_bound(None);
+    world.settle(&id);
+    world.settle(&id);
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure!(
+        held.stages[0]
+            .start
+            .as_ref()
+            .is_some_and(|start| start.live),
+        "a did not start: {:?}",
+        held.stages[0].state
+    );
+    ensure_eq!(
+        (held.stages[1].state, held.stages[1].room.clone()),
+        (StageState::NotReached, None),
+        "b once a started"
+    );
+    ensure_eq!(held.current, Some(0), "the current stage");
     Ok(())
 }
