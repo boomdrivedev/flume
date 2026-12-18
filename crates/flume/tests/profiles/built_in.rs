@@ -352,11 +352,12 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// recorded them, change@4, chore@2 and fix@2 as the release that holds
 /// them, change@5 as the release that holds it, change@6 as the release
 /// that holds it, change@7 as the release that holds it, change@8 as the
-/// release that holds it, and change@9 as the release that holds it. A
-/// version keeps its content in every later release, so a change to what
-/// one holds is a version of its own, as change@9 is of change@8
+/// release that holds it, change@9 as the release that holds it, and
+/// change@10 as the release that holds it. A version keeps its content in
+/// every later release, so a change to what one holds is a version of its
+/// own, as change@10 is of change@9
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 13] = [
+const OWN_HASHES: [(&str, &str); 14] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -392,6 +393,10 @@ const OWN_HASHES: [(&str, &str); 13] = [
     (
         "flume/change@9",
         "sha256:65bebe5bed34a2b1fd06f4a2630d950ef1d5571ced4de141fbc132d27e5e1023",
+    ),
+    (
+        "flume/change@10",
+        "sha256:9fd17f01f8b48b34abb50fbf004772ff05ac574fa4b427a1c6a933d41c1310d8",
     ),
     (
         "flume/chore@1",

@@ -364,6 +364,7 @@ fn held() -> HeldState {
                 closed: None,
                 idle_since: Some(1700),
                 no_round_on: None,
+                partial: None,
             }),
             room: Some(RoomWait {
                 live_unread: None,
@@ -5761,6 +5762,18 @@ fn an_identity_a_secret_and_a_stop_short() {
     assert_eq!(before.addressee, None);
     assert_eq!(before.commits, Vec::<Revision>::new());
     assert_eq!(before.screen, None);
+    assert_eq!(before.partial, None);
+    // A delivered end keeps its agent's partial line whole; an end with
+    // none writes none
+    // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
+    round_trips(StageEnd {
+        head: Some(Revision::new("c5")),
+        partial: Some("partial: the second file does not exist".into()),
+        ..StageEnd::default()
+    });
+    assert!(!serde_json::to_string(&StageEnd::default())
+        .unwrap()
+        .contains("partial"));
 }
 
 /// A resume's identity reads back: the second resume of talk's first

@@ -1013,7 +1013,14 @@ impl Engine {
             .history
             .head(&held.place.repository, &held.place.branch)
             .unwrap_or_else(|| held.place.base_revision.clone());
-        self.ended(place, &start.identity, StageState::Finished, head, None);
+        self.ended(
+            place,
+            &start.identity,
+            StageState::Finished,
+            head,
+            None,
+            None,
+        );
         self.settle_place(place);
         self.acted(Act::Finish, place)
     }

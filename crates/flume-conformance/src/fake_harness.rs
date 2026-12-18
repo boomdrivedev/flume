@@ -43,13 +43,16 @@ const REPOSITORY: &str = "/repository";
 /// tool; then change@8, change@7 at version 8 whose apply and verify ask
 /// their caller by a stop that needs an answer; then change@9, change@8 at
 /// version 9 whose propose and apply point to the skill that says which
-/// claims the store holds
+/// claims the store holds; then change@10, change@9 at version 10 whose
+/// apply delivers only all its change names or stops short naming each
+/// part it cannot do
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
 /// a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
 /// a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
-/// a-rule-two-tools-apply-has-one-owner).
+/// a-rule-two-tools-apply-has-one-owner,
+/// a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -278,7 +281,20 @@ pub fn flumes_own() -> Vec<Kind> {
             }
         }
     }
-    own.push(guiding);
+    own.push(guiding.clone());
+    let mut whole = guiding;
+    whole.version = 10;
+    if let Some(chart) = whole.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 10", 1);
+        if let Some(stage) = chart.stages.get_mut("main.apply") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nDeliver only when your commits do all the change names; where a part cannot be done, stop short naming it."
+                )
+            });
+        }
+    }
+    own.push(whole);
     own
 }
 
