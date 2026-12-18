@@ -123,6 +123,8 @@ enum Command {
     /// clone of is answered with no folder, exiting 0. Needs no repository.
     Clone {
         /// The repository's address, `<owner>/<name>`.
+        // Its id is not `repository`, which the global `--repository`
+        // holds in every subcommand.
         #[arg(id = "address", value_name = "REPOSITORY")]
         repository: String,
     },
