@@ -62,6 +62,11 @@ pub mod fetcher {
     pub mod sluice;
 }
 
+// ---- the host's inbox's profiles: a profile unit appends its module line below ----
+pub mod inbox {
+    pub mod millpond;
+}
+
 // ---- the claim store's profiles: a profile unit appends its module line below ----
 pub mod claims {
     pub mod boom;
@@ -823,6 +828,48 @@ pub fn fetcher_profile(named: Option<&str>) -> Result<&'static str, String> {
             fetcher::git::NAME
         )),
     }
+}
+
+/// The host's inbox that `named`, `[host] inbox` of the managed layer,
+/// names: [`inbox::millpond`] for `millpond`, which runs millpond from
+/// `PATH`; none where it names none, and then the host keeps no drive's
+/// follows; any other word refused naming `host.inbox` and the profiles
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
+/// a-drive-follows-releases-by-one-choice-and-one-yes).
+pub fn inbox(named: Option<&str>) -> Result<Option<Arc<dyn flume_seams::inbox::Inbox>>, String> {
+    let Some(named) = named else {
+        return Ok(None);
+    };
+    Ok(match inbox_profile(named)? {
+        inbox::millpond::NAME => Some(Arc::new(inbox::millpond::MillpondInbox::new())),
+        other => {
+            return Err(format!(
+                "host.inbox names {other}, which no inbox's profile builds"
+            ))
+        }
+    })
+}
+
+/// The profiles of the host's inbox, by name, as `[host] inbox` binds
+/// them.
+pub fn inbox_profiles() -> Vec<&'static str> {
+    vec![inbox::millpond::NAME]
+}
+
+/// The name of the profile of the host's inbox that `named`, `[host]
+/// inbox` of the managed layer, binds; any other word refused naming
+/// `host.inbox` and the profiles
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+pub fn inbox_profile(named: &str) -> Result<&'static str, String> {
+    inbox_profiles()
+        .into_iter()
+        .find(|profile| *profile == named)
+        .ok_or_else(|| {
+            format!(
+                "host.inbox names {named}, which is no inbox's profile: it is {}",
+                inbox_profiles().join(" or ")
+            )
+        })
 }
 
 /// The clock of `host`, as the git fetcher reads its floor on it.

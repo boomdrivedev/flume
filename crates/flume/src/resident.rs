@@ -1621,7 +1621,9 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// - the watch, with `every` as its bound,
 /// - the task that reads the host's capacity. That task holds a socket to
 ///   the cloud of each account the host is attached to
-///   ([`crate::host::socket::carry`]).
+///   ([`crate::host::socket::carry`]),
+/// - the keeper of each drive's follows that those sockets hear
+///   ([`crate::host::keep_follows`]).
 ///
 /// At the start it reads the repositories that a client gave each drive,
 /// from `repositories.json` in `state`. Where the file does not read, it
@@ -1752,12 +1754,23 @@ pub async fn serves<Q: Subscribes>(
         // Read the host's capacity at once and at each move of `changed`.
         // Carry it on a socket to the cloud of each account that the host
         // is attached to. With no attachment, there is no socket.
+        // Each drive's follows that a socket hears are kept as the drive's
+        // sources by a keeper of their own, which ends with flume host.
         let cores = opened.cores(build.clone());
         let changes = changed.subscribe();
         let carrying = tasks.clone();
+        let follows = crate::host::keep_follows(tasks, lines.clone());
         tasks.spawn(move |_| async move {
-            crate::host::socket::carry(cores, accounts, repositories, changes, carrying, lines)
-                .await;
+            crate::host::socket::carry(
+                cores,
+                accounts,
+                repositories,
+                follows,
+                changes,
+                carrying,
+                lines,
+            )
+            .await;
         });
     }
     {

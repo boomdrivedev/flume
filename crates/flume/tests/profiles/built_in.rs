@@ -352,12 +352,13 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// recorded them, change@4, chore@2 and fix@2 as the release that holds
 /// them, change@5 as the release that holds it, change@6 as the release
 /// that holds it, change@7 as the release that holds it, change@8 as the
-/// release that holds it, change@9 as the release that holds it, and
-/// change@10 as the release that holds it. A version keeps its content in
-/// every later release, so a change to what one holds is a version of its
-/// own, as change@10 is of change@9
+/// release that holds it, change@9 as the release that holds it,
+/// change@10 as the release that holds it, and change@11 as the release
+/// that holds it. A version keeps its content in every later release, so a
+/// change to what one holds is a version of its own, as change@11 is of
+/// change@10
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 14] = [
+const OWN_HASHES: [(&str, &str); 15] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -397,6 +398,10 @@ const OWN_HASHES: [(&str, &str); 14] = [
     (
         "flume/change@10",
         "sha256:9fd17f01f8b48b34abb50fbf004772ff05ac574fa4b427a1c6a933d41c1310d8",
+    ),
+    (
+        "flume/change@11",
+        "sha256:d46fd239b6ad195cd2b14bd3ef1206fcb420d205a870ff1e0ab1cdfa35560a24",
     ),
     (
         "flume/chore@1",
@@ -669,6 +674,16 @@ fn the_modules_files_read_whole() {
         config.fetcher.as_deref(),
         Some("sluice"),
         "the host's fetcher"
+    );
+    assert_eq!(
+        config.inbox.as_deref(),
+        Some("millpond"),
+        "the host's inbox"
+    );
+    assert_eq!(
+        config.source_drives,
+        ["drv-a"],
+        "the drives whose sources the host runs"
     );
     assert_eq!(
         config

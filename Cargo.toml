@@ -150,6 +150,13 @@ notify = "9"
 # moment, at the version weir's engine reads them in.
 time = "0.3"
 toml = "1"
+# TOML as a document, which keeps every table, key and comment of a text
+# it edits: the millpond inbox profile edits a drive's settings as
+# recorded, so a person's comments and order stay
+# (a-drives-follows-are-one-source-of-its-settings). At the version
+# Cargo.lock held for another crate; its display, which writes the edited
+# text, takes toml_writer 1.2, which toml takes too.
+toml_edit = "0.25.18"
 clap = { version = "4", features = ["derive"] }
 # The digest of a prompt an agent acks received, and of the plugin a
 # binary writes.

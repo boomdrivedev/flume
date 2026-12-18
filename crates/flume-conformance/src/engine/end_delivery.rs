@@ -38,9 +38,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivery_and_its_record,
         },
         Scenario {
-            name: "end delivery: a delivery whose agent's last words begin with a line starting partial: carries that line whole on its end, in its notice to ops and in status, and one whose last words begin otherwise carries none",
+            name: "end delivery: a delivery whose agent's last words begin with a line starting partial: is a delivery like any other, its notice to ops naming code delivered alone and status giving no partial field on its end",
             cites: &["43", "95"],
-            run: a_delivery_that_leaves_a_part,
+            run: a_delivery_whose_last_words_begin_partial,
         },
         Scenario {
             name: "end delivery: An idle agent's stage ends short with one notice: code quiet past its limit with nothing delivered ends short in flume's words, ops gets one notice naming the retry that clears it, no agent is ended, and that retry starts code afresh",
@@ -535,73 +535,40 @@ fn a_delivery_and_its_record(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A delivery its agent says leaves a part: a fix's code agent ends its
-/// last words with a report under a first line that starts `partial:`,
-/// and delivers. The end carries that line whole, the one notice to ops
-/// gives it after what ended, and status gives it on the stage's end. A
-/// second fix whose agent's last words begin otherwise, `partial:` on a
-/// later line among them, carries none
-/// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-fn a_delivery_that_leaves_a_part(_: &()) -> Outcome {
-    const LINE: &str = "partial: b.rs is left, since docs/b.md does not exist";
+/// A delivery is all its place's name says, so flume reads no part of one
+/// from its agent's words: a fix's code agent whose last words begin with
+/// a line starting `partial:` delivers, the one notice to ops names `code
+/// delivered` alone, and status gives no `partial` field, on the stage's
+/// end or on the end recorded. The person, 2026-12-18, of a chore that
+/// landed with a part left: "It seems unambiguous to me".
+fn a_delivery_whose_last_words_begin_partial(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
-    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_for_ops(&world, "part")?;
     world.agent.set_last_words(
         &World::identity("fix", "part", "code", 1),
-        &format!("\n  {LINE}\n\nI made a.rs. docs/b.md, which b.rs needs, does not exist."),
+        "partial: b.rs is left, since docs/b.md does not exist\n\nI made a.rs.",
     );
     deliver_fix(&world, &id);
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
-            &notice(
-                "part",
-                &format!("code delivered, {LINE}"),
-                "stage/code/1/delivered",
-                "flume status fix--part",
-            ),
-            "ops"
-        )],
+        vec![world.confirming(&delivered("part"), "ops")],
         "the notices to ops"
     );
     let status = world.status(&id)?;
-    let end = status
-        .stages
-        .iter()
-        .find(|stage| stage.name == "code")
-        .and_then(|stage| stage.end.clone())
-        .ok_or("code has no end")?;
-    ensure_eq!(end.partial.as_deref(), Some(LINE), "the stage's end");
-    let ends = status.ends;
     ensure!(
-        matches!(ends.first().map(|end| &end.end.of), Some(EndOf::Stage { state: StageState::Delivered, end, .. })
-            if end.partial.as_deref() == Some(LINE)),
-        "the end recorded: {ends:?}"
+        matches!(status.ends.first().map(|end| &end.end.of),
+            Some(EndOf::Stage { stage, state: StageState::Delivered, .. }) if stage == "code"),
+        "the end recorded: {:?}",
+        status.ends
     );
-
-    let whole = fix_for_ops(&world, "whole")?;
-    world.agent.set_last_words(
-        &World::identity("fix", "whole", "code", 1),
-        "I made both files.\npartial: nothing",
+    let written = serde_json::to_string(&status).map_err(|error| error.to_string())?;
+    ensure!(
+        !written.contains("\"partial\"") && !written.contains("b.rs is left"),
+        "status gives a part: {written}"
     );
-    deliver_fix(&world, &whole);
-    world.settle(&whole);
-    ensure_eq!(
-        world.terminal.notices("ops").last().cloned(),
-        Some(world.confirming(&delivered("whole"), "ops")),
-        "the notice of a whole delivery"
-    );
-    let end = world
-        .status(&whole)?
-        .stages
-        .iter()
-        .find(|stage| stage.name == "code")
-        .and_then(|stage| stage.end.clone())
-        .ok_or("code has no end")?;
-    ensure_eq!(end.partial, None, "a whole delivery's end");
     Ok(())
 }
 

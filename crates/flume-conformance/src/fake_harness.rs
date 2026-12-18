@@ -8,6 +8,7 @@ use crate::seams::{
     drive::DriveStoreHarness,
     fetcher::FetcherHarness,
     history::HistoryHarness,
+    inbox::InboxHarness,
     kinds::{KindsHarness, SourceDir},
     merge_queue::MergeQueueHarness,
     place::{Pinned, PlaceHarness},
@@ -44,7 +45,9 @@ const REPOSITORY: &str = "/repository";
 /// version 9 whose propose and apply point to the skill that says which
 /// claims the store holds; then change@10, change@9 at version 10 whose
 /// apply delivers only all its change names or stops short naming each
-/// part it cannot do
+/// part it cannot do; then change@11, change@10 at version 11 whose
+/// propose writes tasks that cover all its change names or stops short
+/// naming each part it cannot cover
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -293,7 +296,20 @@ pub fn flumes_own() -> Vec<Kind> {
             });
         }
     }
-    own.push(whole);
+    own.push(whole.clone());
+    let mut covering = whole;
+    covering.version = 11;
+    if let Some(chart) = covering.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 11", 1);
+        if let Some(stage) = chart.stages.get_mut("main.propose") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nWrite tasks that cover all the change names; where a part cannot be covered, stop short naming it."
+                )
+            });
+        }
+    }
+    own.push(covering);
     own
 }
 
@@ -1649,6 +1665,35 @@ impl FetcherHarness for FakeFetcherHarness {
                 .filter(|ask| !ask.starts_with("copies "))
                 .collect(),
         )
+    }
+}
+
+/// The fake inbox, under which each scenario keeps the follows of
+/// `atlas`.
+#[derive(Default)]
+pub struct FakeInboxHarness {
+    pub inbox: FakeInbox,
+}
+
+impl InboxHarness for FakeInboxHarness {
+    type Seam = FakeInbox;
+
+    fn seam(&self) -> &FakeInbox {
+        &self.inbox
+    }
+
+    fn drive(&self) -> String {
+        "atlas".into()
+    }
+
+    fn refuse_next(&self, drive: &str) -> String {
+        self.inbox
+            .refuse_times(drive, "the store of atlas is held", 1);
+        "the store of atlas is held".into()
+    }
+
+    fn asked(&self) -> Option<Vec<(String, Vec<Follow>)>> {
+        Some(self.inbox.asks())
     }
 }
 

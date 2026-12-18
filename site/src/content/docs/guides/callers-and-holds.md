@@ -104,11 +104,7 @@ address or to a session by its name, so the command names the
 recipient. The command that reads it is
 `flume inbox` where the place now waits on a move of its caller's,
 which gives the question and how to answer it, and
-`flume status <place>` otherwise. A delivery whose agent's last words
-begin with a line that starts `partial:` carries that line whole after
-what ended, as in `code delivered, partial: b.rs is left, since
-docs/b.md does not exist`, in its notice, the inbox and status. So you
-read what the delivery leaves without opening the agent's report. flume records each hand-over, to whom,
+`flume status <place>` otherwise. flume records each hand-over, to whom,
 when and by what. A notice goes into a session only while it waits:
 a recipient at work, asking a question, or one the terminal cannot read
 or find, gets nothing typed into its pane, and a later settle hands it

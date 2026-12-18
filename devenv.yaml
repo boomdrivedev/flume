@@ -21,3 +21,10 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
+  # The published schemas, of which flume host's socket is
+  # sockets/flume-host/ (a-tool-builds-each-schema-only-from-its-pinned-set):
+  # the commit that production speaks, whose marks.json marks versions 1 to
+  # 7 of the socket stable.
+  schemas:
+    url: github:boomdrivedev/schemas/ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736
+    flake: false

@@ -623,6 +623,14 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
+  # The folder of the published schemas at the commit devenv.yaml pins, read
+  # only in the Nix store: flume host's socket is its sockets/flume-host/,
+  # from which weir's generator writes crates/flume-host-socket/src/generated/
+  # (a-tool-builds-each-schema-only-from-its-pinned-set). The crate's
+  # example schema-generated, which host-socket:schema-generated runs, and
+  # the crate's tests read it.
+  env.FLUME_PUBLISHED_SCHEMAS = "${inputs.schemas}";
+
   # Claude Code's project files: .mcp.json from the servers below and
   # .claude/settings.json, each a link devenv makes into the store and git
   # ignores. devenv's hosted server searches packages and devenv's options

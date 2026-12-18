@@ -6,7 +6,8 @@
 # file, and a string shaped as a credential fails, naming its path and
 # never its value. `host.clones`, the root of the host's clones, is
 # written under `[host]` where set and left out where unset, and a root
-# flume refuses fails. A source of `sources` passes an undeclared key to its
+# flume refuses fails. `host.inbox` and `host.sources` are written under
+# `[host]` where set and left out where unset. A source of `sources` passes an undeclared key to its
 # file as written, and a token in it fails the same way, and a source's
 # name flume would refuse fails, naming its option and why. A mistyped
 # key's failure is read by its words in nix/tests/scripts.sh.
@@ -147,6 +148,11 @@ let
   homed = t.rooted.settings.host.clones;
   rooted = given: text [ { host.clones = given; } ];
   unrooted = builtins.fromTOML (text [ { host.agents = 4; } ]);
+  # A host that runs the sources of one drive, through the millpond inbox.
+  followed = {
+    host.inbox = "millpond";
+    host.sources = [ "drv-a" ];
+  };
   # Each root flume refuses, as nix/tests/fails.nix's clonesUnderNoHome
   # reads one's failure by its words.
   unrootable = [
@@ -255,6 +261,8 @@ in
     ++ t.expect (hostKeys ? ends_expire) "host declares no ends_expire"
     ++ t.expect (hostKeys ? clones) "host declares no clones"
     ++ t.expect (hostKeys ? fetcher) "host declares no fetcher"
+    ++ t.expect (hostKeys ? inbox) "host declares no inbox"
+    ++ t.expect (hostKeys ? sources) "host declares no sources"
     ++ t.expect (!(hostKeys ? terminal)) "host declares terminal, the word written before multiplexer"
     ++ t.expect (labelKeys ? owed) "a label declares no owed"
     ++ t.expect (labelKeys ? reserved) "a label declares no reserved"
@@ -323,6 +331,28 @@ in
           && lib.hasInfix "sluice" hostKeys.fetcher.description
         )
         "host.fetcher's description says not what holds unset and the sluice profile: ${hostKeys.fetcher.description}";
+
+  # host-module's "The inbox and the sources rendered": `host.inbox` and
+  # `host.sources` set render under `[host]`, and left unset render
+  # neither.
+  "The host's inbox and the drives whose sources it runs" =
+    t.expect (failures [ followed ] == [ ])
+      "settings.host.inbox and settings.host.sources fail: ${toString (failures [ followed ])}"
+    ++ t.expect (lib.hasInfix "[host]\ninbox = \"millpond\"\nsources = [\"drv-a\"]\n" (text [
+      followed
+    ])) "settings.host.inbox and settings.host.sources render ${builtins.toJSON (text [ followed ])}"
+    ++ t.expect (
+      !(unrooted.host ? inbox) && !(unrooted.host ? sources)
+    ) "a [host] that sets neither inbox nor sources renders one: ${builtins.toJSON unrooted}"
+    ++
+      t.expect
+        (
+          lib.hasInfix "becomes a source of the drive's settings on this host" hostKeys.sources.description
+          && lib.hasInfix "names each drive on one host" hostKeys.sources.description
+          && lib.hasInfix "managed layer alone gives it" hostKeys.sources.description
+          && lib.hasInfix "managed layer alone gives it" hostKeys.inbox.description
+        )
+        "host.inbox's and host.sources' descriptions say not what each does and whose it is: ${hostKeys.inbox.description} ${hostKeys.sources.description}";
 
   "A key the module does not declare" =
     t.expect (failures undeclared == [ ]) "the undeclared keys fail: ${toString (failures undeclared)}"

@@ -16,7 +16,10 @@
 //! to the cloud of each of them, which carries the host's capacity and the
 //! repositories of each drive the attachment names, is [`socket`]'s. The
 //! repositories that a client gives flume host for each drive are
-//! [`repositories`]'s. The host's one clone of a repository, under the
+//! [`repositories`]'s. The keeper of each drive's follows, which records
+//! them as the drive's sources through the host's inbox on the host whose
+//! configuration names the drive, is [`follows`]'s, and [`keep_follows`]
+//! starts it with flume host. The host's one clone of a repository, under the
 //! root of clones its configuration names, is [`clones`]'s. No tool is
 //! named here
 //! (code-outside-a-profile-names-no-tool).
@@ -24,6 +27,7 @@
 pub mod attach;
 pub mod clones;
 pub mod config;
+pub mod follows;
 pub mod history;
 pub mod hold;
 pub mod process;
@@ -32,6 +36,7 @@ pub mod roles;
 pub mod socket;
 pub mod usage;
 
+use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
@@ -45,6 +50,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use weir_resident::tasks::Tasks;
 
 /// The system a profile is built for: macOS, or any other, so a profile
 /// whose program differs between them holds both paths on any host.
@@ -530,6 +536,22 @@ impl Host for RealHost {
     fn end_hold(&self, secret: &Secret) -> HoldEnded {
         hold::end(secret, self.login_environment())
     }
+}
+
+/// Starts the keeper of each drive's follows ([`follows::keep`]) on
+/// `tasks`, so it ends with them, and gives the connections' end of it:
+/// the host's configuration read as it stands at each recording, both its
+/// layers, and the inbox that [`crate::profiles::inbox`] builds from its
+/// `[host] inbox`, each line said through `say`
+/// (a-drive-follows-releases-by-one-choice-and-one-yes,
+/// a-hosts-configuration-names-the-drives-whose-sources-it-runs).
+pub fn keep_follows(tasks: &Tasks, say: Say) -> follows::Follows {
+    let (handed, heard) = follows::Follows::channel();
+    let read: follows::ReadConfig = Arc::new(HostConfig::of_host);
+    let bind: follows::BindInbox = Arc::new(crate::profiles::inbox);
+    let on = tasks.clone();
+    tasks.spawn(move |_| follows::keep(heard, read, bind, on, say));
+    handed
 }
 
 #[cfg(test)]

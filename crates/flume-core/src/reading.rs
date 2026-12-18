@@ -625,18 +625,6 @@ impl Engine {
             .filter(|words| !words.is_empty())
     }
 
-    /// The line a delivered start's agent gives for what its delivery
-    /// leaves: [`partial_line`] of its last words, as every reading of last
-    /// words reads them; none where its program is not one flume runs or
-    /// its last words read nothing
-    /// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-    pub(crate) fn read_partial(&self, held: &HeldState, start: &StartHeld) -> Option<String> {
-        let folder = self.store.folder(&held.place.id);
-        let agent = self.agent(&start.program)?;
-        let words = self.read_last_words(agent.as_ref(), &folder, start)?;
-        partial_line(&words)
-    }
-
     /// What a stuck, lost or never-begun end carries: the agent's last
     /// words as its own record holds them, the commits on the place's
     /// branch since the start, for a prompt never begun what the terminal
@@ -681,23 +669,6 @@ pub(crate) fn lines_from(stage: Option<&StageHeld>, start: &StartHeld) -> usize 
                 .or_else(|| stage.counts.as_ref().map(|counts| counts.made_from))
         })
         .unwrap_or_else(|| start.counted().made_from)
-}
-
-/// The word a delivered start's agent begins its last words with to say
-/// that its delivery leaves a part of its place's work
-/// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-pub const PARTIAL: &str = "partial:";
-
-/// The first line of `words` that is not blank, trimmed, where it starts
-/// with [`PARTIAL`] in any case: whole, never cut. None where that line
-/// starts otherwise, and where every line is blank
-/// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-pub fn partial_line(words: &str) -> Option<String> {
-    let first = words.lines().map(str::trim).find(|line| !line.is_empty())?;
-    first
-        .get(..PARTIAL.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(PARTIAL))
-        .then(|| first.to_string())
 }
 
 /// Whether the agent under the start's identity keeps the record its
@@ -751,29 +722,4 @@ pub(crate) fn shown(screen: &str) -> String {
         .join("\n")
         .trim_matches('\n')
         .to_string()
-}
-
-#[cfg(test)]
-mod partial_tests {
-    use super::partial_line;
-
-    #[test]
-    fn a_partial_line_is_the_first_line_when_it_starts_partial() {
-        // The first line not blank, trimmed and whole, where it starts
-        // `partial:` in any case; none otherwise
-        // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-        assert_eq!(
-            partial_line("\n  partial: the second file does not exist, so b.rs is left\n\nThe rest of the report."),
-            Some("partial: the second file does not exist, so b.rs is left".into())
-        );
-        assert_eq!(
-            partial_line("Partial: one of two left"),
-            Some("Partial: one of two left".into())
-        );
-        assert_eq!(partial_line("Done.\npartial: nothing"), None);
-        assert_eq!(partial_line("partially done"), None);
-        assert_eq!(partial_line("  \n\n"), None);
-        assert_eq!(partial_line(""), None);
-        assert_eq!(partial_line("é"), None);
-    }
 }
