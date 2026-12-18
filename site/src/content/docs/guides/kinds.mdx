@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@7`, runs the same
+words in its prompt. The newest `change`, `change@10`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)).
@@ -112,8 +112,8 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@7`. A bare name
-takes the newest, `change@7`, `chore@2` or `fix@2`, unless a lock
+`flume/chore@2` and `flume/change@1` to `flume/change@10`. A bare name
+takes the newest, `change@10`, `chore@2` or `fix@2`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -156,13 +156,26 @@ while it codes, and never `{{checks}}`; and no task its `propose` writes
 runs `{{checks}}`, a suite or a layer. flume forms the command and runs
 none of it.
 
-`change@7`'s `apply` and `verify` also say which stop-short asks. A
+`change@8` is `change@7` whose `apply` and `verify` also say which
+stop-short asks. A
 question only the caller can settle, a design choice, a ruling or a
 fact outside the repository, is a stop-short that needs an answer: the
 place waits on it, with the agent kept open for the answer. Found work
 goes back to the stage before with no answer, so the agent stops short
 having found work only for what that stage settles itself, `propose`
 for `apply` and `apply` for `verify`.
+
+`change@9` is `change@8` whose `propose` and `apply` have the agent
+load and follow Boom's proposing-claims skill before it proposes a
+claim to Boom.
+
+`change@10` is `change@9` whose `apply` delivers only when its commits
+do all that the change names. Where a part cannot be done, the agent
+stops short, naming each part and what blocks it, and never delivers a
+part as the whole. Where the change allows a partial result, the first
+line of the agent's last words says `partial:` and names what is left,
+and flume carries that line on the delivered end
+([callers, holds and ends](/flume/guides/callers-and-holds/)).
 
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
@@ -172,7 +185,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 that they give their agents `full`
 ([flume's own kinds](/flume/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5`, `change@6` and `change@7` do both too.
+ask. `change@5` to `change@10` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
