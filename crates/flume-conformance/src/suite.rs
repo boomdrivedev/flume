@@ -77,6 +77,11 @@ pub fn every() -> Vec<Cited> {
             .iter()
             .map(Scenario::cited),
     );
+    every.extend(
+        crate::seams::inbox::scenarios::<FakeInboxHarness>()
+            .iter()
+            .map(Scenario::cited),
+    );
     every.extend(crate::engine::scenarios().iter().map(Scenario::cited));
     every.extend(
         crate::engine::drive_store::scenarios()
