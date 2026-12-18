@@ -6,7 +6,7 @@ See proposal.md, "Why". The design rests on these accepted claims:
 
 - The follow: `a-drive-follows-releases-by-one-choice-and-one-yes@46f567924b04` (step 3: the host that runs the drive's sources records new settings with a source that names the follow; step 4: headwater reads the follow for the packages the source asks for), `a-drive-reads-another-drives-publishes-through-headwater@f56f509ef6b9` and `a-follow-reads-releases-and-nothing-else-of-the-drive@5c6570462ba1`.
 - millpond's settings: `millponds-settings-are-the-newest-settingsset-of-its-store@4c0de63139ae` (the newest `SettingsSet`, recorded whole by `millpond settings --set` only where they read), `a-millpond-command-opens-its-store-only-to-read-or-write-it@82f8890f31f1` (a read never waits; a write waits up to 30 seconds for a held store and 30 seconds for the cloud), `the-service-manager-ticks-millpond@86b51d9868a6` and `headwaters-plugin-carries-the-whole-update-path-as-one-package@6690337226c3` (headwater's adapter is declared in its own plugin).
-- Settings' names: `a-settings-names-are-settled-on-its-draft-documentation@0a38fb85ae53`. Each key and value below is a draft that the person settles on the configuration page's draft.
+- Settings' names: `a-settings-names-are-settled-on-its-draft-documentation@0a38fb85ae53`. The review of the configuration page settled each key and value below.
 - The socket and its schema: `flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema@1b2c4eb552e8`, `each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published@20304756bf2b`, `a-tool-builds-each-schema-only-from-its-pinned-set@1efdfff8b3be`, `each-tool-offers-only-schema-versions-the-cloud-speaks@b23fcb837246`, `a-released-schema-version-only-grows@7420e75352dd`, `a-reader-ignores-properties-its-pinned-set-lacks@642fda32dab3`, `each-stores-events-have-one-schema-and-one-generator@fdb635162496`, `each-stores-schema-is-closed-json-schema-one-folder-per-version@161f36564386`, `a-stores-schema-holds-one-file-for-each-event-with-its-permission@75985c6e943b`, `flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once@f2b3518610fa` and `flume-host-keeps-each-drives-registered-repositories-in-host-toml@592db89b3a7b`.
 - Seams and profiles: `code-outside-a-profile-names-no-tool@b5d4362bd9a3`, `each-seam-is-bound-by-naming-one-profile-and-none-is-guessed@8f0310e47e14`, `a-profile-implements-its-seams-interface-and-nothing-of-the-core@31e73cfbee98`, `one-conformance-suite-holds-every-profile-to-flumes-contracts@cfefdcfab3eb`, `a-fake-is-proved-by-its-seams-suite-alone@14e02851c8d2` and `a-residents-core-stays-synchronous-behind-a-tokio-edge@914dd32ed8dd`.
 - The host's configuration: `the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it@0770e491d65b`.
@@ -63,7 +63,7 @@ A drive that the account's `host.toml` does not name is kept nowhere, and one li
 
 The managed layer's `[host]` gains two keys, each the managed layer's alone, as `fetcher` and `clones` are:
 
-| Draft key | Values | Meaning |
+| Key | Values | Meaning |
 |---|---|---|
 | `inbox` | `"millpond"` | The profile of the host's inbox, which keeps a drive's follows as its sources. None where unset. |
 | `sources` | a list of drives' ids | The drives whose sources this host runs. Each follow of such a drive becomes a source of the drive's settings on this host. None where unset. |
@@ -94,7 +94,7 @@ pub trait Inbox: Send + Sync {
 
 ### 5. The `millpond` profile writes one source of the drive's follows
 
-The profile runs, from `PATH`, `millpond settings --drive <drive> --json`, and reads `recorded.text`, or none. It forms the drive's entries: one for each repository of each follow, in the message's order, each naming the follow's id, the repository and its packages. A follow that reads no repository has no entry. The source is one of its own, so a person's sources stay as they are. In the draft keys:
+The profile runs, from `PATH`, `millpond settings --drive <drive> --json`, and reads `recorded.text`, or none. It forms the drive's entries: one for each repository of each follow, in the message's order, each naming the follow's id, the repository and its packages. A follow that reads no repository has no entry. The source is one of its own, so a person's sources stay as they are:
 
 ```toml
 [adapters.headwater-follows]
@@ -111,7 +111,7 @@ The profile edits the recorded text as a TOML document, so every other table, ke
 
 - Where the settings hold the source and its `config.follows` gives the same entries, each entry's packages taken as a set and the entries as a set, it records nothing and answers `Alike`.
 - Where the source stands, it replaces `config.follows` alone, and keeps `host`, `schedule` and every other key as recorded, so a person may move the source or its schedule.
-- Where no source stands, it adds one: `host`, millpond's name of this host from `millpond status --drive <drive> --json`, `schedule` the draft `0 * * * *`, and `config.follows`.
+- Where no source stands, it adds one: `host`, millpond's name of this host from `millpond status --drive <drive> --json`, `schedule` each hour, `0 * * * *`, and `config.follows`.
 - Where no entry remains, the source goes whole, and where none stood, it records nothing.
 - With no settings recorded and entries to name, the text holds the source alone.
 
@@ -145,21 +145,21 @@ Each connection hears every drive's follows again, so a host started again, or a
 
 ### 8. The operator's pages
 
-`site/src/content/docs/reference/configuration.md` gives `[host] inbox` and `[host] sources` in `[host]`'s table and among the refusals, and a section on the source that the inbox writes, with the draft example of decision 5. `site/src/content/docs/reference/commands.md` gives, in `flume host`'s section, what flume host does with `v7.DriveFollows`, its lines and its retry, and adds `v7.DriveFollows` to the frames it takes. Each names no cloud's product and no hosting (`flumes-pages-and-help-speak-to-any-hosts-operator`).
+`site/src/content/docs/reference/configuration.md` gives `[host] inbox` and `[host] sources` in `[host]`'s table and among the refusals, and a section on the source that the inbox writes, with the example of decision 5. `site/src/content/docs/reference/commands.md` gives, in `flume host`'s section, what flume host does with `v7.DriveFollows`, its lines and its retry, and adds `v7.DriveFollows` to the frames it takes. Each names no cloud's product and no hosting (`flumes-pages-and-help-speak-to-any-hosts-operator`).
 
 ### 9. The decisions are proposed to Boom
 
 Two decisions guide other work, so each is proposed to Boom with this design as its origin, under the cause `a-drive-follows-releases-by-one-choice-and-one-yes@46f567924b04`:
 
 - `a-drives-follows-are-one-source-of-its-settings`, binding flume, headwater and millpond: decisions 5 and 6, the one source of the drive's follows, what each entry names, when the host records it and when it goes.
-- `a-hosts-configuration-names-the-drives-whose-sources-it-runs`, binding flume: decision 3.
+- `a-hosts-configuration-names-the-drives-whose-sources-it-runs`, binding flume and boomdrive, whose set writes the managed layer's two keys: decision 3.
 
 The socket's pinned copy applies `a-tool-builds-each-schema-only-from-its-pinned-set` and needs no claim of its own. The seam and the profile stay in this change.
 
 ## Risks / Trade-offs
 
 - [headwater declares no follows' source when this lands] → millpond's tick names the source as one that no declaration of the host declares, in its status, and runs the drive's other sources as before. The source runs once headwater's plugin declares it.
-- [headwater's change chooses another name or other keys] → The person settles the keys on the draft page, and the claim of decision 9 holds both tools to the settled shape. The profile's name and keys are one table of constants.
+- [headwater's change chooses another name or other keys] → The claim of decision 9 holds both tools to the source's name and keys as the configuration page gives them. The profile's name and keys are one table of constants.
 - [A person records settings on another host between the profile's read and its write] → The write is the newest and stands, without the person's change. The window is one run of millpond. Each connection checks the settings again, and the person records again.
 - [The host's copy of millpond's store lags the cloud] → The profile edits the copy it reads, as `millpond settings --set` does for a person.
 - [Two hosts name one drive in `sources`] → Each records where its read differs, the newest stands, and both add the same entries. The configurer names each drive on one host.

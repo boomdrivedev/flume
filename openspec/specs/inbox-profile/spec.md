@@ -21,7 +21,7 @@ The `millpond` profile SHALL read a drive's settings by `millpond settings --dri
 
 ### Requirement: The source names each repository of each follow with its packages
 
-The profile SHALL write the drive's follows in one source of the settings, the adapter `headwater-follows`, whose `config.follows` holds one entry for each repository of each follow, in the order given: the follow's id as `follow`, the repository as `repository`, and its packages as `packages`. A follow that reads no repository SHALL have no entry. Each key is a draft that the person settles on the configuration page.
+The profile SHALL write the drive's follows in one source of the settings, the adapter `headwater-follows`, whose `config.follows` holds one entry for each repository of each follow, in the order given: the follow's id as `follow`, the repository as `repository`, and its packages as `packages`. A follow that reads no repository SHALL have no entry.
 
 #### Scenario: Two follows, one reading no repository
 
