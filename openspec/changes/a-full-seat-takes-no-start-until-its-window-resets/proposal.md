@@ -41,4 +41,4 @@ Main has four faults:
 - `crates/flume-core/src/accounts.rs` and `room.rs`: an account room keeps its older reading, and `past` reads both.
 - `crates/flume-core/src/answer.rs` and `crates/flume/src/commands/print.rs`: `spent_window` in status.
 - `crates/flume-conformance/src/engine/account_pools.rs`: the four proofs as scenarios.
-- `site/src/content/docs/guides/agent-settings.md` and `reference/state.md`: a spent account and its status.
+- `site/src/content/docs/guides/agent-settings.md`, `guides/claude-code.mdx` and `reference/state.md`: a spent account, the hooks and status.
