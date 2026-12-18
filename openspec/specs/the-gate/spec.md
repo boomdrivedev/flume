@@ -326,9 +326,13 @@ prove each rule of `.config/ast-grep/rules/git-remote-calls.yml` by its
 cases, then fail, naming the file and the line, where a file the rules
 do not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`.
 The rules SHALL list `crates/flume/src/git.rs`,
-`crates/flume/tests/common/mod.rs` and, for the head its sign-head job
-fetches on a runner, `.github/workflows/sluice.yml` alone
-(`a-host-fetches-only-for-an-act-even-under-load`).
+`crates/flume/tests/common/mod.rs` and `.github/workflows/sluice.yml`
+alone (`a-host-fetches-only-for-an-act-even-under-load`).
+
+#### Scenario: The pool's sign-head job
+
+- **WHEN** `root:fence` reads `.github/workflows/sluice.yml`, whose job `sign-head` fetches the pull request's head it signs, on a runner and never on a host
+- **THEN** the YAML rule's list holds the file, and the scan passes
 
 #### Scenario: The tree as it is
 
