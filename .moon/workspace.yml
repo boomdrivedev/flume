@@ -11,12 +11,13 @@
 #                 fails where a file the fence does not list runs git's
 #                 fetch, ls-remote, pull or remote update; and the count
 #                 of the calls to a remote under load, conformance:calls
-#                 and flume:calls (a-host-fetches-only-for-an-act-even-under-load):
-#                 the one tag every branch of every boomdrive kit
-#                 requires, for the projects a candidate affects (the
-#                 user, 2026-12-03)
-# Each check is tagged with its layer too, which agents and people run by
-# hand and no branch requires:
+#                 and flume:calls (a-host-fetches-only-for-an-act-even-under-load),
+#                 which every branch requires, for the projects a
+#                 candidate affects
+# Each check is tagged with its layer too. Every branch requires the fast
+# layer beside check-static (the person, 2026-12-18), and the slow layers,
+# check-tools and check-live, are for agents and people to run by hand,
+# and no branch requires one (the user, 2026-12-03):
 #   check-fast    the site's build; each crate's format,
 #                 lint and tests over the fakes, and every profile over
 #                 real git and files on scratch repositories; the plugin's

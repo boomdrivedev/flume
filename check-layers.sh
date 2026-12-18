@@ -10,9 +10,11 @@
 # task that runs a tool or reads a variable only the devenv shell gives,
 # and which CI's fast job leaves to a host's devenv shell, only beside
 # check-fast, and is named with its moon.yml where it carries it without;
-# and every branch .config/sluice.toml names requires "#check-static"
-# alone (the user, 2026-12-03). The projects are those
-# .moon/workspace.yml lists, each read from its moon.yml.
+# and every branch .config/sluice.toml names requires "#check-static" and
+# "#check-fast", and no slow layer's tag: each other entry of its
+# required list names a task (the user, 2026-12-03; the person,
+# 2026-12-18). The projects are those .moon/workspace.yml lists, each
+# read from its moon.yml.
 set -eu
 
 status=0
@@ -113,19 +115,65 @@ $tasks
 EOF
 done
 
-# Every branch the policy names requires "#check-static" alone, its
-# required list on one line.
+# Every branch the policy names requires "#check-static" and
+# "#check-fast", and names no other tag: a slow layer, check-tools or
+# check-live, stays out of every gate, and a further check is a task by
+# name. Each branch's required list is read from its `required =` line
+# to the line that closes it.
 policy=.config/sluice.toml
-branches=$(grep -Ec '^\[branches\.("[^"]*"|[^."]+)\]$' "$policy" || true)
-static_required=$(grep -c '^required = \["#check-static"\]$' "$policy" || true)
-required=$(grep -c '^required *=' "$policy" || true)
+lists=$(awk '
+  function done() {
+    if (branch != "") print branch "\t" (seen ? list : "none")
+    branch = ""
+  }
+  /^\[/ { done(); inlist = 0 }
+  /^\[branches\.("[^"]*"|[^."]+)\]$/ {
+    branch = $0
+    sub(/^\[branches\./, "", branch)
+    sub(/\]$/, "", branch)
+    list = ""
+    seen = 0
+  }
+  branch != "" && /^required *=/ { inlist = 1; seen = 1 }
+  inlist {
+    list = list " " $0
+    if ($0 ~ /\]/) inlist = 0
+  }
+  END { done() }
+' "$policy")
+tab=$(printf '\t')
+branches=0
+while IFS="$tab" read -r branch list; do
+  [ -n "$branch" ] || continue
+  branches=$((branches + 1))
+  if [ "$list" = none ]; then
+    echo "check-layers: $policy: the branch $branch requires nothing, where it requires \"#check-static\" and \"#check-fast\"" >&2
+    status=1
+    continue
+  fi
+  entries=$(printf '%s\n' "$list" | grep -o '"[^"]*"' | tr -d '"')
+  for tag in '#check-static' '#check-fast'; do
+    printf '%s\n' "$entries" | grep -qxF -- "$tag" || {
+      echo "check-layers: $policy: the branch $branch does not require \"$tag\"" >&2
+      status=1
+    }
+  done
+  for entry in $entries; do
+    case $entry in
+    '#check-static' | '#check-fast') ;;
+    '#'*)
+      echo "check-layers: $policy: the branch $branch requires \"$entry\", where no branch requires a tag but #check-static and #check-fast" >&2
+      status=1
+      ;;
+    esac
+  done
+done <<LISTS
+$lists
+LISTS
 if [ "$branches" -eq 0 ]; then
   echo "check-layers: $policy names no branch" >&2
   status=1
-elif [ "$required" -ne "$branches" ] || [ "$static_required" -ne "$branches" ]; then
-  echo "check-layers: $policy: each of its $branches branches must require [\"#check-static\"] alone; $static_required of its $required required lists do" >&2
-  status=1
 fi
 
-[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint, typecheck, schema-generated, calls and fence task alone, devenv beside check-fast alone; $branches branches, each requiring #check-static alone"
+[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint, typecheck, schema-generated, calls and fence task alone, devenv beside check-fast alone; $branches branches, each requiring #check-static and #check-fast and no other tag"
 exit "$status"

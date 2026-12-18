@@ -58,9 +58,9 @@ the version `devenv.nix` pins (core.22).
 The checks SHALL be tagged `check-fast`, `check-tools` or `check-live`,
 and each format, lint, typecheck, schema-generated, fence and calls task
 `check-static` beside its layer's tag. `.config/sluice.toml` SHALL
-require `#check-static` alone of every branch, under the sandboxed
-executor, so the one test a gate runs is the count of the calls to a
-remote. CI SHALL run `:#check-fast` on Linux and macOS, less the `devenv`
+require `#check-static` and `#check-fast` of every branch, under the
+sandboxed executor, and SHALL require no other tag: `check-tools` and
+`check-live` run in no gate (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`). CI SHALL run `:#check-fast` on Linux and macOS, less the `devenv`
 tasks (`a-host-fetches-only-for-an-act-even-under-load`; core.21,
 core.22).
 
@@ -73,7 +73,12 @@ core.22).
 #### Scenario: flume's policy
 
 - **WHEN** `root:layers` reads `.config/sluice.toml`
-- **THEN** `[branches."bolt/*"]` and `[branches.main]` each require `#check-static` and nothing else
+- **THEN** `[branches."bolt/*"]` and `[branches.main]` each require `#check-static` and `#check-fast`, and neither requires another tag
+
+#### Scenario: A branch that requires a slow layer or leaves out the fast one
+
+- **WHEN** `root:layers` reads a `.config/sluice.toml` whose `main` requires `#check-tools`, and one whose branches require `#check-static` alone
+- **THEN** it fails, naming the branch and `#check-tools`, and each branch that does not require `#check-fast`
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 

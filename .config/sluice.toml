@@ -2,19 +2,24 @@
 # tags, in flume's devenv shell, main and the bolts on GitHub as the
 # sluice app lands them. crew makes each bolt there with `sluice branch
 # create`.
-# Every branch requires the tasks tagged check-static alone, each
-# project's format, lint and typecheck, events' schema-generated, the
-# fence of the files that run git's calls to a remote, root:fence, and the
-# count of the calls to a remote under load, conformance:calls and
-# flume:calls (a-host-fetches-only-for-an-act-even-under-load), for the
-# projects a candidate affects: the count is the one test, and no nix or
-# site build runs, in any gate of a boomdrive kit.
-# The user, 2026-12-03, through afterthought-design and
-# boomdrive-design: "We still want Crew, Flume, and Sluice running but we
-# do not want the slow tests running anywhere." The layers' tags,
-# check-fast, check-tools and check-live (.moon/workspace.yml), stay on
-# their tasks for agents and people to run by hand, and no branch
-# requires one.
+# Every branch requires the tasks tagged check-static, each project's
+# format, lint and typecheck, events' and host-socket's schema-generated,
+# the fence of the files that run git's calls to a remote, root:fence,
+# and the count of the calls to a remote under load, conformance:calls
+# and flume:calls (a-host-fetches-only-for-an-act-even-under-load), and
+# those tagged check-fast, each crate's tests over the fakes and over real
+# git on scratch repositories, the plugins' and the flake's tests and the
+# tree's fast checks, for the projects a candidate affects
+# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
+# The fast layer is in the gate: the person, 2026-12-18, through
+# boomdrive-planner: "Agents shouldn't be running by hand. They need to be
+# part of the merge sluice gate and then they could run by hand using
+# `sluice exec`". The slow tests stay out of every gate: the user,
+# 2026-12-03, through afterthought-design and boomdrive-design: "We still
+# want Crew, Flume, and Sluice running but we do not want the slow tests
+# running anywhere." So the slow layers' tags, check-tools and check-live
+# (.moon/workspace.yml), stay on their tasks for agents and people to run
+# by hand, and no branch requires one.
 [tests]
 runner = "moon"
 toolchain = ["devenv", "print-dev-env"]
@@ -36,7 +41,7 @@ network = "localhost"
 ssh = "deneb ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHGx/Ip3yodP/Rg3DdMAjJXoYuBmMxTLpPrka3ei69M/ sluice deneb"
 
 [branches."bolt/*"]
-required = ["#check-static"]
+required = ["#check-static", "#check-fast"]
 # A replay counts when a run deneb signed recorded a pass for its key
 # (a-replay-counts-only-through-a-trusted-pass-for-its-key).
 trust = ["sessions"]
@@ -54,7 +59,7 @@ remote = "origin"
 # replay counts only when such a run recorded a pass for its key
 # (a-replay-counts-only-through-a-trusted-pass-for-its-key).
 [branches.main]
-required = ["#check-static"]
+required = ["#check-static", "#check-fast"]
 trust = ["sessions"]
 parallel = 2
 batch = false
