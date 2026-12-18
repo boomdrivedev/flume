@@ -8,6 +8,7 @@ use crate::seams::{
     drive::DriveStoreHarness,
     fetcher::FetcherHarness,
     history::HistoryHarness,
+    inbox::InboxHarness,
     kinds::{KindsHarness, SourceDir},
     merge_queue::MergeQueueHarness,
     place::{Pinned, PlaceHarness},
@@ -1633,6 +1634,35 @@ impl FetcherHarness for FakeFetcherHarness {
                 .filter(|ask| !ask.starts_with("copies "))
                 .collect(),
         )
+    }
+}
+
+/// The fake inbox, under which each scenario keeps the follows of
+/// `atlas`.
+#[derive(Default)]
+pub struct FakeInboxHarness {
+    pub inbox: FakeInbox,
+}
+
+impl InboxHarness for FakeInboxHarness {
+    type Seam = FakeInbox;
+
+    fn seam(&self) -> &FakeInbox {
+        &self.inbox
+    }
+
+    fn drive(&self) -> String {
+        "atlas".into()
+    }
+
+    fn refuse_next(&self, drive: &str) -> String {
+        self.inbox
+            .refuse_times(drive, "the store of atlas is held", 1);
+        "the store of atlas is held".into()
+    }
+
+    fn asked(&self) -> Option<Vec<(String, Vec<Follow>)>> {
+        Some(self.inbox.asks())
     }
 }
 

@@ -4,17 +4,25 @@
 //! value (each-stores-schema-is-closed-json-schema-one-folder-per-version,
 //! each-stores-events-have-one-schema-and-one-generator).
 
+// The example's check, whole: this test reads the pinned copy through it.
+#[allow(dead_code)]
+#[path = "../examples/schema-generated/check.rs"]
+mod pinned;
+
 use flume_host_socket::{check, Failure, Refused};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 
-/// Each message of every version's folder, by its full name, with its
-/// examples.
+/// Each message of every version's folder of the pinned copy's
+/// `sockets/flume-host/`, by its full name, with its examples; `marks.json`,
+/// which is no version, aside.
 fn examples() -> Vec<(String, Vec<Value>)> {
-    let schema = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
+    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
     let mut found = Vec::new();
     for version in std::fs::read_dir(&schema).expect("the schema") {
         let version = version.expect("a version").path();
+        if !version.is_dir() {
+            continue;
+        }
         for file in std::fs::read_dir(&version).expect("a version's folder") {
             let path = file.expect("a file").path();
             let Some(name) = path
@@ -54,7 +62,10 @@ fn check_holds_a_message_to_its_schema() {
             "v2.Repositories",
             "v3.DriveRepositories",
             "v4.Capacity",
-            "v4.Spoken"
+            "v4.Spoken",
+            "v5.Versions",
+            "v6.DriveFollows",
+            "v7.DriveFollows"
         ]
     );
     for (name, examples) in &messages {

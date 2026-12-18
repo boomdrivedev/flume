@@ -1,4 +1,4 @@
-//! Each of the ten seams' scenarios, and git's history's, run against
+//! Each of the eleven seams' scenarios, and git's history's, run against
 //! its fake (a-fake-is-proved-by-its-seams-suite-alone).
 
 use flume_conformance::fake_harness::*;
@@ -323,6 +323,15 @@ fn the_fake_fetcher_passes_the_fetcher_scenarios() {
         &fetcher::scenarios(),
         FakeFetcherHarness::default,
     );
+}
+
+/// seam-contracts' "The inbox's scenarios over the fake": the answers are
+/// `Recorded`, `Alike`, `Recorded`, `Recorded`, `Recorded` and the
+/// refusal's words, the fake's log giving each ask with its drive and its
+/// follows in order.
+#[test]
+fn the_fake_inbox_passes_the_inbox_scenarios() {
+    pass_all("inbox", &inbox::scenarios(), FakeInboxHarness::default);
 }
 
 #[test]
