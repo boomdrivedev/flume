@@ -48,9 +48,12 @@ tasks:
   # It builds `coverage` in a target folder of its own: `test` builds it
   # too, for the integration tests, and cargo writes `target/debug/coverage`
   # again at each build (root:targets).
+  # In the static layer: it reads only the statement's clauses and the
+  # scenarios' citations, with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   coverage:
     command: 'cargo run -q -p flume-conformance --bin coverage'
     inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

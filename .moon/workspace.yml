@@ -2,16 +2,24 @@
 # flake, each holding its own checks (each-part-is-a-moon-project); the
 # root holds what spans the tree.
 # A branch's policy requires checks by tag (.config/sluice.toml):
-#   check-static  each project's format, lint and typecheck tasks, which
-#                 run no test and build nothing, the flake's evaluation
-#                 against no store among them, and events' and
-#                 host-socket's schema-generated, each of which runs no
-#                 test and builds only the program that runs weir's check
-#                 of the generated Rust; root:fence, which
-#                 fails where a file the fence does not list runs git's
-#                 fetch, ls-remote, pull or remote update; and the count
-#                 of the calls to a remote under load, conformance:calls
-#                 and flume:calls (a-host-fetches-only-for-an-act-even-under-load),
+#   check-static  every check that reads only what a change declares,
+#                 with no key and no network, which runs no test
+#                 (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer):
+#                 each project's format, lint and typecheck tasks, the
+#                 flake's evaluation against no store among them; events'
+#                 and host-socket's schema-generated, each of which builds
+#                 only the program that runs weir's check of the generated
+#                 Rust; root:fence, which fails where a file the fence does
+#                 not list runs git's fetch, ls-remote, pull or remote
+#                 update; and each other task whose comment names that
+#                 claim, the root's reads of the gate's policy and the
+#                 tasks (layers, targets), of timber's policy and the
+#                 workflows (release), of the manifests (versions,
+#                 marketplace), of the specs and the open changes, and of
+#                 the commits' messages, the plugins' manifests and the
+#                 conformance suite's clause coverage; and the count of
+#                 the calls to a remote under load, conformance:calls and
+#                 flume:calls (a-host-fetches-only-for-an-act-even-under-load),
 #                 which every branch requires, for the projects a
 #                 candidate affects
 # Each check is tagged with its layer too. Every branch requires the fast

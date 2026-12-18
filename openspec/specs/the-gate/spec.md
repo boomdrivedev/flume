@@ -62,19 +62,29 @@ the version `devenv.nix` pins (core.22).
 
 ### Requirement: Three layers and the gate
 
-The checks SHALL be tagged `check-fast`, `check-tools` or `check-live`,
-and each format, lint, typecheck, schema-generated, fence and calls task
-`check-static` beside its layer's tag. `.config/sluice.toml` SHALL
-require `#check-static` and `#check-fast` of every branch, under the
-sandboxed executor, and no other tag
-(`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`;
+Each check SHALL carry one layer, `check-fast`, `check-tools` or
+`check-live`, and each that reads only what a change declares, with no
+key and no network, and each calls task, `check-static` beside it.
+`.config/sluice.toml` SHALL require `#check-static` and `#check-fast` of
+every branch, and no other tag
+(`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
 core.21, core.22).
 
 #### Scenario: The layers each task is in
 
 - **WHEN** `root:layers` reads every project's tasks
 - **THEN** every task carries exactly one of the three layer tags, or none with a comment saying why the gate cannot run it
-- **AND** each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls` carries `check-static` beside a layer tag, and no other task carries it
+- **AND** each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls` carries `check-static` beside a layer tag, and another task carries it only where the comment above it names `a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`
+
+#### Scenario: The root's reads of the declarations
+
+- **WHEN** `root:layers` reads the tasks `root:layers`, `root:targets`, `root:versions`, `root:release`, `root:marketplace`, `root:specs`, `root:changes`, `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`
+- **THEN** each carries `check-static` beside `check-fast`, its comment naming the claim, so every gate runs it
+
+#### Scenario: A task in the static layer with no reason
+
+- **WHEN** `root:layers` reads a task that carries `check-static`, is no format, lint, typecheck, schema-generated, calls or fence task, and whose comment does not name the claim
+- **THEN** it fails, naming the file, the task and the claim
 
 #### Scenario: flume's policy
 

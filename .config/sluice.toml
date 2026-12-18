@@ -2,11 +2,15 @@
 # tags, in flume's devenv shell, main and the bolts on GitHub as the
 # sluice app lands them. crew makes each bolt there with `sluice branch
 # create`.
-# Every branch requires the tasks tagged check-static, each project's
-# format, lint and typecheck, events' and host-socket's schema-generated,
-# the fence of the files that run git's calls to a remote, root:fence,
-# and the count of the calls to a remote under load, conformance:calls
-# and flume:calls (a-host-fetches-only-for-an-act-even-under-load), and
+# Every branch requires the tasks tagged check-static, every check that
+# reads only what a change declares, with no key and no network
+# (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer@2a571e0ff3b9):
+# each project's format, lint and typecheck, events' and host-socket's
+# schema-generated, the fence of the files that run git's calls to a
+# remote, root:fence, and the root's reads of the policies, the
+# workflows, the manifests, the specs and the commits among them; the
+# count of the calls to a remote under load, conformance:calls and
+# flume:calls (a-host-fetches-only-for-an-act-even-under-load); and
 # those tagged check-fast, each crate's tests over the fakes and over real
 # git on scratch repositories, the plugins' and the flake's tests and the
 # tree's fast checks, for the projects a candidate affects

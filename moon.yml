@@ -111,9 +111,12 @@ tasks:
   # `Revert "`, which the hook takes too and git-cliff leaves out of a
   # version's notes. It reads the history from outside its inputs, so it
   # never replays.
+  # In the static layer: it reads only the commits' messages, with no key and
+  # no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   commits:
     command: 'sh check-commits.sh'
-    tags: [check-fast, devenv]
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}
   # The commit hooks devenv.nix installs, driven in a fresh worktree of a
   # scratch clone (check-hooks.sh): convco, treefmt and clippy each run on
@@ -142,10 +145,13 @@ tasks:
   # package writes (plugins/validate.sh), and every plugin it lists has a
   # manifest (check-marketplace.sh). Each plugin's own checks are its
   # project's.
+  # In the static layer: it reads only the marketplace and the plugins it
+  # lists, with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   marketplace:
     command: 'bash check-marketplace.sh'
     inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/plugin.json', '/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # No file of the tree carries flume's version, and nothing of it makes a
   # version, a tag or a release, which timber's publish names and tags
@@ -153,10 +159,13 @@ tasks:
   # manifest, Claude Code manifest or marketplace entry gives a version,
   # the herdr manifest gives `unversioned`, cliff.toml names no bump and no
   # output, and no workflow line tags or releases.
+  # In the static layer: it reads only the manifests, the workflows and
+  # cliff.toml, with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   versions:
     command: 'sh check-versions.sh'
     inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # check-versions.sh's cases, each a scratch copy of the files
   # root:versions reads with one break of the spec versioning's cases
@@ -182,10 +191,13 @@ tasks:
   # (a-versions-tag-names-the-commit-that-main-landed). It reads the tasks'
   # inputs by `moon query tasks`, and the history and the tags from
   # outside its inputs, so it never replays. nix and jq are devenv's.
+  # In the static layer: it reads only the policy, the workflows, the tasks'
+  # inputs and the tags, with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   release:
     command: 'sh check-release.sh'
     inputs: ['/.config/timber.toml', '/.github/workflows/**/*', '/nix/moon.yml', '/site/moon.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, devenv]
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}
   # check-release.sh's cases, each a scratch repository of its own that
   # holds a copy of the tree's .config/timber.toml and .github/workflows
@@ -203,11 +215,13 @@ tasks:
   # fails a warning as an error, by the openspec devenv.nix pins
   # (the-gate-validates-specs-strictly).
   # It sends no usage statistics and asks for no newer release.
+  # In the static layer: it reads only the specs, with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   specs:
     command: 'openspec validate --specs --strict --no-interactive'
     env: {OPENSPEC_TELEMETRY: '0', OPENSPEC_NO_UPDATE_CHECK: '1'}
     inputs: ['/openspec/specs/**/*', '/openspec/config.yaml', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Every open change under openspec/changes is validated as it would
   # archive (open-changes-archive-cleanly): it passes openspec validate
@@ -216,10 +230,13 @@ tasks:
   # refuse, or one that would archive into specs root:specs fails, fails its
   # own checks and not first at its merge (check-changes.sh). The specs it
   # is applied to are inputs too; the archived changes are not.
+  # In the static layer: it reads only the open changes and the specs, with no
+  # key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   changes:
     command: 'sh check-changes.sh'
     inputs: ['/openspec/changes/**/*', '!/openspec/changes/archive/**/*', '/openspec/specs/**/*', '/openspec/config.yaml', '/check-changes.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # check-changes.sh's cases, each a scratch tree of its own holding open
   # changes that archive cleanly or do not, check its exit and its words
@@ -234,10 +251,13 @@ tasks:
   # writes `<folder>/debug/<binary>` again at each build, and a gate runs
   # its tasks at once in one checkout. It fails naming the tasks that
   # share a folder.
+  # In the static layer: it reads only the tasks and the cargo manifests, with
+  # no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   targets:
     command: 'sh check-targets.sh'
     inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/**/Cargo.toml', '/*.sh', '/crates/**/*.sh', '/plugins/**/*.sh', '/nix/**/*.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # check-targets.sh's cases, each a scratch workspace of its own whose
   # tasks share a target folder or do not (check-targets-cases.sh).
@@ -248,12 +268,17 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   # Every task of every project carries exactly one layer tag, or a comment
   # saying why the gate cannot run it; check-static stands on each format,
-  # lint, typecheck, schema-generated, calls and fence task and no other;
+  # lint, typecheck, schema-generated, calls and fence task, and on another
+  # only where its comment names
+  # a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer;
   # devenv stands only beside check-fast; and every branch of
   # .config/sluice.toml requires "#check-static" and "#check-fast" and no
   # other tag (check-layers.sh).
+  # In the static layer: it reads only the tasks' tags and the gate's policy,
+  # with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   layers:
     command: 'sh check-layers.sh'
     inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/.config/sluice.toml', '/check-layers.sh']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

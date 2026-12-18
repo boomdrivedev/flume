@@ -13,10 +13,13 @@ tasks:
   # action describing the key's entry. No task reads the README, which its
   # writers keep
   # (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
+  # In the static layer: it reads only the manifest and the scripts it names,
+  # with no key and no network
+  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
   manifest:
     command: 'sh tests/manifest.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/manifest.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
   # shellcheck over every script, the stand-ins among them, by the pinned
   # shellcheck.
   lint:

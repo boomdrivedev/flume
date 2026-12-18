@@ -121,10 +121,11 @@ gives them.
 | `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
 moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
-branch requires `check-static`, each project's format, lint and
-typecheck, which run no test and build nothing, and `events:schema-generated`,
-which runs no test and builds only the program that runs weir's check of
-the generated Rust, and `check-fast` (every crate's format, lint and
+branch requires `check-static`, every check that reads only what a
+change declares, with no key and no network: each project's format,
+lint and typecheck, `events:schema-generated`, and the root's reads of
+the policies, the workflows, the manifests, the specs and the commits;
+and `check-fast` (every crate's format, lint and
 tests, the plugin's, the site's build, and the root's checks over the
 whole tree). The slow layers are run by hand: `check-tools` (the sluice
 and herdr profiles against the pinned tools, and the walkthroughs) and
