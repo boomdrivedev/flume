@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 181,
+  "branch": "bolt/flume-names-events-from-its-generated-events",
+  "head": "c7f7f8d8bc19075cff2bdb6e7905a2f78f4a7d4f",
+  "from": {
+    "agent": "change/flume-reads-each-event-by-its-generated-name",
+    "worktree": "change/flume-reads-each-event-by-its-generated-name",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-reads-each-event-by-its-generated-name",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T21:47:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "55f2c16b6b12ecce2e884bc58bf050619e4ef02c",
+    "on": "c4b9e379644754ddc75e308decc159c38e417082",
+    "submissions": [
+      181
+    ]
+  },
+  "result": "passed",
+  "landed_as": "823b47387ad381e93ef8cf21e1de1c6d5a3c9295",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 123000,
+  "span": "00-05ee0df8103e468207eb06d9210b29eb-df6eadfe37fa2a28-01"
+}
