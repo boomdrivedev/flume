@@ -810,6 +810,45 @@ fn a_stop_failure_as_last_words() {
 }
 
 #[test]
+fn the_next_prompt_clears_a_failed_turn() {
+    // The record holds the failure of the agent's latest turn alone: the
+    // next prompt's received ack clears it, and its last words stay
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    let host = Host::new("failure-cleared");
+    let agent = host.launch("fix");
+    host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    host.hook(
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": agent.prompt }),
+    );
+    host.hook(
+        &agent,
+        "stop-failure",
+        json!({
+            "error": "rate_limit",
+            "last_assistant_message": "You've hit your weekly limit · resets Dec 22, 7am (America/New_York)",
+        }),
+    );
+    assert!(
+        host.record(&agent).failure().is_some(),
+        "the failure recorded"
+    );
+    host.hook(
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": "carry on" }),
+    );
+    let record = host.record(&agent);
+    assert_eq!(record.failure(), None, "the failure after the next prompt");
+    assert_eq!(
+        record.last_words().as_deref(),
+        Some("You've hit your weekly limit · resets Dec 22, 7am (America/New_York) (rate_limit)"),
+        "the last words after the next prompt"
+    );
+}
+
+#[test]
 fn a_conversations_agent_stops() {
     // The stop check never blocks a conversation's agent
     // (a-conversation-ends-only-on-its-callers-finish).

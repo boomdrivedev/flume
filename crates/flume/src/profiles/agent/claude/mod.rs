@@ -666,7 +666,9 @@ impl Agent for Claude {
     /// A usage limit, where the StopFailure hook recorded `rate_limit` with
     /// words that open as 2.1.322's usage-limit messages do, with the
     /// reset they name read from when the hook ran ([`limit`]); a failure
-    /// of other words, or none, is no usage limit
+    /// of other words, or none, is no usage limit, and the received ack of
+    /// the next prompt takes the failure out of the record, so it is the
+    /// latest turn's alone
     /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     fn spent(&self, folder: &str, agent: &Identity) -> Spent {
         let record = Record::at(folder, agent);
