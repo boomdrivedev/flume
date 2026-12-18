@@ -1966,8 +1966,7 @@ fn reading_line(reading: &ReadingStatus) -> String {
 }
 
 /// A stage's line, a repeating one named with its group's place among
-/// the change's groups, `code 2/3`, and the group it names, a delivery
-/// its agent says leaves a part ending with that line; then each
+/// the change's groups, `code 2/3`, and the group it names; then each
 /// line its end carries of what it made
 /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
 fn stage_lines(stage: &StageStatus) -> Vec<String> {
@@ -1992,9 +1991,6 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
         }
         if let Some(words) = &end.words {
             line.push_str(&format!(", saying: {words}"));
-        }
-        if let Some(partial) = &end.partial {
-            line.push_str(&format!(", {partial}"));
         }
     }
     if let Some(part) = &stage.refused_part {
@@ -6995,40 +6991,6 @@ mod tests {
             stage_lines(&stage),
             vec![
                 "  stage construct: ended_short, started 1 times, asking west/ops, saying: Which queue is deployed?"
-                    .to_string()
-            ]
-        );
-    }
-
-    #[test]
-    fn a_delivery_that_leaves_a_part() {
-        // A delivered end its agent says leaves a part gives the agent's
-        // line whole, after the head it ended at
-        // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-        let stage = StageStatus {
-            name: "code".into(),
-            state: flume_seams::StageState::Delivered,
-            starts: 1,
-            end: Some(StageEnd {
-                head: Some(flume_seams::Revision::new("c5")),
-                partial: Some("partial: b.rs is left, since docs/b.md does not exist".into()),
-                ..StageEnd::default()
-            }),
-            refused_part: None,
-            refused_setting: None,
-            conversation: false,
-            group: None,
-            answers: vec![],
-            hibernates: false,
-            hibernate_after: None,
-            hibernated: None,
-            resumes: vec![],
-            round: None,
-        };
-        assert_eq!(
-            stage_lines(&stage),
-            vec![
-                "  stage code: delivered, started 1 times, ended at c5, partial: b.rs is left, since docs/b.md does not exist"
                     .to_string()
             ]
         );

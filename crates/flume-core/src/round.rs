@@ -163,22 +163,21 @@ impl Engine {
             return false;
         };
         let declared = held.declared(index);
-        let (state, head, report, partial) = if declared.conversation {
+        let (state, head, report) = if declared.conversation {
             let head = self
                 .history
                 .head(&held.place.repository, &held.place.branch)
                 .unwrap_or_else(|| held.place.base_revision.clone());
-            (StageState::Finished, head, None, None)
+            (StageState::Finished, head, None)
         } else {
             let Ok(bound) = self.bound(&held.place) else {
                 return false;
             };
             let facts = self.facts(held, &bound, Some(index));
             let state = crate::end::delivered_state(held, index, &facts);
-            let partial = self.read_partial(held, &start);
-            (state, facts.head, facts.report, partial)
+            (state, facts.head, facts.report)
         };
-        self.ended_with(id, &start.identity, state, head, report, partial, |held| {
+        self.ended_with(id, &start.identity, state, head, report, |held| {
             take(held, index, entry)
         })
     }

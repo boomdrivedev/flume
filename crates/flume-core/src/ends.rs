@@ -179,8 +179,7 @@ pub fn end_words(of: &EndOf) -> String {
 }
 
 /// What ended, in the words a notice gives it, a repetition's end naming
-/// its task group and a delivery its agent says leaves a part giving that
-/// line.
+/// its task group.
 pub fn what_ended(of: &EndOf) -> String {
     match of {
         EndOf::Stage {
@@ -194,13 +193,7 @@ pub fn what_ended(of: &EndOf) -> String {
                 None => stage.clone(),
             };
             match state {
-                // A delivery its agent says leaves a part carries its
-                // line whole
-                // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-                StageState::Delivered => match &end.partial {
-                    Some(partial) => format!("{stage} delivered, {partial}"),
-                    None => format!("{stage} delivered"),
-                },
+                StageState::Delivered => format!("{stage} delivered"),
                 StageState::EndedShort if end.needs == Some(StopKind::FoundWork) => {
                     format!("{stage} found work")
                 }
@@ -422,31 +415,6 @@ mod tests {
             ),
             format!("{read}; confirm: flume confirm --recipient pane:w3:p3@/run/term.sock {KEY}")
         );
-    }
-
-    #[test]
-    fn a_delivery_that_leaves_a_part_gives_its_line() {
-        // A delivered end whose agent says it leaves a part gives that line
-        // whole after what ended; one with none gives what ended alone
-        // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-        let delivered = |partial: Option<&str>| EndOf::Stage {
-            stage: "code".into(),
-            start: 1,
-            state: StageState::Delivered,
-            quiet_from: None,
-            answered: 0,
-            end: Box::new(StageEnd {
-                partial: partial.map(str::to_string),
-                ..StageEnd::default()
-            }),
-        };
-        assert_eq!(
-            end_words(&delivered(Some(
-                "partial: b.rs is left, since docs/b.md does not exist"
-            ))),
-            "code delivered, partial: b.rs is left, since docs/b.md does not exist"
-        );
-        assert_eq!(end_words(&delivered(None)), "code delivered");
     }
 
     #[test]

@@ -88,8 +88,7 @@ impl Engine {
             }
             if facts.delivered {
                 let state = delivered_state(&held, index, &facts);
-                let partial = self.read_partial(&held, &start);
-                return self.ended(id, &identity, state, facts.head, facts.report, partial);
+                return self.ended(id, &identity, state, facts.head, facts.report);
             }
         }
         if !foreign
@@ -137,15 +136,12 @@ impl Engine {
             return self.wait_on_round(id, index, &start, true);
         }
         if facts.delivered && reading.quiet() {
-            // Its last words are read before its agent is ended, while the
-            // terminal still shows an agent whose profile builds none.
-            let partial = self.read_partial(&held, &start);
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 self.failed_end(id, &identity, &reason);
                 return false;
             }
             let state = delivered_state(&held, index, &facts);
-            return self.ended(id, &identity, state, facts.head, facts.report, partial);
+            return self.ended(id, &identity, state, facts.head, facts.report);
         }
         let now = self.host.now();
         let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
@@ -520,11 +516,8 @@ impl Engine {
     /// repetition that delivered its group with a task still unticked
     /// records no end, and its stage repeats. Its count is kept, so the
     /// stage's end carries every repetition's lines in order
-    /// (a-repeating-stage-works-one-task-group-at-a-time). A delivered
-    /// end carries `partial`, its agent's line saying what its delivery
-    /// leaves, and any other end none
-    /// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-    /// False when it had ended.
+    /// (a-repeating-stage-works-one-task-group-at-a-time). False when it
+    /// had ended.
     pub(crate) fn ended(
         &self,
         id: &PlaceId,
@@ -532,15 +525,13 @@ impl Engine {
         state: StageState,
         head: Revision,
         report: Option<String>,
-        partial: Option<String>,
     ) -> bool {
-        self.ended_with(id, identity, state, head, report, partial, |_| true)
+        self.ended_with(id, identity, state, head, report, |_| true)
     }
 
     /// [`Engine::ended`], in the one write where `with` holds of the held
     /// state it reads and changes it first: so a round's end is taken with
     /// the stage's end, once (every-act-of-flume-is-safe-to-repeat).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn ended_with(
         &self,
         id: &PlaceId,
@@ -548,10 +539,8 @@ impl Engine {
         state: StageState,
         head: Revision,
         report: Option<String>,
-        partial: Option<String>,
         with: impl Fn(&mut HeldState) -> bool,
     ) -> bool {
-        let partial = partial.filter(|_| state == StageState::Delivered);
         let lines = self.store.made(id);
         self.update(id, |held| {
             let Some(index) = held.index_of(identity) else {
@@ -589,7 +578,6 @@ impl Engine {
                 head: Some(head.clone()),
                 report: report.clone(),
                 made,
-                partial: partial.clone(),
                 ..StageEnd::default()
             });
             // The stage's delivery, or its caller's finish, lets go of
