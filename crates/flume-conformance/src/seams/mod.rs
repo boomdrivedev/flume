@@ -14,6 +14,7 @@ pub mod claims;
 pub mod drive;
 pub mod fetcher;
 pub mod history;
+pub mod inbox;
 pub mod kinds;
 pub mod merge_queue;
 pub mod place;

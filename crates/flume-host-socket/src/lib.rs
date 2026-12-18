@@ -1,22 +1,27 @@
-//! The schema of flume host's socket: the JSON Schema of each version of
-//! the messages on its host's socket, those that flume host sends and
-//! those that it reads from the cloud, under `schema/`, in weir's form, and
-//! the Rust that weir's generator writes from it, the socket's check among
-//! it, each version's files held in the build
-//! (each-stores-schema-is-closed-json-schema-one-folder-per-version,
-//! each-stores-events-have-one-schema-and-one-generator).
+//! The schema of flume host's socket: the Rust that weir's generator
+//! writes from the socket's JSON Schema, each version of the messages on
+//! its host's socket, those that flume host sends and those that it reads
+//! from the cloud, the socket's check among it, each version's files held
+//! in the build (each-stores-schema-is-closed-json-schema-one-folder-per-version,
+//! each-stores-events-have-one-schema-and-one-generator). The schema is
+//! `sockets/flume-host/` of the published schemas at the commit flume's
+//! devenv shell pins, which `FLUME_PUBLISHED_SCHEMAS` names, and the crate
+//! holds no schema of its own
+//! (a-tool-builds-each-schema-only-from-its-pinned-set).
 //!
 //! flume host sends `v1.Capacity`, `v2.Repositories` and `v4.Capacity`,
-//! under `boomdrive.host.report`; the cloud sends `v2.Drives`,
-//! `v3.DriveRepositories` and `v4.Spoken`, under `boomdrive.account.write`
+//! under `boomdrive.host.report`, and no message of version 5, 6 or 7; the
+//! cloud sends `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken` and
+//! `v7.DriveFollows`, under `boomdrive.account.write`
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
-// The Rust that `weir schema gen crates/flume-host-socket/schema --rust
-// crates/flume-host-socket/src/generated` writes, held byte for byte by
-// tests/generated.rs, so neither rustfmt nor any hand edits it.
+// The Rust that weir's generator writes from the version folders of the
+// pinned copy, which `examples/schema-generated` writes with `--write` and
+// checks without it, as `host-socket:schema-generated` runs it, held byte
+// for byte, so neither rustfmt nor any hand edits it.
 #[rustfmt::skip]
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, v3, v4, NAMES, VERSIONS};
+pub use generated::{check, v1, v2, v3, v4, v5, v6, v7, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};

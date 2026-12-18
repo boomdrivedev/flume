@@ -5,18 +5,24 @@
 //! its place and keyword, with the version's files alone and nothing
 //! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
-use flume_host_socket::{check, v1, v2, v3, v4, Failure, Refused};
+// The example's check, whole: this test reads the pinned copy through it.
+#[allow(dead_code)]
+#[path = "../examples/schema-generated/check.rs"]
+mod pinned;
+
+use flume_host_socket::{check, v1, v2, v3, v4, v5, v6, v7, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// The folder of the schema.
+/// The folder of the schema: the pinned copy's `sockets/flume-host/`, as
+/// the devenv shell names it (a-tool-builds-each-schema-only-from-its-pinned-set).
 fn schema() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema")
+    pinned::pinned().unwrap_or_else(|why| panic!("{why}"))
 }
 
-/// The file `file` of the version `version`, `v1` to `v4`, as JSON.
+/// The file `file` of the version `version`, `v1` to `v7`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -92,10 +98,11 @@ fn names(dir: PathBuf) -> Vec<String> {
 }
 
 /// Each message's file of every version's folder under the schema, as
-/// `<version>.<Name>`, sorted.
+/// `<version>.<Name>`, sorted; `marks.json`, which is no version, aside.
 fn on_disk() -> Vec<String> {
     names(schema())
         .into_iter()
+        .filter(|name| schema().join(name).is_dir())
         .flat_map(|version| {
             names(schema().join(&version))
                 .into_iter()
@@ -121,6 +128,15 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ),
         ("v4.Capacity", holds::<v4::Capacity>("v4", "Capacity")),
         ("v4.Spoken", holds::<v4::Spoken>("v4", "Spoken")),
+        ("v5.Versions", holds::<v5::Versions>("v5", "Versions")),
+        (
+            "v6.DriveFollows",
+            holds::<v6::DriveFollows>("v6", "DriveFollows"),
+        ),
+        (
+            "v7.DriveFollows",
+            holds::<v7::DriveFollows>("v7", "DriveFollows"),
+        ),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
@@ -1005,6 +1021,137 @@ fn version_four_is_closed() {
         assert!(
             serde_json::from_value::<v4::Spoken>(instance).is_err(),
             "v4.Spoken takes {case}"
+        );
+    }
+}
+
+/// A follow of version 7 on `channel`, its id `id`, reading `repositories`.
+fn follow(id: &str, channel: &str, repositories: Value) -> Value {
+    json!({ "id": id, "channel": channel, "repositories": repositories })
+}
+
+/// A follow's id: a lowercase UUID of version 4.
+const FOLLOW: &str = "4f1c2a9e-8b3d-4c5e-9a7f-1b2c3d4e5f60";
+
+/// One drive's follows of version 7.
+fn drive_follows(follows: Vec<Value>) -> Value {
+    json!({ "drive": "drv-a", "follows": follows })
+}
+
+/// host-socket-schema's "Follows that read" and "Follows that do not
+/// read": a follow's id is a lowercase UUID of version 4, its channel 1 to
+/// 64 letters, digits, `.`, `_` or `-`, its repositories `<owner>/<name>`
+/// as version 3 reads them, each with 1 to 64 packages of GitHub's Package
+/// URL in lower case, and a drive names at most 256 follows.
+#[test]
+fn version_sevens_follows_take_their_forms() {
+    let web = json!([{ "name": "MadSwan/Web-App", "packages": ["pkg:github/madswan/web-app"] }]);
+    let many: Vec<Value> = (0..256)
+        .map(|_| follow(FOLLOW, "stable", json!([])))
+        .collect();
+    for (case, taken) in [
+        (
+            "one follow on stable reading MadSwan/Web-App",
+            drive_follows(vec![follow(FOLLOW, "stable", web.clone())]),
+        ),
+        ("no follow", drive_follows(vec![])),
+        (
+            "a follow that reads no repository",
+            drive_follows(vec![follow(FOLLOW, "stable", json!([]))]),
+        ),
+        ("256 follows", drive_follows(many.clone())),
+    ] {
+        assert_eq!(
+            fails_in("v7", "DriveFollows", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v7::DriveFollows>(taken.clone())
+            .unwrap_or_else(|error| panic!("v7.DriveFollows refuses {case}: {error}"));
+    }
+
+    let reads = |name: &str, packages: Value| json!([{ "name": name, "packages": packages }]);
+    let mut followed = follow(FOLLOW, "stable", json!([]));
+    followed["followed"] = "drv-b".into();
+    let mut too_many = many;
+    too_many.push(follow(FOLLOW, "stable", json!([])));
+    for (case, instance, at, keyword) in [
+        (
+            "a follow whose id is FOLLOW-1",
+            drive_follows(vec![follow("FOLLOW-1", "stable", json!([]))]),
+            "/follows/0/id",
+            "pattern",
+        ),
+        (
+            "a follow on `next release`",
+            drive_follows(vec![follow(FOLLOW, "next release", json!([]))]),
+            "/follows/0/channel",
+            "pattern",
+        ),
+        (
+            "a repository named atlas",
+            drive_follows(vec![follow(
+                FOLLOW,
+                "stable",
+                reads("atlas", json!(["pkg:github/madswan/atlas"])),
+            )]),
+            "/follows/0/repositories/0/name",
+            "pattern",
+        ),
+        (
+            "a repository of no package",
+            drive_follows(vec![follow(
+                FOLLOW,
+                "stable",
+                reads("madswan/web", json!([])),
+            )]),
+            "/follows/0/repositories/0/packages",
+            "minItems",
+        ),
+        (
+            "a package pkg:npm/react",
+            drive_follows(vec![follow(
+                FOLLOW,
+                "stable",
+                reads("madswan/web", json!(["pkg:npm/react"])),
+            )]),
+            "/follows/0/repositories/0/packages/0",
+            "pattern",
+        ),
+        (
+            "a package pkg:github/MadSwan/web",
+            drive_follows(vec![follow(
+                FOLLOW,
+                "stable",
+                reads("madswan/web", json!(["pkg:github/MadSwan/web"])),
+            )]),
+            "/follows/0/repositories/0/packages/0",
+            "pattern",
+        ),
+        (
+            "a follow holding followed",
+            drive_follows(vec![followed]),
+            "/follows/0",
+            "additionalProperties",
+        ),
+        (
+            "257 follows",
+            drive_follows(too_many),
+            "/follows",
+            "maxItems",
+        ),
+    ] {
+        let refused =
+            check("v7.DriveFollows", &instance).expect_err(&format!("the check takes {case}"));
+        let words = refused.to_string();
+        assert!(
+            words.contains("v7.DriveFollows") && words.contains(at),
+            "{case}: {refused}"
+        );
+        assert_eq!(
+            fails_in("v7", "DriveFollows", &instance),
+            [failure(at, keyword)],
+            "{case}"
         );
     }
 }

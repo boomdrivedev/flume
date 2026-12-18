@@ -676,6 +676,16 @@ fn the_modules_files_read_whole() {
         "the host's fetcher"
     );
     assert_eq!(
+        config.inbox.as_deref(),
+        Some("millpond"),
+        "the host's inbox"
+    );
+    assert_eq!(
+        config.source_drives,
+        ["drv-a"],
+        "the drives whose sources the host runs"
+    );
+    assert_eq!(
         config
             .streams
             .keys()

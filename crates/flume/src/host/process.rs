@@ -37,20 +37,47 @@ pub enum Bounded {
 /// the bound has passed, it ends the group, leaves nothing waiting on it
 /// and answers no exit
 /// (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
-pub fn run_bounded(mut command: Command, bound: Duration) -> Result<Bounded, String> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command.spawn().map_err(|error| format!("{error}"))?;
-    let errors = child.stderr.take().map(|mut pipe| {
+pub fn run_bounded(command: Command, bound: Duration) -> Result<Bounded, String> {
+    run_under(command, bound, false).map(|(bounded, _)| bounded)
+}
+
+/// `command` run as [`run_bounded`] runs it, its output read too: the
+/// exit and the output, none where it answered no exit within `bound`.
+pub fn run_bounded_read(
+    command: Command,
+    bound: Duration,
+) -> Result<(Bounded, Option<String>), String> {
+    run_under(command, bound, true)
+}
+
+/// A pipe of a child's read to its end on a thread of its own.
+fn read_on_thread(
+    pipe: Option<impl Read + Send + 'static>,
+) -> Option<std::thread::JoinHandle<String>> {
+    pipe.map(|mut pipe| {
         std::thread::spawn(move || {
             let mut text = String::new();
             let _ = pipe.read_to_string(&mut text);
             text
         })
-    });
+    })
+}
+
+/// `command` run to its end within `bound`, its output read where `read`
+/// says so and closed otherwise.
+fn run_under(
+    mut command: Command,
+    bound: Duration,
+    read: bool,
+) -> Result<(Bounded, Option<String>), String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(if read { Stdio::piped() } else { Stdio::null() })
+        .stderr(Stdio::piped());
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn().map_err(|error| format!("{error}"))?;
+    let output = read_on_thread(child.stdout.take());
+    let errors = read_on_thread(child.stderr.take());
     let deadline = Instant::now() + bound;
     loop {
         match child.try_wait() {
@@ -58,11 +85,15 @@ pub fn run_bounded(mut command: Command, bound: Duration) -> Result<Bounded, Str
                 let errors = errors
                     .map(|read| read.join().unwrap_or_default())
                     .unwrap_or_default();
-                return Ok(Bounded::Exited {
-                    success: status.success(),
-                    code: status.code(),
-                    errors: errors.trim().to_string(),
-                });
+                let output = output.map(|read| read.join().unwrap_or_default());
+                return Ok((
+                    Bounded::Exited {
+                        success: status.success(),
+                        code: status.code(),
+                        errors: errors.trim().to_string(),
+                    },
+                    output,
+                ));
             }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             Ok(None) => {
@@ -72,7 +103,7 @@ pub fn run_bounded(mut command: Command, bound: Duration) -> Result<Bounded, Str
                     unsafe { libc::kill(-group, libc::SIGKILL) };
                 }
                 let _ = child.wait();
-                return Ok(Bounded::Unanswered);
+                return Ok((Bounded::Unanswered, None));
             }
             Err(error) => return Err(format!("{error}")),
         }

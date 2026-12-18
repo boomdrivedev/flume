@@ -2,7 +2,7 @@
 name = "flume-host-socket"
 edition.workspace = true
 license.workspace = true
-description = "The schema of flume host's socket, closed JSON Schema in weir's form, one folder for each version, and the Rust that weir's generator writes from it."
+description = "The Rust that weir's generator writes from the schema of flume host's socket, sockets/flume-host/ of the pinned copy of the published schemas, and the socket's check."
 publish = false
 
 [dependencies]
