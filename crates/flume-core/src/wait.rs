@@ -647,11 +647,15 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
 }
 
 /// The place `held` as the inbox gives it waiting on `recipient`: where it
-/// waits on its caller, and `recipient` is a recipient of it, was named by
+/// waits on its caller, no take on its stop-short's answer holding, and
+/// `recipient` is a recipient of it, was named by
 /// the stop-short the move answers, or was given a stall of the move as the
 /// answerer behind its stream; none otherwise
 /// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
+    if crate::answer_takes::answer_take(held).is_some() {
+        return None;
+    }
     let on = &held.waiting.as_ref()?.on;
     let place = &held.place;
     let stop_short = stop_short_waited(held, on);

@@ -4,6 +4,7 @@
 //! act reads and decides again. So two acts on one place leave it as one
 //! of them would (flume-host-decides-each-places-events-in-turn).
 
+use crate::answer_takes::answer_take;
 use crate::base::base_place;
 use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
@@ -597,12 +598,16 @@ pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Opt
 }
 
 /// The move that the place waits on its caller for, as status, the place's
-/// line and the list give it. It is the move that the last settle or act
-/// wrote. For a base place, it reads the move again from `on_branch`, the
+/// line and the list give it: none while a take on the answer to the
+/// stop-short it waits on holds, as the last settle or act left it. It is
+/// the move that the last settle or act wrote. For a base place, it reads the move again from `on_branch`, the
 /// live places on its branch now
 /// (status-reads-each-fact-where-it-lives-and-changes-nothing). When that
 /// move is the one written, it keeps since when and whether it stalled.
 pub(crate) fn waiting_now(held: &HeldState, on_branch: Option<usize>) -> Option<Waiting> {
+    if answer_take(held).is_some() {
+        return None;
+    }
     if base_place(&held.place.kind) {
         waiting_read(held, on_branch, None)
     } else {
@@ -652,7 +657,8 @@ fn waiting_read(
 /// still waits on the same move, reads them. The stall then goes out as a
 /// new stall would.
 ///
-/// A hold with words never stalls. A stage that waits for room is no move
+/// A hold with words never stalls, nor a place while a take on the answer
+/// to its stop-short holds. A stage that waits for room is no move
 /// of its caller (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 /// A base place's wait on the places on its branch is also no move of its
 /// caller.
@@ -663,6 +669,11 @@ pub(crate) fn read_stall(
     answerer: &dyn Fn(&HeldState) -> Option<String>,
 ) {
     refresh_waiting(next, now, on_branch);
+    // A place whose stop-short's answer is being taken waits on no move of
+    // its caller's while the take holds, and its wait keeps its since.
+    if answer_take(next).is_some() {
+        return;
+    }
     let Some(waiting) = &next.waiting else {
         return;
     };

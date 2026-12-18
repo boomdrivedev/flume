@@ -948,15 +948,28 @@ answering roles, each type serializing to JSON and back unchanged (28,
 ### Requirement: A stop-short's end holds the answer being taken
 
 A stop-short's end SHALL hold the answer being taken for it, while one
-is: who gives it and the key it named, as its command names them, when
-it was claimed and until when the claim holds, past which a later
-answer may take the stop-short. An end written before SHALL read as
-claimed by none (42, 75).
+is: who gives it and the key it named, when it was claimed and until
+when it holds; the host and the command of flume's that took it; the
+answer's words and act; whether they are handed to the agent kept open;
+and when they were last sent there. An end written before SHALL read as
+claimed by none, and a claim written before as naming no host, command,
+words or act (42, 75).
 
 #### Scenario: A claim read back
 
-- **WHEN** held state whose stop-short's end is claimed by an answer of `east/ops` naming its key is written and read back, and an end written before with no claim is read
-- **THEN** it reads back equal, the claim's `by`, `key`, `at` and `until` as written, and the end written before reads claimed by none (42, 75)
+- **WHEN** held state whose stop-short's end is claimed by an answer of `east/ops` naming its key, taken on `deneb` by the command `4242@100.000000` with its words, handed and sent, is written and read back, and an end written before with no claim is read
+- **THEN** it reads back equal, the claim's `by`, `key`, `at`, `until`, `host`, `process`, `words`, `act`, `handed` and `sent` as written, the end written before reads claimed by none, and a claim written before reads naming no host, command, words or act (42, 75)
+
+### Requirement: The host gives its machine's name
+
+The host SHALL give the name its machine gives it, empty by default; a
+take is read as this host's only where its host's name and this one
+match and are not empty (75).
+
+#### Scenario: The fake host's name
+
+- **WHEN** the fake host is asked its name, then set to `deneb` and asked again
+- **THEN** it gives `fake-host`, then `deneb`
 
 ### Requirement: The type of a drop's or a done's end
 

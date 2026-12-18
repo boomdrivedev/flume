@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 /// The host: a clock that moves only when a test advances it or a command
 /// sleeps on it, numbered secrets, files' write times, the commands of
-/// flume's that live, the bound on agents and the agents' settings its
+/// flume's that live, the name its machine gives it, the bound on agents and the agents' settings its
 /// configuration states, its streams with their sessions, their kinds'
 /// and stages' sessions, labels' shares, titles and displays, the host's
 /// own display, its pools of accounts, the labels it gives
@@ -76,6 +76,8 @@ struct HostState {
     files: BTreeMap<String, Seconds>,
     command: u64,
     alive: BTreeSet<String>,
+    /// The name the host's machine gives it, `fake-host` until set.
+    machine: String,
     bound: Option<u32>,
     /// The host's span for an end pending for a recipient.
     ends_expire: Seconds,
@@ -168,6 +170,10 @@ pub const HOST_LOCK: &str = "/home/user/.config/flume/flume.lock";
 /// absolute path.
 pub const LAUNCHER: &str = "/host/bin/flume";
 
+/// The name the fake host's machine gives it until a scenario sets
+/// another.
+pub const FAKE_MACHINE: &str = "fake-host";
+
 /// The file that declares the source `name` on the fake host.
 pub fn source_file(name: &str) -> String {
     format!("{SOURCES}/{name}.toml")
@@ -182,6 +188,7 @@ impl Default for FakeHost {
                 files: BTreeMap::new(),
                 command: 1,
                 alive: BTreeSet::from(["command-1".to_string()]),
+                machine: FAKE_MACHINE.into(),
                 bound: None,
                 ends_expire: flume_seams::ENDS_EXPIRE,
                 readers_with_storage: vec![],
@@ -280,6 +287,11 @@ impl FakeHost {
 
     pub fn end_command(&self, command: &str) {
         lock(&self.state).alive.remove(command);
+    }
+
+    /// The name the host's machine gives it, which a take records.
+    pub fn set_machine(&self, name: &str) {
+        lock(&self.state).machine = name.to_string();
     }
 
     /// The bound on agents the host's configuration states, or none.
@@ -707,6 +719,10 @@ impl Host for FakeHost {
 
     fn alive(&self, command: &str) -> bool {
         lock(&self.state).alive.contains(command)
+    }
+
+    fn machine(&self) -> String {
+        lock(&self.state).machine.clone()
     }
 
     fn bound(&self) -> Option<u32> {

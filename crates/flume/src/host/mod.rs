@@ -338,6 +338,10 @@ impl Host for RealHost {
         started(pid).is_some_and(|now| now == start)
     }
 
+    fn machine(&self) -> String {
+        machine_name()
+    }
+
     fn bound(&self) -> Option<u32> {
         self.config.agents
     }

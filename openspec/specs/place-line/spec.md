@@ -32,7 +32,7 @@ The core SHALL give every place one line: `<kind>--<name>`, `<kind>@<version>`, 
 
 ### Requirement: A place's state in one word
 
-The line's state SHALL be the first of: being made; landed, dropped or done; stalled; hibernating; held; waiting on an answer; asking; lost; never begun; not ready; refused; stopped; past its bound; submission refused; landing refused; waiting on done; waiting for room; starting; asking, as its agent's profile reads it; stuck; in conversation; agent unread; working; submitted; else the current stage's state in words (12, 27, 34, 38, 42, 45, 47, 48, 51, 63, 70, 90, 112, 114, 118, 130, 212).
+The line's state SHALL be the first of: being made; landed, dropped or done; stalled; hibernating; held; waiting on an answer; asking; lost; never begun; not ready; refused; stopped; past its bound; submission refused; landing refused; waiting on done; waiting for room; starting; asking, as its agent's profile reads it; stuck; in conversation; agent unread; working; submitted; else the current stage's state in words (12, 27, 34, 38, 42, 45, 47, 48, 51, 63, 70, 90, 112, 114, 75, 118, 130, 212).
 
 #### Scenario: A hold, then a stall
 
@@ -78,6 +78,17 @@ The line's state SHALL be the first of: being made; landed, dropped or done; sta
 
 - **WHEN** a place's begun code agent's state cannot be read at the settles of an hour, and a later settle reads it waiting
 - **THEN** its line's state is `agent unread`, and after that settle `working` (31, 90)
+
+### Requirement: A place whose answer is being taken says so
+
+While a take on the answer to the stop-short a place waits on holds,
+the line's state SHALL be `answer being taken`, read after `stalled`
+and before `hibernating` (42, 75).
+
+#### Scenario: An answer being taken
+
+- **WHEN** a place's construct stopped short needing an answer, and a take on its answer holds
+- **THEN** its line's state is `answer being taken`, and once the take is let go, `waiting on an answer` (42, 75)
 
 ### Requirement: A line asked alone reads only what it holds
 

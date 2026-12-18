@@ -32,7 +32,7 @@
 //! the account the hibernated agent ran under while it is usable, and
 //! afresh otherwise.
 
-use crate::acts::{asked, waited_key, Answering};
+use crate::acts::{asked, waited_key, Answering, Taking};
 use crate::open_sessions::waits_on_answer;
 use crate::question_moves::take_move;
 use crate::start::{Start, StartReason};
@@ -157,7 +157,12 @@ impl Engine {
             .and_then(|end| end.words.clone())
             .unwrap_or_default();
         let name = stage.name.clone();
-        let _claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND) {
+        let taking = Taking {
+            words,
+            act,
+            handed: false,
+        };
+        let _claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND, &taking) {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };

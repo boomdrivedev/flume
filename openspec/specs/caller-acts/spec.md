@@ -215,12 +215,12 @@ start and type nothing. An answer with no key SHALL be taken as before
 ### Requirement: An answer is claimed before it is typed
 
 An answer handed to the agent kept open, and one naming its key that a
-fresh agent carries, SHALL first claim its stop-short's end by
+fresh agent carries, SHALL claim its stop-short's end by
 compare-and-set, taken only while the place waits on that stop-short,
 no answer is recorded on it and no other answer's claim holds, and SHALL
 let the claim go where its answer is not recorded. An answer that finds
-another's claim SHALL be refused, naming who gives that answer and when
-it was claimed, and SHALL end, start and type nothing (42, 53, 75;
+another's claim SHALL be refused, naming who gives it, since when and
+when it lapses, and SHALL end, start and type nothing (42, 53, 75;
 core.54).
 
 #### Scenario: Two answers at once
@@ -232,6 +232,71 @@ core.54).
 
 - **WHEN** an answer naming the key is refused because the agent kept open does not wait for input within the hand's bound
 - **THEN** nothing is typed, the end holds no claim, and a later answer naming the key is taken
+
+### Requirement: A take names its host, its command and its words
+
+The claim, an answer's take, SHALL name the host it was taken on, the
+command of flume's that took it by its process's id and start, so a
+reused id never reads as the same process, and the answer's words, all
+written before any word is typed, and SHALL be marked sent before each
+sending of the words to the agent kept open (42, 53, 75).
+
+#### Scenario: A take written before a word is typed
+
+- **WHEN** `east/ops`'s answer naming the key waits for the agent kept open to wait for input
+- **THEN** the end's take names the fake host, the answering command and the answer's words, nothing sent, and once the agent waits the answer is typed and recorded, no take left (75)
+
+#### Scenario: A take that holds names its lapse
+
+- **WHEN** a retry from the pane `ops` naming the key finds `east/ops`'s take, whose command lives
+- **THEN** it is refused naming `east/ops`, when the take was made, the command and host that made it and when it lapses, and nothing is typed (75)
+
+### Requirement: A take whose command ended is settled from the agent kept open
+
+Where a take's command no longer lives on the host it was taken on, the
+next settle of the place or answer to it SHALL settle the take. One a
+fresh agent or a resume carries SHALL be let go. One handed to the
+agent kept open SHALL be recorded as the stop-short's answer, given by
+the take's giver at the take's time, the stage going on in that
+session, where its words reached the agent, and let go where they did
+not. An answer SHALL never be typed twice (42, 53, 75).
+
+#### Scenario: A take whose command ended after typing
+
+- **WHEN** `east/ops`'s take on construct's stop-short is left by a command that ended once its words reached the agent kept open, which works
+- **THEN** the next settle records the answer, given by `east/ops` at the take's time, no take left, and status gives construct begun under its first start, nothing more typed
+
+#### Scenario: A take whose command ended before typing
+
+- **WHEN** a take is left by a command that ended before any word was typed, and a retry from the pane `ops` names the key
+- **THEN** the take is let go, the retry's words are typed once and recorded as `ops`'s
+
+### Requirement: How a take's words are read reaching the agent kept open
+
+A take's words SHALL read reached where its program took the sending
+off the agent's start, where the agent's own record reads them
+received, or, for a profile that builds no such record, where the
+agent reads working or asking after a sending; and not reached where
+nothing was sent, the agent ended, or it waits for input 60 seconds
+after the last sending. An untaken sending SHALL be taken back as the
+take goes. An agent read neither way SHALL keep its take until it
+lapses (42, 53, 75).
+
+#### Scenario: A take whose words the agent's program took
+
+- **WHEN** a take's words were put on the agent's start, its program took them, and the command ended
+- **THEN** the next settle records the answer, sent when the program took them, and the words leave the start
+
+### Requirement: A take on another host holds until it lapses
+
+A take on another host, and one that names no command, SHALL hold until
+it lapses, and the settle that reads it lapsed SHALL let it go (42,
+75).
+
+#### Scenario: A take on another host
+
+- **WHEN** a take names another host and a command no process of this host runs
+- **THEN** each settle leaves it until it lapses, and the settle that reads it lapsed lets it go
 
 ### Requirement: A message to a place's agent
 

@@ -290,6 +290,10 @@ impl Engine {
         // start a stage, so a start replaced in this settle was ended
         // first (every-process-of-a-stages-agent-ends-with-the-agent).
         self.end_live_holds(id);
+        // A take on a stop-short's answer whose command ended on this
+        // host, or that lapsed, is settled before any step, so an answer
+        // it recorded carries its stage on in this settle.
+        self.settle_takes(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;

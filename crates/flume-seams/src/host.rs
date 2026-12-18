@@ -1028,6 +1028,14 @@ pub trait Host: Send + Sync {
     /// (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name).
     fn alive(&self, command: &str) -> bool;
 
+    /// The host's own name, as its machine gives it, which a take on a
+    /// stop-short's answer records, so a command reads whether the take's
+    /// command lives only on the host it was taken on. Empty by default, a
+    /// host that gives none, whose takes no host reads as its own.
+    fn machine(&self) -> String {
+        String::new()
+    }
+
     /// The bound on agents running that the host's configuration states,
     /// every caller's counted together. None when it states none, and
     /// then the host keeps no queue

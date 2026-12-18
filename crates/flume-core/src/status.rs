@@ -564,6 +564,7 @@ impl Engine {
             hold_words: place.hold_words.clone(),
             waiting_on: waiting.as_ref().map(|waiting| waiting.on.clone()),
             stalled: waiting.as_ref().is_some_and(|waiting| waiting.stalled),
+            answer_take: crate::answer_takes::answer_take(held),
             waits_on_session: session_wait(held),
             holds: held.holds.clone(),
             priority: held.priority,

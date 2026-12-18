@@ -953,10 +953,19 @@ pub struct ConfirmedBy {
     pub at: Seconds,
 }
 
-/// An answer being taken for a stop-short: who gives it and the key it
-/// named, as its command names them, when it was claimed, and until when
-/// the claim holds, past which a later answer may take the stop-short, as
-/// when the command that claimed it was ended before it let go.
+/// An answer being taken for a stop-short, its take: who gives it and the
+/// key it named, as its command names them, when it was claimed, and until
+/// when the claim holds, past which a later answer may take the
+/// stop-short; the host it was taken on and the command of flume's that
+/// took it, its process's id and start, so a reused id never reads as the
+/// same process; the answer's words and the act they came by; whether
+/// they are handed to the session of the agent kept open, and when they
+/// were last sent there. All but the sending are written before any word
+/// is typed, so the next settle or answer on that host settles a take
+/// whose command ended before it recorded the answer or let it go
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+/// A take written before names no host, command or words, and holds until
+/// it lapses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerClaim {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -965,6 +974,30 @@ pub struct AnswerClaim {
     pub key: Option<EndKey>,
     pub at: Seconds,
     pub until: Seconds,
+    /// The host it was taken on, by the name its machine gives it; none
+    /// where the host gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The command of flume's that took it, as the host names a command:
+    /// its process's id and start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+    /// The answer's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    /// The act the words came by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<Act>,
+    /// Whether the words are handed to the session of the agent kept open,
+    /// rather than carried by a fresh agent or a resume, which record them
+    /// in the write that starts it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handed: bool,
+    /// When the words were last sent to the agent kept open, written before
+    /// each sending: typed into its terminal, or put on its start for its
+    /// program to take. None while nothing was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Seconds>,
 }
 
 /// An answer to a stop-short: the caller's words, the act they came by,

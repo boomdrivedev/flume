@@ -5,7 +5,7 @@
 //! spells it.
 
 use flume_core::{
-    group_name, percentage, to_role, AgentStatus, Answer, ChartStatus, CopiesStatus,
+    group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, ChartStatus, CopiesStatus,
     DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus, PlaceStatus,
     PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
     SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls,
@@ -609,6 +609,9 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         lines.push(waiting_line(waiting, place.stalled));
         lines.extend(kept_open_line(waiting));
     }
+    if let Some(taken) = &place.answer_take {
+        lines.push(answer_take_line(taken));
+    }
     if let Some(wait) = &place.waits_on_session {
         lines.push(session_wait_line(wait));
     }
@@ -636,6 +639,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
             flume_core::what_ended(&end.end.of)
         );
         line.push_str(&stall_words(&end.end.of));
+        line.push_str(&stall_taken_words(&end.end.of, place.answer_take.as_ref()));
         if let Some(number) = end.number {
             line.push_str(&format!("; number {number}"));
         }
@@ -1171,6 +1175,42 @@ fn stall_words(of: &EndOf) -> String {
         }
     }
     words
+}
+
+/// The take on the answer to the stop-short a place waits on, while it
+/// holds: who gives the answer and since when, the command and host that
+/// took it, and when it lapses; the place waits on no move of its
+/// caller's meanwhile
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+fn answer_take_line(taken: &AnswerTake) -> String {
+    format!(
+        "  an answer to {} is being taken, {}",
+        taken.stop_short,
+        flume_core::take_words(&taken.take)
+    )
+}
+
+/// For a stall of the stop-short whose answer is being taken, that it is,
+/// by whom, since when and until when; nothing for any other end, or
+/// while no take holds.
+fn stall_taken_words(of: &EndOf, taken: Option<&AnswerTake>) -> String {
+    let (
+        EndOf::Stall {
+            stop_short: Some(stop_short),
+            ..
+        },
+        Some(taken),
+    ) = (of, taken)
+    else {
+        return String::new();
+    };
+    if stop_short.key != taken.stop_short {
+        return String::new();
+    }
+    format!(
+        "; its answer is being taken, {}",
+        flume_core::take_words(&taken.take)
+    )
 }
 
 /// For a place waiting on an answer, its agent kept open for it and until
@@ -5627,6 +5667,7 @@ mod tests {
             hold_words: BTreeMap::new(),
             waiting_on: None,
             stalled: false,
+            answer_take: None,
             waits_on_session: None,
             holds: vec![],
             priority: 0,
@@ -6876,6 +6917,86 @@ mod tests {
                 "key": "stage/construct/1/ended-short",
                 "addressee": "west/design"
             })
+        );
+    }
+
+    #[test]
+    fn an_answer_being_taken() {
+        // While a take on the answer to the stop-short a place waits on
+        // holds, status gives it in place of the move, with who gives it,
+        // since when, the command and host that took it and when it lapses,
+        // and a stall of that stop-short recorded before names it too.
+        let taken = AnswerTake {
+            stop_short: "stage/construct/1/ended-short".parse().unwrap(),
+            take: flume_seams::AnswerClaim {
+                by: Some("east/ops".into()),
+                key: Some("stage/construct/1/ended-short".parse().unwrap()),
+                at: 4000,
+                until: 4900,
+                host: Some("deneb".into()),
+                process: Some("4242@100.000000".into()),
+                words: Some("The second design.".into()),
+                act: Some(Act::Retry),
+                handed: true,
+                sent: Some(4001),
+            },
+        };
+        let stall = EndStatus {
+            end: EndHeld {
+                of: EndOf::Stall {
+                    since: 3700,
+                    waiting: "a retry of construct".into(),
+                    answerer: None,
+                    stop_short: Some(Box::new(flume_seams::StopShortWaited {
+                        words: None,
+                        needs: Some(StopKind::NeedsAnswer),
+                        key: "stage/construct/1/ended-short".parse().unwrap(),
+                        addressee: None,
+                    })),
+                    answerer_read: true,
+                    lapsed: None,
+                },
+                read_at: 3700,
+                delivery_recorded: false,
+                answer: None,
+                claim: None,
+            },
+            key: "stall/3700".parse().unwrap(),
+            pending_for: vec![],
+            open_until: None,
+            confirmed: vec![],
+            drive: None,
+            deliveries: vec![],
+            delivery: None,
+            expires_at: None,
+            owed: vec![],
+            own: vec![],
+            number: None,
+        };
+        let place = PlaceStatus {
+            answer_take: Some(taken),
+            ends: vec![stall],
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        let take = "given by east/ops at 4000, taken by the command 4242@100.000000 on deneb, and its take lapses at 4900";
+        assert!(
+            lines.contains(&format!(
+                "  an answer to stage/construct/1/ended-short is being taken, {take}"
+            )),
+            "{lines:#?}"
+        );
+        assert!(
+            lines.contains(&format!(
+                "  ended stall/3700: stalled: a retry of construct; its stop-short needs an answer; its answer is being taken, {take}"
+            )),
+            "{lines:#?}"
+        );
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.starts_with("  waits on its caller")),
+            "{lines:#?}"
         );
     }
 

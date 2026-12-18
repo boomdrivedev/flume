@@ -170,9 +170,14 @@ impl Engine {
 }
 
 /// Counts one live place in its base's count, its agent by `state`, the
-/// state it is counted by.
+/// state it is counted by: one whose stop-short's answer is being taken
+/// by its agent, as it waits on no move of its caller's.
 fn count(base: &mut BaseCount, held: &HeldState, state: Option<AgentState>) {
-    if let Some(waiting) = &held.waiting {
+    let waiting = held
+        .waiting
+        .as_ref()
+        .filter(|_| crate::answer_takes::answer_take(held).is_none());
+    if let Some(waiting) = waiting {
         if waiting.stalled {
             base.stalled += 1;
         } else {
