@@ -28,6 +28,13 @@
 //! the host's fetcher, through which each act reads its base, a word the
 //! profiles bind, flume's own fetch at a launch where it is left out
 //! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+//! Its `[host] inbox`, the managed layer's alone, names the profile of
+//! the host's inbox, which keeps a drive's follows as the drive's sources,
+//! none where it is left out; and its `[host] sources`, the managed
+//! layer's alone, the drives whose sources this host runs, each follow of
+//! which becomes a source of the drive's settings on this host, none
+//! where it is left out, a drive named there with no inbox refused
+//! (a-drive-follows-releases-by-one-choice-and-one-yes).
 //! Its `[telemetry]`, the managed layer's alone, says whether flume sends
 //! telemetry and to which collector on the host's loopback
 //! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -228,6 +235,16 @@ pub struct HostConfig {
     /// host's fetcher is flume's own fetch at a launch
     /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fetcher: Option<String>,
+    /// The profile of the host's inbox, `[host] inbox`, the managed
+    /// layer's alone, a word the profiles bind; none where it gives none,
+    /// and then the host keeps no drive's follows
+    /// (a-drive-follows-releases-by-one-choice-and-one-yes).
+    pub inbox: Option<String>,
+    /// The drives whose sources this host runs, `[host] sources`, the
+    /// managed layer's alone, by id: each follow of such a drive becomes a
+    /// source of the drive's settings on this host; none where it gives
+    /// none (a-drive-follows-releases-by-one-choice-and-one-yes).
+    pub source_drives: Vec<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
     /// then flume sends nothing
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -310,6 +327,8 @@ impl Default for HostConfig {
             readers_with_storage: vec![],
             clones: None,
             fetcher: None,
+            inbox: None,
+            source_drives: vec![],
             telemetry: None,
             kinds: BTreeMap::new(),
             repos: BTreeMap::new(),
@@ -563,6 +582,14 @@ impl HostConfig {
             config.readers_with_storage = readers_with_storage_of(host)?;
             config.clones = clones_of(host)?;
             config.fetcher = fetcher_of(host)?;
+            config.inbox = inbox_of(host)?;
+            config.source_drives = source_drives_of(host)?;
+            if !config.source_drives.is_empty() && config.inbox.is_none() {
+                return Err(format!(
+                    "host.inbox: is not given while host.sources names a drive: it names the profile of the host's inbox, which keeps each drive's follows, {}",
+                    crate::profiles::inbox_profiles().join(" or ")
+                ));
+            }
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
@@ -1877,6 +1904,45 @@ fn fetcher_of(host: &Table) -> Result<Option<String>, String> {
     }
 }
 
+/// `[host] inbox`, the profile of the host's inbox: a word that names
+/// one of the inbox's profiles; none where the table gives none; any
+/// other form refused naming the key and the profiles
+/// (a-drive-follows-releases-by-one-choice-and-one-yes).
+fn inbox_of(host: &Table) -> Result<Option<String>, String> {
+    match host.get("inbox") {
+        None => Ok(None),
+        Some(Value::String(word)) if !word.is_empty() => {
+            crate::profiles::inbox_profile(word).map(|profile| Some(profile.to_string()))
+        }
+        Some(_) => Err(format!(
+            "host.inbox: is not a word: it names the profile of the host's inbox, {}",
+            crate::profiles::inbox_profiles().join(" or ")
+        )),
+    }
+}
+
+/// `[host] sources`, the drives whose sources this host runs: a list of
+/// drives' ids, each a non-empty string; none where the table gives none;
+/// any other form refused naming the key
+/// (a-drive-follows-releases-by-one-choice-and-one-yes).
+fn source_drives_of(host: &Table) -> Result<Vec<String>, String> {
+    let refused = |why: &str| format!("host.sources: {why}");
+    match host.get("sources") {
+        None => Ok(vec![]),
+        Some(Value::Array(drives)) => drives
+            .iter()
+            .map(|drive| match drive {
+                Value::String(drive) if !drive.trim().is_empty() => Ok(drive.clone()),
+                Value::String(_) => Err(refused("names a drive by no id")),
+                _ => Err(refused("holds a value that is not a drive's id")),
+            })
+            .collect(),
+        Some(_) => Err(refused(
+            "is not a list: it is a list of the ids of the drives whose sources this host runs, as [\"drv-a\"]",
+        )),
+    }
+}
+
 /// The keys `[telemetry]` reads.
 const TELEMETRY_KEYS: [&str; 7] = [
     "send",
@@ -2430,6 +2496,98 @@ mod tests {
             }
         );
         assert!(config.readers_with_storage.is_empty());
+    }
+
+    /// host-configuration's "The millpond inbox named", "No inbox named",
+    /// "An inbox refused" and "An inbox in the local layer" (C.7;
+    /// a-drive-follows-releases-by-one-choice-and-one-yes).
+    #[test]
+    fn the_hosts_inbox_is_the_managed_layers() {
+        let profile = crate::profiles::inbox::millpond::NAME;
+        let config = HostConfig::layers(&format!("[host]\ninbox = \"{profile}\"\n"), None).unwrap();
+        assert_eq!(config.inbox.as_deref(), Some(profile));
+        assert_eq!(
+            value_at(&config, "host.inbox"),
+            Some((format!("\"{profile}\""), ConfigLayer::Managed)),
+            "status gives host.inbox from the managed layer"
+        );
+
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.inbox, None);
+        assert_eq!(HostConfig::default().inbox, None);
+
+        let refused = HostConfig::layers("[host]\ninbox = \"mailbox\"\n", None).unwrap_err();
+        for word in ["host.inbox", "mailbox", profile] {
+            assert!(refused.contains(word), "{word} in: {refused}");
+        }
+        let refused = HostConfig::layers("[host]\ninbox = 3\n", None).unwrap_err();
+        assert!(refused.contains("host.inbox"), "{refused}");
+
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some(&format!("[host]\ninbox = \"{profile}\"\n")),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.inbox".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.inbox, None);
+    }
+
+    /// host-configuration's "Two drives named", "Sources refused" and
+    /// "Sources in the local layer" (C.7;
+    /// a-drive-follows-releases-by-one-choice-and-one-yes).
+    #[test]
+    fn the_drives_whose_sources_the_host_runs_are_the_managed_layers() {
+        let profile = crate::profiles::inbox::millpond::NAME;
+        let config = HostConfig::layers(
+            &format!("[host]\ninbox = \"{profile}\"\nsources = [\"drv-a\", \"drv-b\"]\n"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(config.source_drives, ["drv-a", "drv-b"]);
+        assert_eq!(
+            value_at(&config, "host.sources"),
+            Some(("[\"drv-a\", \"drv-b\"]".into(), ConfigLayer::Managed)),
+            "status gives host.sources from the managed layer"
+        );
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert!(none.source_drives.is_empty());
+
+        for written in ["\"drv-a\"", "[\"\"]", "[3]"] {
+            let refused = HostConfig::layers(
+                &format!("[host]\ninbox = \"{profile}\"\nsources = {written}\n"),
+                None,
+            )
+            .unwrap_err();
+            assert!(refused.contains("host.sources"), "{written}: {refused}");
+        }
+        let refused = HostConfig::layers("[host]\nsources = [\"drv-a\"]\n", None).unwrap_err();
+        assert!(refused.contains("host.inbox"), "{refused}");
+        let empty = HostConfig::layers("[host]\nsources = []\n", None).unwrap();
+        assert!(
+            empty.source_drives.is_empty(),
+            "an empty list names no drive"
+        );
+
+        let local = HostConfig::layers(
+            &format!("[host]\ninbox = \"{profile}\"\n"),
+            Some("[host]\nsources = [\"drv-a\"]\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.sources".into()],
+                fault: None,
+            }
+        );
+        assert!(local.source_drives.is_empty());
+        assert_eq!(local.inbox.as_deref(), Some(profile));
     }
 
     /// host-configuration's "The managed layer names the root of the
