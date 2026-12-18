@@ -2632,13 +2632,6 @@ pub struct StageEnd {
     /// before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<Ran>,
-    /// For a delivered end whose agent's last words, read as its end was
-    /// read, begin with a line starting `partial:`, that line whole: what
-    /// the agent says its delivery leaves. None for every other end, and in
-    /// an end written before
-    /// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub partial: Option<String>,
 }
 
 /// What a command stage's run ran to: its command's exit, none when its

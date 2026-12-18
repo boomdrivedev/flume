@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@10`, runs the same
+words in its prompt. The newest `change`, `change@11`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)).
@@ -112,8 +112,8 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@10`. A bare name
-takes the newest, `change@10`, `chore@2` or `fix@2`, unless a lock
+`flume/chore@2` and `flume/change@1` to `flume/change@11`. A bare name
+takes the newest, `change@11`, `chore@2` or `fix@2`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -172,10 +172,14 @@ claim to Boom.
 `change@10` is `change@9` whose `apply` delivers only when its commits
 do all that the change names. Where a part cannot be done, the agent
 stops short, naming each part and what blocks it, and never delivers a
-part as the whole. Where the change allows a partial result, the first
-line of the agent's last words says `partial:` and names what is left,
-and flume carries that line on the delivered end
-([callers, holds and ends](/flume/guides/callers-and-holds/)).
+part as the whole.
+
+`change@11` is `change@10` whose `propose` writes a change whose tasks
+cover all that the place's name says, as its brief spells it out. Where
+a part cannot be covered, the agent stops short, naming each part and
+what blocks it. A delivery is all that its place's name says, never a
+part of it: a caller that wants a part launches a place named for that
+part.
 
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
@@ -185,7 +189,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 that they give their agents `full`
 ([flume's own kinds](/flume/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@10` do both too.
+ask. `change@5` to `change@11` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`

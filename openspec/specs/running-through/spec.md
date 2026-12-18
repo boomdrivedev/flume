@@ -229,7 +229,7 @@ run over again SHALL wait on no word of the earlier conflict
 
 ### Requirement: change@7 runs its change through as change@6 does
 
-A place of flume's own change@7, or of change@8 to change@10 after it,
+A place of flume's own change@7, or of change@8 to change@11 after it,
 SHALL run propose, apply and verify, go back and wait past its bound,
 and be submitted once verify delivers the change archived, as a place
 of change@6 does
@@ -247,8 +247,13 @@ of change@6 does
 
 #### Scenario: A bare change runs change@10 through
 
-- **WHEN** a repository that locks nothing launches `change`, propose writes a change of four task groups, apply's agent ticks every task and goes quiet, and verify archives the change
+- **WHEN** a repository whose lock records `flume/change@10` launches `change`, propose writes a change of four task groups, apply's agent ticks every task and goes quiet, and verify archives the change
 - **THEN** the place runs `flume/change@10`, the sessions `main.propose#1/1`, `main.apply#1/1` and `main.verify#1/1` each start once with one agent in `full` from the kind, verify's prompt holds the fake merge queue's checks, and the place is submitted once, after verify delivers
+
+#### Scenario: A bare change runs change@11 through
+
+- **WHEN** a repository that locks nothing launches `change`, propose writes a change of four task groups, apply's agent ticks every task and goes quiet, and verify archives the change
+- **THEN** the place runs `flume/change@11`, the sessions `main.propose#1/1`, `main.apply#1/1` and `main.verify#1/1` each start once with one agent in `full` from the kind, verify's prompt holds the fake merge queue's checks, and the place is submitted once, after verify delivers
 
 #### Scenario: A change@7 verify finding goes back to apply
 
