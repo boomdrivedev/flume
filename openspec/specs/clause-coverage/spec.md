@@ -93,3 +93,17 @@ with the shortest bound on a start its terminal takes (43, 94, 95, 106).
 
 - **WHEN** the herdr harness is asked for the seam a never-up program is opened on
 - **THEN** it gives the profile with a start bound of 3,001 milliseconds, and the open answers not come up (35, 94)
+
+### Requirement: The suite selects the store's events by their generated names
+
+Each scenario of the suite that selects flume's store's events by name, by filtering, finding, counting or comparing an event's name, SHALL take the name from one list of the suite's, made from the events' generated types, and never from a string or a part of one that it spells. One test SHALL hold the list to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The suite's selections held to the definition
+
+- **WHEN** the unit test `the_suites_selections_are_held_to_the_definition` checks the suite's list as read
+- **THEN** the list is `v1.StageStarted`, `v1.StageEnded`, `v2.StageEnded`, `v1.PlaceLaunched`, `v3.PlaceLaunched`, `v1.PlaceEnded`, `v1.LaunchOffered`, `v3.PlacePriorityChanged`, `v3.RoomWaitBegan`, `v3.RoomWaitEnded`, `v4.Delivery` and `v4.Handover`, and the check names nothing
+
+#### Scenario: The scenarios that select by name
+
+- **WHEN** the tests `the_engine_passes_its_scenarios`, `the_drive_store_agrees_with_status`, `flume_host_takes_the_launches_the_cloud_offers` and `flume_host_gives_each_launch_and_end_past_a_number` run the scenarios that select the store's events by name
+- **THEN** each passes
