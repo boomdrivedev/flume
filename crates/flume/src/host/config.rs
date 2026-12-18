@@ -2498,12 +2498,13 @@ mod tests {
         assert!(config.readers_with_storage.is_empty());
     }
 
-    /// host-configuration's "The millpond inbox named", "No inbox named",
-    /// "An inbox refused" and "An inbox in the local layer" (C.7;
+    /// host-configuration's scenarios of the managed layer's inbox: the
+    /// profile named, "No inbox named", "An inbox refused" and "An inbox
+    /// in the local layer" (C.7;
     /// a-drive-follows-releases-by-one-choice-and-one-yes).
     #[test]
     fn the_hosts_inbox_is_the_managed_layers() {
-        let profile = crate::profiles::inbox::millpond::NAME;
+        let profile = crate::profiles::inbox_profiles()[0];
         let config = HostConfig::layers(&format!("[host]\ninbox = \"{profile}\"\n"), None).unwrap();
         assert_eq!(config.inbox.as_deref(), Some(profile));
         assert_eq!(
@@ -2543,7 +2544,7 @@ mod tests {
     /// a-drive-follows-releases-by-one-choice-and-one-yes).
     #[test]
     fn the_drives_whose_sources_the_host_runs_are_the_managed_layers() {
-        let profile = crate::profiles::inbox::millpond::NAME;
+        let profile = crate::profiles::inbox_profiles()[0];
         let config = HostConfig::layers(
             &format!("[host]\ninbox = \"{profile}\"\nsources = [\"drv-a\", \"drv-b\"]\n"),
             None,
