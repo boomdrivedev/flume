@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-standing-follow-is-a-source-of-the-drives-settings",
+  "log": "sluice/log@1",
+  "base": "9900ab904bbd2b655e22c1884fc6239d3d252af3",
+  "verified": true,
+  "covered_by": {
+    "at": "9900ab904bbd2b655e22c1884fc6239d3d252af3",
+    "result": "passed",
+    "ran": 6,
+    "replayed": 0
+  },
+  "window": 4,
+  "next_place": 6,
+  "next_candidate": 6,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "9900ab904bbd2b655e22c1884fc6239d3d252af3",
+  "made_from": "main",
+  "kept": "2026-12-18T06:40:48Z"
+}

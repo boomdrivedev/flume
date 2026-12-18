@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 166,
+  "branch": "bolt/a-standing-follow-is-a-source-of-the-drives-settings",
+  "head": "d1a78c03eff1d9e661f3e68bc4e3959c7b193b1a",
+  "from": {
+    "agent": "change/a-standing-follow-becomes-a-source-of-the-drives-settings",
+    "worktree": "change/a-standing-follow-becomes-a-source-of-the-drives-settings",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-standing-follow-becomes-a-source-of-the-drives-settings",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T04:48:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a125c1976fd9d27d1c3c24c7156900448916bfcf",
+    "on": "9d9be859d9603a9c00fb5387af97ad70a41cd774",
+    "submissions": [
+      166
+    ]
+  },
+  "result": "passed",
+  "landed_as": "442117a81b35a1983db2b4baa7cc7675d78df316",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 126000,
+  "span": "00-62ffb3f141f1ca97acce131bc0df1026-9798df73f57fa48a-01"
+}
