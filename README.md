@@ -14,7 +14,7 @@ tidies the place.
 
 <p align="center"><img src="docs/diagrams/flume.svg" alt="Five launches, each naming its kind, its points and its stream, wait for room in one host's streams: work, priority 10, under its bounds on agents and points in flight, and personal, priority 0, under its pace of 8 points a day, each on a pool of accounts. Each launch with room starts in a place of its own, its stages lit in turn with a fresh agent each; its last delivery submits it, sluice lands it on main and flume tidies the place." width="900"></p>
 
-- **The site:** https://boomdrivedev.github.io/flume
+- **The site:** https://flume.boomdrive.dev
 - **The design book:** https://boomdrivedev.github.io/blueprints/flume/
 - **The statement**, flume's invariants as numbered clauses, is
   `design/flume/requirements.md` in boomdrivedev/blueprints.
