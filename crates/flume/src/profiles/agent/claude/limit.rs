@@ -115,7 +115,7 @@ pub fn usage_limit(error: &str, words: &str) -> bool {
 
 /// The reset the words name by the host's clock, read in the zone they
 /// name from `at`, when the hook ran; none where they name none, name
-/// one in a form 2.1.322 does not write, or name a zone `chrono-tz` does
+/// one in no form the release's formatter writes, or name a zone `chrono-tz` does
 /// not know.
 pub fn reset(words: &str, at: u64) -> Option<u64> {
     let part = words.split(PART).find_map(|part| {
