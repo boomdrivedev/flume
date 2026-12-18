@@ -491,21 +491,55 @@ impl Engine {
             .collect()
     }
 
-    /// A retry naming a statechart place's stage by its path: the hold on
-    /// it ended, and each of its sessions it held, but those held by their
-    /// own names, started; refused, naming its sessions, where no hold names
-    /// it (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+    /// A retry naming a statechart place's stage by its path: each agent
+    /// that runs in the place but the sessions of the stage's entry ended
+    /// first, as a stop ends one, one not quiet only when `force`d, so the
+    /// place runs the agents of one stage entry at a time
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words); then the
+    /// hold on it ended, and each of its sessions it held, but those held
+    /// by their own names, started; refused, naming its sessions, where no
+    /// hold names it
+    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
     /// The member's move `made` the retry runs, claimed before, is taken in
     /// the write that ends the hold.
     pub(crate) fn retry_chart_stage(
         &self,
         place: &PlaceId,
         path: &str,
+        force: bool,
         made: Option<&crate::MemberMove>,
     ) -> Answer {
         let on = HoldOn::Stage {
             stage: path.to_string(),
         };
+        let entry = self.store.read(place).and_then(|read| {
+            let held = read.state;
+            held.holds
+                .iter()
+                .any(|hold| hold.on == on)
+                .then(|| {
+                    held.chart
+                        .as_ref()?
+                        .stages
+                        .get(path)
+                        .map(|stage| stage.entry)
+                })
+                .flatten()
+        });
+        if entry.is_some() {
+            let keeps = |held: &HeldState, at: usize| {
+                crate::acts::entry_at(held, at)
+                    .is_some_and(|(stage, at_entry)| stage == path && Some(at_entry) == entry)
+            };
+            if let Err(reason) = self.end_each_agent(
+                place,
+                keeps,
+                force,
+                "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
+            ) {
+                return Answer::refused(reason);
+            }
+        }
         let held_sessions = self.update(place, |held| {
             if !held.holds.iter().any(|hold| hold.on == on) {
                 return Step::Keep(None);
@@ -744,9 +778,12 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
 /// Why the session at `index` starts no agent: its stage no longer works
 /// at the entry it was recorded for, so an agent of it would work beside
 /// the stage's later entry or the stages after it. The words name the
-/// sessions of the stage's entry that works, if one does. None for a
-/// session whose stage works, and for a simple kind's stage
-/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+/// sessions of the stage's entry that works, if one does, and the retry
+/// that runs each; else each decision standing, whose answer is the retry
+/// of the entry it offers. None for a session whose stage works, and for
+/// a simple kind's stage
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+/// a-retry-runs-the-stage-it-names-afresh-with-its-words).
 pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
     let session = held.stages[index].session.as_ref()?;
     if works(held, index) {
@@ -765,13 +802,41 @@ pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
         })
         .map(|(_, stage)| stage.name.as_str())
         .collect();
+    let place = &held.place.id;
+    let decisions: Vec<String> = held
+        .chart
+        .iter()
+        .flat_map(|chart| &chart.decisions)
+        .map(|decision| {
+            let answers = if decision.answers.is_empty() {
+                "answer".to_string()
+            } else {
+                decision.answers.join("|")
+            };
+            format!("flume answer {place} {} <{answers}>", decision.region)
+        })
+        .collect();
+    let then = if !working.is_empty() {
+        let retries: Vec<String> = working
+            .iter()
+            .map(|name| format!("flume retry {place} --stage {name}"))
+            .collect();
+        format!("; a retry runs that entry, as {}", retries.join(" or "))
+    } else if !decisions.is_empty() {
+        format!(
+            "; the answer to the decision standing runs the entry it offers, as {}",
+            decisions.join(" or ")
+        )
+    } else {
+        String::new()
+    };
     let now = if working.is_empty() {
         format!("the stage {} does not work now", session.stage)
     } else {
         format!("its entry that works runs {}", working.join(", "))
     };
     Some(format!(
-        "the session {} is of the stage {}'s entry {}, which is over, and {now}: no agent of it starts",
+        "the session {} is of the stage {}'s entry {}, which is over, and {now}: no agent of it starts{then}",
         held.stages[index].name, session.stage, session.entry
     ))
 }

@@ -144,7 +144,11 @@ enum Command {
     /// the answer is taken only while that decision stands and no answer
     /// given it is waiting to be applied, and the place's next settle
     /// applies it once; refused naming the region where no decision stands
-    /// there, or naming the answer taken, who gave it and when.
+    /// there, or naming the answer taken, who gave it and when. The answer
+    /// is a retry of the entry the decision offers: each agent of the place
+    /// is ended first, once quiet, as `flume stop` ends one, and the answer
+    /// is refused, naming one that is not quiet, until `flume stop --force`
+    /// ends it.
     Answer {
         place: String,
         /// The region whose state carries the decision, by its path, as
@@ -176,7 +180,11 @@ enum Command {
     /// fix is live, and once its work is over; asked while a take is open,
     /// it answers that take.
     Take { place: String },
-    /// Start a stage again, or submit the place again.
+    /// Start a stage again, or submit the place again. A place runs the
+    /// agents of one stage entry at a time: a retry ends each agent of the
+    /// place first, as `flume stop` ends one, and one naming a session of
+    /// an entry that is over is refused, naming the retry of the entry that
+    /// works.
     Retry {
         place: String,
         /// The stage to start again; the current one where none is named.
@@ -188,8 +196,8 @@ enum Command {
         /// Words for the stage's agent, after the question it stopped on.
         #[arg(long)]
         words: Option<String>,
-        /// End an agent that is not quiet; never one whose stage started
-        /// or began under it, which `flume stop` ends first.
+        /// End an agent of the place that is not quiet; never one whose
+        /// stage started or began under it, which `flume stop` ends first.
         #[arg(long)]
         force: bool,
         /// The key of the stop-short the words answer, as the inbox and

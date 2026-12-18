@@ -94,6 +94,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_of_an_entry_that_is_over,
         },
         Scenario {
+            name: "statechart: a decision's retry, then a retry with words of the entry the decision ended, runs one agent: the decision's answer starts main.work#2/1, and the older entry's retry, forced or not, is refused naming main.work#2/1 and the retry that runs it",
+            cites: &["30", "49", "176"],
+            run: a_decisions_retry_then_the_older_entrys,
+        },
+        Scenario {
+            name: "statechart: a retry of the live entry first ends each agent that runs in the place, as a stop does: refused unforced while an earlier entry's agent works on, naming it; forced, that agent and the entry's own kept-open agent end, stopped, before one fresh agent opens",
+            cites: &["30", "31", "49", "51", "175"],
+            run: a_retry_of_the_live_entry_ends_each_agent_first,
+        },
+        Scenario {
+            name: "statechart: an answer to a decision first ends each agent that runs in the place, as a stop with no force does: refused, recording nothing, while the stopped stage's agent works on, naming it and the forced stop; taken once it is quiet, the agent ended before the answer is recorded",
+            cites: &["31", "51", "176"],
+            run: an_answer_ends_each_agent_first,
+        },
+        Scenario {
             name: "statechart: a retry naming a session that waits for room ends its wait, its one fresh run waiting anew with the retry's words alone, and once room frees one agent opens with them",
             cites: &["30", "49", "70", "175"],
             run: a_retry_of_a_waiting_session,
@@ -1366,6 +1381,239 @@ fn a_retry_of_an_entry_that_is_over(_: &()) -> Outcome {
         session(&world, &id, "main.build#1/1"),
         Some((StageState::Delivered, false)),
         "build's first entry"
+    );
+    Ok(())
+}
+
+/// The names of the sessions of the place whose agent runs, in order.
+fn live_sessions(world: &World, id: &PlaceId) -> Vec<String> {
+    world
+        .held(id)
+        .map(|held| {
+            held.stages
+                .into_iter()
+                .filter(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+                .map(|stage| stage.name)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The order of 2026-12-18: `main.work#1/1` stopped and its region at the
+/// decision, the caller answers `retry`, and `main.work#2/1` starts; then
+/// the caller retries `main.work#1/1` with words. A place runs the agents
+/// of one stage entry at a time, so the retry is refused, forced or not,
+/// naming the entry that works and the retry that runs it, and opens no
+/// agent (a-retry-runs-the-stage-it-names-afresh-with-its-words,
+/// a-stop-ends-the-agent-and-nothing-else).
+fn a_decisions_retry_then_the_older_entrys(_: &()) -> Outcome {
+    let world = World::new();
+    let id = to_decision(&world)?;
+    let answer = world
+        .engine
+        .answer_decision(&id, "main", "retry", "planner");
+    ensure!(
+        answer.refusal().is_none(),
+        "the answer was refused: {answer:?}"
+    );
+    settles(&world, &id, 2);
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.work#2/1".to_string()],
+        "the agents that run once the decision is answered"
+    );
+    let opened = world.terminal.log.count("open");
+    for force in [false, true] {
+        let reason = refused(&world.engine.retry(
+            &id,
+            Retry::Stage("main.work#1/1".into()),
+            Some("Mend the parser.".into()),
+            force,
+        ))?;
+        ensure!(
+            reason.contains("main.work#2/1")
+                && reason.contains(&format!("flume retry {id} --stage main.work#2/1")),
+            "the refusal names not the entry that works and its retry: {reason}"
+        );
+    }
+    settles(&world, &id, 2);
+    ensure_eq!(world.terminal.log.count("open"), opened, "agents opened");
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.work#2/1".to_string()],
+        "the agents that run after the older entry's retries"
+    );
+    Ok(())
+}
+
+/// `bt` under a join of `any`: build passes at its first delivery while
+/// `main.build#1/2`'s agent works on, so test's session waits for it. A
+/// retry of test's session ends that agent first, as a stop does, only
+/// forced; the fresh agent of test's session then opens, and a retry of
+/// it while it is kept open for its answer ends it before the next opens.
+fn a_retry_of_the_live_entry_ends_each_agent_first(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![any_build_test()]);
+    launched(&world.engine.launch(&launch("bt", "a", None)))?;
+    let id = World::id("bt", "a");
+    world.settle(&id);
+    let other = World::identity("bt", "a", "main.build#1/2", 1);
+    world.terminal.set_state(&other, AgentState::Working);
+    world.commit("bt/a", &["build.rs"]);
+    settles(&world, &id, 4);
+    ensure_eq!(
+        session(&world, &id, "main.test#1/1"),
+        Some((StageState::WaitingForRoom, false)),
+        "test's session, while build's agent works on"
+    );
+    let reason = refused(&world.engine.retry(
+        &id,
+        Retry::Stage("main.test#1/1".into()),
+        None,
+        false,
+    ))?;
+    ensure!(
+        reason.contains(&other.to_string()) && reason.contains("forced"),
+        "the refusal names not build's working agent and the force that ends it: {reason}"
+    );
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.build#1/2".to_string()],
+        "the agents that run after the unforced retry"
+    );
+    let answer = world
+        .engine
+        .retry(&id, Retry::Stage("main.test#1/1".into()), None, true);
+    ensure!(
+        answer.refusal().is_none(),
+        "the forced retry was refused: {answer:?}"
+    );
+    ensure_eq!(
+        session(&world, &id, "main.build#1/2"),
+        Some((StageState::Stopped, false)),
+        "build's working session, ended as a stop ends it"
+    );
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.test#1/1".to_string()],
+        "the agents that run after the forced retry"
+    );
+    // The live entry's own agent, kept open for its answer, is ended
+    // before its fresh agent opens.
+    let first = World::identity("bt", "a", "main.test#1/1", 1);
+    stops_short(
+        &world,
+        ("bt", "a"),
+        "main.test#1/1",
+        "Which parser?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.terminal.set_state(&first, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        session(&world, &id, "main.test#1/1"),
+        Some((StageState::EndedShort, true)),
+        "test's session, kept open for its answer"
+    );
+    let answer = world
+        .engine
+        .retry(&id, Retry::Stage("main.test#1/1".into()), None, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry of the live entry was refused: {answer:?}"
+    );
+    let second = World::identity("bt", "a", "main.test#1/1", 2);
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {first}"))
+        .ok_or("the kept agent was not closed")?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {second} ")))
+        .ok_or("no fresh agent opened")?;
+    ensure!(
+        closed < opened,
+        "the fresh agent opened before the kept one closed: {calls:?}"
+    );
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.test#1/1".to_string()],
+        "the agents that run after the live entry's retry"
+    );
+    Ok(())
+}
+
+/// `decide`'s stage stopped while its agent works on: the answer to the
+/// decision, which starts the stage's next entry, first ends that agent as
+/// a stop with no force does, so it is refused, naming the agent and the
+/// forced stop, until the agent is quiet.
+fn an_answer_ends_each_agent_first(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![decide()]);
+    launched(&world.engine.launch(&launch("decide", "a", None)))?;
+    let id = World::id("decide", "a");
+    world.settle(&id);
+    let first = World::identity("decide", "a", "main.work#1/1", 1);
+    stops_short(
+        &world,
+        ("decide", "a"),
+        "main.work#1/1",
+        "Stuck.",
+        StopKind::FoundWork,
+    )?;
+    world.terminal.set_state(&first, AgentState::Working);
+    settles(&world, &id, 2);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("stopped".to_string()),
+        "the region"
+    );
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.work#1/1".to_string()],
+        "the agents that run at the decision"
+    );
+    let reason = refused(
+        &world
+            .engine
+            .answer_decision(&id, "main", "retry", "planner"),
+    )?;
+    ensure!(
+        reason.contains(&first.to_string()) && reason.contains(&format!("flume stop {id} --force")),
+        "the refusal names not the working agent and the forced stop: {reason}"
+    );
+    ensure_eq!(
+        world
+            .held(&id)
+            .and_then(|held| held.chart)
+            .map(|chart| chart.answers.len()),
+        Some(0),
+        "the answers recorded"
+    );
+    world.terminal.set_state(&first, AgentState::Waiting);
+    let closes = world.terminal.log.count("close");
+    let answer = world
+        .engine
+        .answer_decision(&id, "main", "retry", "planner");
+    ensure!(
+        answer.refusal().is_none(),
+        "the answer was refused: {answer:?}"
+    );
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        closes + 1,
+        "agents closed by the answer"
+    );
+    ensure!(
+        live_sessions(&world, &id).is_empty(),
+        "an agent runs once the answer is taken"
+    );
+    settles(&world, &id, 2);
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.work#2/1".to_string()],
+        "the agents that run once the answer is applied"
     );
     Ok(())
 }
