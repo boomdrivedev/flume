@@ -308,7 +308,7 @@ The host's configuration SHALL read `[host] fetcher`, the profile of the host's 
 
 ### Requirement: The managed layer names the host's inbox
 
-The host's configuration SHALL read `[host] inbox`, the profile of the host's inbox, `millpond`, from the managed layer alone, none where it is not given. A word that names no inbox's profile SHALL be refused naming `host.inbox` and the profiles, and status SHALL give it with its layer. Its name and value are drafts that the person settles on the configuration page (`a-settings-names-are-settled-on-its-draft-documentation`).
+The host's configuration SHALL read `[host] inbox`, the profile of the host's inbox, `millpond`, from the managed layer alone, none where it is not given. A word that names no inbox's profile SHALL be refused naming `host.inbox` and the profiles, and status SHALL give it with its layer.
 
 #### Scenario: The millpond inbox named
 
@@ -332,7 +332,7 @@ The host's configuration SHALL read `[host] inbox`, the profile of the host's in
 
 ### Requirement: The managed layer names the drives whose sources the host runs
 
-The host's configuration SHALL read `[host] sources`, the ids of the drives whose sources this host runs, from the managed layer alone, none where it is not given. A value that is not a list of non-empty strings SHALL be refused naming `host.sources`. A `sources` that names a drive while no `inbox` is given SHALL be refused naming `host.inbox`. Status SHALL give it with its layer. Its name is a draft that the person settles.
+The host's configuration SHALL read `[host] sources`, the ids of the drives whose sources this host runs, from the managed layer alone, none where it is not given. A value that is not a list of non-empty strings SHALL be refused naming `host.sources`. A `sources` that names a drive while no `inbox` is given SHALL be refused naming `host.inbox`. Status SHALL give it with its layer.
 
 #### Scenario: Two drives named
 

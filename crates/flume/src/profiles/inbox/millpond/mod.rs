@@ -53,10 +53,8 @@ pub const PROGRAM: &str = "millpond";
 /// of 30 seconds, for a held store and for the cloud.
 pub const BOUND: Duration = Duration::from_secs(120);
 
-/// The source's names: its adapter, its keys and its schedule, each a
-/// draft that the person settles on the configuration page
-/// (a-settings-names-are-settled-on-its-draft-documentation), in one
-/// table, so a settled name changes here alone.
+/// The source's names: its adapter, its keys and its schedule, in one
+/// table, as the configuration page gives them.
 pub struct SourceNames {
     /// The adapter of the source, `[adapters.<adapter>]`, which headwater
     /// declares.
@@ -80,7 +78,7 @@ pub struct SourceNames {
     pub each_hour: &'static str,
 }
 
-/// The source's names as drafted.
+/// The source's names.
 pub const SOURCE: SourceNames = SourceNames {
     adapter: "headwater-follows",
     host: "host",
