@@ -5,6 +5,7 @@
 
 use super::agent_modes::mode_from;
 use super::agent_settings::{to_code, to_verify};
+use super::selected::V1_STAGE_STARTED;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, WaitingOn, Waits};
@@ -398,7 +399,7 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
             store
                 .events()
                 .iter()
-                .filter(|event| event.name() == "v1.StageStarted")
+                .filter(|event| event.name() == V1_STAGE_STARTED)
                 .count()
         })
     };

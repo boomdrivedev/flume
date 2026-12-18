@@ -34,6 +34,54 @@ use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
 use weir_resident::sync::Backend;
 use weir_resident::tasks::Tasks;
 
+/// A place's launch, version 1's, which the tests below search the store's
+/// event log for, as each name they search for is its generated type's
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+const LAUNCHED: &str = name_of::<v1::PlaceLaunched>();
+
+/// A run's end, version 1's.
+const STAGE_ENDED: &str = name_of::<v1::StageEnded>();
+
+/// A run's end that failed, version 2's.
+const FAILED_END: &str = name_of::<v2::StageEnded>();
+
+/// A move's answer.
+const MOVE_ANSWERED: &str = name_of::<v1::MoveAnswered>();
+
+/// A live control's answer.
+const CONTROL_ANSWERED: &str = name_of::<v1::LiveControlAnswered>();
+
+/// Each name that the tests below search the store's event log for.
+const SEARCHED: [&str; 5] = [
+    LAUNCHED,
+    STAGE_ENDED,
+    FAILED_END,
+    MOVE_ANSWERED,
+    CONTROL_ANSWERED,
+];
+
+/// drive-store-profile's "The names searched held to the definition": the
+/// names that the tests search the event log for, and the check of them as
+/// read answers nothing
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+#[test]
+fn the_logs_searches_are_held_to_the_definition() {
+    assert_eq!(
+        SEARCHED,
+        [
+            "v1.PlaceLaunched",
+            "v1.StageEnded",
+            "v2.StageEnded",
+            "v1.MoveAnswered",
+            "v1.LiveControlAnswered",
+        ]
+    );
+    // The tests that search for a launch commit version 1's launch, so
+    // version 3's is never in their log.
+    let passed_over = [name_of::<v3::PlaceLaunched>()];
+    assert_eq!(unclassed(&SEARCHED, &passed_over), Vec::<&str>::new());
+}
+
 /// flume's store, opened on tasks of its own as flume host opens it.
 struct Opened {
     drive: Arc<LiveStoreDrive>,
@@ -572,7 +620,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
         opened.stop().await;
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert!(
-            memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
+            memchr::memmem::find(&log, LAUNCHED.as_bytes()).is_some(),
             "the event log holds no PlaceLaunched"
         );
     });
@@ -694,7 +742,7 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
         )
         .expect("the event log");
         assert!(
-            memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
+            memchr::memmem::find(&log, LAUNCHED.as_bytes()).is_some(),
             "the event log holds no PlaceLaunched"
         );
     });
@@ -1227,7 +1275,7 @@ fn a_repeated_launch_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.PlaceLaunched").count(),
+            memchr::memmem::find_iter(&log, LAUNCHED.as_bytes()).count(),
             1,
             "the PlaceLaunched events the event log holds"
         );
@@ -1290,7 +1338,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.StageEnded").count(),
+            memchr::memmem::find_iter(&log, STAGE_ENDED.as_bytes()).count(),
             1,
             "the StageEnded events the event log holds"
         );
@@ -1334,9 +1382,9 @@ fn a_failed_runs_end_of_version_two_is_kept() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v2.StageEnded").count(),
+            memchr::memmem::find_iter(&log, FAILED_END.as_bytes()).count(),
             1,
-            "the v2.StageEnded events the event log holds"
+            "the {FAILED_END} events the event log holds"
         );
     });
 }
@@ -1392,7 +1440,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.MoveAnswered").count(),
+            memchr::memmem::find_iter(&log, MOVE_ANSWERED.as_bytes()).count(),
             1,
             "the MoveAnswered events the event log holds"
         );
@@ -1594,7 +1642,7 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.LiveControlAnswered").count(),
+            memchr::memmem::find_iter(&log, CONTROL_ANSWERED.as_bytes()).count(),
             2,
             "the LiveControlAnswered events the event log holds"
         );

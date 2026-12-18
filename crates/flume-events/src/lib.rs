@@ -64,7 +64,47 @@ pub const DECLINES: u32 = 5;
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it, as the cloud names them for flume's store
 /// (an-event-that-names-its-maker-is-pushed-by-its-maker).
-pub const MAKERS: &[(&str, &str)] = &[("v1.MoveMade", "by")];
+pub const MAKERS: &[(&str, &str)] = &[(name_of::<v1::MoveMade>(), "by")];
+
+/// The name `v<N>.<Name>` of the event of type `T`, as weir's generator
+/// writes it on the type. A reader names an event by its type, so a type
+/// that the definition no longer holds fails the reader's build
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+#[must_use]
+pub const fn name_of<T: livestore_schema::Event>() -> &'static str {
+    T::NAME
+}
+
+/// What a selection of names leaves unclassed against [`NAMES`]: each
+/// name of `read` or `passed_over` that the definition lacks, then each
+/// name of the definition that names an event of `read` in another version
+/// and that neither list holds. A selection held to the definition answers
+/// nothing, and a new version of an event that it reads is answered until
+/// the selection reads it or passes it over
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+#[must_use]
+pub fn unclassed<'a>(read: &[&'a str], passed_over: &[&'a str]) -> Vec<&'a str> {
+    let held = |name: &str| read.contains(&name) || passed_over.contains(&name);
+    let mut answered: Vec<&'a str> = vec![];
+    for name in read.iter().chain(passed_over) {
+        if !NAMES.contains(name) && !answered.contains(name) {
+            answered.push(name);
+        }
+    }
+    let events: Vec<&str> = read.iter().filter_map(|name| event_of(name)).collect();
+    for name in NAMES {
+        if event_of(name).is_some_and(|event| events.contains(&event)) && !held(name) {
+            answered.push(name);
+        }
+    }
+    answered
+}
+
+/// The `<Name>` of a name `v<N>.<Name>`, which each version of one event
+/// shares.
+fn event_of(name: &str) -> Option<&str> {
+    name.split_once('.').map(|(_, event)| event)
+}
 
 mod event;
 mod offers;

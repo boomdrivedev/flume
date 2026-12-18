@@ -5,6 +5,7 @@
 //! writer's launch, and the host's own once it settles; nothing past the
 //! number; the drive a read names; and a store that cannot be read.
 
+use super::selected::{V1_STAGE_STARTED, V4_DELIVERY};
 use super::settling::deliver_fix;
 use super::world::{launch, launched, World};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -121,7 +122,7 @@ fn read_twice(_: &()) -> Outcome {
         "the drop answered {dropped:?}"
     );
     let numbered = world.drive.numbered();
-    for name in ["v1.StageStarted", "v4.Delivery"] {
+    for name in [V1_STAGE_STARTED, V4_DELIVERY] {
         ensure!(
             numbered.iter().any(|(_, event)| event.name() == name),
             "the store holds no {name}"
