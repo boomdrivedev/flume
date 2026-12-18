@@ -605,6 +605,14 @@ submits the place's head again and starts no agent. A message answers a
 stage only while its agent is kept open; otherwise only a retry
 restarts a stage that ended.
 
+A place runs one stage at a time, and a stage that waits for room is
+that one run. A retry of a stage that waits for room ends that wait,
+and its fresh run starts, or waits again at the back of the queue with
+your words alone. The earlier wait's words go nowhere. A start that
+would run beside the place's one run is refused, naming that run. A
+statechart kind's stage runs its sessions side by side as its join
+says, and each session is a run of its own.
+
 ### A lost conversation
 
 A conversation's stage reads `<stage> lost` when its agent stops with

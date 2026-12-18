@@ -281,6 +281,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_wait_that_ends_in_a_hold_and_a_wait_again,
         },
         Scenario {
+            name: "drive store: a retry of a code stage that waits for room ends its wait before its fresh run waits again, each retry a wait of its own, and the one agent that starts carries the last retry's words alone",
+            cites: &["30", "46", "49", "70", "102"],
+            run: a_retry_replaces_a_wait,
+        },
+        Scenario {
+            name: "drive store: a statechart session that waits for room once its stage passed under a join of any has its wait ended before the next stage's session starts",
+            cites: &["30", "46", "70", "175"],
+            run: a_passed_stages_wait_ends_before_the_next_starts,
+        },
+        Scenario {
             name: "drive store: a drop of a fix whose code stage waits for room ends the place dropped and the stage's wait",
             cites: &["46", "52", "63", "102"],
             run: a_wait_that_ends_with_its_place,
@@ -2915,6 +2925,183 @@ fn a_wait_that_ends_in_a_hold_and_a_wait_again(_: &()) -> Outcome {
             room_wait("code", retried_at, None),
         ],
         "the store's waits of two's code"
+    );
+    Ok(())
+}
+
+/// drive-stores' "A retry that ends a wait": on a full host, each retry of
+/// a code stage that waits for room ends its wait in its own write and its
+/// fresh run waits again under a wait of its own, begun at the retry; once
+/// room frees, one agent starts, given the last retry's words and none of
+/// an earlier wait's (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+/// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn a_retry_replaces_a_wait(_: &()) -> Outcome {
+    let world = World::new();
+    let (two, _) = a_second_fix_waits(&world, "v3.RoomWaitBegan")?;
+    let since = queued_since(&world, &two, "code")?;
+    let mut retried = vec![];
+    for words in ["Read the parser first.", "Mend the parser."] {
+        world.host.advance(60);
+        retried.push(world.host.now());
+        let answer =
+            world
+                .engine
+                .retry(&two, Retry::Stage("code".into()), Some(words.into()), false);
+        ensure!(
+            answer.refusal().is_none(),
+            "the retry was refused: {answer:?}"
+        );
+        ensure_eq!(
+            world.stage_state(&two, "code"),
+            Some(StageState::WaitingForRoom),
+            "two's code once retried on a full host"
+        );
+    }
+    ensure_eq!(
+        named(&world.drive, "two")?.waits,
+        vec![
+            room_wait("code", since, Some(retried[0])),
+            room_wait("code", retried[0], Some(retried[1])),
+            room_wait("code", retried[1], None),
+        ],
+        "the store's waits of two's code"
+    );
+    // Each wait ends in a commit of its own, before the commit that begins
+    // the next.
+    let names: Vec<String> = world
+        .drive
+        .taken()
+        .into_iter()
+        .flatten()
+        .map(|event| event.name().to_string())
+        .filter(|name| name.starts_with("v3.RoomWait"))
+        .collect();
+    ensure_eq!(
+        names,
+        vec![
+            "v3.RoomWaitBegan",
+            "v3.RoomWaitEnded",
+            "v3.RoomWaitBegan",
+            "v3.RoomWaitEnded",
+            "v3.RoomWaitBegan",
+        ],
+        "the store's waits of two's code, in the order committed"
+    );
+    let held = world.held(&two).ok_or("two holds no state")?;
+    let waiting: Vec<&str> = held
+        .stages
+        .iter()
+        .filter(|stage| stage.state == StageState::WaitingForRoom)
+        .map(|stage| stage.name.as_str())
+        .collect();
+    ensure_eq!(waiting, vec!["code"], "two's stages that wait");
+    let opened = world.terminal.log.count("open");
+    let one = World::id("fix", "one");
+    super::settling::deliver_fix(&world, &one);
+    world.settle(&one);
+    world.settle(&two);
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opened + 1,
+        "agents opened once room freed"
+    );
+    // The last retry's end of the wait it replaced stands before the run's
+    // start in the store.
+    let names: Vec<String> = world
+        .drive
+        .taken()
+        .into_iter()
+        .flatten()
+        .map(|event| event.name().to_string())
+        .filter(|name| name.starts_with("v3.RoomWait") || name == "v1.StageStarted")
+        .collect();
+    let started = names
+        .iter()
+        .rposition(|name| name == "v1.StageStarted")
+        .ok_or("the store holds no start")?;
+    ensure_eq!(
+        names[..started]
+            .iter()
+            .filter(|name| *name == "v3.RoomWaitEnded")
+            .count(),
+        2,
+        "the ends of waits the store took before two's start: {names:?}"
+    );
+    let identity = World::identity("fix", "two", "code", 1);
+    let prompt = world
+        .prompt(&two, &identity)
+        .ok_or("two's code was given no prompt")?;
+    ensure!(
+        prompt.contains("Mend the parser.") && !prompt.contains("Read the parser first."),
+        "two's code's prompt holds not the last retry's words alone: {prompt}"
+    );
+    Ok(())
+}
+
+/// The stage of a store's event that names one, by the event's name.
+fn stage_event(event: &Event) -> Option<(&'static str, String)> {
+    match event {
+        Event::RoomWaitBegan(began) => Some((event.name(), began.stage.clone())),
+        Event::RoomWaitEnded(ended) => Some((event.name(), ended.stage.clone())),
+        Event::StageStarted(started) => Some((event.name(), started.stage.clone())),
+        _ => None,
+    }
+}
+
+/// statechart-kinds' "A waiting session of a passed stage": on a host of
+/// one agent, build's second session waits for room while its first
+/// works; the first delivers, build passes under its join of any, and the
+/// wait of the second ends in the store before test's session starts
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+fn a_passed_stages_wait_ends_before_the_next_starts(_: &()) -> Outcome {
+    let world = World::new();
+    speaking_every_version(&world);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![super::statecharts::any_build_test()]);
+    world.host.set_bound(Some(1));
+    launched(&world.engine.launch(&launch("bt", "a", None)))?;
+    let id = World::id("bt", "a");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "main.build#1/2"),
+        Some(StageState::WaitingForRoom),
+        "build's second session on a host of one"
+    );
+    world.commit("bt/a", &["build.rs"]);
+    for _ in 0..6 {
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.stage_state(&id, "main.build#1/2"),
+        Some(StageState::Stopped),
+        "build's waiting session once build passed"
+    );
+    ensure!(
+        world
+            .stage_state(&id, "main.test#1/1")
+            .is_some_and(StageState::running),
+        "test's session did not start: {:?}",
+        world.stage_state(&id, "main.test#1/1")
+    );
+    let order: Vec<(&'static str, String)> = world
+        .drive
+        .taken()
+        .iter()
+        .flatten()
+        .filter_map(stage_event)
+        .collect();
+    let ended = order
+        .iter()
+        .position(|event| *event == ("v3.RoomWaitEnded", "main.build#1/2".to_string()))
+        .ok_or(format!("the store holds no end of build's wait: {order:?}"))?;
+    let started = order
+        .iter()
+        .position(|(name, stage)| *name == "v1.StageStarted" && stage == "main.test#1/1")
+        .ok_or(format!("the store holds no start of test: {order:?}"))?;
+    ensure!(
+        ended < started,
+        "test started before build's wait ended: {order:?}"
     );
     Ok(())
 }

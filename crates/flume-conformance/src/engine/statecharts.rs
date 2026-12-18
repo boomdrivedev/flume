@@ -94,6 +94,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_of_an_entry_that_is_over,
         },
         Scenario {
+            name: "statechart: a retry naming a session that waits for room ends its wait, its one fresh run waiting anew with the retry's words alone, and once room frees one agent opens with them",
+            cites: &["30", "49", "70", "175"],
+            run: a_retry_of_a_waiting_session,
+        },
+        Scenario {
             name: "statechart: an agent of a passed stage's session working on holds the next stage's session waiting, which starts once that agent is quiet and ended, and counts nothing it committed",
             cites: &["25", "30", "31", "175"],
             run: an_earlier_agent_ended_before_a_later_session_starts,
@@ -1365,9 +1370,78 @@ fn a_retry_of_an_entry_that_is_over(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The brief's forced order: the host's room held so `main.build#1/1`
+/// waits, then two retries of it with words. Each ends the wait and makes
+/// one fresh run, which waits anew, since the retry's time, with that
+/// retry's words; once room frees one agent opens, given the last words
+/// and none of the first (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+fn a_retry_of_a_waiting_session(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![build_test(BUILD_TEST, 2, false)]);
+    world.host.set_bound(Some(0));
+    launched(&world.engine.launch(&launch("bt", "a", None)))?;
+    let id = World::id("bt", "a");
+    settles(&world, &id, 2);
+    ensure_eq!(
+        session(&world, &id, "main.build#1/1"),
+        Some((StageState::WaitingForRoom, false)),
+        "build's session on a full host"
+    );
+    for words in ["Read the parser first.", "Mend the parser."] {
+        world.host.advance(60);
+        let answer = world.engine.retry(
+            &id,
+            Retry::Stage("main.build#1/1".into()),
+            Some(words.into()),
+            false,
+        );
+        ensure!(
+            answer.refusal().is_none(),
+            "the retry was refused: {answer:?}"
+        );
+        let held = world.held(&id).ok_or("the place holds no state")?;
+        let waiting: Vec<(&str, Option<&str>, Option<Seconds>)> = held
+            .stages
+            .iter()
+            .filter(|stage| stage.state == StageState::WaitingForRoom)
+            .map(|stage| {
+                (
+                    stage.name.as_str(),
+                    stage.room.as_ref().and_then(|room| room.words.as_deref()),
+                    stage.since,
+                )
+            })
+            .collect();
+        ensure_eq!(
+            waiting,
+            vec![("main.build#1/1", Some(words), Some(world.host.now()))],
+            "the sessions that wait once retried"
+        );
+    }
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.current.as_deref(),
+        Some("main.build#1/1"),
+        "status's current run"
+    );
+    world.host.set_bound(None);
+    settles(&world, &id, 2);
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    let prompt = world
+        .prompt(&id, &World::identity("bt", "a", "main.build#1/1", 1))
+        .ok_or("build's session was given no prompt")?;
+    ensure!(
+        prompt.contains("Mend the parser.") && !prompt.contains("Read the parser first."),
+        "build's prompt holds not the last retry's words alone: {prompt}"
+    );
+    Ok(())
+}
+
 /// `bt` whose build runs two sessions joined by any, so it passes at the
 /// first delivery while the other works on.
-fn any_build_test() -> Kind {
+pub fn any_build_test() -> Kind {
     let mut kind = build_test(BUILD_TEST, 2, false);
     if let Some(build) = kind
         .statechart
