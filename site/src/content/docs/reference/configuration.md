@@ -107,7 +107,59 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/flume/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
 | `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/flume/reference/state/)). flume makes no folder of its own there and clones nothing. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
 | `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose release must be 0.129.0 or later, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/flume/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
+| `inbox` | `"millpond"` | A draft: its name and values are settled at this page's review. The host's inbox, which keeps each standing follow of a drive whose sources this host runs, `sources`, as a source of the drive's settings ([a drive's follows](#a-drives-follows)). `"millpond"` reads the drive's settings with `millpond settings` and records new ones with `millpond settings --set`. With none, the host keeps no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. Any other word, or a value that is not a string, refuses the configuration, naming `host.inbox` and `millpond`. |
+| `sources` | a list of drives' ids, such as `["drv-a"]` | A draft: its name and values are settled at this page's review. The drives whose sources this host runs. Each standing follow of such a drive becomes a source of the drive's settings on this host, through `inbox`, and a follow that ends leaves it ([a drive's follows](#a-drives-follows)). Name each drive on one host of the drive alone: two hosts that name one drive each record its settings, and the newest record stands. With none, the host records no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty ids refuses the configuration, naming `host.sources`, and a list that names a drive while `inbox` is not given refuses it, naming `host.inbox`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
+
+### A drive's follows
+
+:::caution[A draft]
+The keys `inbox` and `sources` of `[host]`, and the source's name, keys
+and schedule below, are drafts: their names and values are settled at
+this page's review.
+:::
+
+A drive can follow another drive's releases on one channel. Each follow
+that stands reads repositories of the followed drive, and each of
+those repositories' packages. The cloud tells flume host each drive's
+follows that stand, whole, at each connection and at each change of
+them. On the host whose `[host] sources` names the drive, the host's
+inbox keeps them as one source of the drive's settings, whose source
+headwater declares and reads. For each repository of each follow, in
+the order the cloud gives them, the source holds one entry naming the
+follow's id, the repository and its packages; a follow that reads no
+repository has no entry:
+
+```toml
+[adapters.headwater-follows]
+host = "deneb"
+schedule = "0 * * * *"
+
+[[adapters.headwater-follows.config.follows]]
+follow = "4f1c2a9e-8b3d-4c5e-9a7f-1b2c3d4e5f60"
+repository = "madswan/web"
+packages = ["pkg:github/madswan/web"]
+```
+
+The inbox edits the settings as recorded, and every other table, key
+and comment stays as it was:
+
+- Where the settings already name each entry, the entries and each
+  entry's packages taken as sets, it records nothing.
+- Where the source stands, it replaces the source's `config.follows`
+  alone. A `host` or `schedule` you set on the source stays, so you can
+  move the source to another host or run it at another time.
+- Where no source stands, it adds one, whose `host` is this host's name
+  as millpond gives it and whose `schedule` is each hour, `0 * * * *`.
+- Where no follow reads a repository, the source goes whole, and where
+  none stood, it records nothing.
+
+Settings that do not read as TOML are never written over: the inbox
+refuses them, naming the drive and why. flume host says each recording
+and each refusal in one line ([`flume host`](/flume/reference/commands/#flume-host)).
+Until headwater declares the source, millpond's status names it as a
+source that no declaration of the host declares, and the drive's other
+sources run as before.
 
 ### `[streams.<stream>]`
 
@@ -553,6 +605,11 @@ flume refuses the file, naming the key, for:
 - a `[host] fetcher` that is not a string, naming `host.fetcher`; a
   string other than `git` and `sluice` refuses each command that builds
   flume's core, naming `host.fetcher` and the two profiles;
+- a `[host] inbox` other than `millpond`, or that is not a string,
+  naming `host.inbox` and `millpond`, a draft key;
+- a `[host] sources` that is not a list of non-empty ids, naming
+  `host.sources`, and one that names a drive while `[host] inbox` is
+  not given, naming `host.inbox`, a draft key;
 - a `[telemetry]` whose `send` is `true` with no `collector`, a
   `collector` that is not `http://`, a host of the loopback and a port,
   a key `[telemetry]` does not read, a value its key does not take, or
