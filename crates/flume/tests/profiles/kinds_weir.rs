@@ -5,17 +5,19 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@9, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 to change@9 statechart kinds, what their
+//! version with change@1 to change@10, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, change@6 to change@10 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
 //! specs (open-changes-archive-cleanly), and change@7's run of the merge
 //! queue's checks once, at verify
 //! (a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once),
-//! change@8's stop that needs an answer, and change@9's pointer to Boom's
+//! change@8's stop that needs an answer, change@9's pointer to Boom's
 //! proposing-claims skill before a claim is proposed
-//! (a-rule-two-tools-apply-has-one-owner);
+//! (a-rule-two-tools-apply-has-one-owner), and change@10's apply delivering
+//! all its change names or stopping short
+//! (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short);
 //! a host's source's listing, its packages and their hashes wherever they
 //! lie, the repository's lock at a revision, a lock written and read back,
 //! and the packages refused at another identity, naming a part outside
@@ -1160,15 +1162,15 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@9, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@10, chore@1 and chore@2, and fix@1 and fix@2, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 to change@9 the statechart kinds of propose, apply
+    // `code`; change@6 to change@10 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@9, chore@2 and fix@2 gives one agent
+    // stage of change@4 to change@10, chore@2 and fix@2 gives one agent
     // `full` and nothing else, and every earlier version's one agent no
     // setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1231,6 +1233,7 @@ fn flumes_own_kinds_are_built_in() {
             ("change".into(), 7, "change".into(), false, true, vec![]),
             ("change".into(), 8, "change".into(), false, true, vec![]),
             ("change".into(), 9, "change".into(), false, true, vec![]),
+            ("change".into(), 10, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
             one_stage("fix", 1),
@@ -1248,7 +1251,7 @@ fn flumes_own_kinds_are_built_in() {
         .collect();
     assert_eq!(
         charts,
-        ["change@6", "change@7", "change@8", "change@9"],
+        ["change@6", "change@7", "change@8", "change@9", "change@10"],
         "the statechart kinds of flume's own"
     );
     for kind in own.iter().filter(|kind| kind.is_statechart()) {
@@ -1311,6 +1314,12 @@ const ONE_WAY_TO_ASK: &str = "When you need an answer to go on, stop short with 
 /// booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
 const PROPOSING_CLAIMS_SKILL: &str = "Before you propose a claim to Boom, load Boom's proposing-claims skill, `boom:proposing-claims`, and follow it. That skill says which claims Boom holds.";
 
+/// The paragraph change@10's apply prompt holds directly after the
+/// paragraph that names its deliverable, byte for byte, as its template
+/// writes it before a place's name fills `{{name}}`
+/// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
+const ALL_OR_STOP_SHORT: &str = "Deliver only when your commits do all that the change {{name}} names. Where a part of it cannot be done, stop short, naming each part you cannot do and what blocks it, and never commit a part and deliver it as the whole. Where the change allows a partial result, the first line of your last words as you deliver says `partial:` and names what is left.";
+
 /// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
@@ -1333,7 +1342,9 @@ fn each_versions_prompts_are_its_own() {
     // change@5's three, change@6's three and change@7's three are none of an
     // earlier version's, change@8's propose is change@7's and its apply and
     // verify add to change@7's, change@9's verify is change@8's and its
-    // propose and apply add to change@8's, and fix@2's and chore@2's are
+    // propose and apply add to change@8's, change@10's propose and verify
+    // are change@9's and its apply adds to change@9's, and fix@2's and
+    // chore@2's are
     // equal, fix@1's with "or you find work this stage cannot deliver past, "
     // taken out of its last line and the one way to ask after it
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1348,12 +1359,31 @@ fn each_versions_prompts_are_its_own() {
                 .into_owned()
         })
         .collect();
-    versions.sort();
+    // By name, then by version as a number, so change@10 follows change@9.
+    versions.sort_by_key(|version| {
+        let (name, number) = version.split_once('@').expect("<name>@<version>");
+        (
+            name.to_string(),
+            number.parse::<u32>().expect("a version's number"),
+        )
+    });
     assert_eq!(
         versions,
         [
-            "change@1", "change@2", "change@3", "change@4", "change@5", "change@6", "change@7",
-            "change@8", "change@9", "chore@1", "chore@2", "fix@1", "fix@2"
+            "change@1",
+            "change@2",
+            "change@3",
+            "change@4",
+            "change@5",
+            "change@6",
+            "change@7",
+            "change@8",
+            "change@9",
+            "change@10",
+            "chore@1",
+            "chore@2",
+            "fix@1",
+            "fix@2"
         ]
     );
     let mut read = vec![];
@@ -1535,6 +1565,41 @@ fn each_versions_prompts_are_its_own() {
             },
             eight.stages[path],
             "change@9's {path} is change@8's, its propose and apply with the one paragraph added"
+        );
+    }
+    // change@10's stages are change@9's, its propose and verify prompts
+    // change@9's, and its apply prompt change@9's with the paragraph that
+    // delivers all the change names or stops short directly after the
+    // paragraph that names its deliverable
+    // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let ten = own("change", 10);
+    let ten = ten.statechart.expect("change@10's statechart");
+    assert_eq!(
+        ten.stages.keys().collect::<Vec<_>>(),
+        nine.stages.keys().collect::<Vec<_>>(),
+        "change@10's stages"
+    );
+    for (path, stage) in &ten.stages {
+        let prompt = stage.prompt.as_deref().expect("a prompt");
+        let cut = if path == "main.apply" {
+            let paragraph = format!("{ALL_OR_STOP_SHORT}\n\n");
+            assert_eq!(
+                prompt.matches(&paragraph).count(),
+                1,
+                "change@10's apply holds the paragraph once: {prompt}"
+            );
+            prompt.replacen(&paragraph, "", 1)
+        } else {
+            prompt.to_string()
+        };
+        assert_eq!(
+            ChartStage {
+                prompt: Some(cut),
+                ..stage.clone()
+            },
+            nine.stages[path],
+            "change@10's {path} is change@9's, its apply with the one paragraph added"
         );
     }
     assert_eq!(
@@ -1742,10 +1807,10 @@ fn asks_nothing_it_may_not(prompt: &str) {
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
     // Every prompt of fix@1, chore@1, change@1 to change@5, and change@6's
-    // to change@9's propose, apply and verify among them, rendered for a
+    // to change@10's propose, apply and verify among them, rendered for a
     // place.
     let mut prompts = vec![];
-    for version in [1, 2, 3, 4, 5, 6, 7, 8, 9] {
+    for version in 1..=10 {
         let world = world_with_own_kinds(version);
         fix_begun(&world, "one").expect("a fix begun");
         prompts.push(opened(&world, "fix", "one", "code", 1));
@@ -1790,16 +1855,19 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@9's propose, apply and
+    // The newest versions a bare name runs, change@10's propose, apply and
     // verify and fix@2's and chore@2's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
     // change@5's three do rendered at their versions; no prompt of
     // change@3, fix@1 or chore@1 holds that sentence
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
-    // change@9's propose and apply hold the pointer to Boom's
+    // change@10's propose and apply hold the pointer to Boom's
     // proposing-claims skill, which names no merge, submit or push
-    // (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
+    // (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills),
+    // and its apply the paragraph that delivers all the change names or
+    // stops short, which names none of them either
+    // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
@@ -1807,26 +1875,34 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         [
             "fix@2's code",
             "chore@2's code",
-            "change@9's propose",
-            "change@9's apply",
-            "change@9's verify"
+            "change@10's propose",
+            "change@10's apply",
+            "change@10's verify"
         ],
         "the versions a bare name runs"
     );
-    let pointer = PROPOSING_CLAIMS_SKILL.to_lowercase();
-    for asked in ["merge", "submit", "push"] {
-        assert!(
-            !pointer.contains(asked),
-            "the pointer to Boom's skill names {asked}"
-        );
+    for (paragraph, words) in [
+        ("the pointer to Boom's skill", PROPOSING_CLAIMS_SKILL),
+        ("the paragraph of all or stopping short", ALL_OR_STOP_SHORT),
+    ] {
+        let lower = words.to_lowercase();
+        for asked in ["merge", "submit", "push"] {
+            assert!(!lower.contains(asked), "{paragraph} names {asked}");
+        }
     }
+    let all_or_stop_short = ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     for (named, prompt) in &newest {
-        if *named == "change@9's propose" || *named == "change@9's apply" {
+        if *named == "change@10's propose" || *named == "change@10's apply" {
             assert!(
                 prompt.contains(PROPOSING_CLAIMS_SKILL),
                 "{named} points to Boom's skill: {prompt}"
             );
         }
+        assert_eq!(
+            prompt.contains(&all_or_stop_short),
+            *named == "change@10's apply",
+            "{named} and the paragraph of all or stopping short: {prompt}"
+        );
         assert!(!prompt.contains("{{"), "{named}: a part left unfilled");
         asks_nothing_it_may_not(prompt);
         assert!(
@@ -1890,17 +1966,17 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
     // bare fix runs flume/fix@2, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@9, each
+    // status `full` from `kind`; a bare change runs flume/change@10, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 9);
+    let id = chart_change_at_verify(&world, "plan", "change", 10);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@9"),
+        Some("flume/change@10"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
@@ -3096,10 +3172,16 @@ fn change_8_rendered() -> (World, PlaceId, [String; 3]) {
     change_rendered("change@8", 8)
 }
 
-/// A change place launched by its bare name, run at change@9, flume's
-/// newest, as `change_7_rendered` carries change@7's.
+/// A change place launched at change@9 by its identity, as
+/// `change_7_rendered` carries change@7's.
 fn change_9_rendered() -> (World, PlaceId, [String; 3]) {
-    change_rendered("change", 9)
+    change_rendered("change@9", 9)
+}
+
+/// A change place launched by its bare name, run at change@10, flume's
+/// newest, as `change_7_rendered` carries change@7's.
+fn change_10_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change", 10)
 }
 
 /// A change place launched as `kind`, run at `version`, carried to its
@@ -3413,8 +3495,8 @@ fn points_to_booms_proposing_claims_skill(stage: &str, prompt: &str) {
 
 #[test]
 fn change_9s_propose_prompt_points_to_booms_proposing_claims_skill() {
-    // change@9's propose prompt, rendered for a place launched by the bare
-    // name, has its agent load and follow Boom's proposing-claims skill
+    // change@9's propose prompt, rendered for a place launched as
+    // change@9, has its agent load and follow Boom's proposing-claims skill
     // before it proposes a claim, and says nothing of its own on which
     // claims Boom holds (a-rule-two-tools-apply-has-one-owner); change@8's,
     // as released, says none of it.
@@ -3501,6 +3583,79 @@ fn a_bare_change_runs_change_8_where_its_lock_records_it() {
             "change@7's {session} as released asks its caller: {prompt}"
         );
     }
+}
+
+#[test]
+fn change_10s_apply_prompt_delivers_all_its_change_names_or_stops_short() {
+    // change@10's apply prompt, rendered for a place launched by the bare
+    // name, has its agent deliver only all that the change names, stop
+    // short naming each part it cannot do and what blocks it, and begin
+    // its last words `partial:` where the change allows a partial result,
+    // as a paragraph of its own directly after the paragraph that names its
+    // deliverable; it keeps change@9's pointer to Boom's skill and question
+    // for its caller; change@9's, as released, says none of it
+    // (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
+    let (_, _, [_, apply, _]) = change_10_rendered();
+    let paragraph = ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
+    assert_eq!(
+        apply
+            .matches(&format!(
+                "is not yours to do.\n\n{paragraph}\n\n{PROPOSING_CLAIMS_SKILL}\n\n"
+            ))
+            .count(),
+        1,
+        "change@10's apply holds the paragraph after its deliverable's: {apply}"
+    );
+    points_to_booms_proposing_claims_skill("change@10's apply", &apply);
+    asks_its_caller_by_a_stop_that_needs_an_answer("change@10's apply", &apply, "propose");
+    let (_, _, [_, released, _]) = change_9_rendered();
+    assert!(
+        !released.contains("Deliver only when"),
+        "change@9's apply as released: {released}"
+    );
+}
+
+#[test]
+fn change_10s_propose_and_verify_are_change_9s() {
+    // change@10's propose and verify prompts are change@9's rendered for the
+    // same place, and hold no paragraph of all or stopping short.
+    let (_, _, [propose, _, verify]) = change_10_rendered();
+    let (_, _, [ninth_propose, _, ninth_verify]) = change_9_rendered();
+    assert_eq!(propose, ninth_propose, "change@10's propose is change@9's");
+    assert_eq!(verify, ninth_verify, "change@10's verify is change@9's");
+    for prompt in [&propose, &verify] {
+        assert!(!prompt.contains("Deliver only when"), "{prompt}");
+    }
+}
+
+#[test]
+fn a_bare_change_runs_change_9_where_its_lock_records_it() {
+    // A repository whose lock records flume/change@9, at the hash of the
+    // profile's built-in change@9, runs change@9 for a bare change, its
+    // apply holding no paragraph of all or stopping short
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let world = world_with_every_own_version();
+    let hash = Weir
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == "flume/change@9")
+        .map(|own| own.hash)
+        .expect("flume holds change@9");
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", 9, &hash)]);
+    let bare = chart_change_at_verify(&world, "plan", "change", 9);
+    assert_eq!(
+        world.status(&bare).expect("status").identity.as_deref(),
+        Some("flume/change@9"),
+        "a bare change where the lock records change@9"
+    );
+    let apply = chart_opened(&world, "plan", "main.apply#1/1");
+    assert!(
+        !apply.contains("Deliver only when"),
+        "change@9's apply holds the paragraph of all or stopping short: {apply}"
+    );
 }
 
 /// The change place `name` launched at the change flume holds, written as
@@ -4132,6 +4287,7 @@ fn flumes_own_as_packages() {
             ("flume/change@7".to_string(), length),
             ("flume/change@8".to_string(), length),
             ("flume/change@9".to_string(), length),
+            ("flume/change@10".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
             ("flume/fix@1".to_string(), length),
