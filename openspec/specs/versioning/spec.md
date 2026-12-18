@@ -4,7 +4,9 @@
 What flume's tree, its binary and its packages say of flume's version:
 the tree carries none, the binary names its revision and its build, a
 running flume reads its version from the package that installed it, and
-flume makes no version, tag or release of its own.
+flume makes no version, tag or release of its own: timber's policy
+declares flume and its site, and timber's one workflow publishes and
+applies them.
 
 ## Requirements
 
@@ -44,7 +46,7 @@ line that tags or releases and a `cliff.toml` that names an output
 
 #### Scenario: A workflow that tags, and a changelog for git-cliff to write
 
-- **WHEN** `root:versions-cases` gives, each in a copy of the tree, a job of `ci.yml` the line `git tag "$TAG"`, and `cliff.toml`'s `[changelog]` the line `output = "CHANGELOG.md"`
+- **WHEN** `root:versions-cases` gives, each in a copy of the tree, a job of `sluice.yml` the line `git tag "$TAG"`, and `cliff.toml`'s `[changelog]` the line `output = "CHANGELOG.md"`
 - **THEN** `root:versions` fails over each copy, naming the file and the line
 
 ### Requirement: flume --version names its revision and its build
@@ -116,30 +118,30 @@ version, empty where flume has none
 - **WHEN** the telemetry's resource is made for a flume of version `9.8.7`, and for a flume of no version
 - **THEN** the first gives `service.version` `9.8.7` and the second gives no `service.version`, and each gives `flume.revision` and `flume.build` (`the_resource_names_a_version_only_where_one_is` in `crates/flume/src/telemetry.rs`)
 
-### Requirement: timber's policy declares flume as one component
+### Requirement: timber's policy declares flume and its site
 
-`.config/timber.toml` SHALL declare one component, `flume`, with no
-output, no projection and no build output, and the prefix `v`. Each
-input that `nix/moon.yml` declares for `nix:build`, `plugins/**` and
-`.claude-plugin/**` SHALL lie under a path of the component.
-`root:release` SHALL fail naming the file and each break
+`.config/timber.toml` SHALL declare `flume`, of no output, prefix `v`,
+its paths holding the inputs of `nix:build`, `plugins/**` and
+`.claude-plugin/**`, and `site`, of the one `file` `site.tar.gz` that
+`site:release` builds, prefix `site-v`, its paths holding that task's
+inputs. `root:release` SHALL fail naming each break
 (`a-version-belongs-to-a-declared-component@599ce9146994`,
-`the-flakes-set-is-each-tool-at-a-release-tag@5abffe35a7d8`).
+`a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd`).
 
 #### Scenario: The policy as it lands
 
-- **WHEN** `root:release` reads the tree's `.config/timber.toml` and the inputs that `nix/moon.yml` declares for `nix:build`, as `moon query tasks` gives them
+- **WHEN** `root:release` reads the tree's `.config/timber.toml` and the inputs that `nix/moon.yml` declares for `nix:build` and `site/moon.yml` for `site:release`, as `moon query tasks` gives them
 - **THEN** it passes
 
-#### Scenario: A policy that is not one component of no output
+#### Scenario: A policy that is not flume and its site
 
-- **WHEN** `root:release-cases` gives, each in a copy of the tree, no `.config/timber.toml`, a second `[[component]]`, the component the name `cli`, `outputs = ["flume.tar.gz"]`, and `prefix = "flume-v"`
+- **WHEN** `root:release-cases` gives, each in a copy of the tree, no `.config/timber.toml`, a third `[[component]]`, the component `flume` the name `cli`, `flume` the output `flume.tar.gz`, a projection or a build output of it, `flume` the prefix `flume-v`, `site` the output `pages.tar.gz`, its archive the projection `oci`, `site` the prefix `v`, and its archive the task `site:build`
 - **THEN** `root:release` fails over each copy, naming `.config/timber.toml` and the break
 
 #### Scenario: Paths that leave out what a version is made from
 
-- **WHEN** `root:release-cases` gives, each in a copy of the tree, the component's paths with `crates/**` left out, with `plugins/**` left out, and with `.claude-plugin/**` left out
-- **THEN** `root:release` fails over each copy, naming the input of `nix:build` or the path that no path of the component holds
+- **WHEN** `root:release-cases` gives, each in a copy of the tree, `flume`'s paths with `crates/**` left out, with `plugins/**` left out, and with `.claude-plugin/**` left out, and `site`'s paths with `site/**` left out
+- **THEN** `root:release` fails over each copy, naming the input of `nix:build` or `site:release`, or the path that no path of the component holds
 
 ### Requirement: timber's policy gives flume's bump
 
@@ -180,41 +182,86 @@ it, or where the checkout holds no such tag
 - **WHEN** `root:release-cases` runs `root:release`'s script over a scratch repository whose `v0.55.0` names a commit off its `HEAD`, and over one that holds no `v0.55.0`
 - **THEN** it fails over each, naming `v0.55.0`
 
-### Requirement: The workflow release publishes each landing through timber's action
+### Requirement: timber.yml publishes each landing and applies each installation through timber's action
 
-`.github/workflows/release.yml` SHALL run on each push to `main` alone,
-with one job, `publish`, granted `contents: write`, `id-token: write`
-and `packages: write`, one run at a time and none cancelled. Its one
-step SHALL be `boomdrivedev/timber-action@v1`, given
-`vars.TIMBER_REGISTRY` and `vars.TIMBER_DRIVE`, and no step SHALL run a
-command (`mains-ci-job-runs-timber-follow-after-its-publish@32704d75221d`).
+`.github/workflows/timber.yml` SHALL be what `timber init actions`
+writes from the policy at main's landed head, with the one `registry`
+line that timber-action's current major requires written by hand: one
+job, `timber`, whose one step is `boomdrivedev/timber-action@v1`, on
+each push to `main` and on the cloud's dispatch. `root:release` SHALL
+fail where it holds another job, another step or a step that runs a
+command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
 #### Scenario: The workflow as it lands
 
-- **WHEN** `nix:test` reads `.github/workflows/release.yml`
-- **THEN** it runs on a push to `main` and on no other event, its one job `publish` is granted the three permissions in the concurrency group `timber-publish` with `cancel-in-progress: false`, its one step uses `boomdrivedev/timber-action@v1` with `registry: ${{ vars.TIMBER_REGISTRY }}` and `drive: ${{ vars.TIMBER_DRIVE }}`, and no line holds `run:`
+- **WHEN** `root:release` reads `.github/workflows/timber.yml`
+- **THEN** it holds one job of one step, which uses `boomdrivedev/timber-action`, and no line runs a command
 
-### Requirement: timber's policy lists the workflow release as its signer main
+#### Scenario: A push of main and a dispatch
 
-`.config/timber.toml` SHALL list the signer `main` as
-`https://github.com/boomdrivedev/flume/.github/workflows/release.yml@refs/heads/main`,
-of the kinds `provenance` and `promotion`, and its `[acceptance]` SHALL
-require a `provenance` claim of `main`. `root:release` SHALL fail naming
-the file and each break, and the workflow that the listing names where
-the tree holds no such file
+- **WHEN** a landing is pushed to `main`, and the cloud dispatches the workflow for an installation
+- **THEN** the step publishes the landing and follows each version it names, and applies the installation the dispatch names, with its `secrets.TIMBER_CREDENTIALS`
+
+#### Scenario: A job of its own
+
+- **WHEN** `root:release-cases` gives, each in a copy of the tree, `timber.yml` a second job, a second step before timber's action, and a step `run: timber publish` in place of timber's action
+- **THEN** `root:release` fails over each copy, naming `.github/workflows/timber.yml` and the break
+
+### Requirement: The workflows are the pool's and timber's alone
+
+`.github/workflows` SHALL hold `sluice.yml`, `sluice-pr.yml` and
+`timber.yml` and no other file, and no workflow SHALL install Nix or
+take a Nix cache. `root:release` SHALL fail naming each workflow beside
+the three, each of the three missing, and each that installs Nix
+(`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`,
+`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`).
+
+#### Scenario: The pool's workflows
+
+- **WHEN** sluice dispatches a claimed run of the pool `forge` of `.config/sluice.toml`, or a pull request is opened
+- **THEN** `sluice.yml`'s job `run`, or `sluice-pr.yml`'s, runs it by one step of `boomdrivedev/sluice-action` at the commit the pool names, which installs sluice's fix build `sluice-a70d071`, with timber-action's push step between `sluice.yml`'s two `# sluice:` lines
+- **AND** its jobs `sign` and `sign-head` sign and record each run, each installing `sluice-a70d071` checked by its SHA-256 and taking the App's id and key from the environment `sluice` (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`)
+
+#### Scenario: The workflows as they land
+
+- **WHEN** `root:release` reads `.github/workflows`
+- **THEN** it finds `sluice.yml`, `sluice-pr.yml` and `timber.yml`, no other file, and no line that installs Nix
+
+#### Scenario: A fourth workflow, or one missing
+
+- **WHEN** `root:release-cases` gives, each in a copy of the tree, a `ci.yml` beside the three, no `timber.yml`, no `sluice-pr.yml`, and a step of `sluice-pr.yml` that takes `cachix/install-nix-action`
+- **THEN** `root:release` fails over each copy, naming the workflow and the break
+
+### Requirement: flume's GitHub release and the site's Worker follow beta
+
+`.config/timber.toml` SHALL install flume's GitHub release, `github` of
+`flume`, by `github_release` with no asset, and the site's Worker, `live`
+of `site`, by `cloudflare_workers` from `site/`, each following `beta`
+and applied in `timber.yml`'s job. `site/wrangler.jsonc` SHALL name the
+Worker `flume-site` and its custom domain `flume.boomdrive.dev`
+(`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`).
+
+#### Scenario: beta takes a landing
+
+- **WHEN** beta takes a version of `flume` and a version of `site`
+- **THEN** the cloud dispatches `timber.yml` for each installation, which makes the GitHub release of `v<version>` with its notes, and deploys `site.tar.gz` to `flume-site` at https://flume.boomdrive.dev
+
+### Requirement: timber's policy lists timber.yml as its signer main and sluice.yml as its signer forge
+
+`.config/timber.toml` SHALL list the signer `main` as `timber.yml` on
+`refs/heads/main`, of the kinds `provenance` and `promotion`, and the
+signer `forge` as `sluice.yml` on `refs/heads/main`, of the kind
+`verdict` of `site:release`, and its `[acceptance]` SHALL require both.
+`root:release` SHALL fail naming the file and each break, and a workflow
+that a listing names and the tree lacks
 (`timber-signs-in-a-ci-job-by-its-workflow-identity@e93c0bf8dc9e`).
 
-#### Scenario: The signer as it lands
+#### Scenario: The signers as they land
 
-- **WHEN** `root:release` reads the tree's `.config/timber.toml` and `.github/workflows/release.yml`
+- **WHEN** `root:release` reads the tree's `.config/timber.toml` and `.github/workflows`
 - **THEN** it passes
 
 #### Scenario: Another signer, or no acceptance
 
-- **WHEN** `root:release-cases` gives, each in a copy of the tree, a policy with no `[signers.main]`, one that lists `ci.yml`, one that lists the workflow on `refs/heads/release`, one whose kinds leave out `promotion`, and one with no `[acceptance]`
+- **WHEN** `root:release-cases` gives, each in a copy of the tree, a policy with no `[signers.main]`, one whose `main` lists `release.yml`, one that lists `timber.yml` on `refs/heads/release`, one whose `main`'s kinds leave out `promotion`, one with no `[signers.forge]`, one whose `forge`'s checks leave out `site:release`, and one with no `[acceptance]`
 - **THEN** `root:release` fails over each copy, naming `.config/timber.toml` and the break
-
-#### Scenario: No workflow at the signer's listing
-
-- **WHEN** `root:release-cases` gives a copy of the tree with no `.github/workflows/release.yml`
-- **THEN** `root:release` fails, naming `.github/workflows/release.yml`

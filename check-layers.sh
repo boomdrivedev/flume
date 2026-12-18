@@ -8,7 +8,7 @@
 # gate runs (a-host-fetches-only-for-an-act-even-under-load), and keeps its
 # layer's tag beside it; a task carries devenv, the tag of a check-fast
 # task that runs a tool or reads a variable only the devenv shell gives,
-# and which CI's fast job leaves to a host's devenv shell, only beside
+# and so runs in a host's devenv shell and on no pool, only beside
 # check-fast, and is named with its moon.yml where it carries it without;
 # and every branch .config/sluice.toml names requires "#check-static" and
 # "#check-fast", and no slow layer's tag: each other entry of its

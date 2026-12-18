@@ -55,9 +55,10 @@ the host's `flume host` names a release.
 Each version after `v0.55.0` is timber's: each landing on `main` whose
 commits change what flume is made from and call for a new version gets
 one. timber's publish names the version from those commits, tags the
-commit `main` landed `v<version>`, and lists the commits in its notes. It
-makes no archive, so you install that version through the flake at its
-tag, with `withVersion`, as the next section says.
+commit `main` landed `v<version>`, and lists the commits in its notes.
+Once `beta` takes the version, timber gives it a GitHub release of those
+notes. It makes no archive, so you install that version through the
+flake at its tag, with `withVersion`, as the next section says.
 
 ## Install with Nix
 

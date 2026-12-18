@@ -28,13 +28,13 @@
 #                 crate the workspace's build resolves) and its cases,
 #                 toolchain, specs,
 #                 changes and their check's cases, hooks, layers,
-#                 target folders, versions and the targets of CI's fast
-#                 job; the flake's format, lint, evaluation and
-#                 tests. CI runs it on Linux and macOS, less the tasks
-#                 tagged devenv, each of which runs a tool or reads a
-#                 variable that only the devenv shell gives and runs in a
-#                 host's devenv shell (root:layers holds devenv beside
-#                 check-fast alone)
+#                 target folders, versions, the commits' messages and
+#                 timber's policy and the workflows; the flake's format,
+#                 lint, evaluation and tests. A task tagged devenv beside
+#                 it runs a tool or reads a variable that only the devenv
+#                 shell gives, so it runs in a host's devenv shell and on
+#                 no pool set up by proto alone (root:layers holds devenv
+#                 beside check-fast alone)
 #   check-tools   the sluice and herdr profiles against the pinned tools,
 #                 the herdr plugin linked into the pinned herdr, and the
 #                 walkthroughs with a stand-in agent program

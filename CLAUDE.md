@@ -73,7 +73,7 @@ is tagged with its layer too:
 | tag | what | who runs it |
 |---|---|---|
 | `check-static` | each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, and flume-host-socket's from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`), and `conformance:calls` and `flume:calls` (the count of the calls to a remote under load, over the fakes and over real git): each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls`, which keeps its layer's tag beside it (`root:layers`) | every branch's gate |
-| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses) and its cases, toolchain, specs, open changes and their check's cases, commit hooks, layers, target folders, the targets of CI's fast job (`fast-targets.sh`, which picks them by `moon query tasks`), that no file of the tree carries flume's version and that check's cases, and timber's policy for flume and that check's cases | every branch's gate, and CI on Linux and macOS, less the tasks tagged `devenv`, which need a tool or a variable only the devenv shell gives and run in a host's devenv shell |
+| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses) and its cases, toolchain, specs, open changes and their check's cases, commit hooks, the commits' messages since the last release (convco), layers, target folders, that no file of the tree carries flume's version and that check's cases, and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
 | `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`) | by hand |
 | `check-live` | the walkthroughs with the pinned Claude Code under herdr (`crates/flume/tests/profiles/live/`) | by hand in the devenv shell, outside sluice, `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN=<token> devenv shell -- moon run flume:live`, the token a test account's from `claude setup-token` |
 
@@ -101,6 +101,26 @@ and takes no argument after `--`; some of a crate's tests run by its
 `test-files`, which is never cached, as
 `moon run flume:test-files -- --test host <test>`. The site's own notes
 are `site/README.md`.
+
+## Workflows
+
+**Workflows.** `.github/workflows` holds three files and no other, which
+`root:release` holds (`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`sluice-runs-in-a-workflow-by-its-own-action`). `timber.yml`, which
+`timber init actions` writes from `.config/timber.toml`, its `registry`
+line alone written by hand, runs one job of one step, timber's action: at
+each push of main it publishes the landing, a version of `flume`, a tag
+`v<version>` and no archive, and of `site`, `site-v<version>` with
+`site.tar.gz`, and follows each into `beta`; at the cloud's dispatch it
+applies an installation, flume's GitHub release or the site's Worker
+`flume-site` at https://flume.boomdrive.dev. `sluice.yml` runs main's
+gate's runs that no host takes, on the pool `forge` of
+`.config/sluice.toml`, by sluice's action: `site:release` on linux-x64,
+whose cache entry timber's push step sends to timber's store, and its
+sign job signs and records each. `sluice-pr.yml` runs a pull request's
+head on the pool's runner. No workflow installs Nix, and no job runs a
+check or builds the site by steps of its own: a check is a moon task the
+gate requires.
 
 ## License
 

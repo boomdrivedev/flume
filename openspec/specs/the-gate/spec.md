@@ -4,7 +4,8 @@
 The checks a change to flume is held to and how they run: the commit
 hooks, treefmt, the root project and each crate's and part's moon
 project, the tools the tree pins, the layers `check-fast`, `check-tools`
-and `check-live` and the branches that require each, and CI.
+and `check-live` and the branches that require each, and the checks that
+main's gate adds on the pool and on deneb.
 
 ## Requirements
 
@@ -53,16 +54,21 @@ the version `devenv.nix` pins (core.22).
 - **THEN** it names git-cliff at the version that `devenv.nix` pins
 - **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
 
-### Requirement: Three layers, the gate and CI
+#### Scenario: proto is devenv.nix's
+
+- **WHEN** `nix:test` reads the version of proto that `.moon/toolchains.yml` names, which moon reads, and the `version` of the proto that `devenv.nix` builds
+- **THEN** the two are one version
+- **AND** where `.moon/toolchains.yml` names another version, the case fails and names proto and the two versions
+
+### Requirement: Three layers and the gate
 
 The checks SHALL be tagged `check-fast`, `check-tools` or `check-live`,
 and each format, lint, typecheck, schema-generated, fence and calls task
 `check-static` beside its layer's tag. `.config/sluice.toml` SHALL
 require `#check-static` and `#check-fast` of every branch, under the
-sandboxed executor, and SHALL require no other tag: `check-tools` and
-`check-live` run in no gate (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`). CI SHALL run `:#check-fast` on Linux and macOS, less the `devenv`
-tasks (`a-host-fetches-only-for-an-act-even-under-load`; core.21,
-core.22).
+sandboxed executor, and no other tag
+(`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`;
+core.21, core.22).
 
 #### Scenario: The layers each task is in
 
@@ -100,12 +106,12 @@ its input left as typed (215); the operator runs them by hand, outside
 - **WHEN** the live walkthrough wakes the standing role `w/ops`, whose talk reads its inbox and waits, types words into the talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
 - **THEN** the talk's transcript holds each message in a user turn and the word each asks for in its answers, holds the words typed in no user turn, the pane's input holds them once the talk waits again, and status gives each message handed to `w/ops` by `message` alone (54, 214, 215, C.4)
 
-### Requirement: The commit hooks take a commit git revert wrote as CI does
+### Requirement: The commit hooks take a commit git revert wrote as the gate does
 
 The commit-msg hook SHALL take a message `git revert` wrote, its first
-line starting `Revert "`, as CI's conventional check skips the commit by
+line starting `Revert "`, as `root:commits` skips the commit by
 `convco check --ignore-reverts`, and SHALL hand every other message to
-convco, so a session and CI hold a commit to one rule (core.22).
+convco, so a session and the gate hold a commit to one rule (core.22).
 
 #### Scenario: A revert committed after `--no-commit`
 
@@ -117,13 +123,13 @@ convco, so a session and CI hold a commit to one rule (core.22).
 The flake SHALL be the moon project `nix`, at `nix/`, listed in
 `.moon/workspace.yml` with `language: 'nix'`. Its `format`, `lint`,
 `typecheck` and `test` tasks SHALL be in the check-fast layer. Its
-`build` task SHALL be in no layer, with a comment above it saying the
-gate's sandbox denies the daemon and the network it needs (core.21).
+`build` task SHALL be in no layer, with a comment above it saying that
+main's gate requires it by name on deneb alone (core.21).
 
 #### Scenario: The build task's layer
 
 - **WHEN** `root:layers` reads the `nix` project's tasks
-- **THEN** `format`, `lint`, `typecheck` and `test` each carry `check-fast`, and `build` carries none with a comment above it saying why the gate cannot run it
+- **THEN** `format`, `lint`, `typecheck` and `test` each carry `check-fast`, and `build` carries none with a comment above it saying why it is in no layer
 
 ### Requirement: The flake's checks need neither the network nor the daemon
 
@@ -142,18 +148,19 @@ SHALL refuse to run where those are not given.
 - **WHEN** `nix:test`'s script cases run `nix/check.sh test` with `FLUME_FLAKE_INPUTS` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
 
-### Requirement: CI builds the flake's package
+### Requirement: main's gate builds the flake's package on deneb
 
-CI SHALL run `nix:build` and `nix:test` in the devenv shell on Linux and
-macOS for each pull request and each push to main, in the job `flake`,
-which installs Nix because it builds flume's package, so a package that
-no longer builds fails before a release carries it
+`.config/sluice.toml` SHALL require `nix:build` of `main`, on main's
+system `macos-arm64`, which deneb alone runs, its host giving the run the
+nix daemon's socket and Nix's cache, so a package that no longer builds
+fails before a version carries it. No pool SHALL run it, and no workflow
+SHALL install Nix to build it
 (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages`).
 
-#### Scenario: The workflow's build job
+#### Scenario: A candidate of main
 
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** a job `flake` runs on `ubuntu-latest` and `macos-latest` on each pull request and each push to main, and its step runs `devenv shell -- moon run nix:build nix:test`
+- **WHEN** main's gate tests a candidate
+- **THEN** it runs `nix:build` on deneb, beside `#check-static` and `#check-fast`, and the candidate lands only once the package builds
 
 ### Requirement: The flake's tools are the versions the tree pins
 
@@ -184,26 +191,39 @@ not given (record 0059).
 - **WHEN** `sh scripts/install.sh` runs in `site/` with `FLUME_SITE_PACKAGES` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
 
-### Requirement: CI's conventional check runs the hook's convco
+### Requirement: main's gate builds the site's archive on the pool
 
-CI's conventional check SHALL run `convco check --ignore-reverts` with
-convco's own release for Linux at the version of the convco the
-commit-msg hook runs, which `devenv.nix` names as `convcoVersion` and
-asserts against the hook's package. The job SHALL check the release's
-archive by its SHA-256 before it runs it, and SHALL install no Nix, so a
-session and CI hold a commit to one convco (core.22).
+`.config/sluice.toml` SHALL require `site:release` of `main` on
+`linux-x64` alone, which the pool `forge` runs by
+`.github/workflows/sluice.yml`. `site:release` SHALL install the
+packages `site/bun.lock` locks for the build, frozen, with the pool's
+network, build the site, and pack `dist/` as `site/site.tar.gz`, the
+output of timber's component `site`
+(`a-site-is-a-component-that-timber-publishes-and-applies`).
 
-#### Scenario: The workflow's conventional job
+#### Scenario: A candidate of main that changes the site
 
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the job `conventional` downloads `convco-ubuntu.zip` of convco's release at the version the workflow names, checks its SHA-256 against the digest the workflow names before it unpacks it, and runs `convco check --ignore-reverts` from it
-- **AND** no line of the job runs `nix` or names `cachix`
+- **WHEN** main's gate tests a candidate whose change touches `site/`
+- **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the run job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
 
-#### Scenario: The workflow's convco is the hook's
+### Requirement: The gate checks the commits' messages with the hook's convco
 
-- **WHEN** `nix:test` reads the version of convco that `.github/workflows/ci.yml` names and the `convcoVersion` of `devenv.nix`
-- **THEN** the two are one version
-- **AND** where the workflow names another version, the case fails and names convco and the two versions
+`root:commits`, in the check-fast layer, SHALL run `convco check
+--ignore-reverts` under `.versionrc` over each commit since the newest
+`v*` tag that `HEAD` reaches, by the convco the commit-msg hook runs,
+which `devenv.nix` names as `convcoVersion` and asserts against the
+hook's package, so a session and the gate hold a commit to one convco
+and a commit that skipped the hook does not land (core.22).
+
+#### Scenario: The commits as they land
+
+- **WHEN** `root:commits` runs over the tree
+- **THEN** convco checks each commit since the newest `v*` tag that `HEAD` reaches, but merges and reverts, and it passes
+
+#### Scenario: A commit that is not conventional
+
+- **WHEN** a commit since that tag says `fixed it` with no type
+- **THEN** `root:commits` fails, and convco names the commit
 
 ### Requirement: The root project checks what spans the tree and reads no Markdown
 
@@ -247,37 +267,6 @@ unchecked, and write nothing in the tree (core.59).
 
 - **WHEN** `root:changes` runs over two open changes that each add a requirement of one name to one spec, each with a task left unchecked
 - **THEN** it passes, and the tree's specs and changes are as they were before it ran
-
-### Requirement: CI tries a download GitHub turns away again
-
-CI SHALL run each step that downloads from GitHub, the flake job's
-devenv shell, the fast job's moon and convco's release, through
-`try-again.sh`. `try-again.sh` SHALL run its
-command again where it fails and the last lines of its output say HTTP
-429 or a 5xx, or GitHub's rate limit, up to three runs in all, pausing a
-minute before the second and two before the third, and SHALL exit with
-the command's own status at once on any other failure and on the third
-refusal.
-
-#### Scenario: A download GitHub turned away once
-
-- **WHEN** `root:try-again` runs `try-again.sh` over a stand-in whose first run fails saying nix's `HTTP error 429` and GitHub's "rate-limited", and whose second passes
-- **THEN** the stand-in runs twice, `try-again.sh` pauses 60 seconds between, says it was turned away at run 1 of 3, and exits 0
-
-#### Scenario: A download GitHub turned away at every run
-
-- **WHEN** `root:try-again` runs `try-again.sh` over a stand-in that fails each run with status 7 saying GitHub's "API rate limit exceeded"
-- **THEN** the stand-in runs three times, `try-again.sh` pauses 60 and then 120 seconds, says it was turned away at each of 3 runs, and exits 7
-
-#### Scenario: A failure that is no refusal
-
-- **WHEN** `root:try-again` runs `try-again.sh` over a stand-in that fails a check, one that fails with GitHub's `HTTP error 403` and no rate limit, and one that fails a check forty lines after a refusal nix tried again
-- **THEN** each stand-in runs once, `try-again.sh` pauses not at all, and exits with the stand-in's status
-
-#### Scenario: The workflow's downloads from GitHub
-
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the step of the job `flake` that enters the devenv shell, the job `fast`'s step that picks its targets, whose moon fetches its toolchain plugins, and its step that runs moon over them, whose cargo fetches the crates of weir, and the step of the job `conventional` that downloads convco each run through `sh try-again.sh`, and the workflow holds no job `version`, `binaries` or `release`
 
 ### Requirement: The tools layer runs its tests all at once
 
@@ -336,8 +325,9 @@ The task `root:fence`, tagged `check-static` beside `check-fast`, SHALL
 prove each rule of `.config/ast-grep/rules/git-remote-calls.yml` by its
 cases, then fail, naming the file and the line, where a file the rules
 do not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`.
-The rules SHALL list `crates/flume/src/git.rs` and
-`crates/flume/tests/common/mod.rs` alone
+The rules SHALL list `crates/flume/src/git.rs`,
+`crates/flume/tests/common/mod.rs` and, for the head its sign-head job
+fetches on a runner, `.github/workflows/sluice.yml` alone
 (`a-host-fetches-only-for-an-act-even-under-load`).
 
 #### Scenario: The tree as it is
@@ -376,56 +366,12 @@ and a shell test's its own scratch folder
 - **THEN** git refuses each, naming a transport not allowed
 - **AND** flume's own fetch of GitHub, run in the test's process, is refused alike
 
-### Requirement: CI's fast job installs no Nix
-
-CI's job `fast` SHALL run on Linux and macOS for each pull request and
-each push to main with no Nix and no devenv shell. It SHALL take Rust's
-toolchain by rustup from `rust-toolchain.toml`, moon and Rust by proto
-from `.prototools`, and Node.js and OpenSpec at the versions `devenv.nix`
-pins, and SHALL run every check-fast task but those tagged `devenv`
-(`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages`,
-`tools-at-their-pinned-versions`).
-
-#### Scenario: The workflow's fast job
-
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the job `fast` runs on `ubuntu-latest` and `macos-latest`, runs `rustup toolchain install`, takes `moonrepo/setup-toolchain` with `auto-install: true`, takes `actions/setup-node`, installs `@fission-ai/openspec` with npm, runs `sh fast-targets.sh "$RUNNER_TEMP/fast-targets"`, and runs `moon run` over those targets by `xargs`, in that order
-- **AND** no line of its shell runs `moon run` with `--query`
-
-#### Scenario: The fast job's Node.js and OpenSpec are devenv.nix's
-
-- **WHEN** `nix:test` reads the versions of Node.js and OpenSpec that `.github/workflows/ci.yml` names and the `nodeVersion` and `openspecVersion` of `devenv.nix`
-- **THEN** each pair is one version
-- **AND** where the workflow names another version of either, the case fails and names the tool and the two versions
-
-#### Scenario: The fast job's proto is devenv.nix's
-
-- **WHEN** `nix:test` reads the version of proto that `.moon/toolchains.yml` names, which `moonrepo/setup-toolchain` installs in the job `fast`, and the `version` of the proto that `devenv.nix` builds
-- **THEN** the two are one version
-- **AND** where `.moon/toolchains.yml` names another version, the case fails and names proto and the two versions
-
-### Requirement: Only CI's flake job installs Nix
-
-No job of `.github/workflows/ci.yml` but `flake`, which builds flume's
-package, SHALL install Nix, take a Nix binary cache, or run `nix` or
-`devenv`
-(`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages`).
-
-#### Scenario: The workflow as it is
-
-- **WHEN** `nix:test` reads every job of `.github/workflows/ci.yml` but `flake`, its comments left out
-- **THEN** no line names `cachix/` or `install-nix`, and none runs `nix` or `devenv` as a command
-
-#### Scenario: A job that installs Nix
-
-- **WHEN** `nix:test` reads a copy of `.github/workflows/ci.yml` whose job `fast` takes `cachix/install-nix-action` and runs `devenv shell`
-- **THEN** the case fails and names the job `fast`
-
 ### Requirement: A task that needs the devenv shell carries devenv
 
 Each check-fast task that runs a tool, or reads a variable, that only
 the devenv shell gives SHALL carry the tag `devenv` beside `check-fast`,
-so CI's fast job leaves it to a host's devenv shell. `root:layers` SHALL
+so it is known to run in a host's devenv shell and on no pool set up by
+proto alone. `root:layers` SHALL
 fail, naming the task, where a task carries `devenv` without
 `check-fast`.
 
@@ -433,35 +379,3 @@ fail, naming the task, where a task carries `devenv` without
 
 - **WHEN** `root:layers` reads every project's tasks
 - **THEN** each task that carries `devenv` carries `check-fast` too
-
-### Requirement: CI's fast job runs the tasks moon query tasks picks
-
-CI's job `fast` SHALL run the targets that `fast-targets.sh` picks by
-`moon query tasks 'taskTag=check-fast && taskTag!=devenv'`, never by
-`moon run`'s `--query`, which picks projects and runs a project's task
-tagged `devenv` beside its others. `root:fast-targets` SHALL fail where
-the pick holds a task tagged `devenv` or leaves out another check-fast
-task
-(`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
-
-#### Scenario: Two projects, a task tagged devenv in one
-
-- **WHEN** `root:fast-targets` runs `fast-targets.sh` over a scratch workspace whose project `one` holds `shell`, tagged `check-fast` and `devenv`, and `plain`, tagged `check-fast`, and whose project `two` holds `plain`, tagged `check-fast`, and `tools`, tagged `check-tools`
-- **THEN** the pick is `one:plain` and `two:plain` and no other
-- **AND** given a file, it writes those targets there and says it wrote 2
-
-#### Scenario: No task to pick
-
-- **WHEN** `root:fast-targets` runs `fast-targets.sh` over a scratch workspace whose one check-fast task carries `devenv`
-- **THEN** it fails, saying it picks no task
-
-#### Scenario: The tree's pick
-
-- **WHEN** `root:fast-targets` runs `fast-targets.sh` over the tree
-- **THEN** the pick holds each task that `moon query tasks` gives tagged `check-fast` and not `devenv`, and no other
-- **AND** where it holds a task tagged `devenv`, or leaves one of those tasks out, the check fails and names each
-
-#### Scenario: A fast job that picks its tasks with moon run's --query
-
-- **WHEN** `nix:test` reads a copy of `.github/workflows/ci.yml` whose job `fast` runs `sh try-again.sh moon run ':#check-fast' --query 'taskTag!=devenv'` in place of its two steps
-- **THEN** the case finds that line as running `moon run` with `--query`
