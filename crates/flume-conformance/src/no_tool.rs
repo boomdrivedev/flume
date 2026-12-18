@@ -1,6 +1,13 @@
 //! No module outside a profile names a worktree tool, a change tool, an
-//! agent program, a terminal, a window program or a merge queue
+//! agent program, a terminal, a window program, a merge queue, or the
+//! host's inbox's tool or the reader of the source it writes
 //! (code-outside-a-profile-names-no-tool).
+//!
+//! The Rust that weir's generator writes from the pinned copy of the
+//! published schemas, `flume-host-socket/src/generated/`, is read by no
+//! search: its words are the published schema's, which the cloud defines
+//! and flume neither writes nor edits
+//! (a-tool-builds-each-schema-only-from-its-pinned-set).
 //!
 //! A comment that names a claim in Boom by its name does not break the
 //! rule, though the claim's name holds a tool's name. The scanner cannot
@@ -17,8 +24,10 @@ use std::path::{Path, PathBuf};
 /// The fewest words of a name that the scanner reads as a claim's.
 pub const CLAIM_WORDS: usize = 4;
 
-/// The tools' names, spelled in pieces so this file names none of them.
-pub fn words() -> [String; 8] {
+/// The tools' names, spelled in pieces so this file names none of them:
+/// the inbox's tool and the reader of the source it writes among them,
+/// the last two.
+pub fn words() -> [String; 10] {
     [
         ["w", "t"].concat(),
         ["work", "trunk"].concat(),
@@ -28,6 +37,8 @@ pub fn words() -> [String; 8] {
         ["slu", "ice"].concat(),
         ["ghost", "ty"].concat(),
         ["osa", "script"].concat(),
+        ["mill", "pond"].concat(),
+        ["head", "water"].concat(),
     ]
 }
 
@@ -37,6 +48,16 @@ pub fn in_profiles(path: &Path) -> bool {
     path.components()
         .any(|component| component.as_os_str() == "profiles")
         || path.file_stem().is_some_and(|stem| stem == "profiles")
+}
+
+/// The folder, under `crates/`, of the Rust that weir's generator writes
+/// from the pinned copy of the published schemas.
+pub const PUBLISHED: &str = "flume-host-socket/src/generated";
+
+/// Whether `path`, under `crates/`, lies in the Rust that weir writes from
+/// the pinned copy of the published schemas, whose words are the cloud's.
+pub fn published(path: &Path) -> bool {
+    path.starts_with(PUBLISHED)
 }
 
 /// Whether `name` has the shape of a claim's name: kebab case, as Boom
@@ -205,12 +226,16 @@ pub fn sources(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Each hit in the sources under `root` outside a profile, as
+/// Each hit in the sources under `root` outside a profile, and outside
+/// the Rust that weir writes from the published schemas, as
 /// `path:line: word`.
 pub fn outside_profiles(root: &Path) -> Vec<String> {
     sources(root)
         .into_iter()
-        .filter(|path| !in_profiles(path.strip_prefix(root).unwrap_or(path)))
+        .filter(|path| {
+            let under = path.strip_prefix(root).unwrap_or(path);
+            !in_profiles(under) && !published(under)
+        })
         .flat_map(|path| {
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             hits(&text)
@@ -242,6 +267,16 @@ mod tests {
         assert!(in_profiles(Path::new("flume/src/profiles/queue.rs")));
         assert!(in_profiles(Path::new("flume/src/profiles.rs")));
         assert!(!in_profiles(Path::new("flume-core/src/settle.rs")));
+    }
+
+    #[test]
+    fn the_published_schemas_rust_is_read_by_no_search() {
+        assert!(published(Path::new(
+            "flume-host-socket/src/generated/v7.rs"
+        )));
+        assert!(!published(Path::new("flume-host-socket/src/lib.rs")));
+        assert!(!published(Path::new("flume-events/src/generated/v1.rs")));
+        assert!(!published(Path::new("flume/src/host/socket.rs")));
     }
 
     /// A claim's name that holds a tool's name, as a comment cites it.
