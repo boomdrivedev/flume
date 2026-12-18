@@ -11,14 +11,13 @@ Part A says and none ending an agent that is not quiet unless forced
 
 ### Requirement: Retry
 
-A retry SHALL end the place's agent, one that is not quiet only when
-forced, then start the stage it names, the current one where it names
-none, with a fresh agent, its prompt's words carrying the question of
-the stop-short the stage ended with before the retry's words, the stages
-after it then running again in order, the host's room allowing, but
-where it answers an agent kept open. A retry naming the submission
-SHALL submit the place's head again and start no agent (42, 49, 50, 70,
-198).
+A retry SHALL end each agent that runs in the place, then start the
+stage it names, the current one where it names none, with a fresh
+agent, its prompt's words carrying the question of the stop-short the
+stage ended with before the retry's words, the stages after it then
+running again in order, the host's room allowing, but where it answers
+an agent kept open. A retry naming the submission SHALL submit the
+place's head again and start no agent (42, 49, 50, 70, 198).
 
 #### Scenario: A retry with words
 
@@ -34,6 +33,20 @@ SHALL submit the place's head again and start no agent (42, 49, 50, 70,
 
 - **WHEN** a change's readiness failed and its caller retries construct
 - **THEN** readiness runs again as its launch read it, and construct starts once it passes (12)
+
+### Requirement: A place runs one stage entry's agents at a time
+
+A place SHALL run the agents of one stage entry at a time. A retry
+SHALL first end each agent that runs in the place, as a stop ends one
+and with its record, one that is not quiet only when forced, and none
+while one such is not quiet and the retry is not forced; on a
+statechart place the other sessions of the entry the retry runs work on
+(30, 49, 51).
+
+#### Scenario: A retry ends each agent first
+
+- **WHEN** a session waits on an earlier entry's agent that works on, and its caller retries the session unforced, then forced
+- **THEN** the first retry is refused naming that agent and ends nothing, and the forced one ends it, its session read stopped, before the session's one fresh agent opens (30, 31, 49, 51)
 
 ### Requirement: A retry of a place whose work is over
 
@@ -61,7 +74,9 @@ that names it, and flume SHALL start nothing on hold of its own accord
 A stop SHALL end the place's agent and nothing else: the stage neither
 ends nor moves on, and waits for a retry or a drop. An agent that is not
 quiet SHALL be stopped only when forced, and an end the agent did not
-take SHALL be reported as a failure (31, 51).
+take SHALL be reported as a failure. Since a retry ends each agent of
+the place before it runs its stage, the place's agents are of one stage
+entry, and a stop SHALL name no entry (31, 51).
 
 #### Scenario: A working agent stopped
 

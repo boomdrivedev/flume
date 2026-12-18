@@ -254,16 +254,69 @@ impl Engine {
         ))
     }
 
+    /// Ends each agent that runs in the place, as a stop does and with its
+    /// record, but those `keeps` keeps by their stage's index, so a place
+    /// runs the agents of one stage entry at a time
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words,
+    /// a-stop-ends-the-agent-and-nothing-else). Unforced, it ends none
+    /// where one is not quiet, naming the first such agent with `then`,
+    /// what the caller does to go on. A command's run is ended with no
+    /// force (a-caller-stops-or-retries-a-command-with-no-force).
+    pub(crate) fn end_each_agent(
+        &self,
+        id: &PlaceId,
+        keeps: impl Fn(&HeldState, usize) -> bool,
+        force: bool,
+        then: &str,
+    ) -> Result<(), String> {
+        let Some(read) = self.store.read(id) else {
+            return Ok(());
+        };
+        let held = read.state;
+        let ending: Vec<usize> = held
+            .live_starts()
+            .map(|(at, _)| at)
+            .filter(|&at| !keeps(&held, at))
+            .collect();
+        if !force {
+            for &at in &ending {
+                let Some(start) = held.stages[at]
+                    .start
+                    .as_ref()
+                    .filter(|start| !start.command)
+                else {
+                    continue;
+                };
+                let reading = self.read_agent(id, start);
+                if reading.state != AgentState::Stopped && !reading.quiet() {
+                    return Err(format!(
+                        "the agent {} of {} runs in the place {id} and is not quiet, and {then}",
+                        start.identity, held.stages[at].name
+                    ));
+                }
+            }
+        }
+        for at in ending {
+            self.end_agent_at(id, Some(at), force)?;
+        }
+        Ok(())
+    }
+
     /// Starts the stage a retry names with a fresh agent and the retry's
     /// words, after the question of the stop-short the stage ended with.
     /// The stages after it then run again in order
     /// (a-retry-runs-the-stage-it-names-afresh-with-its-words). A retry
     /// that names the submission submits the place's head again and starts
-    /// no agent. The place's agent is ended first. When the stage started
+    /// no agent. Each agent that runs in the place is ended first, as a
+    /// stop ends one, but the other sessions of the statechart entry the
+    /// retry runs, so the place runs the agents of one stage entry at a
+    /// time; a retry naming a session of an entry that is over is refused,
+    /// naming the entry that works and its retry. When the stage started
     /// or began under that agent, the retry is refused, forced or not,
     /// naming the agent and its stop. A retry of a conversation reported
-    /// lost ends no agent, forced or not. Its stage waits to carry the lost
-    /// start's conversation, and its start opens once no process runs it;
+    /// lost ends no agent of its stage, forced or not. Its stage waits to
+    /// carry the lost start's conversation, and its start opens once no
+    /// process runs it;
     /// its answer names each process that does. So does a retry of a
     /// conversation whose agent, kept open for its answer, was let go
     /// ended, or lost with its terminal or its host. A retry with words
@@ -355,7 +408,7 @@ impl Engine {
                 // A statechart kind's stage by its path: its hold ended and
                 // each of its sessions it held started.
                 None if crate::chart::is_chart_stage(&held, name) => {
-                    return self.retry_chart_stage(place, name, answering.made.as_ref());
+                    return self.retry_chart_stage(place, name, force, answering.made.as_ref());
                 }
                 None => return Answer::refused(format!("the place {place} has no stage {name}")),
             },
@@ -378,7 +431,7 @@ impl Engine {
         // first with no force; refused with words, since a command takes
         // no prompt (a-caller-stops-or-retries-a-command-with-no-force).
         if let Some(at) = index.filter(|&at| is_run(&held, at)) {
-            return self.retry_run(place, at, words.as_deref(), answering);
+            return self.retry_run(place, at, words.as_deref(), force, answering);
         }
         // An answer naming its key is taken once, while the place waits on
         // the stop-short it names, before anything is ended, started or
@@ -434,10 +487,26 @@ impl Engine {
             .filter(|&index| held.declared(index).conversation && carries_lost(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
-        if lost.is_none() {
-            if let Err(reason) = self.end_agent_at(place, index, force) {
-                return Answer::refused(reason);
+        // Each agent that runs in the place is ended first, as a stop ends
+        // one: a simple kind's place's one agent, and each of a statechart
+        // place's but the other sessions of the entry the retry runs, so
+        // the place runs the agents of one stage entry at a time
+        // (a-retry-runs-the-stage-it-names-afresh-with-its-words,
+        // a-stop-ends-the-agent-and-nothing-else).
+        let entry = index.and_then(|at| entry_at(&held, at));
+        let keeps = |held: &HeldState, at: usize| {
+            if Some(at) == index {
+                return lost.is_some();
             }
+            held.chart.is_some() && entry.is_some() && entry_at(held, at) == entry
+        };
+        if let Err(reason) = self.end_each_agent(
+            place,
+            keeps,
+            force,
+            "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
+        ) {
+            return Answer::refused(reason);
         }
         let ends = match index {
             Some(index) => HoldOn::Stage {
@@ -1034,7 +1103,13 @@ impl Engine {
     /// (every-act-of-flume-is-safe-to-repeat).
     /// Refused naming the region where no decision stands there, with the
     /// regions where one does, and naming the answer taken, who gave it and
-    /// when, where one is not yet applied.
+    /// when, where one is not yet applied. The answer is a retry of the
+    /// entry the decision offers: before it is recorded, each agent that
+    /// runs in the place is ended, as a stop with no force ends one, and
+    /// the answer is refused, recording nothing, naming an agent that is
+    /// not quiet and the forced stop that ends it
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words,
+    /// a-stop-ends-the-agent-and-nothing-else).
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
         self.answer_decision_made(place, region, answer, by, None)
     }
@@ -1054,6 +1129,34 @@ impl Engine {
     ) -> Answer {
         self.settle_attended();
         let now = self.host.now();
+        // The answer runs the entry the decision offers, so each agent that
+        // runs in the place is ended first, once the decision stands to
+        // take the answer and the member's move is claimed.
+        let ends = self.store.read(place).is_some_and(|read| {
+            let held = read.state;
+            held.phase == Phase::Live
+                && held.live_start().is_some()
+                && crate::chart::decision_at(&held, region).is_some()
+                && held
+                    .chart
+                    .as_ref()
+                    .is_some_and(|chart| crate::chart::unapplied(chart, region).is_none())
+        });
+        if ends {
+            if let Err(why) = self.claim_move(place, made) {
+                return Answer::refused(why);
+            }
+            if let Err(reason) = self.end_each_agent(
+                place,
+                |_, _| false,
+                false,
+                &format!(
+                    "an answer to a decision ends each agent of the place first, as a stop does: end it with flume stop {place} --force, then answer"
+                ),
+            ) {
+                return Answer::refused(reason);
+            }
+        }
         let refused = self.update(place, |held| {
             if held.phase != Phase::Live {
                 return Step::Keep(Some(format!("the work of the place {place} is over")));
@@ -1061,6 +1164,7 @@ impl Engine {
             if let Err(why) = record_move(held, made) {
                 return Step::Keep(Some(why));
             }
+            take_move(held, made);
             if held.chart.is_none() {
                 return Step::Keep(Some(format!(
                     "the place {place}'s kind is no statechart kind, so it has no decision"
@@ -1852,6 +1956,15 @@ fn hold_waiting(
     Step::Write(None)
 }
 
+/// The statechart stage, by its path, and its entry, whose session is the
+/// stage at `index`; none for a simple kind's stage.
+pub(crate) fn entry_at(held: &HeldState, index: usize) -> Option<(String, u32)> {
+    held.stages[index]
+        .session
+        .as_ref()
+        .map(|session| (session.stage.clone(), session.entry))
+}
+
 /// Whether the stage at `index` is a command stage's session.
 fn is_run(held: &HeldState, index: usize) -> bool {
     held.stages[index]
@@ -1884,15 +1997,18 @@ impl Engine {
     /// with `words`, naming the session as a command stage's, since a
     /// command takes no prompt
     /// (a-caller-stops-or-retries-a-command-with-no-force). Otherwise a run
-    /// that works is ended with no force, the hold on the session or its
-    /// stage is ended, and the session's next start runs its command again
-    /// from the place's head, committing its own `StageStarted`
+    /// that works is ended with no force, and each agent of the place, as
+    /// a stop ends one, one not quiet only when forced; the hold on the
+    /// session or its stage is ended, and the session's next start runs
+    /// its command again from the place's head, committing its own
+    /// `StageStarted`
     /// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
     fn retry_run(
         &self,
         place: &PlaceId,
         index: usize,
         words: Option<&str>,
+        force: bool,
         answering: &Answering,
     ) -> Answer {
         let Some(read) = self.store.read(place) else {
@@ -1905,7 +2021,12 @@ impl Engine {
                 "{name} is a command stage's session, whose command takes no words: retry it with none (224)"
             ));
         }
-        if let Err(reason) = self.end_agent_at(place, Some(index), true) {
+        if let Err(reason) = self.end_each_agent(
+            place,
+            |_, _| false,
+            force,
+            "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
+        ) {
             return Answer::refused(reason);
         }
         let path = held.stages[index]
