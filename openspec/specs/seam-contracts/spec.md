@@ -223,13 +223,13 @@ state read by that name SHALL reach that agent (94, 107, 132).
 
 ### Requirement: The agent seam reads a spent account and a start without its settings
 
-The agent seam SHALL say whether the agent's own record shows its
-account reached a usage limit, with the reset it names, or unknown
-(151), whether its agent began without the settings its start
-recorded, naming each variable that differs, whether its program did,
-and, where its profile reads the mode back, the mode asked and the mode
-begun (135, 161, 162), and which variables its program keeps from every
-process it starts, none by default (161).
+The agent seam SHALL say whether the agent's own record shows that its
+latest turn stopped at its account's usage limit, with the reset it
+names, or unknown (151), whether its agent began without the settings
+its start recorded, naming each variable that differs, whether its
+program did, and, where its profile reads the mode back, the mode asked
+and the mode begun (135, 161, 162), and which variables its program
+keeps from every process it starts, none by default (161).
 
 #### Scenario: Spent and without its settings over the fake
 
