@@ -956,12 +956,45 @@ change. On a connection where the cloud does not name version 4, flume
 host sends `v1.Capacity` alone, and a change of the waiting stages alone
 sends it nothing.
 
+The cloud also sends each drive's follows of other drives' releases
+that stand, one drive at a time and whole, as
+`{"id": …, "name": "v7.DriveFollows", "args": {"drive": …, "follows": […]}}`,
+each follow with its id, its channel and each repository it reads with
+its packages, after the drive's repositories when the socket opens and
+again at each change of the drive's follows or of what one reads. flume
+host writes no file for it. For a drive that the account's `host.toml`
+does not name, it does nothing and says so in one line, naming the
+account and the drive. For a drive that the file names, it hands the
+follows to the host's inbox, on a task of its own, so the socket reads
+on and carries the capacity while a recording runs. The inbox records
+them only on the host whose configuration names the drive among those
+whose sources it runs, `[host] sources`, as one source of the drive's
+settings ([a drive's follows](/flume/reference/configuration/#a-drives-follows)),
+and every other host of the account does nothing with them and says
+nothing.
+
+flume host records the drives' follows one drive at a time, the newest
+set of each: a set that comes while the drive's recording runs replaces
+any set of the drive that waits, and is recorded after it. It reads
+`[host] inbox` and `[host] sources` as the configuration stands at each
+recording, and drops the set of a drive that `sources` no longer names
+then. It says one line at each recording, naming the drive and how many
+follows its source names, and none where the settings already named
+each. A recording that fails is said in one line naming the drive and
+why, and none for the same failure again. It is tried again while its
+set is the newest, 1 minute after the failure, the pause doubling at
+each failure in a row up to 1 hour; a newer set takes its place and is
+recorded at once. Each connection hears every drive's follows again, so
+a host started again, or a socket opened again, records only where the
+settings differ.
+
 flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
 `name` and `args`, one that names a message other than `v2.Drives`,
-`v3.DriveRepositories` or `v4.Spoken`, or one whose `args` its schema
-refuses. It says one line for each, naming the account and the check it
-failed, and the socket stays open.
+`v3.DriveRepositories`, `v4.Spoken` or `v7.DriveFollows`, as
+`v6.DriveFollows`, which the cloud sends no more, or one whose `args`
+its schema refuses. It says one line for each, naming the account and
+the check it failed, and the socket stays open.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
 no message of its own to keep it. A socket that gives no frame within
