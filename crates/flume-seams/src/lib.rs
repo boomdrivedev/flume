@@ -1,5 +1,5 @@
-//! The ten seams, the drive store and the host's fetcher among them, one
-//! trait each, the claims of the hand-overs in flight and the claim store
+//! The eleven seams, the drive store, the host's fetcher and the host's
+//! inbox among them, one trait each, the claims of the hand-overs in flight and the claim store
 //! beside them, and the submitter that flume host is for each place;
 //! the types they pass; and beside them git's history, the host's facts and the
 //! telemetry that the core hands its signals to. A profile depends on
@@ -16,6 +16,10 @@ mod fetcher;
 mod held;
 mod history;
 mod host;
+// The host's inbox, named through its module, `inbox::Inbox` and
+// `inbox::Kept`: the merge queue's `Inbox` and a place's `Kept` hold those
+// names at the crate's root.
+pub mod inbox;
 mod kinds;
 mod launch;
 mod merge_queue;
@@ -37,6 +41,7 @@ pub use fetcher::*;
 pub use held::*;
 pub use history::*;
 pub use host::*;
+pub use inbox::{Follow, FollowedRepository};
 pub use kinds::*;
 pub use launch::*;
 pub use merge_queue::*;
