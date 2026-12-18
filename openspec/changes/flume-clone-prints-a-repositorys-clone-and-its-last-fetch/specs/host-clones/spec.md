@@ -20,7 +20,7 @@ The core SHALL answer a read of the clone of `<owner>/<name>` with the address, 
 
 #### Scenario: Copies that could not be read
 
-- **WHEN** the same scenario has the fake fetcher's copies of the folder be could not read, with the words `no sluice host answers`, and reads the clone again
+- **WHEN** the same scenario has the fake fetcher's copies of the folder be could not read, with the words `the fetcher's record could not be read`, and reads the clone again
 - **THEN** the answer gives the folder, no `fetched`, and the copies as could not read with those words
 
 ### Requirement: A repository the host keeps no clone of reads as none

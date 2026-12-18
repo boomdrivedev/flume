@@ -162,7 +162,7 @@ fn the_clone_gives_its_folder_and_its_last_fetch(_: &()) -> Outcome {
     world.fetcher.set_copies(
         FOLDER,
         CopiesRead::CouldNotRead {
-            reason: "no sluice host answers".into(),
+            reason: "the fetcher's record could not be read".into(),
         },
     );
     ensure_eq!(
@@ -171,7 +171,9 @@ fn the_clone_gives_its_folder_and_its_last_fetch(_: &()) -> Outcome {
             repository: ATLAS.into(),
             folder: Some(FOLDER.into()),
             fetched: None,
-            copies: Some(CopiesStatus::CouldNotRead("no sluice host answers".into())),
+            copies: Some(CopiesStatus::CouldNotRead(
+                "the fetcher's record could not be read".into()
+            )),
         },
         "the clone whose copies could not be read"
     );
