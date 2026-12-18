@@ -10,7 +10,7 @@ The line numbers below are those of the base, `bolt/flume-names-events-from-its-
 
 ## 2. The drive store seam
 
-- [ ] 2.1 `crates/flume-seams/src/drive.rs` re-exports `v1` to `v5`, `name_of` and `unclassed` from flume-events beside its other re-exports. `LAUNCH_AND_END_EVENTS` (line 128) takes its three names from `name_of` of `v1::PlaceLaunched`, `v3::PlaceLaunched` and `v1::PlaceEnded`, and the unit test `the_launch_and_end_events_are_held_to_the_definition` in the file's `tests` module asserts that they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and that `unclassed` of them as read answers nothing. Check: `devenv shell -- cargo test -p flume-seams --lib the_launch_and_end_events_are_held_to_the_definition`.
+- [x] 2.1 `crates/flume-seams/src/drive.rs` re-exports `v1` to `v5`, `name_of` and `unclassed` from flume-events beside its other re-exports. `LAUNCH_AND_END_EVENTS` (line 128) takes its three names from `name_of` of `v1::PlaceLaunched`, `v3::PlaceLaunched` and `v1::PlaceEnded`, and the unit test `the_launch_and_end_events_are_held_to_the_definition` in the file's `tests` module asserts that they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and that `unclassed` of them as read answers nothing. Check: `devenv shell -- cargo test -p flume-seams --lib the_launch_and_end_events_are_held_to_the_definition`.
 
 ## 3. The drive store's profile
 
