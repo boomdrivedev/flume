@@ -620,8 +620,12 @@ A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its
 deliverable, stops short, is answered, held and retried. Each is named
 `<path>#<entry>/<n>`, as `stages.test#1/2`: the stage's path, how many
-times the stage has been entered, and the session's number, each from
-1. A statechart place runs as many agents as it has live sessions.
+times the stage has been entered, and the session's number, each
+from 1. A statechart place runs as many agents as it has live sessions,
+all of one stage entry at a time: a retry first ends each agent of the
+place but the other sessions of the entry it runs, as `flume stop` ends
+one, and a retry of a session of an entry that is over is refused,
+naming the retry of the entry that works.
 
 The rule `every-file` matches the glob against every file of the
 place's branch at the head flume reads when the stage starts: `*`
@@ -688,8 +692,11 @@ wait. Answer it with its region and one of its answers:
 flume answer persona--checkout stages retry
 ```
 
-The next settle gives the answer to the statechart, and a transition
-reading `{ response = "retry" }` moves the region on. An answer is
+The answer is a retry of the entry the decision offers, so each agent
+of the place is ended first, as `flume stop` ends one; while one is not
+quiet, the answer is refused, naming it and `flume stop <place>
+--force`. The next settle gives the answer to the statechart, and a
+transition reading `{ response = "retry" }` moves the region on. An answer is
 taken once: a second one given before the first is applied is refused,
 naming the first, who gave it and when.
 

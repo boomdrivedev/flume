@@ -512,16 +512,20 @@ flume retry <place> --submission
 | `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
 | `--words <words>` | Words for the stage's agent, after the question its stage stopped on; the answer, to an agent kept open for it. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/flume/guides/callers-and-holds/#the-answers-key)). |
-| `--force` | End an agent that is not quiet. |
+| `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
 
-A retry ends the place's agent first, starts the stage with a fresh
-agent, and ends a hold on it. A retry of a command stage, by its path or
-its session, ends its run with no `--force` and runs its command again;
-one with `--words` is refused, since a command takes no prompt
-([command stages](/flume/guides/kinds/#command-stages)). It never ends an agent whose stage has
-started or begun: the retry is refused, forced or not, naming the
-agent, and `flume stop <place>` ends it first.
+A place runs the agents of one stage entry at a time. A retry ends each
+agent that runs in the place first, as `flume stop` ends one, each
+recorded stopped, then starts the stage with a fresh agent and ends a
+hold on it. An agent that is not quiet is ended only with `--force`:
+without it, the retry is refused and nothing is ended. A retry of a
+command stage, by its path or its session, ends its run with no
+`--force` and runs its command again; one with `--words` is refused,
+since a command takes no prompt
+([command stages](/flume/guides/kinds/#command-stages)). It never ends
+an agent whose stage has started or begun: the retry is refused, forced
+or not, naming the agent, and `flume stop <place>` ends it first.
 
 A retry with `--words` naming a stage that ended short needing an
 answer, while its agent is kept open for it, is the answer instead. It
@@ -540,11 +544,17 @@ question and the words, its starts unchanged. A retry of any other
 hibernating stage starts it afresh, carrying no conversation.
 
 On a place of a statechart kind, `--stage` names one session by its
-name, as `stages.test#1/2`, and starts that session again alone,
-ending only its own agent: the place's other sessions work on, and no
-stage after it is run again. `--stage` naming a stage by its path, as
-`stages.test`, ends the hold on that stage and starts each session it
-held. The statechart decides where the run goes next, never a retry.
+name, as `stages.test#1/2`, and starts that session again alone: the
+other sessions of its entry work on, every other agent of the place is
+ended first, and no stage after it is run again. A session of an entry
+that is over, as `stages.test#1/2` once `stages.test#2/1` runs, is
+never retried: the retry is refused, forced or not, naming the entry
+that works and its retry, `flume retry <place> --stage stages.test#2/1`,
+or, where no entry works, the decision standing and its answer.
+`--stage` naming a stage by its path, as `stages.test`, ends each agent
+of the place but its entry's sessions, ends the hold on that stage and
+starts each session it held. The statechart decides where the run goes
+next, never a retry.
 
 ## `flume answer`
 
@@ -558,6 +568,12 @@ decision, and the answer is one of the words the decision takes. flume
 records the answer with who gave it, the recipient the command runs as,
 and when, and the place's next settle gives it to the statechart, which
 applies it once. One answer is applied each settle, the oldest first.
+
+The answer is a retry of the entry the decision offers. Before it is
+recorded, each agent that runs in the place is ended as `flume stop`
+ends one; while one is not quiet, the answer is refused, recording
+nothing, naming the agent and `flume stop <place> --force`, which ends
+it first.
 
 The answer is refused, recording nothing, where the region carries no
 decision standing, naming the regions where one does, and where an
@@ -582,6 +598,9 @@ flume done <place> [--force]
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 
 Each ends an agent only once it is quiet, unless `--force` is given.
+A place runs the agents of one stage entry at a time, since a retry and
+an answer to a decision end each agent of the place first, so `stop`
+names no entry.
 Under the printed command flume cannot end an agent, and the act is
 refused until the agent's session ends where it runs.
 
