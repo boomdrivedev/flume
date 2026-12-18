@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 179,
+  "branch": "bolt/flume-prints-where-a-repositorys-clone-is",
+  "head": "1550eb00bdb1ca8d9b779ac712a1ba82d9df4f95",
+  "from": {
+    "agent": "change/flume-clone-prints-a-repositorys-clone-and-its-last-fetch",
+    "worktree": "change/flume-clone-prints-a-repositorys-clone-and-its-last-fetch",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-clone-prints-a-repositorys-clone-and-its-last-fetch",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T21:17:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b311793a24c8d8998f57916de999da729cf67663",
+    "on": "c4b9e379644754ddc75e308decc159c38e417082",
+    "submissions": [
+      179
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1d0998af1d8ea4eea4393b6d75675a1d94764859",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 122000,
+  "span": "00-282e6edd5f92c826c0ad24ff5b482c72-2e980d22d43f6a1f-01"
+}

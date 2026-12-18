@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-prints-where-a-repositorys-clone-is",
+  "log": "sluice/log@1",
+  "base": "1d0998af1d8ea4eea4393b6d75675a1d94764859",
+  "verified": true,
+  "covered_by": {
+    "at": "1d0998af1d8ea4eea4393b6d75675a1d94764859",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 24
+  },
+  "window": 4,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "1d0998af1d8ea4eea4393b6d75675a1d94764859",
+  "made_from": "main",
+  "kept": "2026-12-18T21:20:05Z"
+}
