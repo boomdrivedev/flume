@@ -381,6 +381,13 @@ pub fn person(answer: &Answer) -> String {
             }
             lines.push(format!("wrote {file}"));
         }
+        Answer::CloneRead(clone) => match &clone.folder {
+            Some(folder) => {
+                lines.push(format!("{}: {folder}", clone.repository));
+                lines.extend(copies_lines(clone.copies.as_ref(), "  "));
+            }
+            None => lines.push(format!("{}: no clone on this host", clone.repository)),
+        },
     }
     lines.join("\n")
 }
@@ -7968,6 +7975,36 @@ mod tests {
             "attached hst-1 to acct-1 at https://cloud.example\n  drive atlas (drv-1)\n  drive \
              drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml"
         );
+    }
+
+    #[test]
+    fn a_clone_is_printed_with_its_copies() {
+        // The address and the folder, then each copy's line as status
+        // prints it; or that the host keeps no clone of it.
+        let atlas = Answer::CloneRead(flume_core::CloneStatus {
+            repository: "acme/atlas".into(),
+            folder: Some("/clones/acme/atlas".into()),
+            fetched: Some("2026-12-12T10:00:00Z".into()),
+            copies: Some(CopiesStatus::Read(vec![flume_core::CopyStatus {
+                remote: "origin".into(),
+                began: Some("2026-12-12T10:00:00Z".into()),
+                ended: Some("2026-12-12T10:00:02Z".into()),
+                refused: None,
+                age: Some(180),
+            }])),
+        });
+        assert_eq!(
+            person(&atlas),
+            "acme/atlas: /clones/acme/atlas\n  copy of origin: fetched 3m ago, at \
+             2026-12-12T10:00:00Z"
+        );
+        let gone = Answer::CloneRead(flume_core::CloneStatus {
+            repository: "acme/gone".into(),
+            folder: None,
+            fetched: None,
+            copies: None,
+        });
+        assert_eq!(person(&gone), "acme/gone: no clone on this host");
     }
 
     #[test]
