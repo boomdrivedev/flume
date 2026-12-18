@@ -544,6 +544,11 @@ pub struct PlaceStatus {
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     #[serde(default)]
     pub stalled: bool,
+    /// The take on the answer to the stop-short the place waits on, while
+    /// one holds: the place then waits on no move of its caller's and is
+    /// never stalled. None otherwise, and in a status written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_take: Option<AnswerTake>,
     /// The stage that waits for room while a process runs the
     /// conversation its start would carry, or flume could not read
     /// whether one does, each process as the last settle's live read it,
@@ -1479,6 +1484,17 @@ pub struct AddressStatus {
     /// when its stage hibernates where it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing_role: Option<StandingRoleStatus>,
+}
+
+/// A take on the answer to a stop-short, as status gives it: the
+/// stop-short's key, and the take, who gives the answer and the key it
+/// named, since when and until when it holds, the host and the command of
+/// flume's that took it, the answer's words and act, whether they are
+/// handed to the agent kept open and when they were last sent there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerTake {
+    pub stop_short: EndKey,
+    pub take: AnswerClaim,
 }
 
 /// A standing role's place as status gives it under its address: the

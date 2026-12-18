@@ -683,11 +683,28 @@ refused: the stop-short stage/construct/1/ended-short of the place ~/.local/shar
 
 Two answers given at once are taken once as well. Before an answer is
 typed into the agent kept open, or before a fresh agent is started to
-carry one that names its key, flume claims the stop-short for it. A
-second answer that finds the claim is refused with nothing typed,
-naming who gives the first and when it was claimed. The claim goes once
-the first answer is recorded, or once the agent did not take it, so a
-later answer is then taken.
+carry one that names its key, flume claims the stop-short for it: the
+take, naming who gives the answer, this host, the command that took it
+and the answer's words. A second answer that finds the take is refused
+with nothing typed, naming who gives the first, since when, and when
+the take lapses. The take goes once the first answer is recorded, or
+once the agent did not take it, so a later answer is then taken.
+
+While a take holds, status gives it in place of the move, the place's
+line reads `answer being taken`, and the place is not stalled:
+
+```text
+  an answer to stage/construct/1/ended-short is being taken, given by east/ops at 1793288012, taken by the command 4242@1793287990.123456 on deneb, and its take lapses at 1793288912
+```
+
+A command can end before it records the answer, as one stopped under
+its caller's timeout does. The next settle of the place, or the next
+answer, on the same host then reads the agent kept open. Where the
+take's words reached it, flume records them as the answer, given by the
+take's giver at the take's time, and the stage goes on. Where they did
+not, flume lets the take go, and the next answer is typed and recorded.
+An answer is never typed twice. A take made on another host holds until
+it lapses.
 
 A key naming another stage than the retry's, or an answer with no
 words, is refused too, and a key in any other form is refused naming

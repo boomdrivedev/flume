@@ -529,11 +529,20 @@ last typed it, and `received_at`, when the agent's own record read it
 received. Every retry with words of the stage whose stop-short the
 place waits on records the answer, a fresh agent's with no `session`.
 While an answer is being typed into the agent kept open, or one naming
-its key starts a fresh agent, the end holds `claim`: `by` and `key` as
-an answer gives them, `at`, when it was claimed, and `until`, past which
-a later answer may take the stop-short. A second answer that finds the
-claim is refused with nothing typed, and the claim goes once the answer
-is recorded or not taken. A start keeps `answered`, how many answers its agent took
+its key starts a fresh agent, the end holds `claim`, the answer's take:
+`by` and `key` as an answer gives them, `at`, when it was claimed,
+`until`, past which a later answer may take the stop-short, `host`, the
+name of the machine it was taken on, `process`, the command of flume's
+that took it by its process's id and start, `words` and `act`, the
+answer's, `handed`, `true` where its words go to the agent kept open,
+and `sent`, when they were last sent there. All but `sent` are written
+before any word is typed. A second answer that finds the claim is
+refused with nothing typed, naming who gives the first, since when and
+when its take lapses, and the claim goes once the answer is recorded or
+not taken. Where the command that took it ends first, the next settle
+or answer on its host settles it: recorded as the answer where its
+words reached the agent kept open, let go where they did not. A take on
+another host holds until it lapses. A start keeps `answered`, how many answers its agent took
 in its session, left out while it is none. An end of a stage read after
 an answer carries `answered`, the start's count then, in its `of`, so
 each stop-short of one start is an end of its own. The start's
@@ -782,6 +791,7 @@ Each place:
 | `failures` | each act that failed, in flume's words |
 | `recipients`, `recipients_from` | the place's recipients, and where its launch took them from: `from` `launch`, `environment`, `$FLUME_RECIPIENT`, `standing`, the address a standing agent holds whose pane it was launched in, with that agent's name, `agent`, and the `source` that declares it, `session`, the session it ran in, or `answerer` with the `source` that declares the answerer behind its stream, or `base-place`, a fix flume launched for a base place, whose recipients are its base place's; `recipients_from` left out for a place an earlier release launched and for a role's run |
 | `waiting_on`, `stalled` | what the place waits on its caller for, since when and in whose words, or, with `act` `answer` and `why` `dialog`, on a person to answer its agent's dialog, in the dialog's words; for an answer, `open_until`, the time its stage's agent is kept open until, while it is, and `closed`, once a settle let it go, as the stage's `end` gives it; for a base place with no place on its branch live and no take open, `act` `retry` and `why` `unsubmitted`, or `submission` with the merge queue's words where its submission failed, conflicted or was withdrawn, or its take failed with no fix kind; whether it is stalled |
+| `answer_take` | while a take on the answer to the stop-short the place waits on holds: `stop_short`, its key, and `take`, the take as the end's `claim` holds it; the place then waits on no move of its caller's, `waiting_on` and `stalled` left out, and its line reads `answer being taken`. Left out otherwise |
 | `waits_on` | whom a live place waits on, as the list gives it: `caller`, `host`, `session`, `merge_queue`, a base place's too while its take is open, or `places`, a base place's while a place on its branch is live, which is never stalled; left out where it waits on nobody |
 | `worktree` | `false`, for a base place alone, which has no worktree; left out for every other place |
 | `on_branch` | for a base place alone, the places being made or live whose base is its branch, by their locations; left out for every other place |

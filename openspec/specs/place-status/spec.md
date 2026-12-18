@@ -838,14 +838,21 @@ every place asked none, the JSON form only gaining fields (56, 61,
 
 Status SHALL give, beside clause 56's other facts, each place's
 recipients and its ends; for a place waiting on its caller, the move,
-since when, a hold's words and whether it is stalled; a role run's
-address; each stage's made lines; and the ends owed to an address the
-host names no role for (43, 56, 129, 130, 132).
+since when, a hold's words and whether it is stalled; for a place whose
+stop-short's answer is being taken, the take, its stop-short's key, in
+place of the move; a role run's address; each stage's made lines; and
+the ends owed to an address the host names no role for (43, 56, 75,
+129, 130, 132).
 
 #### Scenario: The fields kept
 
 - **WHEN** the suite's field list is read after this change
 - **THEN** it holds each address's standing with its agent, stream, session and its `from`, terminal and what was found, and the wake's held answer, and an answer lacking one fails the suite (61; core.14)
+
+#### Scenario: An answer being taken
+
+- **WHEN** the suite's field list is read
+- **THEN** it holds a place's `answer_take`, its `stop_short` and each field of its `take`, and an answer lacking one fails the suite (61, 75)
 
 ### Requirement: Status gives each end's delivery and where it stands for each recipient
 

@@ -69,6 +69,15 @@ fn the_host_names_its_commands_and_forgets_them_on_a_restart() {
 }
 
 #[test]
+fn the_host_gives_its_machines_name() {
+    // A take is read as this host's only where the names match.
+    let host = FakeHost::default();
+    assert_eq!(host.machine(), FAKE_MACHINE);
+    host.set_machine("deneb");
+    assert_eq!(host.machine(), "deneb");
+}
+
+#[test]
 fn the_hosts_bound_is_set() {
     let host = FakeHost::default();
     assert_eq!(host.bound(), None);

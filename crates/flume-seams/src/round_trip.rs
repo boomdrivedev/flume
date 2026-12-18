@@ -3651,6 +3651,12 @@ fn an_answer_being_taken() {
         key: Some("stage/code/2/ended-short/1".parse().expect("a key")),
         at: 500,
         until: 1400,
+        host: Some("deneb".into()),
+        process: Some("4242@100.000000".into()),
+        words: Some("Use the second.".into()),
+        act: Some(Act::Retry),
+        handed: true,
+        sent: Some(510),
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3661,7 +3667,32 @@ fn an_answer_being_taken() {
             "key": "stage/code/2/ended-short/1",
             "at": 500,
             "until": 1400,
+            "host": "deneb",
+            "process": "4242@100.000000",
+            "words": "Use the second.",
+            "act": "retry",
+            "handed": true,
+            "sent": 510,
         })
+    );
+    // A take written before names no host, command, words or act, and
+    // reads as handed nothing and sent nothing.
+    let before: AnswerClaim = serde_json::from_value(serde_json::json!({
+        "by": "east/ops",
+        "at": 500,
+        "until": 1400,
+    }))
+    .expect("a take written before");
+    assert_eq!(
+        (
+            before.host,
+            before.process,
+            before.words,
+            before.act,
+            before.handed,
+            before.sent
+        ),
+        (None, None, None, None, false, None)
     );
     let mut written_before = serde_json::to_value(&state.ends[0]).expect("an end as JSON");
     written_before

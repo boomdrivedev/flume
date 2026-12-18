@@ -8,6 +8,7 @@
 //! a working session.
 
 use crate::accounts::{Choice, Programs};
+use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::base::base_place;
 use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
@@ -406,12 +407,19 @@ impl Engine {
         // An answer naming its key, carried by a fresh agent: claimed on
         // its stop-short before any agent is ended or started, so a second
         // answer at once is refused, and let go where it is not recorded.
-        let _claimed = match &answering.key {
-            Some(key) => match self.claim_answer(place, key, answering, MESSAGE_BOUND) {
-                Ok(claimed) => Some(claimed),
-                Err(reason) => return Answer::refused(reason),
-            },
-            None => None,
+        let _claimed = match (&answering.key, words.as_deref()) {
+            (Some(key), Some(words)) => {
+                let taking = Taking {
+                    words,
+                    act: Act::Retry,
+                    handed: false,
+                };
+                match self.claim_answer(place, key, answering, MESSAGE_BOUND, &taking) {
+                    Ok(claimed) => Some(claimed),
+                    Err(reason) => return Answer::refused(reason),
+                }
+            }
+            _ => None,
         };
         if let Some(reason) = self.working(place, index) {
             return Answer::refused(reason);
@@ -1238,10 +1246,19 @@ impl Engine {
         // seconds reads the agent working or asking
         // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
         let watched = !agent.parts().builds(Part::Received);
+        let command = self.host.command();
         for _ in 0..2 {
-            // A sending starts the agent's waiting afresh.
-            self.with_start(place, identity, |start, _| start.waiting_read = None);
+            // A sending starts the agent's waiting afresh, and is marked on
+            // this command's take of the stop-short's answer, where it
+            // hands one, before a word is typed.
             let sent_at = self.host.now();
+            self.update(place, |held| {
+                if let Some(start) = start_under(held, identity) {
+                    start.waiting_read = None;
+                }
+                mark_sent(held, identity, &command, sent_at);
+                Step::Write(())
+            });
             let answer = if watched {
                 match self
                     .agent_on(start)
@@ -1359,6 +1376,7 @@ impl Engine {
             ));
         }
         let at = self.host.now();
+        let command = self.host.command();
         let message = MessageHeld {
             words: words.to_string(),
             at,
@@ -1384,6 +1402,7 @@ impl Engine {
                     return Step::Keep(false);
                 };
                 start.messages.push(message.clone());
+                mark_sent(held, identity, &command, at);
                 Step::Write(true)
             })
             .unwrap_or(false);
@@ -1619,10 +1638,14 @@ fn keyed(
 /// answer may take the stop-short.
 const CLAIM_PAST_HAND: Seconds = 5 * 60;
 
-/// A claim on the answer to a stop-short, taken by compare-and-set on its
-/// end before the answer's words are typed or a fresh agent is started to
-/// carry them; let go when dropped where the answer was not recorded,
-/// which clears it. So two answers at once never both take a stop-short.
+/// A claim on the answer to a stop-short, its take, taken by
+/// compare-and-set on its end before the answer's words are typed or a
+/// fresh agent is started to carry them; let go when dropped where the
+/// answer was not recorded and the take stands as this command wrote it,
+/// its sendings marked on it or not, which clears it. So two answers at
+/// once never both take a stop-short. A command ended before it dropped
+/// one leaves its take for the next settle or answer on its host
+/// ([`Engine::settle_takes`]).
 pub(crate) struct Claimed<'a> {
     engine: &'a Engine,
     place: PlaceId,
@@ -1639,11 +1662,13 @@ impl Drop for Claimed<'_> {
             claim,
         } = self;
         engine.update(place, |held| {
-            match held
-                .ends
-                .iter_mut()
-                .find(|end| end.of.end_key() == *key && end.claim.as_ref() == Some(claim))
-            {
+            match held.ends.iter_mut().find(|end| {
+                end.of.end_key() == *key
+                    && end
+                        .claim
+                        .as_ref()
+                        .is_some_and(|held| same_take(held, claim))
+            }) {
                 Some(end) => {
                     end.claim = None;
                     Step::Write(())
@@ -1654,27 +1679,49 @@ impl Drop for Claimed<'_> {
     }
 }
 
+/// What an answer takes its stop-short with: its words, the act they
+/// come by, and whether they are handed to the session of the agent kept
+/// open, rather than carried by a fresh agent or a resume.
+pub(crate) struct Taking<'a> {
+    pub words: &'a str,
+    pub act: Act,
+    pub handed: bool,
+}
+
 impl Engine {
     /// Claims the answer to the stop-short `key`, the one the place waits
-    /// on, for the answer `answering` gives, held for `bound` and
-    /// [`CLAIM_PAST_HAND`] past it, in one write taken only while the
-    /// stop-short is unanswered and no other answer's claim holds; refused
-    /// otherwise, as [`keyed`] refuses, or naming the answer being taken,
-    /// who gives it and since when, with nothing typed. So a stop-short
-    /// takes one answer.
+    /// on, for the answer `answering` gives with what `taking` names, held
+    /// for `bound` and [`CLAIM_PAST_HAND`] past it, in one write taken only
+    /// while the stop-short is unanswered and no other answer's take holds;
+    /// refused otherwise, as [`keyed`] refuses, or naming the answer being
+    /// taken, who gives it, since when and when its take lapses, with
+    /// nothing typed. The take names this host and this command, and the
+    /// answer's words, before any word is typed; a take whose command
+    /// ended on this host, or that lapsed, is settled first
+    /// ([`Engine::settle_takes`]). So a stop-short takes one answer
+    /// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
     pub(crate) fn claim_answer(
         &self,
         place: &PlaceId,
         key: &EndKey,
         answering: &Answering,
         bound: Seconds,
+        taking: &Taking,
     ) -> Result<Claimed<'_>, String> {
+        self.settle_takes(place);
         let now = self.host.now();
+        let machine = self.host.machine();
         let claim = AnswerClaim {
             by: answering.by.clone(),
             key: answering.key.clone(),
             at: now,
             until: now + bound + CLAIM_PAST_HAND,
+            host: (!machine.is_empty()).then_some(machine),
+            process: Some(self.host.command()),
+            words: Some(taking.words.to_string()),
+            act: Some(taking.act),
+            handed: taking.handed,
+            sent: None,
         };
         let on_branch = self
             .store
@@ -1691,12 +1738,8 @@ impl Engine {
             };
             if let Some(other) = end.claim.as_ref().filter(|other| now < other.until) {
                 return Step::Keep(Err(format!(
-                    "an answer to the stop-short {key} of the place {place} is being taken, given by {} at {}: an answer is taken once, and nothing was typed",
-                    other
-                        .by
-                        .as_deref()
-                        .unwrap_or("a caller that named no recipient"),
-                    other.at
+                    "an answer to the stop-short {key} of the place {place} is being taken, {}: an answer is taken once, and nothing was typed",
+                    take_words(other)
                 )));
             }
             end.claim = Some(claim.clone());
