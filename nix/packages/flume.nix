@@ -41,6 +41,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
   };
   # bindgen's libclang, as the devenv shell takes it (native-build-inputs.nix).
   nativeBuildInputs = import ./native-build-inputs.nix { inherit rustPlatform; };
+  # The crates build the C libraries their features ask for, as Cargo.lock
+  # locks them and as a cargo build in the devenv shell does: rusqlite's
+  # `bundled` SQLite, which its `session` feature needs compiled in. Since
+  # nixpkgs 26.11, cargoSetupHook points libsqlite3-sys, aws-lc-sys and
+  # others at nixpkgs' own libraries, which the build has none of, unless a
+  # package opts out
+  # (each-tools-package-builds-sqlite-and-aws-lc-from-their-crates-sources).
+  dontCargoUseSystemLibs = true;
   cargoBuildFlags = [
     "-p"
     "flume"

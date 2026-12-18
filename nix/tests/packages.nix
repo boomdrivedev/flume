@@ -105,6 +105,15 @@ in
         "${name}'s main program is ${toString (flume.meta.mainProgram or null)}, not flume"
   );
 
+  # nixpkgs 26.11's cargoSetupHook points libsqlite3-sys at nixpkgs' own
+  # SQLite unless the package opts out, and the build has none
+  # (each-tools-package-builds-sqlite-and-aws-lc-from-their-crates-sources).
+  "The package builds SQLite from its crates' own sources" = each (
+    system: flume:
+    t.expect ((flume.dontCargoUseSystemLibs or false) == true)
+      "packages.${system}.flume takes nixpkgs' C libraries in place of its crates' own: it sets no dontCargoUseSystemLibs"
+  );
+
   "The revision each system's package hands its build" = lib.concatMap (
     system:
     let

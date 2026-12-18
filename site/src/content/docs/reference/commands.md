@@ -1545,7 +1545,7 @@ any of `ctrl+`, `alt+` and `shift+` in that order: `ctrl+c`,
 `shift+tab`, `ctrl+alt+x`. `escape` is read as `esc`. herdr 0.9.5
 cannot type `delete`, `insert`, `home`, `end`, `pageup` or `pagedown`:
 under it each is given back as untyped, named, and the keys around it
-still go in. Rex 0.1.0-preview.14 types as typed only some keys. Under
+still go in. Rex 1.0.1 types as typed only some keys. Under
 it, these characters go in as text when bare, and are given back as
 untyped, named, when led: `!` `"` `#` `$` `%` `&` `(` `)` `*` `:` `<`
 `?` `@` `^` `_` `{` `|` `}` `~`, every character outside ASCII and each
