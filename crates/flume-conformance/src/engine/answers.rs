@@ -262,6 +262,7 @@ fn place_status() -> PlaceStatus {
                     tasks: vec!["2.1 do it".into()],
                 })),
                 unsettled: None,
+                partial: None,
             }),
             refused_part: Some("words".into()),
             refused_setting: None,

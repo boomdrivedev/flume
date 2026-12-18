@@ -60,9 +60,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_bare_change_runs_change_7_through,
         },
         Scenario {
-            name: "run through: a bare change in a repository that locks nothing runs change@9, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
-            cites: &["22", "154", "162", "27"],
+            name: "run through: a bare change in a repository whose lock records flume/change@9 runs change@9, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
             run: a_bare_change_runs_change_9_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository that locks nothing runs change@10, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "162", "27"],
+            run: a_bare_change_runs_change_10_through,
         },
         Scenario {
             name: "fix round: change@6's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
@@ -386,7 +391,7 @@ pub fn chart_change_at_apply(world: &World, kind: &str, version: u32) -> Result<
     Ok(id)
 }
 
-/// The place `plan` of change@6 or of a version after it, to change@9, run
+/// The place `plan` of change@6 or of a version after it, to change@10, run
 /// on from apply's session at `entry` to verify's next session begun,
 /// apply's agent ticking every task.
 pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
@@ -427,12 +432,21 @@ fn a_bare_change_runs_change_7_through(_: &()) -> Outcome {
 }
 
 fn a_bare_change_runs_change_9_through(_: &()) -> Outcome {
-    // A repository that locks nothing runs change@9, flume's newest, for a
+    // A repository whose lock records change@9 runs it for a bare change, as
+    // released (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 9)?;
+    runs_through(&world, "change", 9)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_10_through(_: &()) -> Outcome {
+    // A repository that locks nothing runs change@10, flume's newest, for a
     // bare change, its verify prompted with the merge queue's checks,
     // formed and never run
     // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
     let world = World::with_every_own_version();
-    runs_through(&world, "change", 9)?;
+    runs_through(&world, "change", 10)?;
     verify_prompted_with_the_checks(&world)
 }
 
