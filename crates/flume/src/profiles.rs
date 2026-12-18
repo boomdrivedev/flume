@@ -830,6 +830,26 @@ pub fn fetcher_profile(named: Option<&str>) -> Result<&'static str, String> {
     }
 }
 
+/// The host's inbox that `named`, `[host] inbox` of the managed layer,
+/// names: [`inbox::millpond`] for `millpond`, which runs millpond from
+/// `PATH`; none where it names none, and then the host keeps no drive's
+/// follows; any other word refused naming `host.inbox` and the profiles
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
+/// a-drive-follows-releases-by-one-choice-and-one-yes).
+pub fn inbox(named: Option<&str>) -> Result<Option<Arc<dyn flume_seams::inbox::Inbox>>, String> {
+    let Some(named) = named else {
+        return Ok(None);
+    };
+    Ok(match inbox_profile(named)? {
+        inbox::millpond::NAME => Some(Arc::new(inbox::millpond::MillpondInbox::new())),
+        other => {
+            return Err(format!(
+                "host.inbox names {other}, which no inbox's profile builds"
+            ))
+        }
+    })
+}
+
 /// The profiles of the host's inbox, by name, as `[host] inbox` binds
 /// them.
 pub fn inbox_profiles() -> Vec<&'static str> {
