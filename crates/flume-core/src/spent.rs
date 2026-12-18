@@ -2,7 +2,10 @@
 //! at its account's usage limit, flume records the account spent in the
 //! host's own documents. It stays spent until the reset that the agent's
 //! record names, so no start of any flume process on the host takes it
-//! before then; or, where the record names none, for an hour. A reading
+//! before then; where the record names none, until the latest reset of a
+//! window that the account's reading gives at its limit; or, where
+//! neither names one, for an hour
+//! (a-held-seat-takes-no-start-before-the-reset-its-reading-names). A reading
 //! taken after the mark that gives the window of its reset under its
 //! limit ends the pause, and the record of an agent that started after
 //! that reading and reached the limit again marks the account spent from
@@ -11,13 +14,16 @@
 //! Once the agent is quiet, flume ends it and starts its stage again with
 //! flume's own words, on another usable account of the pool or waiting
 //! for one (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+//! The agent's own record of its latest turn, which stopped at the limit,
+//! reads it waiting where the terminal reads no state, so the move needs
+//! no caller's act.
 //! The new start carries the agent's conversation when its profile
 //! answers that the chosen account reaches it, and starts afresh
 //! otherwise. It counts toward no bound of the kind's and waits on no
 //! caller. The end of a start under no account is read as any other end
 //! is, and no other agent on the account is ended for it.
 
-use crate::accounts::{spent_until, Reading};
+use crate::accounts::{full_until, spent_until, Reading, Readings};
 use crate::reading::AgentReading;
 use crate::start::{StartReason, Starts};
 use crate::{Engine, Step};
@@ -45,10 +51,13 @@ pub(crate) fn account_document(read: Option<&HostVersioned>) -> AccountDocument 
 }
 
 impl Engine {
-    /// Records the account `account` spent until `until`, or for an hour
-    /// from now when its profile read no reset in the words, by the record
-    /// of a start that began at `began`. The record is marked so that
-    /// status gives the words. It writes by compare-and-set: a later time
+    /// Records the account `account` spent until `until`, or, when its
+    /// profile read no reset in the words, until the latest reset of a
+    /// window its readings give at its limit, naming that window, else for
+    /// an hour from now, by the record of a start that began at `began`.
+    /// The hour is marked so that status gives the words
+    /// (a-held-seat-takes-no-start-before-the-reset-its-reading-names). It
+    /// writes by compare-and-set: a later time
     /// already recorded is kept, a pause that stands with no reset read is
     /// not lengthened by reading the same limit again, and the reading
     /// that the account's document holds is kept as it stood. The record
@@ -74,12 +83,24 @@ impl Engine {
             let marked = document.spent.as_ref().filter(|spent| spent.until > now);
             let standing = marked.map(|spent| spent.until);
             let again = marked.is_some_and(|spent| began > spent.recorded_at);
-            let (until, unread) = match (until, standing) {
-                (until, Some(standing)) if again => (until.unwrap_or(standing), false),
+            let (until, window) = match until {
+                Some(until) => (Some(until), None),
+                None => match self.full_until(account, &document, now) {
+                    Some((until, window)) => (Some(until), Some(window)),
+                    None => (None, None),
+                },
+            };
+            let (until, unread, window) = match (until, standing) {
+                (Some(until), Some(_)) if again => (until, false, window),
+                (None, Some(standing)) if again => (
+                    standing,
+                    false,
+                    marked.and_then(|spent| spent.window.clone()),
+                ),
                 (Some(until), Some(standing)) if standing >= until => return,
-                (Some(until), _) => (until, false),
+                (Some(until), _) => (until, false, window),
                 (None, Some(_)) => return,
-                (None, None) => (now + SPENT_FOR, true),
+                (None, None) => (now + SPENT_FOR, true, None),
             };
             let next = HostDocument::Account(AccountDocument {
                 spent: Some(AccountSpent {
@@ -88,6 +109,7 @@ impl Engine {
                     recorded_at: now,
                     unread,
                     again,
+                    window,
                 }),
                 reading: document.reading,
             });
@@ -96,6 +118,42 @@ impl Engine {
                 return;
             }
         }
+    }
+
+    /// The reset that the readings of `account`, whose document is
+    /// `document`, give a spent mark at `now`: of their windows at their
+    /// limit, with a reset to come, the one that resets latest, with its
+    /// window's name; the host's reading read where the pool declares the
+    /// account with a `usage`; none where none gives one
+    /// (a-held-seat-takes-no-start-before-the-reset-its-reading-names).
+    fn full_until(
+        &self,
+        account: &AccountHeld,
+        document: &AccountDocument,
+        now: Seconds,
+    ) -> Option<(Seconds, String)> {
+        let readings = match self.declared(account) {
+            Some(declared) => self.account_reading(&declared, document.reading.clone()),
+            None => Readings {
+                reading: document
+                    .reading
+                    .clone()
+                    .map_or_else(|| Reading::None(String::new()), Reading::Taken),
+                older: None,
+                usage_unread: None,
+            },
+        };
+        full_until(readings.each(), now)
+    }
+
+    /// The account `account` as the host's configuration declares it in
+    /// its pool now, none where it does not.
+    fn declared(&self, account: &AccountHeld) -> Option<Account> {
+        self.host.pool(&account.pool).and_then(|pool| {
+            pool.accounts
+                .into_iter()
+                .find(|declared| declared.name == account.name)
+        })
     }
 
     /// Whether the host's documents hold the account `account` spent now,
@@ -110,13 +168,8 @@ impl Engine {
         let Some(spent) = document.spent else {
             return false;
         };
-        let declared = self.host.pool(&account.pool).and_then(|pool| {
-            pool.accounts
-                .into_iter()
-                .find(|declared| declared.name == account.name)
-        });
-        let reading = match declared {
-            Some(declared) => self.account_reading(&declared, document.reading).0,
+        let reading = match self.declared(account) {
+            Some(declared) => self.account_reading(&declared, document.reading).reading,
             None => document
                 .reading
                 .map_or_else(|| Reading::None(String::new()), Reading::Taken),
@@ -131,8 +184,11 @@ impl Engine {
     /// words, then the words `start` was given and each answer it took in
     /// its session. A start that carries its conversation leaves those
     /// out. The stage's wait names `start`, so the next start may carry
-    /// its conversation. A start under no account, or whose agent's record
-    /// shows no usage limit, is left to the reading of its end.
+    /// its conversation. Quiet is read as [`AgentReading::quiet`] reads it,
+    /// or, where the terminal reads no state, by the record of the limit
+    /// ([`AgentReading::quiet_but_its_state`]). A start under no account,
+    /// or whose agent's record shows no usage limit, is left to the reading
+    /// of its end.
     pub(crate) fn read_spent(
         &self,
         id: &PlaceId,
@@ -152,7 +208,10 @@ impl Engine {
             return false;
         };
         self.record_spent(account, until, &words, start.started_at);
-        if !reading.quiet() || delivered() {
+        // The agent's own record says its latest turn stopped at the limit,
+        // so where the terminal reads no state that record reads it waiting
+        // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+        if !(reading.quiet() || reading.quiet_but_its_state()) || delivered() {
             return false;
         }
         let identity = &start.identity;

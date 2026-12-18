@@ -904,6 +904,7 @@ fn host_status() -> HostStatus {
                     bound: None,
                     spent_until: None,
                     spent_unread: None,
+                    spent_window: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
@@ -919,6 +920,7 @@ fn host_status() -> HostStatus {
                     bound: Some(4),
                     spent_until: Some(54_000),
                     spent_unread: Some("You've hit your limit".into()),
+                    spent_window: None,
                     reading: Some(ReadingStatus::Read {
                         read_at: 53_880,
                         age: 120,
@@ -952,6 +954,7 @@ fn host_status() -> HostStatus {
                     bound: None,
                     spent_until: None,
                     spent_unread: None,
+                    spent_window: None,
                     reading: Some(ReadingStatus::Read {
                         read_at: 53_700,
                         age: 300,

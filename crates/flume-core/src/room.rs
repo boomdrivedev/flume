@@ -21,13 +21,13 @@
 //! the queue passes over it as over a stage whose stream has no room
 //! (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
 
-use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Usable, THRESHOLD};
+use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Usable, THRESHOLD};
 use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
-    Reserves, RoomWanted, Step, StreamControls, StreamStatus, TitleFrom, TitleHeld,
+    Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::borrow::Cow;
@@ -1014,10 +1014,12 @@ impl Engine {
     /// The host's queue as the store holds it now, each account of each
     /// pool with its spent time and the reading its own document holds
     /// now, one read, beside the host's own reading of it where its
-    /// `usage` names one, asking nothing of its program; a reading that
+    /// `usage` names one, the older of the two kept so it holds what the
+    /// newer does not end, asking nothing of its program; a reading that
     /// ends a spent pause leaves the account unspent
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started,
-    /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
+    /// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
     pub(crate) fn queue(&self) -> Queue {
         let every = self.store.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
@@ -1093,13 +1095,23 @@ impl Engine {
                         account: account.name.clone(),
                     };
                     let document = account_document(self.store.read_host(&key).as_ref());
-                    let (reading, usage_unread) = self.account_reading(&account, document.reading);
-                    let (spent, spent_unread) = match document
+                    let Readings {
+                        reading,
+                        older,
+                        usage_unread,
+                    } = self.account_reading(&account, document.reading);
+                    let (spent, spent_unread, spent_window) = match document
                         .spent
                         .and_then(|spent| Some((spent_until(&spent, &reading, now)?, spent)))
                     {
-                        Some((until, spent)) => (Some(until), spent.words.filter(|_| spent.unread)),
-                        None => (None, None),
+                        Some((until, spent)) => {
+                            let window = spent.window.clone().map(|window| SpentWindow {
+                                window,
+                                words: spent.words.clone().unwrap_or_default(),
+                            });
+                            (Some(until), spent.words.filter(|_| spent.unread), window)
+                        }
+                        None => (None, None, None),
                     };
                     let running = on_accounts
                         .get(&(name.clone(), account.name.clone()))
@@ -1107,11 +1119,13 @@ impl Engine {
                         .unwrap_or_default();
                     AccountRoom {
                         reading,
+                        older,
                         usage_unread,
                         account,
                         running,
                         spent,
                         spent_unread,
+                        spent_window,
                         threshold,
                         now,
                     }
@@ -1399,6 +1413,7 @@ impl Engine {
                             bound: room.account.agents,
                             spent_until: room.spent,
                             spent_unread: room.spent_unread.clone(),
+                            spent_window: room.spent_window.clone(),
                             reading: room.reading_status(),
                             usage_unread: room.usage_unread.clone(),
                             past: room.past(),
@@ -1604,7 +1619,9 @@ mod tests {
             running: 0,
             spent: None,
             spent_unread: None,
+            spent_window: None,
             usage_unread: None,
+            older: None,
             reading: Reading::Taken(AccountReading {
                 taken_at: NOW,
                 agent: "flume:r:fix--one:code:1".into(),

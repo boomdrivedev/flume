@@ -2359,6 +2359,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     bound: Some(4),
                     spent_until: None,
                     spent_unread: None,
+                    spent_window: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),
@@ -2374,6 +2375,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     bound: None,
                     spent_until: Some(until),
                     spent_unread: None,
+                    spent_window: None,
                     reading: Some(ReadingStatus::Unread {
                         unread: flume_core::NONE_REPORTED.into(),
                     }),

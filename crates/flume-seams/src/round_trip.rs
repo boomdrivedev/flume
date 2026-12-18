@@ -5003,6 +5003,7 @@ fn the_hosts_own_documents_and_their_keys() {
                 recorded_at: 47_400,
                 unread: false,
                 again: false,
+                window: None,
             }),
             reading: None,
         }),
@@ -5013,6 +5014,7 @@ fn the_hosts_own_documents_and_their_keys() {
         recorded_at: 47_400,
         unread: true,
         again: false,
+        window: None,
     };
     round_trips(unread.clone());
     // A document written before reads as a reset read.
@@ -5037,6 +5039,21 @@ fn the_hosts_own_documents_and_their_keys() {
     };
     round_trips(again.clone());
     assert_eq!(serde_json::to_value(&again).expect("json")["again"], true);
+    // A pause held to the reset of its reading's window, its words naming
+    // none (a-held-seat-takes-no-start-before-the-reset-its-reading-names);
+    // a document written before names no window.
+    let window = AccountSpent {
+        unread: false,
+        window: Some("7-day".into()),
+        ..unread.clone()
+    };
+    round_trips(window.clone());
+    assert_eq!(
+        serde_json::to_value(&window).expect("json")["window"],
+        "7-day"
+    );
+    assert_eq!(before.window, None);
+    assert!(json.get("window").is_none());
     round_trips(HostVersioned {
         version: 4,
         document: HostDocument::Intent(two_programs()),
@@ -7346,6 +7363,7 @@ fn an_accounts_document() {
                 recorded_at: 1_793_887_000,
                 unread: false,
                 again: false,
+                window: None,
             }),
             reading: Some(reading.clone()),
         }),
@@ -7374,6 +7392,7 @@ fn an_accounts_document() {
                 recorded_at: 47_400,
                 unread: false,
                 again: false,
+                window: None,
             }),
             reading: None,
         })

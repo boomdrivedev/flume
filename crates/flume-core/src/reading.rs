@@ -56,6 +56,19 @@ impl AgentReading {
             && self.own_record != Reading::Unknown
     }
 
+    /// Quiet but for its state, which the terminal does not read: asking
+    /// no one, running no work of its own and keeping its start's record.
+    /// An agent whose own record says its latest turn stopped at its usage
+    /// limit is waiting by that record, and so quiet
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced,
+    /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    pub fn quiet_but_its_state(&self) -> bool {
+        self.state == AgentState::Unknown
+            && self.asking == Reading::No
+            && self.own_work == Reading::No
+            && self.own_record != Reading::Unknown
+    }
+
     /// Waiting, asking no one, with its own work running: not quiet, as
     /// the stop check holds it
     /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
