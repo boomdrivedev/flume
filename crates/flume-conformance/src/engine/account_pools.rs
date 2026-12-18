@@ -29,7 +29,8 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
-    AccountStatus, Act, Answer, Cache, HostStatus, ReadingStatus, Retry, RoomWanted, Waits,
+    AccountStatus, Act, Answer, Cache, HostStatus, Past, ReadingStatus, Retry, RoomWanted,
+    SpentWindow, Waits,
 };
 use flume_fakes::FakeAgent;
 use flume_seams::*;
@@ -257,6 +258,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "account pools: an account spent with no reset read keeps its hourly one start: a stage waits the hour, starts on it then, and that agent's record of the limit with no reset spends it for the next hour",
             cites: &["146", "145"],
             run: a_spent_seat_with_no_reset_keeps_its_hourly_one_start,
+        },
+        Scenario {
+            name: "account pools: A full week the host reads: the host's reading of work-1's 7-day window at 100%, its reset days away, holds work-1 from an intent's affinity and from the strategy, though a session's later report gives only five_hour, and a newer report of that window under the threshold frees it",
+            cites: &["185", "184", "147", "145"],
+            run: a_full_week_the_host_reads,
+        },
+        Scenario {
+            name: "account pools: No reset in the words, and the host's reading: an agent's record of a usage limit naming no reset spends work-1 until the reset of the 7-day window its host's reading gives at 100%, naming 7-day and marking no hour, status giving that window with the words, and the stage takes work-1 only once that reset passes",
+            cites: &["146", "184", "145"],
+            run: no_reset_in_the_words_and_the_hosts_reading,
+        },
+        Scenario {
+            name: "account pools: A weekly limit at the first turn, and no state read: a code agent whose record names its weekly limit and whose terminal reads no state is ended at the next settle and code starts on work-2 with flume's words, no caller's act asked",
+            cites: &["146", "S55", "145"],
+            run: a_weekly_limit_at_the_first_turn_and_no_state_read,
+        },
+        Scenario {
+            name: "account pools: Every account full: a code agent stopped at its weekly limit, its terminal reading no state, with work-1 full until Monday and work-2 spent until 15:00, is ended and code waits for room on the host naming 15:00, then starts on work-2 once 15:00 passes",
+            cites: &["146", "145", "185"],
+            run: every_account_full,
+        },
+        Scenario {
+            name: "account pools: Working, though its record names a limit: a code agent whose record names a usage limit and whose terminal reads it working spends its account and is neither ended nor moved",
+            cites: &["146", "31"],
+            run: working_though_its_record_names_a_limit,
         },
         Scenario {
             name: "account pools: status gives each reading's age, and for an account past its threshold or spent the window and until when, the reset, in the JSON form, an hour on as at first",
@@ -511,6 +537,7 @@ pub fn spent(world: &World, pool: &str, account: &str, until: Seconds) {
                 recorded_at: world.host.now(),
                 unread: false,
                 again: false,
+                window: None,
             }),
             reading,
         }),
@@ -3236,6 +3263,291 @@ fn the_hosts_reading_newer_than_a_sessions(_: &()) -> Outcome {
                 .iter()
                 .all(|line| line == &format!("usage {USAGE_PATH}")),
         "the host's reading asked: {asked:?}"
+    );
+    Ok(())
+}
+
+/// The move of the intent of the place `id` for `agent`, as its status
+/// gives it.
+fn intent_move(world: &World, id: &PlaceId) -> Result<AccountMove, String> {
+    world
+        .status(id)?
+        .moves
+        .into_iter()
+        .map(|status| status.moved)
+        .find(|moved| {
+            moved.on
+                == MoveOn::Intent {
+                    program: Some("agent".into()),
+                }
+        })
+        .ok_or_else(|| format!("status of {id} gives no move of the intent"))
+}
+
+fn a_full_week_the_host_reads(_: &()) -> Outcome {
+    let world = World::new();
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        None,
+        vec![read_by_the_host(), account("work-2", None)],
+    );
+    let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
+    ensure_eq!(
+        chosen(&world, &first, "code"),
+        by("work-1", AccountFrom::Strategy),
+        "the intent's first start, work-1 with no reading"
+    );
+    world.host.advance(600);
+    let now = world.host.now();
+    let reset = now + 4 * 24 * 3600;
+    host_reads(
+        &world,
+        now - 300,
+        vec![window("7-day", 10_000, Some(reset))],
+    );
+    reads(
+        &world,
+        "work-1",
+        now - 60,
+        vec![window("five_hour", 1_000, Some(now + 3600))],
+    );
+    let next = fix_of(&world, None, "b", Some("the-surfaces"))?;
+    ensure_eq!(
+        chosen(&world, &next, "code"),
+        by("work-2", AccountFrom::Strategy),
+        "the intent's next start, its affinity work-1 full by the host's reading"
+    );
+    let moved = intent_move(&world, &next)?;
+    ensure_eq!(
+        (
+            moved.from.as_str(),
+            moved.to.as_str(),
+            moved.why,
+            moved.window.as_deref(),
+            moved.until
+        ),
+        (
+            "work-1",
+            "work-2",
+            MoveWhy::Threshold,
+            Some("7-day"),
+            Some(reset)
+        ),
+        "the intent's move off work-1"
+    );
+    let fresh = fix_of(&world, None, "c", Some("another"))?;
+    ensure_eq!(
+        chosen(&world, &fresh, "code"),
+        by("work-2", AccountFrom::Strategy),
+        "a new intent's start, fill-first's first account full by the host's reading"
+    );
+    let status = account_status(&world, "work-1")?;
+    ensure_eq!(
+        (
+            status.past,
+            matches!(
+                status.reading,
+                Some(ReadingStatus::Read { host: false, ref agent, .. }) if agent == READER
+            )
+        ),
+        (
+            Some(Past {
+                window: "7-day".into(),
+                until: reset,
+            }),
+            true
+        ),
+        "work-1 in status: its reading the session's, past its threshold by the host's"
+    );
+    reads(
+        &world,
+        "work-1",
+        now,
+        vec![window("seven_day", 3_000, Some(reset + 600))],
+    );
+    let later = fix_of(&world, None, "d", Some("a-third"))?;
+    ensure_eq!(
+        account_of(&world, &later, "code"),
+        on("work", "work-1"),
+        "a start once a newer report gives that window under the threshold"
+    );
+    Ok(())
+}
+
+fn no_reset_in_the_words_and_the_hosts_reading(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let monday = now + 3 * 24 * 3600;
+    pool_at(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        None,
+        vec![read_by_the_host()],
+    );
+    let one = begun_fix(&world, "one")?;
+    host_reads(
+        &world,
+        now,
+        vec![
+            window("7-day", 10_000, Some(monday)),
+            window("5-hour", 4_000, Some(now + 3600)),
+        ],
+    );
+    stops_at_limit(&world, "one", 1, None);
+    world.settle(&one);
+    ensure_eq!(
+        spent_until(&world, "work", "work-1").map(|spent| (
+            spent.until,
+            spent.unread,
+            spent.window
+        )),
+        Some((monday, false, Some("7-day".to_string()))),
+        "work-1 spent until its reading's reset, naming the window, no hour"
+    );
+    let status = account_status(&world, "work-1")?;
+    ensure_eq!(
+        (status.spent_until, status.spent_unread, status.spent_window),
+        (
+            Some(monday),
+            None,
+            Some(SpentWindow {
+                window: "7-day".into(),
+                words: "a usage limit this test writes".into(),
+            })
+        ),
+        "work-1's spent time in status, with the source that held it"
+    );
+    held_until(&world, &one, monday)
+}
+
+fn a_weekly_limit_at_the_first_turn_and_no_state_read(_: &()) -> Outcome {
+    let world = World::new();
+    fill_first_at_homes(&world);
+    world.agent.carry_to(
+        &home("work-2"),
+        Carry::No {
+            why: UNREACHED.into(),
+        },
+    );
+    let id = begun_fix(&world, "one")?;
+    let spent_agent = stops_at_limit(&world, "one", 1, Some(world.host.now() + 4 * 24 * 3600));
+    world.terminal.set_state(&spent_agent, AgentState::Unknown);
+    let at = world.host.now();
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.of("close"),
+        vec![format!("close {spent_agent}")],
+        "the agents ended at the next settle"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    let start = held.stages[0].start.clone().ok_or("no start")?;
+    ensure_eq!(
+        (
+            start.n,
+            start.account.map(|account| (account.pool, account.name))
+        ),
+        (2, on("work", "work-2")),
+        "code's start after the limit"
+    );
+    let words = start.words.unwrap_or_default();
+    ensure!(
+        words.contains("usage limit"),
+        "flume's words do not say why the stage started again: {words}"
+    );
+    ensure!(
+        world.agent.log.of("command").last() == Some(&format!("command {}", start.identity)),
+        "the fresh start's agent was not opened: {:?}",
+        world.agent.log.of("command")
+    );
+    let status = world.status(&id)?;
+    ensure!(
+        status.waiting_on.is_none(),
+        "the place waits on its caller: {:?}",
+        status.waiting_on
+    );
+    let stage_move = status
+        .moves
+        .iter()
+        .find(|moved| {
+            moved.moved.on
+                == MoveOn::Stage {
+                    stage: "code".into(),
+                }
+        })
+        .ok_or("status gives no move of code")?;
+    ensure_eq!(
+        (
+            stage_move.moved.from.as_str(),
+            stage_move.moved.to.as_str(),
+            stage_move.moved.why,
+            stage_move.moved.at
+        ),
+        ("work-1", "work-2", MoveWhy::Spent, at),
+        "code's move"
+    );
+    Ok(())
+}
+
+fn every_account_full(_: &()) -> Outcome {
+    let world = World::new();
+    fill_first_at_homes(&world);
+    let now = world.host.now();
+    let fifteen = now + 2 * 3600;
+    let monday = now + 3 * 24 * 3600;
+    let id = begun_fix(&world, "one")?;
+    spent(&world, "work", "work-2", fifteen);
+    reads(
+        &world,
+        "work-1",
+        now,
+        vec![window("seven_day", 10_000, Some(monday))],
+    );
+    let spent_agent = stops_at_limit(&world, "one", 1, None);
+    world.terminal.set_state(&spent_agent, AgentState::Unknown);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.of("close"),
+        vec![format!("close {spent_agent}")],
+        "the agents ended at the next settle"
+    );
+    ensure_eq!(
+        spent_until(&world, "work", "work-1").map(|spent| (spent.until, spent.window)),
+        Some((monday, Some("seven_day".to_string()))),
+        "work-1 spent until its reading's reset"
+    );
+    waits_on_the_pool(&world, &id, Some(fifteen))?;
+    world.host.advance(fifteen - world.host.now());
+    world.engine().settle(None);
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        on("work", "work-2"),
+        "code's start once 15:00 passed"
+    );
+    Ok(())
+}
+
+fn working_though_its_record_names_a_limit(_: &()) -> Outcome {
+    let world = World::new();
+    fill_first_at_homes(&world);
+    let id = begun_fix(&world, "one")?;
+    let working = stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    world.terminal.set_state(&working, AgentState::Working);
+    world.settle(&id);
+    ensure!(
+        spent_until(&world, "work", "work-1").is_some(),
+        "work-1 is not recorded spent"
+    );
+    ensure_eq!(
+        (
+            world.terminal.log.count("close"),
+            account_of(&world, &id, "code"),
+            world.stage_state(&id, "code")
+        ),
+        (0, on("work", "work-1"), Some(StageState::Begun)),
+        "the working agent and its stage"
     );
     Ok(())
 }

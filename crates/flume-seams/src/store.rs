@@ -431,11 +431,14 @@ pub struct AccountDocument {
 
 /// An account spent until a time by the host's clock, with the words its
 /// agent's record gave, when flume recorded it, whether flume read no
-/// reset in the words, so the time is an hour after flume recorded it,
-/// and whether an agent that started while an earlier pause stood marked
-/// it again, so no reading ends it before its time; each false in a
-/// document written before
-/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// reset in the words or the account's reading, so the time is an hour
+/// after flume recorded it, whether an agent that started while an
+/// earlier pause stood marked it again, so no reading ends it before its
+/// time, and the window of the account's reading whose reset the time is,
+/// where flume read none in the words; each false or none in a document
+/// written before
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
+/// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountSpent {
     pub until: Seconds,
@@ -445,6 +448,8 @@ pub struct AccountSpent {
     pub unread: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub again: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
 }
 
 /// An intent's affinity: the stream its agents keep to, the pool and

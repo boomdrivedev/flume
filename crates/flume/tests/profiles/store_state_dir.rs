@@ -436,6 +436,7 @@ fn spent_until(until: Seconds) -> HostDocument {
             recorded_at: until - 3600,
             unread: false,
             again: false,
+            window: None,
         }),
         reading: None,
     })
@@ -622,6 +623,7 @@ fn an_accounts_document_an_earlier_release_wrote() {
                 recorded_at: 47_400,
                 unread: false,
                 again: false,
+                window: None,
             }),
             reading: None,
         }

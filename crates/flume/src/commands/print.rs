@@ -1843,12 +1843,14 @@ fn threshold_lines(stream: &StreamStatus) -> Vec<String> {
 /// A pool's lines: its strategy and threshold, then each account's
 /// program, agents running, bound and the time it is spent until, under
 /// it its configuration home, or why it cannot be read, the words in
-/// which no reset was read where that time is the hour, its reading, why
+/// which no reset was read where that time is the hour, or the window of
+/// its reading whose reset that time is, with those words, its reading, why
 /// the host's reading was not read, and what holds it past its threshold
 /// and until when. The home is the one path it gives, and never a
 /// reading's (status-names-each-accounts-configuration-home,
 /// an-account-past-its-threshold-takes-no-new-start,
-/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
+/// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
 fn pool_lines(pool: &PoolStatus) -> Vec<String> {
     let mut lines = vec![format!(
         "  pool {}, {}, threshold {}%:",
@@ -1879,6 +1881,12 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
         }
         if let Some(words) = &account.spent_unread {
             lines.push(format!("      spent an hour: no reset read in \"{words}\""));
+        }
+        if let Some(held) = &account.spent_window {
+            lines.push(format!(
+                "      spent until its reading's reset in {}: no reset read in \"{}\"",
+                held.window, held.words
+            ));
         }
         if let Some(reading) = &account.reading {
             lines.push(format!("      {}", reading_line(reading)));
@@ -2716,7 +2724,8 @@ mod tests {
     use flume_core::{
         AccountStatus, AddressStatus, AgentSettings, AnswerStatus, ChartStageStatus, EffortStatus,
         Listed, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, Past, PendingEnd, PlaceLine,
-        RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
+        RegionStatus, RoomWanted, SpentWindow, StreamListed, StreamStatus, TitleFrom, TitleHeld,
+        WindowStatus,
     };
     use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
     use flume_core::{DegradedPart, ModelStatus};
@@ -4129,6 +4138,7 @@ mod tests {
                         bound: Some(4),
                         spent_until: None,
                         spent_unread: None,
+                        spent_window: None,
                         reading: None,
                         usage_unread: None,
                         past: None,
@@ -4142,6 +4152,7 @@ mod tests {
                         bound: None,
                         spent_until: Some(54_000),
                         spent_unread: None,
+                        spent_window: None,
                         reading: None,
                         usage_unread: None,
                         past: None,
@@ -4154,9 +4165,25 @@ mod tests {
                         running: 0,
                         bound: None,
                         spent_until: Some(51_000),
-                        spent_unread: Some(
-                            "You've hit your weekly limit \u{b7} resets Nov 8, 12am (UTC)".into(),
-                        ),
+                        spent_unread: Some("You've hit your limit".into()),
+                        spent_window: None,
+                        reading: None,
+                        usage_unread: None,
+                        past: None,
+                        home: None,
+                        home_unread: None,
+                    },
+                    AccountStatus {
+                        name: "work-4".into(),
+                        program: "agent".into(),
+                        running: 0,
+                        bound: None,
+                        spent_until: Some(300_000),
+                        spent_unread: None,
+                        spent_window: Some(SpentWindow {
+                            window: "7-day".into(),
+                            words: "You've hit your weekly limit".into(),
+                        }),
                         reading: None,
                         usage_unread: None,
                         past: None,
@@ -4177,7 +4204,10 @@ mod tests {
                     .to_string(),
                 "    work-3 (agent): 0 agents running, no bound of its own, spent until 51000"
                     .to_string(),
-                "      spent an hour: no reset read in \"You've hit your weekly limit \u{b7} resets Nov 8, 12am (UTC)\""
+                "      spent an hour: no reset read in \"You've hit your limit\"".to_string(),
+                "    work-4 (agent): 0 agents running, no bound of its own, spent until 300000"
+                    .to_string(),
+                "      spent until its reading's reset in 7-day: no reset read in \"You've hit your weekly limit\""
                     .to_string(),
                 "  no caller keeps watch: the places where something is pending settle at each command of flume's that acts".to_string(),
             ]
@@ -4931,6 +4961,7 @@ mod tests {
             bound: None,
             spent_until: None,
             spent_unread: None,
+            spent_window: None,
             reading,
             usage_unread: None,
             past,

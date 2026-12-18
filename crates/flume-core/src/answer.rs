@@ -1821,7 +1821,11 @@ fn threshold() -> u32 {
 /// it, its own bound, none where it states none, the time it is spent
 /// until, none where it is not spent or a reading ended its pause, and,
 /// where that time is an hour on because flume read no reset in its
-/// agent's words, those words, its reading or why it has none, why the
+/// agent's words or its reading, those words, or, where it is the reset
+/// of its reading's window because flume read none in its words, that
+/// window and those words
+/// (a-held-seat-takes-no-start-before-the-reset-its-reading-names), its
+/// reading or why it has none, why the
 /// host's reading its `usage` names was not read, none where it names
 /// none or it was read, and what holds it past its threshold, none where
 /// nothing does
@@ -1845,6 +1849,8 @@ pub struct AccountStatus {
     pub spent_until: Option<Seconds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spent_unread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent_window: Option<SpentWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<ReadingStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1902,6 +1908,15 @@ pub struct WindowStatus {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset: bool,
     pub past: bool,
+}
+
+/// What holds an account spent where its agent's words named no reset:
+/// the window of its reading whose reset the spent time is, and the words
+/// (a-held-seat-takes-no-start-before-the-reset-its-reading-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpentWindow {
+    pub window: String,
+    pub words: String,
 }
 
 /// What holds an account past its threshold: the window, and when it

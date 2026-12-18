@@ -1465,6 +1465,11 @@ The file is one JSON object, which your host writes whole:
   `read_at` is later than the reading the account's sessions reported,
   and the session's reading otherwise. It writes nothing of the file,
   and keeps nothing of it in the account's document.
+- The older of the two still holds the account past its threshold
+  ([a threshold](#a-threshold)) until the newer gives a window that
+  resets within an hour of the same reset, under the threshold. So a
+  full week the host reads holds the account though a session's later
+  report gives only its 5-hour window.
 - A file that is missing or not in the form gives no host's reading.
   The account keeps its sessions' reading, and status says `the host's
   reading not read:` and why, naming no path.
@@ -1627,18 +1632,19 @@ such as `LANG=en_US.UTF-8`.
 ## A spent account
 
 When an agent's turn fails at its account's usage limit, flume records
-the account **spent** until the reset the limit's words name, or for an
-hour where they name none. It reads Claude Code's own words, as the
-Claude Code release flume pins writes them. A reset within a day is a
-time of day, as in `You've hit your session limit · resets 5pm
-(America/New_York)`. A later one is a date and a time, as in `You've hit
-your weekly limit · resets Nov 8 at 12am (America/New_York)`, with the
-year after the day where it is not this year's. A limit on a budget
-names its plan limit's reset, `your weekly limit resets Nov 8 at 12am
-(America/New_York)`. Each is read in the zone the words name. The record
-is a document of the host's own, so every flume process on the host
-skips the account until then: no start takes it sooner, an hour on or
-a day on.
+the account **spent** until the reset the limit's words name. It reads
+Claude Code's own words, as the Claude Code release flume pins writes
+them. A reset within a day is a time of day, as in `You've hit your
+session limit · resets 5pm (America/New_York)`. A later one is a date
+and a time, as in `You've hit your weekly limit · resets Nov 8 at 12am
+(America/New_York)`, with the year after the day where it is not this
+year's. Under some hosts' ICU the date and the time are joined by a
+comma, as in `resets Dec 22, 7am (America/New_York)`, and flume reads
+that too. A limit on a budget names its plan limit's reset, `your
+weekly limit resets Nov 8 at 12am (America/New_York)`. Each is read in
+the zone the words name. The record is a document of the host's own, so
+every flume process on the host skips the account until then: no start
+takes it sooner, an hour on or a day on.
 
 A limit can reset before the time its words name, as when you reset a
 weekly window by hand. A reading taken after flume recorded the account
@@ -1652,19 +1658,27 @@ no reading ends that pause before its reset. A reading that gives no
 window of the pause's reset, or that was taken before flume recorded
 it, leaves the pause as it stands.
 
-Where the words name a reset in a form flume does not read, the account
-is spent for an hour, as where they name none, and status gives the
-words beside the account's spent time, so a person can see what flume
-could not read. Once the hour has passed, starts take the account
-again, and an agent that stops at the limit again spends it for
-another hour.
+Where the words name no reset, or one in a form flume does not read,
+the account's reading names it: the host's reading, or the report of
+its last session. flume holds the account until the latest reset of a
+window that reading gives at 100%, and status gives that window and the
+words beside the account's spent time. Only where neither the words
+nor a reading names a reset is the account spent for an hour, and
+status gives the words, so a person can see what flume could not read.
+Once the hour has passed, starts take the account again, and an agent
+that stops at the limit again spends it for another hour.
 
 Once the spent agent is quiet, flume ends it and starts its stage again
-on the account its pool chooses, or the stage waits for one. No
-caller's word is needed, and the start counts as no send-back. Other
-agents on the spent account work on until their own turn fails. flume
-asks no one whether a limit has reset: the next settle after the reset,
-or after the hour, finds the account usable.
+on the account its pool chooses, or the stage waits for one, naming the
+soonest time an account is back. Claude Code waits at its prompt once
+its turn fails, and a terminal such as herdr may read no state for it
+there. The agent's own record of the failed turn then reads it waiting,
+so the move needs no one: the StopFailure hook asks flume host to settle
+the place at once. A terminal that reads the agent working or asking
+still holds it. No caller's word is needed, and the start counts as no
+send-back. Other agents on the spent account work on until their own
+turn fails. flume asks no one whether a limit has reset: the next
+settle after the reset, or after the hour, finds the account usable.
 
 ### The conversation carried
 

@@ -611,8 +611,9 @@ pub trait Agent: Send + Sync {
         Parts::none()
     }
 
-    /// Whether the agent's own record shows its account reached a usage
-    /// limit, and the reset it names, read in the place's own `folder`.
+    /// Whether the agent's own record shows that its latest turn stopped
+    /// at its account's usage limit, and the reset it names, read in the
+    /// place's own `folder`; a turn that a later prompt began reads no.
     /// Unknown by default, for a program whose record says nothing of
     /// one. flume asks no program or its maker whether a limit has reset.
     fn spent(&self, _folder: &str, _agent: &Identity) -> Spent {

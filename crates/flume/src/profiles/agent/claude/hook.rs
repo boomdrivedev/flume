@@ -12,6 +12,8 @@
 //! usage windows, which it keeps beside the start's record and has the
 //! core take as the account's reading ([`windows`];
 //! an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+//! StopFailure records the failed turn, which the next prompt's received
+//! ack clears, and asks flume host to settle the place at once.
 //! Outside such an agent every hook does nothing but SessionStart, which
 //! runs `flume inbox` as the session the terminal names and gives the
 //! agent what waits on it
@@ -347,7 +349,10 @@ impl Unacked {
 
 /// The received ack: the submitted prompt's digest, its paste tags taken
 /// off ([`as_received`]), taken only with the start's secret; it clears
-/// the asking mark. At the start's first prompt, where its record
+/// the asking mark, and the failure of the turn before, so the record's
+/// failure is the agent's latest turn's alone
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// At the start's first prompt, where its record
 /// names a mode and nothing yet was received or read begun otherwise,
 /// `began`, the mode the session runs in as the program names it, is
 /// compared first ([`compare_mode`]): where it is another or none, the ack
@@ -395,6 +400,7 @@ pub fn ack_received(
     record
         .ack_received(digest)
         .and_then(|()| record.clear_asking())
+        .and_then(|()| record.clear_failure())
         .map_err(|error| Unacked::Failed(format!("{}: {error}", record.dir().display())))?;
     Ok(format!("{agent} received the prompt {digest}"))
 }
@@ -652,6 +658,7 @@ pub fn hook(
                 };
                 let _ = record.set_last_words(&words);
             }
+            failed(start);
             String::new()
         }
         "session-end" => {
@@ -754,6 +761,23 @@ fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
         );
     }
     String::new()
+}
+
+/// A failed turn's settle: flume host is asked to settle the place at
+/// once, waiting on no quiet, so a stage whose agent stopped at its usage
+/// limit moves with no caller's act
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// Where flume host does not take the ask, the next settle reads it.
+fn failed(start: &Start) {
+    if let (Some(place), Some(socket)) = (&start.place, &start.host) {
+        let _ = crate::served::settle_at(
+            socket,
+            &crate::served::Settling {
+                place: place.clone(),
+                on_quiet: false,
+            },
+        );
+    }
 }
 
 #[cfg(test)]

@@ -272,8 +272,8 @@ impl Record {
         self.write("last-words", words)
     }
 
-    /// The last failed turn, none where none was recorded or it cannot
-    /// be read.
+    /// The agent's latest turn where it failed, none where none was
+    /// recorded since its last prompt was received or it cannot be read.
     pub fn failure(&self) -> Option<Failure> {
         let text = fs::read_to_string(self.file("failure.json")).ok()?;
         serde_json::from_str(&text).ok()
@@ -282,6 +282,15 @@ impl Record {
     pub fn set_failure(&self, failure: &Failure) -> std::io::Result<()> {
         let text = serde_json::to_string(failure).expect("the failure as JSON");
         self.write("failure.json", &text)
+    }
+
+    /// Takes the failed turn out of the record, as a prompt received
+    /// begins another turn; its last words stay.
+    pub fn clear_failure(&self) -> std::io::Result<()> {
+        match fs::remove_file(self.file("failure.json")) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 
     /// The windows the program last reported, as `flume hook usage` kept
