@@ -13,6 +13,7 @@
 
 use super::lacks::{self, Holding};
 use crate::git::{ChildCall, Git, Reader, Status};
+use std::fmt;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -116,6 +117,48 @@ pub fn left(facts: &ViewFacts) -> Option<String> {
         return None;
     };
     (decide(facts) == ViewAct::Leave && checkout.head != *target).then(|| checkout.head.clone())
+}
+
+/// What holds a view flume host leaves where it stands
+/// (flume-host-keeps-a-main-checkout-of-each-repository).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// The branch the view is on, by its name.
+    Branch(String),
+    /// What the view holds that the forge lacks: its changes, or its
+    /// HEAD's commits.
+    Work(Holding),
+    /// None of these: its HEAD stands away from where flume host left it.
+    Away,
+}
+
+impl fmt::Display for Hold {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Hold::Branch(name) => write!(f, "the branch {name}"),
+            Hold::Work(holding) => write!(f, "{holding}"),
+            Hold::Away => write!(f, "its HEAD, away from where flume host left it"),
+        }
+    }
+}
+
+/// What holds the view at `path`, which flume host leaves: the branch it
+/// is on, then its changes and its HEAD's commits that the forge lacks;
+/// where none of these holds it, its HEAD, away from where flume host
+/// left it.
+pub fn holds(path: &Path) -> Result<Vec<Hold>, String> {
+    let reader = Reader::at(&text(path));
+    let status = reader.status()?;
+    let mut holds = vec![];
+    if status.branch != "(detached)" {
+        holds.push(Hold::Branch(status.branch.clone()));
+    }
+    let view = lacks::view_of(&reader, status)?;
+    holds.extend(lacks::view_holdings(&view).into_iter().map(Hold::Work));
+    if holds.is_empty() {
+        holds.push(Hold::Away);
+    }
+    Ok(holds)
 }
 
 /// How far the view whose HEAD is `head` stands behind origin's default
@@ -544,6 +587,26 @@ mod tests {
             ..Status::default()
         };
         assert_eq!(checkout_of(&unborn), None);
+    }
+
+    /// main-checkouts' "A checkout flume host leaves is named with what it
+    /// holds": each hold's words.
+    #[test]
+    fn each_holds_words() {
+        let said = |hold: Hold| hold.to_string();
+        assert_eq!(said(Hold::Branch("mine".into())), "the branch mine");
+        assert_eq!(
+            said(Hold::Work(Holding::ViewChanges { count: 1 })),
+            "the view's changes in 1 file"
+        );
+        assert_eq!(
+            said(Hold::Work(Holding::ViewCommits { ahead: 2 })),
+            "the view's HEAD, 2 commits the forge lacks"
+        );
+        assert_eq!(
+            said(Hold::Away),
+            "its HEAD, away from where flume host left it"
+        );
     }
 
     #[test]

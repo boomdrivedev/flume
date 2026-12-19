@@ -334,9 +334,11 @@ impl Kept<'_> {
     /// folder there that is not the clone's worktree, and moves it while
     /// it stands where flume host last put it. A view made or moved is
     /// recorded in the clone. A view flume host leaves away from origin
-    /// (`view::left`) is counted behind origin and named in one line only
-    /// where `before`, the commit it was last named left at, is missing or
-    /// another.
+    /// (`view::left`) is counted behind origin and named in one line with
+    /// what holds it, as the decision asks
+    /// (flume-host-keeps-a-main-checkout-of-each-repository@05a6ee26be2f),
+    /// only where `before`, the commit it was last named left at, is
+    /// missing or another.
     fn keep_at(
         &self,
         bare: &Path,
@@ -362,11 +364,20 @@ impl Kept<'_> {
                 }
             };
             if before != Some(&head) {
+                let holds = match view::holds(path) {
+                    Ok(holds) => holds,
+                    Err(words) => {
+                        say(format!("{address}: view not read: {words}"));
+                        return (Outcome::Failed, before.cloned());
+                    }
+                };
+                let holds: Vec<String> = holds.iter().map(ToString::to_string).collect();
                 say(format!(
-                    "{address}: view left at {}, at {}, {} behind origin/{default}",
+                    "{address}: view left at {}, at {}, {} behind origin/{default}, held by {}",
                     path.display(),
                     short(&head),
                     counted(behind, "commit"),
+                    holds.join("; "),
                 ));
             }
             return (Outcome::Kept, Some(head));

@@ -5,7 +5,7 @@
 //! own process (flumes-reads-start-no-git-process).
 
 use super::view;
-use crate::git::Reader;
+use crate::git::{Reader, Status};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -191,8 +191,13 @@ pub fn read(bare: &Path, view: Option<&Path>) -> Result<Facts, String> {
 pub fn read_view(path: &Path) -> Result<View, String> {
     let reader = Reader::at(&view::text(path));
     let status = reader.status()?;
+    view_of(&reader, status)
+}
+
+/// What the view `reader` reads holds, its `status` as read.
+pub fn view_of(reader: &Reader, status: Status) -> Result<View, String> {
     let born = status.head != "(initial)";
-    let ahead = if born { ahead(&reader, "HEAD")? } else { 0 };
+    let ahead = if born { ahead(reader, "HEAD")? } else { 0 };
     let mut changed = status.uncommitted;
     changed.extend(status.untracked);
     Ok(View { changed, ahead })

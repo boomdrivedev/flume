@@ -75,19 +75,26 @@ fn moved(commit: &str, view: bool) -> Vec<String> {
 }
 
 /// The one line a keep says of `path`'s view of `agentplot/flume`, left
-/// at `commit`, `count` commits behind `origin/main`: a left view's line
-/// names its commit and how far behind origin it is.
-fn left(path: &Path, commit: &str, count: u64) -> String {
+/// at `commit`, `count` commits behind `origin/main`, held by `held`: a
+/// left view's line names its commit, how far behind origin it is, and
+/// what holds it.
+fn left(path: &Path, commit: &str, count: u64, held: &str) -> String {
     let count = match count {
         1 => "1 commit".to_string(),
         count => format!("{count} commits"),
     };
     format!(
-        "agentplot/flume: view left at {}, at {}, {count} behind origin/main",
+        "agentplot/flume: view left at {}, at {}, {count} behind origin/main, held by {held}",
         path.display(),
         &commit[..7]
     )
 }
+
+/// What holds a view the person moved, and nothing else holds.
+const AWAY: &str = "its HEAD, away from where flume host left it";
+
+/// What holds a view with a change to one file.
+const CHANGED: &str = "the view's changes in 1 file";
 
 #[test]
 fn the_first_view() {
@@ -331,7 +338,7 @@ fn the_user_moved_it() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &first, 2)]);
+    assert_eq!(lines, [left(&view, &first, 2, AWAY)]);
     assert_eq!(head(&scratch, &view), first);
     assert!(detached(&scratch, &view), "the view is on a branch");
 
@@ -356,7 +363,7 @@ fn back_where_flume_host_put_it() {
     scratch.git(&view, &["switch", "--quiet", "--detach", "HEAD~1"]);
     let commit = origin.land("main", "README", "three\n");
     let (_, lines) = scratch.keep(&config);
-    assert_eq!(lines, [left(&view, &away, 2)]);
+    assert_eq!(lines, [left(&view, &away, 2, AWAY)]);
     assert_eq!(head(&scratch, &view), away);
     let (_, lines) = scratch.keep(&config);
     assert_eq!(lines, Vec::<String>::new(), "a left view is named again");
@@ -390,7 +397,7 @@ fn an_uncommitted_change() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &put, 1)]);
+    assert_eq!(lines, [left(&view, &put, 1, CHANGED)]);
     assert_eq!(head(&scratch, &view), put);
     assert_eq!(read(&view.join("README")), "mine\n");
 
@@ -412,7 +419,10 @@ fn on_a_branch() {
     let put = head(&scratch, &view);
     scratch.git(&view, &["switch", "--quiet", "--create", "mine"]);
 
-    for (text, said) in [("two\n", vec![left(&view, &put, 1)]), ("three\n", vec![])] {
+    for (text, said) in [
+        ("two\n", vec![left(&view, &put, 1, "the branch mine")]),
+        ("three\n", vec![]),
+    ] {
         origin.land("main", "README", text);
         let (outcome, lines) = scratch.keep(&config);
 
@@ -762,7 +772,15 @@ fn on_a_branch_of_the_users() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &mine, 2)]);
+    assert_eq!(
+        lines,
+        [left(
+            &view,
+            &mine,
+            2,
+            "the branch mine; the view's HEAD, 1 commit the forge lacks"
+        )]
+    );
     assert_eq!(
         scratch.git(&view, &["symbolic-ref", "HEAD"]),
         "refs/heads/mine"
@@ -789,7 +807,7 @@ fn never_recorded_as_flume_hosts() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &put, 1)]);
+    assert_eq!(lines, [left(&view, &put, 1, AWAY)]);
     assert_eq!(head(&scratch, &view), put);
     assert!(detached(&scratch, &view), "the view is on a branch");
     assert_eq!(read(&view.join("README")), "a scratch repository\n");
@@ -812,7 +830,7 @@ fn left_with_an_uncommitted_change() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &put, 1)]);
+    assert_eq!(lines, [left(&view, &put, 1, CHANGED)]);
     assert_eq!(head(&scratch, &view), put);
     assert!(detached(&scratch, &view), "the view is on a branch");
     assert_eq!(read(&view.join("README")), "mine\n");
@@ -861,7 +879,7 @@ fn moved_by_the_user() {
     assert_eq!(
         lines,
         [format!(
-            "agentplot/flume: view left at {}, at {}, 1 commit behind origin/main",
+            "agentplot/flume: view left at {}, at {}, 1 commit behind origin/main, held by {AWAY}",
             view.display(),
             &c1[..7]
         )]
@@ -889,7 +907,8 @@ fn ahead_of_origin() {
     assert_eq!(
         lines,
         [format!(
-            "agentplot/flume: view left at {}, at {}, 0 commits behind origin/main",
+            "agentplot/flume: view left at {}, at {}, 0 commits behind origin/main, \
+             held by the branch mine; the view's HEAD, 1 commit the forge lacks",
             view.display(),
             &mine[..7]
         )]
@@ -916,7 +935,7 @@ fn origin_moves_on_past_a_left_view() {
     let view = view(&scratch);
     scratch.git(&view, &["switch", "--quiet", "--detach", "HEAD~1"]);
     let (_, lines) = scratch.keep(&config);
-    assert_eq!(lines, [left(&view, &c1, 1)]);
+    assert_eq!(lines, [left(&view, &c1, 1, AWAY)]);
 
     for text in ["three\n", "four\n"] {
         origin.land("main", "README", text);
@@ -944,13 +963,13 @@ fn moved_again_by_the_user() {
     let view = view(&scratch);
     scratch.git(&view, &["switch", "--quiet", "--detach", &c1]);
     let (_, lines) = scratch.keep(&config);
-    assert_eq!(lines, [left(&view, &c1, 1)]);
+    assert_eq!(lines, [left(&view, &c1, 1, AWAY)]);
     scratch.git(&view, &["switch", "--quiet", "--detach", &c0]);
 
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &c0, 2)]);
+    assert_eq!(lines, [left(&view, &c0, 2, AWAY)]);
     assert_eq!(head(&scratch, &view), c0);
     assert!(detached(&scratch, &view), "the view is on a branch");
     assert_eq!(read(&view.join("README")), "a scratch repository\n");
@@ -978,7 +997,7 @@ fn moved_again_by_flume_host() {
     assert_eq!(head(&scratch, &view), c1);
     scratch.git(&view, &["switch", "--quiet", "--detach", &c0]);
     let (_, lines) = scratch.keep(&config);
-    assert_eq!(lines, [left(&view, &c0, 1)]);
+    assert_eq!(lines, [left(&view, &c0, 1, AWAY)]);
     let c2 = origin.land("main", "README", "three\n");
     scratch.git(&view, &["switch", "--quiet", "--detach", &c1]);
 
@@ -992,7 +1011,7 @@ fn moved_again_by_flume_host() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &c0, 2)]);
+    assert_eq!(lines, [left(&view, &c0, 2, AWAY)]);
     assert_eq!(head(&scratch, &view), c0);
     assert!(detached(&scratch, &view), "the view is on a branch");
     assert_eq!(read(&view.join("README")), "a scratch repository\n");
@@ -1013,7 +1032,15 @@ fn put_at_origins_tip_by_the_user() {
     let mine = commit_in_view(&scratch, &view, "notes", "mine\n");
     let tip = origin.land("main", "README", "two\n");
     let (_, lines) = scratch.keep(&config);
-    assert_eq!(lines, [left(&view, &mine, 1)]);
+    assert_eq!(
+        lines,
+        [left(
+            &view,
+            &mine,
+            1,
+            "the branch mine; the view's HEAD, 1 commit the forge lacks"
+        )]
+    );
     scratch.git(&view, &["switch", "--quiet", "--detach", "origin/main"]);
     assert_eq!(head(&scratch, &view), tip);
 
@@ -1027,7 +1054,7 @@ fn put_at_origins_tip_by_the_user() {
     let (outcome, lines) = scratch.keep(&config);
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [left(&view, &tip, 1)]);
+    assert_eq!(lines, [left(&view, &tip, 1, AWAY)]);
     assert_eq!(head(&scratch, &view), tip);
     assert!(detached(&scratch, &view), "the view is on a branch");
     assert_eq!(read(&view.join("README")), "two\n");
