@@ -1923,13 +1923,16 @@ fn under(folder: &str, path: &str) -> bool {
 }
 
 /// The place's record of a start's hold, recorded in the write that
-/// records the start, before its terminal opens it, and not ended
-/// (every-process-of-a-stages-agent-ends-with-the-agent).
+/// records the start, before its terminal opens it, and not ended, with
+/// why the host made no scope where it says why
+/// (every-process-of-a-stages-agent-ends-with-the-agent,
+/// a-memory-kill-ends-only-the-work-it-kills-in).
 fn hold_held(identity: &Identity, secret: &Secret, hold: &StartHold) -> HoldHeld {
     HoldHeld {
         identity: identity.clone(),
         secret: secret.clone(),
         scope: hold.scope.clone(),
+        unscoped: hold.unscoped.clone(),
         ended_at: None,
     }
 }

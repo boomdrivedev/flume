@@ -1,9 +1,46 @@
 //! Each event reads back from its name and its arguments, and a name that
 //! is no event's is refused, named.
 
-use flume_events::{Event, Failure, Refused};
+use flume_events::{name_of, unclassed, v1, v3, v5, Event, Failure, Refused, NAMES};
 use serde_json::Value;
 use std::path::PathBuf;
+
+/// drive-store-schema's "The names of three types": each type gives the
+/// name that weir's generator writes for it, among the definition's names
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+#[test]
+fn each_type_gives_its_generated_name() {
+    let names = [
+        name_of::<v1::LaunchOffered>(),
+        name_of::<v3::PlaceLaunched>(),
+        name_of::<v5::LaunchDeclined>(),
+    ];
+    assert_eq!(
+        names,
+        ["v1.LaunchOffered", "v3.PlaceLaunched", "v5.LaunchDeclined"]
+    );
+    for name in names {
+        assert!(NAMES.contains(&name), "the definition holds no {name}");
+    }
+}
+
+/// drive-store-schema's "Selections held to the definition": the check
+/// answers another version of an event read, unless a list holds it, and a
+/// name that the definition lacks
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+#[test]
+fn a_selection_is_held_to_the_definition() {
+    assert_eq!(unclassed(&["v1.StageEnded"], &[]), ["v2.StageEnded"]);
+    assert_eq!(
+        unclassed(&["v1.StageEnded"], &["v2.StageEnded"]),
+        Vec::<&str>::new()
+    );
+    assert_eq!(unclassed(&["v1.PlaceMoved"], &[]), ["v1.PlaceMoved"]);
+    assert_eq!(
+        unclassed(&["v1.PlaceLaunched", "v1.PlaceEnded"], &[]),
+        ["v3.PlaceLaunched"]
+    );
+}
 
 /// Each example of each event of every version, with the event's name.
 fn examples() -> Vec<(String, Value)> {

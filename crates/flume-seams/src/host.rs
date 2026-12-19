@@ -978,13 +978,19 @@ pub fn stream_of(address: &str) -> &str {
 /// program after, and the scope they make; none of either where the host
 /// has no scope, and then the start's secret in its environment alone
 /// marks what it started
-/// (every-process-of-a-stages-agent-ends-with-the-agent).
+/// (every-process-of-a-stages-agent-ends-with-the-agent). Where the host
+/// holds its starts in scopes and could make none, `unscoped` says why,
+/// since the start then runs in its terminal's cgroup, which a memory
+/// kill shares (a-memory-kill-ends-only-the-work-it-kills-in); none
+/// otherwise.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartHold {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unscoped: Option<String>,
 }
 
 /// An end of a start's hold: every process of it ended, or what it left,

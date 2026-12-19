@@ -7,6 +7,7 @@
 //! Each scenario runs update@1, the update ladder's kind: its move a
 //! command, and its fix a stage of one agent.
 
+use super::selected::{V1_STAGE_STARTED, V2_STAGE_ENDED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -245,7 +246,7 @@ fn runs_committed(world: &World) -> Vec<i64> {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == "v1.StageStarted")
+        .filter(|event| event.name() == V1_STAGE_STARTED)
         .map(|event| event.args())
         .filter(|json| json["stage"] == "main.move#1/1")
         .filter_map(|json| json["run"].as_i64())
@@ -820,7 +821,7 @@ fn watch(
         let taken = drive
             .events()
             .iter()
-            .filter(|event| event.name() == "v2.StageEnded")
+            .filter(|event| event.name() == V2_STAGE_ENDED)
             .count();
         let recorded = store
             .held(&id)
@@ -864,7 +865,7 @@ fn a_failed_run_in_the_store(_: &()) -> Outcome {
     let events = world.drive.events();
     let ended = events
         .iter()
-        .find(|event| event.name() == "v2.StageEnded")
+        .find(|event| event.name() == V2_STAGE_ENDED)
         .ok_or("no v2.StageEnded committed")?;
     ensure_eq!(
         ended.args()["end"],
@@ -975,7 +976,7 @@ fn the_runs_start(_: &()) -> Outcome {
         let started = drive
             .events()
             .iter()
-            .filter(|event| event.name() == "v1.StageStarted")
+            .filter(|event| event.name() == V1_STAGE_STARTED)
             .count();
         *at_run.lock().expect("the count") = Some(started);
     });
@@ -1097,7 +1098,7 @@ fn the_runs_place_id(_: &()) -> Outcome {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == "v1.StageStarted")
+        .filter(|event| event.name() == V1_STAGE_STARTED)
         .filter(|event| event.args()["stage"] == "main.move#1/1")
         .filter_map(|event| event.place().map(str::to_string))
         .collect();

@@ -1,8 +1,15 @@
 # The application tools, installed by proto and activated by the devenv
-# shell: moon itself, and the Rust toolchain the crates' checks run with
-# (.moon/toolchains.yml reads the pin). The system tools, proto and the
-# site's bun among them, are devenv.nix's. Rust is 1.99.1, the least
-# release that builds LiveStore's Rust client, which flume's drive store
-# takes (edition 2024, Rust 1.99).
+# shell: moon itself, the Rust toolchain the crates' checks run with
+# (.moon/toolchains.yml reads the pin) and the site's bun. A pool set up
+# by proto alone installs the same pins. The system tools, proto among
+# them, are devenv.nix's. Rust is 1.99.1, the least release that builds
+# LiveStore's Rust client, which flume's drive store takes (edition 2024,
+# Rust 1.99).
 moon = "2.6.1"
 rust = "1.99.1"
+# The site's bun: main's gate builds the site's archive with it on the
+# pool, site:release, and timber's apply installs the site's packages and
+# runs wrangler with it in timber.yml's job, each set up by proto alone
+# (a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd).
+# It is the release devenv.nix's bun gives the shell.
+bun = "1.4.2"

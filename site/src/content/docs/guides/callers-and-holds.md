@@ -18,13 +18,13 @@ takes them from the first of these that gives any:
 
 1. `--recipient`, once per recipient: a terminal's session by its name,
    or a role's address, `<stream>/<role>`, of any stream
-   ([roles and wake](/flume/guides/roles-and-wake/));
+   ([roles and wake](/guides/roles-and-wake/));
 2. `$FLUME_RECIPIENT` in the launching command's environment;
 3. the terminal session the launch ran in: under herdr,
    `herdr:<pane>@<socket>`, the pane that ran `flume launch`;
 4. the answerer behind the place's stream, the role a source of the host
    declares to stand behind it
-   ([the answerer behind a stream](/flume/guides/roles-and-wake/#the-answerer-behind-a-stream)).
+   ([the answerer behind a stream](/guides/roles-and-wake/#the-answerer-behind-a-stream)).
 
 A launch that finds none of the four is refused, with nothing made, so
 no place runs with nobody to tell:
@@ -120,7 +120,7 @@ nothing is ever typed.
 Where the recipient's program takes words by its own channel at its
 wait, as flume's Claude Code plugin can, flume types nothing: the agent
 takes what is pending for it itself
-([the deliver part](/flume/guides/claude-code/#the-deliver-part)). Status shows each end, whom it was handed to,
+([the deliver part](/guides/claude-code/#the-deliver-part)). Status shows each end, whom it was handed to,
 and whom it is pending for, each recipient under it:
 
 ```text
@@ -220,7 +220,7 @@ A session that starts runs it to catch up on what it missed. Under
 herdr, flume's Claude Code plugin does that at a session's start, as the
 pane the session runs in, confirming on receipt, and hands the agent
 what the inbox gives
-([a session of your own](/flume/guides/claude-code/#a-session-of-your-own)).
+([a session of your own](/guides/claude-code/#a-session-of-your-own)).
 Reading `flume status` hands nothing over and confirms nothing.
 
 ### The end of a place's work
@@ -382,7 +382,7 @@ work is work a stage before the agent's own must do again. From the
 kind's last stage it starts the kind's fix round on its own, as a failed
 submission does, where the fix round is a stage before it, as a
 change's `code` is before its `verify`
-([kinds](/flume/guides/kinds/#how-a-kind-runs-through)). From any other
+([kinds](/guides/kinds/#how-a-kind-runs-through)). From any other
 stage, and from a last stage that is its kind's fix round, as fix's and
 chore's `code` is, no stage before it can do the work again: the place
 waits on its answer as a question does, the findings its question.
@@ -390,7 +390,7 @@ waits on its answer as a question does, the findings its question.
 A stop-short is a stage's agent's one way to ask. Every prompt's way to
 stop short says so: the agent writes no card and no message to a person
 itself, since whoever answers the question decides whether it is a
-person's ([prompt parts](/flume/reference/prompt-parts/#what-flume-adds)).
+person's ([prompt parts](/reference/prompt-parts/#what-flume-adds)).
 
 ### Asking a role
 
@@ -447,13 +447,13 @@ never found work.
 With no `--to`, the end goes to the place's recipients. flume reads
 nothing of the words to choose a role: the agent picks, and a role that
 takes a question not its own passes it on
-([an answering run's way with a question](/flume/guides/roles-and-wake/#an-answering-runs-way-with-a-question)).
+([an answering run's way with a question](/guides/roles-and-wake/#an-answering-runs-way-with-a-question)).
 
 ## The agent kept open
 
 The agent that stopped short needing an answer stays open for it, for
 an hour unless its `keep_open` setting says otherwise ([how long an
-agent is kept open](/flume/guides/agent-settings/#how-long-an-agent-is-kept-open)).
+agent is kept open](/guides/agent-settings/#how-long-an-agent-is-kept-open)).
 Its stage still reads ended short, waiting on its answer. Its notice
 says until when:
 
@@ -619,7 +619,7 @@ A conversation's stage reads `<stage> lost` when its agent stops with
 nothing delivered, as when the host or the terminal restarts. Its
 retry goes on in the lost agent's session, with its conversation as it
 stood ([the conversation
-carried](/flume/guides/agent-settings/#the-conversation-carried)):
+carried](/guides/agent-settings/#the-conversation-carried)):
 
 ```console
 $ flume retry ask--the-parsers-history --stage talk --words "Carry on where we stopped."
@@ -763,7 +763,7 @@ place whose work is not over that reports to it:
 
 flume's MCP server takes the same message by its `message` tool, and
 a role's session launches its projects as places by its `launch` tool
-([the Claude Code plugin](/flume/guides/claude-code/)).
+([the Claude Code plugin](/guides/claude-code/)).
 
 ## Stalls
 

@@ -58,7 +58,10 @@ in
     # flume's resident: one `flume host`, in the manager of
     # services.flume.user alone, kept running. A terminal's server that one
     # of its starts brought up is the terminal's, and outlives the resident,
-    # so systemd ends the resident's own process alone.
+    # so systemd ends the resident's own process alone. An agent that the
+    # host could hold in no scope of its own runs in that server's cgroup,
+    # this unit's, so a memory kill of any process in it leaves the
+    # resident running (a-memory-kill-ends-only-the-work-it-kills-in).
     systemd.user.services.flume-host = lib.mkIf (cfg.package != null) {
       description = "flume's resident, which keeps watch over the host";
       wantedBy = [ "default.target" ];
@@ -86,6 +89,7 @@ in
         Restart = "always";
         RestartSec = 30;
         KillMode = "process";
+        OOMPolicy = "continue";
       };
     };
 

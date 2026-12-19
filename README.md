@@ -14,7 +14,7 @@ tidies the place.
 
 <p align="center"><img src="docs/diagrams/flume.svg" alt="Five launches, each naming its kind, its points and its stream, wait for room in one host's streams: work, priority 10, under its bounds on agents and points in flight, and personal, priority 0, under its pace of 8 points a day, each on a pool of accounts. Each launch with room starts in a place of its own, its stages lit in turn with a fresh agent each; its last delivery submits it, sluice lands it on main and flume tidies the place." width="900"></p>
 
-- **The site:** https://boomdrivedev.github.io/flume
+- **The site:** https://flume.boomdrive.dev
 - **The design book:** https://boomdrivedev.github.io/blueprints/flume/
 - **The statement**, flume's invariants as numbered clauses, is
   `design/flume/requirements.md` in boomdrivedev/blueprints.
@@ -121,16 +121,16 @@ gives them.
 | `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
 moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
-branch requires `check-static` alone: each project's format, lint and
-typecheck, which run no test and build nothing, and `events:schema-generated`,
-which runs no test and builds only the program that runs weir's check of
-the generated Rust. Each check is tagged
-with its layer too, run by hand: `check-fast` (every crate's format,
-lint and tests, the plugin's, the site's build, and the root's checks
-over the whole tree), `check-tools` (the sluice and herdr profiles
-against the pinned tools, and the walkthroughs) and `check-live` (the
-walkthroughs with the pinned Claude Code under herdr, with a test
-account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
+branch requires `check-static`, every check that reads only what a
+change declares, with no key and no network: each project's format,
+lint and typecheck, `events:schema-generated`, and the root's reads of
+the policies, the workflows, the manifests, the specs and the commits;
+and `check-fast` (every crate's format, lint and
+tests, the plugin's, the site's build, and the root's checks over the
+whole tree). The slow layers are run by hand: `check-tools` (the sluice
+and herdr profiles against the pinned tools, and the walkthroughs) and
+`check-live` (the walkthroughs with the pinned Claude Code under herdr,
+with a test account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 
 ```sh
 devenv shell -- moon run :#check-static

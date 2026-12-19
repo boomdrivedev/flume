@@ -6,7 +6,7 @@
 # fresh worktree beside it, with no config of its own, commits a Rust file;
 # convco, treefmt and clippy must each run and pass, with no
 # PREK_ALLOW_NO_CONFIG. A revert committed as after a conflict passes
-# convco, as CI's `convco check --ignore-reverts` takes it, and a message
+# convco, as root:commits' `convco check --ignore-reverts` takes it, and a message
 # that is not a conventional commit is refused. Every git call is the
 # scratch clone's alone: no system config, no global one but the fence of
 # the tests' git (tests/git-fence.sh), no credential helper, no prompt. The

@@ -90,19 +90,26 @@ impl Counted {
         )
     }
 
+    /// The count's root of clones, as a host's configuration names it.
+    fn clones(&self) -> PathBuf {
+        self.scratch.path("clones")
+    }
+
     /// The count begun again.
     fn reset(&self) {
         let _ = std::fs::remove_file(&self.calls);
     }
 
-    /// The host's clone of `remote` as `<root>/<name>/<name>.git`, the
-    /// bare layout flume host reads, its `origin` running the counting
-    /// `upload-pack`, fetched once to make it, with no `origin/HEAD`
-    /// where `head` is false; the folder that holds it, as flume names the
-    /// repository.
+    /// The host's clone of `remote` as `<root>/<name>/<name>.git` under
+    /// the count's root of clones, `<root>/<owner>/<name>/<name>.git` for
+    /// a `name` that is an address `<owner>/<name>`, the bare layout flume
+    /// host reads, its `origin` running the counting `upload-pack`,
+    /// fetched once to make it, with no `origin/HEAD` where `head` is
+    /// false; the folder that holds it, as flume names the repository.
     fn clone_of(&self, remote: &Path, name: &str, head: bool) -> String {
-        let folder = self.scratch.path(&format!("clones/{name}"));
-        let bare = folder.join(format!("{name}.git"));
+        let folder = self.clones().join(name);
+        let last = name.rsplit('/').next().unwrap_or(name);
+        let bare = folder.join(format!("{last}.git"));
         std::fs::create_dir_all(&bare).expect("the clone's folder");
         git(
             &bare,
@@ -253,6 +260,47 @@ fn reads_of_status_settles_wakes_and_offers_call_no_remote() {
         other => panic!("a binding read with no origin/HEAD: {other:?}"),
     }
     assert_eq!(counted.count(), 0, "the calls to a remote of the reads");
+}
+
+/// The host-clones spec's "Many reads over real git": the host's clone of
+/// acme/atlas under the count's root of clones, as `flume clone` finds it,
+/// and the git fetcher's copies of its folder, read 100 times each after
+/// one fetch for a launch, give the clone's folder and the copy of
+/// `origin` that fetch left, and `origin` answers no call
+/// (a-host-fetches-only-for-an-act-even-under-load,
+/// flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+#[test]
+fn the_clone_and_its_copies_are_read_with_no_call() {
+    let counted = Counted::new();
+    let remote = remote(&counted);
+    let folder = counted.clone_of(&remote, "acme/atlas", true);
+    let now = Arc::new(AtomicU64::new(1_000));
+    let fetcher = counted.fetcher(&now);
+    fetcher.head(&folder, "origin", "main", HeadFor::Launch);
+    let fetched = CopiesRead::Read {
+        copies: vec![RemoteCopy {
+            remote: "origin".into(),
+            began: Some(rfc3339_of(1_000)),
+            ended: Some(rfc3339_of(1_000)),
+            refused: None,
+        }],
+    };
+    counted.reset();
+    for _ in 0..100 {
+        assert_eq!(
+            flume::host::clones::clone_of(&counted.clones(), "acme/atlas"),
+            Some(PathBuf::from(&folder)),
+            "the host's clone of acme/atlas"
+        );
+    }
+    for _ in 0..100 {
+        assert_eq!(fetcher.copies(&folder), fetched, "the copies of {folder}");
+    }
+    assert_eq!(
+        counted.count(),
+        0,
+        "the calls to a remote of 100 reads of the clone and of its copies"
+    );
 }
 
 /// A bolt that origin gained after the clone's last fetch is unlanded as

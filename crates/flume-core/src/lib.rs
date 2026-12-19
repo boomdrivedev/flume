@@ -20,6 +20,7 @@ pub mod atoms;
 mod base;
 mod batch;
 mod chart;
+mod clones;
 mod clues;
 pub mod command;
 mod deliver;

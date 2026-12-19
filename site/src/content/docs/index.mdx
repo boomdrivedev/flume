@@ -6,10 +6,10 @@ hero:
   tagline: "flume takes every launch on a host into one queue, runs each piece of work in a worktree of its own with a fresh agent for each stage, and tidies the place once the work lands."
   actions:
     - text: New to flume
-      link: /flume/guides/new-to-flume/
+      link: /guides/new-to-flume/
       icon: right-arrow
     - text: Install
-      link: /flume/install/
+      link: /install/
       icon: right-arrow
       variant: secondary
     - text: GitHub
@@ -64,14 +64,14 @@ host's own bound. A stream may also bound its points in flight, or set
 a pace, such as 8 points a day, so a side project moves at a steady
 rate without taking every free agent. Points, the points bound and the
 pace are decided and wait on their build
-([roadmap](/flume/roadmap/#decided-not-built)).
+([roadmap](/roadmap/#decided-not-built)).
 
 A place's first stage starts only while the host, its stream and an
 account of its pool have room, and its stream's points bound and pace
 leave room for its points. Until then it waits, and status says what it
 is short of. Waiting places start by their stream's priority, then
 their own. flume takes every launch and refuses none for want of room.
-[Agent settings](/flume/guides/agent-settings/#streams) says how to
+[Agent settings](/guides/agent-settings/#streams) says how to
 declare streams and pools.
 
 ## One place, whole
@@ -101,28 +101,28 @@ their build. Each release up to `v0.55.0` carries archives for Linux
 and macOS on [GitHub](https://github.com/boomdrivedev/flume/releases).
 Each version after it is a tag that timber's publish makes, which you
 install through the flake at that tag.
-[Install and set up](/flume/install/) says how to start. The
-[roadmap](/flume/roadmap/) says what is decided and not yet built.
+[Install and set up](/install/) says how to start. The
+[roadmap](/roadmap/) says what is decided and not yet built.
 
 <CardGrid>
   <LinkCard
     title="New to flume"
     description="Launches, kinds, stages, places, holds and the host's queue, in one page."
-    href="/flume/guides/new-to-flume/"
+    href="/guides/new-to-flume/"
   />
   <LinkCard
     title="Launching a fix"
     description="One fix from its launch to its landing, with each command and what it printed."
-    href="/flume/guides/walkthrough/"
+    href="/guides/walkthrough/"
   />
   <LinkCard
     title="Install and set up"
     description="A release's archive up to v0.55.0 or the flake at a later version's tag, the host's configuration, and the herdr and Claude Code plugins."
-    href="/flume/install/"
+    href="/install/"
   />
   <LinkCard
     title="Commands"
     description="Every command and flag, what each answers and how it exits."
-    href="/flume/reference/commands/"
+    href="/reference/commands/"
   />
 </CardGrid>

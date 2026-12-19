@@ -1181,14 +1181,18 @@ fn a_leased_places_events_name_its_lease() {
         assert_eq!(was, now, "each other fact stays");
     }
 
-    // The place's end, committed by its act, names the lease too.
+    // The place's end, committed by its act, names the lease too. The end
+    // is read by its generated name, held to the definition
+    // (a-reader-names-each-event-by-its-stores-generated-definition).
+    let place_ended = name_of::<v1::PlaceEnded>();
+    assert_eq!(unclassed(&[place_ended], &[]), Vec::<&str>::new());
     engine
         .commit_end(&document, "dropped", None)
         .expect("the end taken");
     let ended = store
         .events()
         .into_iter()
-        .filter(|event| event.name() == "v1.PlaceEnded")
+        .filter(|event| event.name() == place_ended)
         .collect::<Vec<_>>();
     assert_eq!(leases_of(&ended), [named]);
 

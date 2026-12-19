@@ -57,6 +57,7 @@
 //! whole log, the host's own unconfirmed answers among them
 //! (flume-host-does-each-live-control-and-each-host-answers-it).
 
+use flume_events::name_of;
 use flume_seams::{
     AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
     LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers,
@@ -1021,15 +1022,20 @@ pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Sp
 
 /// The name of a live control's ask, which the profile reads from the
 /// store's log in its settled order.
-const ASKED: &str = "v1.LiveControlAsked";
+const ASKED: &str = name_of::<flume_events::v1::LiveControlAsked>();
 
 /// The name of a live control's answer, which the profile reads from the
 /// store's whole log.
-const ANSWERED: &str = "v1.LiveControlAnswered";
+const ANSWERED: &str = name_of::<flume_events::v1::LiveControlAnswered>();
 
 /// The names of a delivery's four events, version 4's, which the profile
 /// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-const DELIVERY_EVENTS: [&str; 4] = ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"];
+const DELIVERY_EVENTS: [&str; 4] = [
+    name_of::<flume_events::v4::Delivery>(),
+    name_of::<flume_events::v4::Handover>(),
+    name_of::<flume_events::v4::Confirmation>(),
+    name_of::<flume_events::v4::Known>(),
+];
 
 /// The rows of each launch's offer, its lease and expiry, and of each take,
 /// its lease, place and host, that a wait on a store's offers follows.
@@ -1043,7 +1049,11 @@ pub const OFFERS_AND_TAKES: &str = r#"select "launch" || ' ' || "lease" || ' ' |
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
-const OFFER_EVENTS: [&str; 3] = ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"];
+const OFFER_EVENTS: [&str; 3] = [
+    name_of::<flume_events::v1::LaunchOffered>(),
+    name_of::<flume_events::v1::LeaseTaken>(),
+    name_of::<flume_events::v5::LaunchDeclined>(),
+];
 
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
 /// the generated events of each version, with version 2's `StageEnded`,
@@ -1669,6 +1679,33 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
 mod tests {
     use super::*;
     use weir_resident::health;
+
+    /// drive-store-profile's "The profile's selections held to the
+    /// definition": a live control's ask and its answer, a delivery's four
+    /// events, and a launch's offer, a take and a decline, and the check of
+    /// each as read answers nothing
+    /// (a-reader-names-each-event-by-its-stores-generated-definition).
+    #[test]
+    fn the_profiles_selections_are_held_to_the_definition() {
+        assert_eq!(ASKED, "v1.LiveControlAsked");
+        assert_eq!(ANSWERED, "v1.LiveControlAnswered");
+        assert_eq!(
+            DELIVERY_EVENTS,
+            ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"]
+        );
+        assert_eq!(
+            OFFER_EVENTS,
+            ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"]
+        );
+        let selections: [&[&str]; 4] = [&[ASKED], &[ANSWERED], &DELIVERY_EVENTS, &OFFER_EVENTS];
+        for read in selections {
+            assert_eq!(
+                flume_events::unclassed(read, &[]),
+                Vec::<&str>::new(),
+                "{read:?}"
+            );
+        }
+    }
 
     /// Each part of weir-resident's health, built as weir's plain data, read
     /// as the profile reads it.

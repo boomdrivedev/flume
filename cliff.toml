@@ -34,7 +34,7 @@ postprocessors = [
 [git]
 conventional_commits = true
 # A commit `git revert` wrote, `Revert "..."`, is not conventional: it is
-# not in the notes, as the conventional check skips it (ci.yml), and the
+# not in the notes, as root:commits skips it (check-commits.sh), and the
 # commit it reverts stays listed.
 filter_unconventional = true
 split_commits = false

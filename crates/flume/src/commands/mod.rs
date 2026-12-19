@@ -116,6 +116,18 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// The folder of the host's clone of the repository at the address
+    /// `<owner>/<name>`, and when that clone was last fetched, read from
+    /// the clone and the fetcher's record, with each remote's copy as
+    /// status gives it. It fetches nothing. A repository the host keeps no
+    /// clone of is answered with no folder, exiting 0. Needs no repository.
+    Clone {
+        /// The repository's address, `<owner>/<name>`.
+        // Its id is not `repository`, which the global `--repository`
+        // holds in every subcommand.
+        #[arg(id = "address", value_name = "REPOSITORY")]
+        repository: String,
+    },
     /// The exact prompt a stage would be sent at its next start.
     Prompt { place: String, stage: String },
     /// Message a place's agent or a role's address: a place's agent is
@@ -1121,6 +1133,7 @@ fn act(
             })
         }
         Command::List { all } => build()?.list(*all),
+        Command::Clone { repository } => build()?.clone_of(repository),
         Command::Prompt { place, stage } => {
             let place = named(place)?;
             build()?.prompt(&place, stage)

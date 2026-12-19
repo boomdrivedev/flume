@@ -90,7 +90,7 @@ template does not place them itself:
   stream's by the role alone, then every other stream's by its address,
   each with its source's words. It reads them from the sources at each
   start, so the list comes after every part a stage's repetitions share
-  ([asking a role](/flume/guides/callers-and-holds/#asking-a-role)).
+  ([asking a role](/guides/callers-and-holds/#asking-a-role)).
 
 flume adds nothing between a prompt's parts, and nothing that differs
 from start to start beyond what the parts fill and the roles a source

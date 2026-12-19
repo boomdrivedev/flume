@@ -1,14 +1,16 @@
 # The site
 
-flume's site at https://boomdrivedev.github.io/flume, an
+flume's site at https://flume.boomdrive.dev, an
 [Astro](https://astro.build) site with
-[Starlight](https://starlight.astro.build), published by
-`.github/workflows/pages.yml` on every push to `main` that touches it.
+[Starlight](https://starlight.astro.build): the component `site` of
+timber's policy, whose archive main's gate builds and timber's apply
+deploys to the Worker `flume-site` when beta takes a version
+(`.config/timber.toml`, `wrangler.jsonc`).
 
 ```sh
 devenv shell -- site-build     # moon run site:build: dist/, every internal link checked
 devenv shell -- prose          # Vale over the pages and the README, for their writers
-cd site && bun run dev         # http://localhost:4321/flume/
+cd site && bun run dev         # http://localhost:4321/
 devenv shell -- site-shots <dir>   # screenshots: every page, both widths, both themes, and diagram frames
 ```
 
