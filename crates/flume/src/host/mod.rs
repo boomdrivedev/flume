@@ -25,6 +25,7 @@
 //! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
+pub mod checkouts;
 pub mod clones;
 pub mod config;
 pub mod follows;
