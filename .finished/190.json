@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 190,
+  "branch": "bolt/flume-host-keeps-each-repositorys-main-checkout",
+  "head": "4696a2ac89f8544733a53ae80fa0377329b26d2b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-19T19:08:54Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "96ea05fc50c57fa25ccc0820de925d5a55c4cfb5",
+    "on": "2b37415f40cd1dd78b81a33e807553375e3d940e",
+    "submissions": [
+      190
+    ]
+  },
+  "result": "passed",
+  "landed_as": "859df0e2698ce5e2d22ccba9ff0170a34f5ddac0",
+  "under_test_ms": 1213000,
+  "span": "00-4b78ea0b7841353e3869e8102313ca96-d0747b55f7555fd1-01"
+}
