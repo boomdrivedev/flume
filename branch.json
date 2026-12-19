@@ -1,0 +1,18 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-holds-only-the-pool-and-timber-workflows",
+  "log": "sluice/log@1",
+  "base": "57d62317535ba00f38fc19839abca2fcb172f1ae",
+  "verified": false,
+  "window": 4,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "57d62317535ba00f38fc19839abca2fcb172f1ae",
+  "made_from": "main",
+  "kept": "2026-12-19T00:12:47Z"
+}
