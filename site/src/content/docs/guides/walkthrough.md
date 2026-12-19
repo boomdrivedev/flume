@@ -16,7 +16,7 @@ Under herdr, flume opens each agent in a pane itself, and each agent's
 Stop hook settles its place as it goes quiet. With a caller keeping
 watch over the host by `flume settle --every`, every `flume settle`
 below happens with no command of yours.
-[Places and herdr](/flume/guides/places-and-herdr/) says how to set
+[Places and herdr](/guides/places-and-herdr/) says how to set
 that up.
 
 ## 1. The repository
@@ -79,7 +79,7 @@ fix's one stage, `code`. Each line says one fact:
   the place, the stage and the start. No other live agent on the host
   carries it.
 - `program = claude (from default)`: each of the agent's settings, with
-  the layer it came from ([agent settings](/flume/guides/agent-settings/)).
+  the layer it came from ([agent settings](/guides/agent-settings/)).
 - `run:`: the command to run, since this host prints it. It starts
   Claude Code in the place with flume's plugin and the stage's prompt.
 - `recipients: me`: who is told how the work ends. With no
@@ -245,4 +245,4 @@ merge_queue = "sluice"
 ```
 
 `flume status` then gives the change's tasks ticked as the agent ticks
-them. [Kinds](/flume/guides/kinds/) has each stage's deliverable.
+them. [Kinds](/guides/kinds/) has each stage's deliverable.

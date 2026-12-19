@@ -1,7 +1,7 @@
 # What a build of flume's crates takes from nixpkgs beside Rust: the one
 # list that the package (flume.nix) and the devenv shell (devenv.nix) both
-# take, each from its own nixpkgs, so the gate, CI and the package build
-# the crates with the same tools.
+# take, each from its own nixpkgs, so the gate and the package build the
+# crates with the same tools.
 #
 # bindgen's hook gives the build script of libsqlite3-sys nixpkgs' libclang
 # and its C headers (LIBCLANG_PATH, BINDGEN_EXTRA_CLANG_ARGS). LiveStore's

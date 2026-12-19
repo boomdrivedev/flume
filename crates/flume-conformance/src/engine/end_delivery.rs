@@ -21,6 +21,7 @@
 use super::caller_waits::{asks_in_east, construct_asks};
 use super::carried_conversations::{talk, talking};
 use super::role_waking::answerer_behind;
+use super::selected::V4_HANDOVER;
 use super::settling::{clear_seams, deliver_fix, seams_asked, write_change};
 use super::stage_runs::east_and_west;
 use super::world::*;
@@ -3588,7 +3589,7 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
             .commits()
             .iter()
             .any(|(events, taken)| !taken
-                && events.iter().any(|event| event.name() == "v4.Handover")),
+                && events.iter().any(|event| event.name() == V4_HANDOVER)),
         "the hand-over's commit was not refused"
     );
     ensure!(

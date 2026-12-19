@@ -9,8 +9,8 @@
 let
   # proto from its own release build: nixpkgs trails it by minor versions or
   # more. Linux takes the static musl build, so no loader needs patching.
-  # Its version is the one .moon/toolchains.yml names, which moon and CI's
-  # fast job take; nix:test fails where the two differ.
+  # Its version is the one .moon/toolchains.yml names, which moon takes;
+  # nix:test fails where the two differ (nix/tests/toolchains.nix).
   proto =
     let
       version = "0.63.1";
@@ -54,9 +54,16 @@ let
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
   '';
+  # proto's bun puts bun's own folder of global packages, ~/.bun/bin, on
+  # PATH beside the pinned bun, where a user's global packages, an older
+  # moon among them, would shadow the pinned tools and the system tools
+  # above. The shell runs none of them, so it drops that folder again, as
+  # sluice's shell does (sluice's 38c3aaa21).
   activate = ''
     ${protoHome}
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
+    PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -Fvx "''${BUN_INSTALL:-$HOME/.bun}/bin" | paste -sd: -)"
+    export PATH
   '';
 
   # The lint gate, which the clippy-gate hook runs: every crate, every
@@ -73,15 +80,13 @@ let
 
   # convco, which the commit-msg hook's conventional below runs: nixpkgs'
   # build as devenv.lock gives it, asserted to be this version, so a lock
-  # that moves it fails to evaluate (tools-at-their-pinned-versions). CI's
-  # conventional job downloads convco's own release at this version too
-  # (.github/workflows/ci.yml), and nix:test holds the two equal
-  # (nix/tests/workflow.nix), so a session and CI hold a commit to one
-  # convco.
+  # that moves it fails to evaluate (tools-at-their-pinned-versions). The
+  # gate's root:commits runs the same convco over the commits since the
+  # last release, so a session and the gate hold a commit to one convco.
   convcoVersion = "0.6.3";
 
   # The convco hook's check of a message (.versionrc), which takes one
-  # `git revert` wrote, its first line starting `Revert "`, as CI's
+  # `git revert` wrote, its first line starting `Revert "`, as root:commits'
   # `convco check --ignore-reverts` takes the commit: `--from-stdin`, how a
   # hook reads a message before its commit exists, skips no revert. git
   # runs the hook on a revert committed after a conflict or `--no-commit`.
@@ -367,11 +372,7 @@ let
   openspecVersion = "1.14.3";
   # Node.js, which nixpkgs' build of OpenSpec above runs under: nixpkgs'
   # as devenv.lock gives it, asserted to be this version, so a lock that
-  # moves it fails to evaluate (tools-at-their-pinned-versions). CI's fast
-  # job takes this Node.js by actions/setup-node and OpenSpec at
-  # openspecVersion from npm (.github/workflows/ci.yml), and nix:test holds
-  # each of the two equal to this file's (nix/tests/workflow.nix), so the
-  # shell's OpenSpec and CI's run under one Node.js.
+  # moves it fails to evaluate (tools-at-their-pinned-versions).
   nodeVersion = "24.20.0";
   openspec =
     assert lib.assertMsg (

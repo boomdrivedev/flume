@@ -1744,12 +1744,12 @@ A round's read SHALL be waiting, with each version that waits; ended, with its e
 
 ### Requirement: The host gives a start's hold and ends it
 
-The host SHALL give a start's hold by the start's secret: the words a terminal starts its program after, and the scope they make, none of either where the host has no scope. It SHALL end a start's hold by the start's secret, answering ended, or the processes it left in its words (`every-process-of-a-stages-agent-ends-with-the-agent`).
+The host SHALL give a start's hold by the start's secret: the words a terminal starts its program after, and the scope they make, none of either where the host has no scope, and, where the host holds its starts in scopes and could make none, why (`a-memory-kill-ends-only-the-work-it-kills-in`). It SHALL end a start's hold by the start's secret, answering ended, or the processes it left in its words (`every-process-of-a-stages-agent-ends-with-the-agent`).
 
 #### Scenario: The types of a hold
 
-- **WHEN** the unit test `a_hold_round_trips` writes and reads a hold with words and a scope and one with neither, an end answered ended and one that left `41 sleep`
-- **THEN** each reads back unchanged, and the hold with neither writes no words and no scope
+- **WHEN** the unit test `a_hold_round_trips` writes and reads a hold with words and a scope, one with neither, and one with neither and why the host made no scope, an end answered ended and one that left `41 sleep`
+- **THEN** each reads back unchanged, and the hold with neither writes no words, no scope and no why
 
 ### Requirement: An agent's command carries its hold's words
 
@@ -1762,12 +1762,12 @@ An agent's command, and a run's, SHALL carry its hold's words, which a terminal 
 
 ### Requirement: A place records its starts' holds
 
-A place's held state SHALL record each start's hold: the start's identity, its secret, the scope its hold made, and when the host answered its end ended. A place written before SHALL read with none, and none SHALL be written while there is none (`every-process-of-a-stages-agent-ends-with-the-agent`).
+A place's held state SHALL record each start's hold: the start's identity, its secret, the scope its hold made, why the host made none where its hold says why, and when the host answered its end ended. A place written before SHALL read with none, and none SHALL be written while there is none (`every-process-of-a-stages-agent-ends-with-the-agent`).
 
 #### Scenario: Round trips of a place's holds
 
-- **WHEN** the unit test `a_places_holds_round_trip` writes and reads a place holding one hold with a scope that is ended and one with no scope that is not, and reads a place written before
-- **THEN** each reads back unchanged, and the one written before reads with no hold
+- **WHEN** the unit test `a_places_holds_round_trip` writes and reads a place holding one hold with a scope that is ended and one with no scope, with why the host made none, that is not, and reads a place written before
+- **THEN** each reads back unchanged, the hold with a scope writes no why, and the one written before reads with no hold
 
 ### Requirement: The claim store reads the sends after a position
 
@@ -2038,3 +2038,12 @@ The seams SHALL pass a follow as its id, its channel and its repositories in ord
 
 - **WHEN** the unit test `a_follow_is_carried_whole` in `crates/flume-seams` makes a follow on `stable` reading `madswan/web` with `pkg:github/madswan/web`, serializes it and reads it back
 - **THEN** it reads back equal, its repositories and packages in their order
+
+### Requirement: The drive store names a place's launch and end events by their generated names
+
+The drive store seam SHALL take the names of the events that its read of launches and ends gives, a place's launch of each version and its end, from their generated types, and a test SHALL hold them to the definition with flume-events' check, so a new version of a launch or an end fails that test until the seam reads it or passes it over (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The launch and end events held to the definition
+
+- **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read
+- **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and the check names nothing

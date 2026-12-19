@@ -60,7 +60,7 @@ A kind runs through on its own:
 4. Once the merge queue lands the work, flume tidies the place.
 
 Nothing waits on your word unless the launch or a hold asks for it
-([callers, holds and ends](/flume/guides/callers-and-holds/)). Three
+([callers, holds and ends](/guides/callers-and-holds/)). Three
 things send the work back to the stage the kind names for a failure,
 with words for its agent: a failed submission, a conflicting one, and
 found work from the kind's last stage, `flume needs --found`, where the
@@ -75,7 +75,7 @@ and commit, never to rebase.
 A stop-short that needs an answer, `flume needs "<words>"`, starts no
 next stage: the place waits until a retry carries the answer, or a
 message while its agent is kept open for it
-([the agent kept open](/flume/guides/callers-and-holds/#the-agent-kept-open)).
+([the agent kept open](/guides/callers-and-holds/#the-agent-kept-open)).
 Found work is work a stage before the agent's own must do again, so
 found work from any stage but the last waits the same way, and so does
 found work from a last stage whose `on_fail` names that stage itself or
@@ -150,7 +150,7 @@ the bound`, which you answer `retry` to run the stage again, as
 run, and when. Its `verify` runs `{{checks}}` once, the command the
 repository's merge queue gives for the checks of what the place's head
 touched, as in `sluice exec main`
-([prompt parts](/flume/reference/prompt-parts/)), and no wider suite or
+([prompt parts](/reference/prompt-parts/)), and no wider suite or
 layer; its `apply` runs each task's own check, and one test by name
 while it codes, and never `{{checks}}`; and no task its `propose` writes
 runs `{{checks}}`, a suite or a layer. flume forms the command and runs
@@ -187,7 +187,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 
 `change@4`, `chore@2` and `fix@2` are each the version before it, but
 that they give their agents `full`
-([flume's own kinds](/flume/guides/agent-settings/#flumes-own-kinds))
+([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
 ask. `change@5` to `change@11` do both too.
 
@@ -287,14 +287,14 @@ with stages that gives either field refuses the launch, naming it: such
 a kind sends a failed submission back to a stage, by `on_fail`. A base
 place whose kind names no landing fix waits on you after a failed or
 conflicting submission. [Its
-fixes](/flume/guides/merge-queue/#its-fixes) follows one through.
+fixes](/guides/merge-queue/#its-fixes) follows one through.
 
 A kind that does not land and declares `stages = []` refuses the
 launch, naming its stages. A table that leaves `stages` out is no
 kind: it gives settings to a kind declared elsewhere
 ([settings](#settings)). flume carries no kind with no stages; a
 repository, a source on the host or a launch declares one. [Branches that land on
-branches](/flume/guides/merge-queue/#branches-that-land-on-branches)
+branches](/guides/merge-queue/#branches-that-land-on-branches)
 follows a base place from its launch to its tidy.
 
 ### A stage's fields
@@ -308,7 +308,7 @@ follows a base place from its launch to its tidy.
 | `agents` | a list of exactly one table: the stage's agent and its settings | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
 | `wait` | the stage is held before it starts, until a retry names it | `false` |
-| `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/flume/reference/commands/#flume-hibernate-and-resume)) | `false` |
+| `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
 | `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
@@ -330,7 +330,7 @@ without the binding is refused.
 
 A stage whose `proposes` names kinds of claims proposes them to the
 store the repository binds as `claims` in its `[profiles]` table
-([`[profiles]`](/flume/reference/configuration/#profiles)). A launch
+([`[profiles]`](/reference/configuration/#profiles)). A launch
 of its kind is refused, with nothing made, where the repository binds
 no claims profile, where the store keeps no such kind of claim, where
 the profile names no origin for the place, or where the stage repeats.
@@ -446,7 +446,7 @@ agent's `program`, `model`, `effort` and `instructions`, `beside` for
 where its pane opens, `mode` and `programs`. The mode says how far the
 agent may act without asking a person: one of `plan`, `ask`, `edits`
 and `full`, or a table of programs such as `{ claude = "auto" }`
-([the mode](/flume/guides/agent-settings/#the-mode)).
+([the mode](/guides/agent-settings/#the-mode)).
 A `mode` that is neither refuses the launch, naming the field.
 
 The model is its program's own name, such as Claude Code's `opus`, and
@@ -455,8 +455,8 @@ program's own word, such as Claude Code's `xhigh`. Each may instead be
 a table of programs, the agent's entry its program's, so a kind whose
 stages may run on more than one program gives each its own, as
 `model = { claude = "opus", codex = "gpt-5.5" }`
-([the model](/flume/guides/agent-settings/#the-model),
-[the effort](/flume/guides/agent-settings/#the-effort)). A kind that
+([the model](/guides/agent-settings/#the-model),
+[the effort](/guides/agent-settings/#the-effort)). A kind that
 runs a deep stage harder than the rest gives that stage its own:
 
 ```toml
@@ -475,7 +475,7 @@ does not take refuses it naming the word, the stage and the program.
 `programs` gives each program's own settings, in that program's own
 words: a settings file the table names, `file`, and keys it gives
 inline, `settings`
-([a program's own settings](/flume/guides/agent-settings/#a-programs-own-settings)).
+([a program's own settings](/guides/agent-settings/#a-programs-own-settings)).
 A kind's file lies beside its prompts, by a path relative to the
 declaration's own folder. flume reads it where it reads them: at the
 launch's revision for a repository's kind, and from disk for a
@@ -512,7 +512,7 @@ A repository gives settings to every kind it runs, its own and
 flume's, in `[agents]`, flume's own table beside `[profiles]`, which no
 kind holds. This repository's agents write its own words into every
 commit and pull request ([what a commit says about who made
-it](/flume/guides/agent-settings/#what-a-commit-says-about-who-made-it)):
+it](/guides/agent-settings/#what-a-commit-says-about-who-made-it)):
 
 ```toml
 # .config/flume.toml
@@ -532,7 +532,7 @@ declaration is not read for `[agents]`, as it is not for `[profiles]`.
 
 A declaration gives no environment: an `env` in any agents table
 refuses the launch, naming the field, since an agent's environment is
-its account's on the host. [Agent settings](/flume/guides/agent-settings/) gives the
+its account's on the host. [Agent settings](/guides/agent-settings/) gives the
 layers in order.
 
 ### Prompts
@@ -543,7 +543,7 @@ A prompt is text with parts in double braces, filled at each start:
 failure's words. A part with nothing to fill it refuses the stage,
 naming the part, and starts no agent. The way to stop short is always
 in the prompt: where the template does not place `{{needs}}`, flume
-adds it at the end. [Prompt parts](/flume/reference/prompt-parts/)
+adds it at the end. [Prompt parts](/reference/prompt-parts/)
 lists every part.
 
 ## Statechart kinds
@@ -866,7 +866,7 @@ The file's name, less `.toml`, is the source's name. Its key
 `kinds_dir` names the directory that holds the source's packages: an
 absolute path, or one whose leading `~` is your home. Its key `roles`,
 where it gives one, names the file declaring the roles the source
-answers ([roles come from a source](/flume/guides/roles-and-wake/#roles-come-from-a-source)). flume reads the
+answers ([roles come from a source](/guides/roles-and-wake/#roles-come-from-a-source)). flume reads the
 sources directory as it stands at each launch, each wake of a role, each
 `flume kinds lock` and each status. It writes nothing in it, or in a
 source's `kinds_dir`.
@@ -881,7 +881,7 @@ no launch reads half a file.
 A source's file that cannot be read refuses only the launches that name
 its source, naming the file and its fault. Every other launch goes on,
 and the host's part of `flume status` names the fault.
-[Configuration](/flume/reference/configuration/#the-hosts-sources) gives
+[Configuration](/reference/configuration/#the-hosts-sources) gives
 each fault.
 
 ### Packages side by side
@@ -989,7 +989,7 @@ named only where its content hashes to that value, and otherwise
 refuses, naming both hashes, and leaves the lock as it was. `--remove`
 takes each named entry out, reading no package. It fetches nothing and
 commits nothing, and run twice it leaves the same lock
-([commands](/flume/reference/commands/#flume-kinds-lock)).
+([commands](/reference/commands/#flume-kinds-lock)).
 
 ### A bare name keeps its meaning
 

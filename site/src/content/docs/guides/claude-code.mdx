@@ -27,14 +27,14 @@ claude --plugin-dir <plugin> [--settings <file>] [--resume <session>] [--model <
 
 `--settings` is there only where a layer gives Claude Code's own
 settings ([a program's own
-settings](/flume/guides/agent-settings/#a-programs-own-settings)). It
+settings](/guides/agent-settings/#a-programs-own-settings)). It
 names `own-settings.json`, a file beside the start's record holding
 the keys the layers resolved as one JSON object, never a file a layer
 named. Claude Code lays it over the user's, the project's and the local
 settings. Take a host that gives no own setting but its table for a
 fork, whose commits and pull requests must name no one ([what a commit
 says about who made
-it](/flume/guides/agent-settings/#what-a-commit-says-about-who-made-it)).
+it](/guides/agent-settings/#what-a-commit-says-about-who-made-it)).
 Each agent in the fork gets this file:
 
 ```json
@@ -43,7 +43,7 @@ Each agent in the fork gets this file:
 
 `--effort` is there only where a layer gives the agent an effort, one
 of the pinned release's five words, `low`, `medium`, `high`, `xhigh`
-and `max` ([the effort](/flume/guides/agent-settings/#the-effort)).
+and `max` ([the effort](/guides/agent-settings/#the-effort)).
 It is the session's own level, which Claude Code reads over every
 settings file's. So Claude Code's `effortLevel` setting is flume's
 `effort`'s: a layer's `settings` that writes it is refused, and a
@@ -78,7 +78,7 @@ to Claude Code. Where that path is a nix wrapper, flume runs the program
 it wraps, with the variables the wrapper sets, so herdr recognises the
 agent as Claude Code. Every other program herdr starts runs under
 flume's common profile, with no plugin
-([programs herdr starts](/flume/guides/places-and-herdr/#programs-herdr-starts)).
+([programs herdr starts](/guides/places-and-herdr/#programs-herdr-starts)).
 
 Claude Code's profile builds every part of what flume reads of an
 agent, each from Claude Code's own record or the plugin's hooks: that
@@ -88,7 +88,7 @@ the Stop hook's send-back and on-quiet, the guard, the deliver part, the
 mode it began in, its instructions, the carry of its conversation to
 another account, and its own settings. So status names no part of a
 Claude Code agent degraded, and its JSON holds no `degraded`
-([state](/flume/reference/state/)).
+([state](/reference/state/)).
 
 flume checks the plugin's hooks against the Claude Code release its
 repository pins, 2.1.322: the input each hook event hands them and how
@@ -111,14 +111,14 @@ own](#a-session-of-your-own)).
 
 | Hook | What flume does with it |
 |---|---|
-| SessionStart | the **started ack**: the session, its transcript, the transcript's length when the start's first ack came, and the plugin's version, taken only with the start's secret. flume takes it only where the agent's program and environment match its start's record, and, for a start that resumes a session, only in that session ([the start check](/flume/guides/agent-settings/#the-start-check)) |
-| UserPromptSubmit | the **received ack**: a digest of the prompt the agent took, the tags Claude Code may wrap a pasted prompt in taken off and its whitespace collapsed. flume compares it with the prompt it sent as Claude Code delivers it. Claude Code writes a backslash after the `<` of any text in a prompt that starts its paste tag. A prompt that quotes `<pasted_content id="ab12">` reaches the agent as `<\pasted_content id="ab12">`, and flume reads its own prompt with the same escape. At the start's first prompt it first compares the mode the session runs in with the one its start passed, and blocks the prompt where it differs ([the start check](/flume/guides/agent-settings/#the-start-check)). It clears the record of a turn that failed before, so flume reads only the latest turn's failure |
-| PreToolUse, for Bash | the **guard**, in a place's own session alone, whose start names the place's branch as `FLUME_BRANCH`, never in a standing role's, whose place has no branch: refuses `git push`, `sluice submit`, and worktrunk's `wt submit` and `wt merge`, wherever the line runs them, and records each refusal. It is the early word: sluice refuses a submit from a place's worktree that flume host did not send, whatever runs it ([the submission](/flume/guides/merge-queue/#the-submission)). Where the host's managed configuration names sluice as the host's fetcher, `[host] fetcher = "sluice"`, whatever the place's merge queue, it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` too, naming the merge queue's refresh where it names one, else the host's fetcher's, and the copy's age, and records each refusal. Where flume fetches for itself, the call goes |
+| SessionStart | the **started ack**: the session, its transcript, the transcript's length when the start's first ack came, and the plugin's version, taken only with the start's secret. flume takes it only where the agent's program and environment match its start's record, and, for a start that resumes a session, only in that session ([the start check](/guides/agent-settings/#the-start-check)) |
+| UserPromptSubmit | the **received ack**: a digest of the prompt the agent took, the tags Claude Code may wrap a pasted prompt in taken off and its whitespace collapsed. flume compares it with the prompt it sent as Claude Code delivers it. Claude Code writes a backslash after the `<` of any text in a prompt that starts its paste tag. A prompt that quotes `<pasted_content id="ab12">` reaches the agent as `<\pasted_content id="ab12">`, and flume reads its own prompt with the same escape. At the start's first prompt it first compares the mode the session runs in with the one its start passed, and blocks the prompt where it differs ([the start check](/guides/agent-settings/#the-start-check)). It clears the record of a turn that failed before, so flume reads only the latest turn's failure |
+| PreToolUse, for Bash | the **guard**, in a place's own session alone, whose start names the place's branch as `FLUME_BRANCH`, never in a standing role's, whose place has no branch: refuses `git push`, `sluice submit`, and worktrunk's `wt submit` and `wt merge`, wherever the line runs them, and records each refusal. It is the early word: sluice refuses a submit from a place's worktree that flume host did not send, whatever runs it ([the submission](/guides/merge-queue/#the-submission)). Where the host's managed configuration names sluice as the host's fetcher, `[host] fetcher = "sluice"`, whatever the place's merge queue, it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` too, naming the merge queue's refresh where it names one, else the host's fetcher's, and the copy's age, and records each refusal. Where flume fetches for itself, the call goes |
 | PreToolUse, for AskUserQuestion and ExitPlanMode | the **asking mark**: the agent is asking a person, until its transcript holds the answer |
 | PermissionRequest | the asking mark, for a permission prompt |
 | PostToolUse | clears the asking mark once the question it marks is answered |
 | Stop | the **stop check**, then a settle once the agent is quiet |
-| StopFailure | the agent's **last words**: why its turn failed, with the failure's error and when the hook ran, then a settle at once. A turn that failed at its account's usage limit marks the account spent, and the settle moves its stage ([a spent account](/flume/guides/agent-settings/#a-spent-account)) |
+| StopFailure | the agent's **last words**: why its turn failed, with the failure's error and when the hook ran, then a settle at once. A turn that failed at its account's usage limit marks the account spent, and the settle moves its stage ([a spent account](/guides/agent-settings/#a-spent-account)) |
 | SessionEnd | marks the agent's session ended |
 
 A subagent's hooks take no ack, and the guard refuses its commands as
@@ -281,7 +281,7 @@ each resets. In every session flume starts, the plugin's module passes
 each report whose windows moved to `flume hook usage`, which keeps it
 beside the start's record and has flume take it as the reading of the
 account the start runs under ([an account's
-reading](/flume/guides/agent-settings/#an-accounts-reading)). A
+reading](/guides/agent-settings/#an-accounts-reading)). A
 `most-left` pool chooses by those readings, and a pool's threshold
 holds an account at its limit, or near it where the pool states less,
 for an hour at most before one start tries it again.
@@ -372,7 +372,7 @@ A notice of an end, and a message to a role's address, reach a session
 only at its wait too, never while it works: at its wait the session
 takes every end and message pending for it as one prompt, in the order
 they were recorded, each with how to confirm it
-([ends](/flume/guides/callers-and-holds/#ends)).
+([ends](/guides/callers-and-holds/#ends)).
 
 ### The deliver part
 
@@ -427,7 +427,7 @@ flume ends none of these agents: a retry or a drop is yours.
 
 The start after a spent agent carries its conversation where Claude
 Code can find it under the account chosen ([a spent
-account](/flume/guides/agent-settings/#a-spent-account)). Claude Code
+account](/guides/agent-settings/#a-spent-account)). Claude Code
 keeps a session's transcript at
 `<home>/projects/<folder>/<session>.jsonl`, `<home>` its configuration
 home, and `--resume <session>` looks for the session under that home's
@@ -493,7 +493,7 @@ the marketplace, add it at the new tag, then
   MCP: its brief is text. Run from a role's run, a launch naming no
   recipient reports to the run's address, so a role's session launches
   its projects as places from its tools
-  ([a message to a role](/flume/guides/callers-and-holds/#a-message-to-a-role)).
+  ([a message to a role](/guides/callers-and-holds/#a-message-to-a-role)).
 
 The launching session is the place's recipient unless the launch names
 another, so under herdr each end of its stages reaches that session's

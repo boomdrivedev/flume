@@ -31,8 +31,8 @@ and has sluice make each place ready and release it:
 
 | In `.config/sluice.toml` | What happens in a place |
 |---|---|
-| `[branches."<base>"] remote` | flume reads the base on that remote through the host's fetcher ([`[host] fetcher`](/flume/reference/configuration/#host)), sluice host's refresh or flume's own fetch at a launch, cuts each place's branch from that remote's copy of the base, and judges a branch's commits against it at the tidy; sluice fetches nothing for it |
-| `[tests] toolchain`, `[tests] runner` | flume runs `sluice equip <base> --at <revision> --json` in each new place, at the revision its launch read, and sluice equips it as it equips its own runs' working copies: the toolchain, then the runner's install of what the place pins, its version check and its setup ([making a place ready](/flume/guides/places-and-herdr/#making-a-place-ready)) |
+| `[branches."<base>"] remote` | flume reads the base on that remote through the host's fetcher ([`[host] fetcher`](/reference/configuration/#host)), sluice host's refresh or flume's own fetch at a launch, cuts each place's branch from that remote's copy of the base, and judges a branch's commits against it at the tidy; sluice fetches nothing for it |
+| `[tests] toolchain`, `[tests] runner` | flume runs `sluice equip <base> --at <revision> --json` in each new place, at the revision its launch read, and sluice equips it as it equips its own runs' working copies: the toolchain, then the runner's install of what the place pins, its version check and its setup ([making a place ready](/guides/places-and-herdr/#making-a-place-ready)) |
 | always | flume runs `sluice release` in the place before removing it |
 
 flume reads no `[tests]` key itself. Which steps a place's readiness
@@ -134,7 +134,7 @@ pending, an agent in them or none, a place whose submission is in flight
 among them, and a place that waits on you after sluice refused its
 submission, since sluice's records may still decide it. So every
 submitted place has its outcome read within the bound
-([keeping watch over the host](/flume/guides/places-and-herdr/#keeping-watch-over-the-host)).
+([keeping watch over the host](/guides/places-and-herdr/#keeping-watch-over-the-host)).
 A place that waits only on its caller is not read by the watch: a
 branch landed by hand while its place held its submission is read at
 `flume settle` naming no place and stating no bound, or at your next
@@ -223,7 +223,7 @@ another base place.
 ### A kind with no stages
 
 flume carries no such kind. A repository declares one, as here, or a
-source on the host or a launch's file does ([a kind with no stages](/flume/guides/kinds/#a-kind-with-no-stages)):
+source on the host or a launch's file does ([a kind with no stages](/guides/kinds/#a-kind-with-no-stages)):
 
 ```toml
 # .config/flume.toml
@@ -334,7 +334,7 @@ version, here flume's own `fix@1`; a kind the repository declares is
 named as `repo/<name>@<version>`. flume resolves it when the base place
 launches, and refuses the launch where it names no kind it can run as a
 fix. Left out, `max_landing_fixes` is three ([a kind with no
-stages](/flume/guides/kinds/#a-kind-with-no-stages)). For a base place
+stages](/guides/kinds/#a-kind-with-no-stages)). For a base place
 whose kind names a landing fix, flume watches its branch against its
 base while it waits on you. At each settle, while no place on its branch
 is live and its submission isn't open, flume asks sluice for a

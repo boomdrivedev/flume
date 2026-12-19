@@ -1195,6 +1195,68 @@ fn the_list_through_the_command_line_and_the_core() {
     assert_eq!(ran.answer(), core.list(true));
 }
 
+#[test]
+fn the_clone_through_the_command_line_and_the_core() {
+    // The command-line spec's "The clone through the command line and the
+    // core" and "A repository the host keeps no clone of": `flume clone
+    // acme/atlas --json`, run outside any repository on a host whose
+    // managed layer names a scratch root of clones holding a bare clone of
+    // acme/atlas, is the core's own read of it over the same state and
+    // configuration, its folder `<root>/acme/atlas`; acme/gone, which the
+    // host keeps no clone of, is an answer with every field written as
+    // null; each exits 0
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields,
+    // flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    let host = Host::new("clone-read");
+    let root = host.scratch.path("clones");
+    let remote = Repository::new("clone-read-remote");
+    remote.write("README.md", "atlas\n");
+    remote.commit("the first commit");
+    let bare = root.join("acme/atlas/atlas.git");
+    git(
+        &host.scratch.root,
+        &[
+            "clone",
+            "--quiet",
+            "--bare",
+            &remote.dir.to_string_lossy(),
+            &bare.to_string_lossy(),
+        ],
+    );
+    host.configure(&format!("[host]\nclones = \"{}\"\n", root.display()));
+    let ran = host.flume(&host.scratch.root, &["clone", "acme/atlas", "--json"], &[]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let configuration = HostConfig::read(&host.scratch.path("config/flume/config.toml"))
+        .expect("the host's configuration");
+    let core = core_over(
+        &host.state(),
+        configuration,
+        None,
+        BuiltIn::with_login(
+            common::direct(&host.state()),
+            &[("HOME", &host.home().to_string_lossy())],
+        ),
+    )
+    .expect("the core over the same state");
+    let answer = ran.answer();
+    assert_eq!(answer, core.clone_of("acme/atlas"));
+    let Answer::CloneRead(clone) = &answer else {
+        panic!("the clone of acme/atlas: {answer:?}");
+    };
+    assert_eq!(
+        clone.folder.as_deref(),
+        Some(&*root.join("acme/atlas").to_string_lossy()),
+        "{}",
+        ran.text
+    );
+    let ran = host.flume(&host.scratch.root, &["clone", "acme/gone", "--json"], &[]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    assert_eq!(
+        ran.json(),
+        json!({"clone": {"repository": "acme/gone", "folder": null, "fetched": null, "copies": null}})
+    );
+}
+
 /// The place's document as the store holds it, as JSON.
 fn held_of(host: &Host, place: &str) -> Value {
     let read = StateDir::at(host.state())

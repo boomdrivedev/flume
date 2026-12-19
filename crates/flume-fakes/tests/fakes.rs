@@ -4539,12 +4539,21 @@ fn the_fake_host_scripts_a_hold_and_its_end() {
     let host = FakeHost::default();
     let (s1, s2) = (Secret("s1".into()), Secret("s2".into()));
     assert_eq!(host.hold(&s1), StartHold::default());
+    host.scope_fails("no user manager");
+    assert_eq!(
+        host.hold(&s1),
+        StartHold {
+            unscoped: Some("no user manager".into()),
+            ..StartHold::default()
+        }
+    );
     host.has_scope(true);
     assert_eq!(
         host.hold(&s2),
         StartHold {
             words: vec!["/host/bin/hold".into(), "s2".into(), "--".into()],
             scope: Some("hold-s2".into()),
+            unscoped: None,
         }
     );
     host.leave_at_next_end("41 sleep");
@@ -4568,7 +4577,14 @@ fn the_fake_host_scripts_a_hold_and_its_end() {
         .collect();
     assert_eq!(
         holds,
-        ["hold s1", "hold s2", "end_hold s2", "end_hold s2"].map(String::from)
+        [
+            "hold s1",
+            "hold s1",
+            "hold s2",
+            "end_hold s2",
+            "end_hold s2"
+        ]
+        .map(String::from)
     );
 }
 

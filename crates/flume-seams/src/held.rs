@@ -151,14 +151,18 @@ pub struct HeldState {
 
 /// A start's hold as the place records it: the start's identity, its
 /// secret, by which the host ends the hold, the scope its hold made, none
-/// where the host made none, and when the host answered its end ended,
-/// none until it does (every-process-of-a-stages-agent-ends-with-the-agent).
+/// where the host made none, why the host made none where it holds its
+/// starts in scopes, and when the host answered its end ended, none until
+/// it does (every-process-of-a-stages-agent-ends-with-the-agent,
+/// a-memory-kill-ends-only-the-work-it-kills-in).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldHeld {
     pub identity: Identity,
     pub secret: Secret,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unscoped: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<Seconds>,
 }
