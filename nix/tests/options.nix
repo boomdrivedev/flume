@@ -6,7 +6,9 @@
 # file, and a string shaped as a credential fails, naming its path and
 # never its value. `host.clones`, the root of the host's clones, is
 # written under `[host]` where set and left out where unset, and a root
-# flume refuses fails. `host.inbox` and `host.sources` are written under
+# flume refuses fails. `host.main_checkouts`, the root of the main
+# checkouts, is written under `[host]` where set and left out where unset.
+# `host.inbox` and `host.sources` are written under
 # `[host]` where set and left out where unset. A source of `sources` passes an undeclared key to its
 # file as written, and a token in it fails the same way, and a source's
 # name flume would refuse fails, naming its option and why. A mistyped
@@ -260,6 +262,7 @@ in
     t.expect (hostKeys ? multiplexer) "host declares no multiplexer"
     ++ t.expect (hostKeys ? ends_expire) "host declares no ends_expire"
     ++ t.expect (hostKeys ? clones) "host declares no clones"
+    ++ t.expect (hostKeys ? main_checkouts) "host declares no main_checkouts"
     ++ t.expect (hostKeys ? fetcher) "host declares no fetcher"
     ++ t.expect (hostKeys ? inbox) "host declares no inbox"
     ++ t.expect (hostKeys ? sources) "host declares no sources"
@@ -310,6 +313,25 @@ in
         !(builtins.tryEval (rooted given)).success
       ) "settings.host.clones = ${builtins.toJSON given} evaluates"
     ) unrootable;
+
+  # host-module's "The root rendered": `host.main_checkouts` set renders
+  # under `[host]`, and left unset renders no `main_checkouts`.
+  "The root of the host's main checkouts" =
+    t.expect (failures [ { host.main_checkouts = "~/Code"; } ] == [ ])
+      "settings.host.main_checkouts = \"~/Code\" fails: ${
+        toString (failures [ { host.main_checkouts = "~/Code"; } ])
+      }"
+    ++
+      t.expect
+        (lib.hasInfix "[host]\nmain_checkouts = \"~/Code\"\n" (text [
+          { host.main_checkouts = "~/Code"; }
+        ]))
+        "settings.host.main_checkouts = \"~/Code\" renders ${
+          builtins.toJSON (text [ { host.main_checkouts = "~/Code"; } ])
+        }"
+    ++ t.expect (
+      !(unrooted.host ? main_checkouts)
+    ) "a [host] that sets no main_checkouts renders one: ${builtins.toJSON unrooted}";
 
   # host-module's "The fetcher rendered": `host.fetcher` set renders
   # under `[host]`, and left unset renders no `fetcher`.

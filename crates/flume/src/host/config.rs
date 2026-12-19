@@ -24,6 +24,11 @@
 //! an absolute path or a leading `~` the home, none where it is left out
 //! (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
 //! flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+//! Its `[host] main_checkouts`, the managed layer's alone, is the root of
+//! each drive's main checkouts, `<main_checkouts>/<owner>/<name>`, and of
+//! their workspaces, as `[host] clones` is read, none where it is left out,
+//! and then flume host keeps no main checkout
+//! (flume-host-keeps-a-main-checkout-of-each-repository).
 //! Its `[host] fetcher`, the managed layer's alone, names the profile of
 //! the host's fetcher, through which each act reads its base, a word the
 //! profiles bind, flume's own fetch at a launch where it is left out
@@ -230,6 +235,12 @@ pub struct HostConfig {
     /// finds by an address
     /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
     pub clones: Option<String>,
+    /// The root of each drive's main checkouts and their workspaces,
+    /// `[host] main_checkouts`, the managed layer's alone, a leading `~`
+    /// read as the home; none where it gives none, and then flume host
+    /// keeps no main checkout and no workspace
+    /// (flume-host-keeps-a-main-checkout-of-each-repository).
+    pub main_checkouts: Option<String>,
     /// The profile of the host's fetcher, `[host] fetcher`, the managed
     /// layer's alone, as written; none where it gives none, and then the
     /// host's fetcher is flume's own fetch at a launch
@@ -326,6 +337,7 @@ impl Default for HostConfig {
             ends_expire: ENDS_EXPIRE,
             readers_with_storage: vec![],
             clones: None,
+            main_checkouts: None,
             fetcher: None,
             inbox: None,
             source_drives: vec![],
@@ -581,6 +593,7 @@ impl HostConfig {
             config.ends_expire = ends_expire_of(host)?;
             config.readers_with_storage = readers_with_storage_of(host)?;
             config.clones = clones_of(host)?;
+            config.main_checkouts = main_checkouts_of(host)?;
             config.fetcher = fetcher_of(host)?;
             config.inbox = inbox_of(host)?;
             config.source_drives = source_drives_of(host)?;
@@ -1872,21 +1885,39 @@ fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
 /// home; none where the table gives none; any other form refused naming
 /// the key (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
 fn clones_of(host: &Table) -> Result<Option<String>, String> {
-    let refused = |why: &str| format!("host.clones: {why}");
-    match host.get("clones") {
+    root_of(
+        host,
+        "clones",
+        "the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
+    )
+}
+
+/// `[host] main_checkouts`, the root of each drive's main checkouts and
+/// their workspaces, read as `[host] clones` is
+/// (flume-host-keeps-a-main-checkout-of-each-repository).
+fn main_checkouts_of(host: &Table) -> Result<Option<String>, String> {
+    root_of(
+        host,
+        "main_checkouts",
+        "the folder of the host's main checkouts, as \"~/Code\"",
+    )
+}
+
+/// The root `[host] <key>` names, `names` saying what it names: an
+/// absolute path, or one whose leading `~` is the home, read as the home;
+/// none where the table gives none; any other form refused naming the key.
+fn root_of(host: &Table, key: &str, names: &str) -> Result<Option<String>, String> {
+    let refused = |why: &str| format!("host.{key}: {why}: it names {names}");
+    match host.get(key) {
         None => Ok(None),
         Some(Value::String(root)) => {
             let homed = root == "~" || root.starts_with("~/");
             if !homed && !Path::new(root).is_absolute() {
-                return Err(refused(
-                    "is no absolute path and does not begin with ~: it names the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
-                ));
+                return Err(refused("is no absolute path and does not begin with ~"));
             }
             Ok(Some(home(root)))
         }
-        Some(_) => Err(refused(
-            "is not a path: it names the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
-        )),
+        Some(_) => Err(refused("is not a path")),
     }
 }
 
@@ -2641,6 +2672,55 @@ mod tests {
             }
         );
         assert_eq!(local.clones, None);
+    }
+
+    /// host-configuration's "The managed layer names the root of the
+    /// host's main checkouts": a root named under the home, from the
+    /// managed layer; none named; a root refused; and a root in the local
+    /// layer not taken (C.7; flume-host-keeps-a-main-checkout-of-each-repository).
+    #[test]
+    fn the_hosts_main_checkouts_root_is_the_managed_layers() {
+        let home = std::env::var("HOME").expect("a home");
+        let config = HostConfig::layers("[host]\nmain_checkouts = \"~/Code\"\n", None).unwrap();
+        assert_eq!(config.main_checkouts, Some(format!("{home}/Code")));
+        assert_eq!(
+            value_at(&config, "host.main_checkouts"),
+            Some(("\"~/Code\"".to_string(), ConfigLayer::Managed))
+        );
+
+        // No root named: none, and no value in status.
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.main_checkouts, None);
+        assert_eq!(HostConfig::default().main_checkouts, None);
+        assert_eq!(value_at(&none, "host.main_checkouts"), None);
+
+        // A relative path, a home of another user and a number each refuse
+        // the configuration naming `host.main_checkouts`.
+        for written in ["\"Code\"", "\"~other/Code\"", "3"] {
+            let refused =
+                HostConfig::parse(&format!("[host]\nmain_checkouts = {written}\n")).unwrap_err();
+            assert!(
+                refused.contains("host.main_checkouts"),
+                "{written}: {refused}"
+            );
+        }
+
+        // A root in the local layer over a managed layer that gives none:
+        // the local layer is not taken, status naming the key, and the host
+        // names no root.
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some("[host]\nmain_checkouts = \"/elsewhere\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.main_checkouts".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.main_checkouts, None);
     }
 
     #[test]

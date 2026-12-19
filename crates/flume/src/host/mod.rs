@@ -20,11 +20,16 @@
 //! them as the drive's sources through the host's inbox on the host whose
 //! configuration names the drive, is [`follows`]'s, and [`keep_follows`]
 //! starts it with flume host. The host's one clone of a repository, under the
-//! root of clones its configuration names, is [`clones`]'s. No tool is
+//! root of clones its configuration names, is [`clones`]'s. The main
+//! checkout of each repository of each drive, and each drive's workspace
+//! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
+//! keeper with flume host, by what [`keeping_of_host`] reads at each keep
+//! (flume-host-keeps-a-main-checkout-of-each-repository). No tool is
 //! named here
 //! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
+pub mod checkouts;
 pub mod clones;
 pub mod config;
 pub mod follows;
@@ -536,6 +541,33 @@ impl Host for RealHost {
     fn end_hold(&self, secret: &Secret) -> HoldEnded {
         hold::end(secret, self.login_environment())
     }
+}
+
+/// Starts the keeper of the main checkouts ([`checkouts::keeper`]) on
+/// `tasks`, so it ends with them: one keep at its start and one each
+/// minute, one at a time on the blocking pool, by what `read` gives at
+/// each, each line said through `lines` after `flume host: `
+/// (flume-host-keeps-a-main-checkout-of-each-repository,
+/// residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+pub fn keep_checkouts(tasks: &Tasks, read: checkouts::ReadKeeping, lines: Say) {
+    checkouts::keeper(tasks, read, lines);
+}
+
+/// What flume host keeps its main checkouts by at each keep: the host's
+/// configuration read as it stands, both its layers, its `[host] clones`
+/// and `[host] main_checkouts`, and the host's accounts' folder, each git
+/// process started through `calls`, flume host's children
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub fn keeping_of_host(calls: crate::git::ChildCall) -> checkouts::ReadKeeping {
+    Arc::new(move || {
+        let config = HostConfig::of_host()?;
+        Ok(checkouts::Keeping {
+            calls: calls.clone(),
+            clones: config.clones.map(PathBuf::from),
+            main_checkouts: config.main_checkouts.map(PathBuf::from),
+            accounts: attach::accounts()?,
+        })
+    })
 }
 
 /// Starts the keeper of each drive's follows ([`follows::keep`]) on

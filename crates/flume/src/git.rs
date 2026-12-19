@@ -276,6 +276,56 @@ impl Git {
         .map(drop)
     }
 
+    /// A worktree of `revision` added at `folder`, detached, with no hook
+    /// run, by `--force` over git's registration of a worktree there whose
+    /// folder is gone; `--force` overrides only that refusal, since no
+    /// branch is named. git's words where it refused.
+    pub fn add_worktree_over(&self, folder: &str, revision: &str) -> Result<(), String> {
+        self.text(&[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            "--force",
+            folder,
+            revision,
+        ])
+        .map(drop)
+    }
+
+    /// The ref `name` set to `commit`, `git update-ref`; git's words where
+    /// it refused.
+    pub fn update_ref(&self, name: &str, commit: &str) -> Result<(), String> {
+        self.text(&["update-ref", name, commit]).map(drop)
+    }
+
+    /// The ref `name` deleted, `git update-ref -d`, nothing where it
+    /// stands not; git's words where it refused.
+    pub fn delete_ref(&self, name: &str) -> Result<(), String> {
+        self.text(&["update-ref", "-d", name]).map(drop)
+    }
+
+    /// `key` set to `value` in the repository's own configuration, `git
+    /// config --local`; git's words where it refused.
+    pub fn set_config(&self, key: &str, value: &str) -> Result<(), String> {
+        self.text(&["config", "--local", key, value]).map(drop)
+    }
+
+    /// `key` unset in the repository's own configuration, `git config
+    /// --local --unset-all`, nothing where it is not set; git's words where
+    /// it refused.
+    pub fn unset_config(&self, key: &str) -> Result<(), String> {
+        let args = ["config", "--local", "--unset-all", key];
+        let output = self.output(&args)?;
+        // git's exit 5 says the key was not set, which is what was asked.
+        match output.status.code() {
+            Some(0 | 5) => Ok(()),
+            _ => Err(format!("git {}: {}", args.join(" "), output.words())),
+        }
+    }
+
     /// What git keeps of worktrees whose folders are gone let go.
     pub fn prune_worktrees(&self) -> Result<(), String> {
         self.text(&["worktree", "prune"]).map(drop)
@@ -727,6 +777,41 @@ impl Reader {
             .into_iter()
             .map(|id| id.to_string())
             .collect())
+    }
+
+    /// How many commits `revision` holds that no ref under
+    /// `refs/remotes/origin/` reaches, as `git rev-list --count <revision>
+    /// --not --remotes=origin` counts them: what a main checkout's HEAD
+    /// holds that the forge lacks, judged by origin's refs as the last
+    /// fetch left them; why where `revision` names no commit.
+    pub fn origin_lacks(&self, revision: &str) -> Result<usize, String> {
+        let repo = self.open()?;
+        let head = commit_of(&repo, revision)?;
+        let unread = |error: gix::Error| {
+            format!("the commits of {revision} that {REMOTE} lacks could not be read: {error}")
+        };
+        let prefix = format!("refs/remotes/{REMOTE}/");
+        let references = repo.references().map_err(unread)?;
+        let reached: Vec<ObjectId> = references
+            .prefixed(prefix.as_str())
+            .map_err(unread)?
+            .filter_map(Result::ok)
+            .filter_map(|reference| {
+                let name = reference.name().as_bstr().to_str().ok()?.to_string();
+                commit_of(&repo, &name).ok()
+            })
+            .collect();
+        let mut count = 0;
+        for info in repo
+            .rev_walk([head])
+            .with_hidden(reached)
+            .all()
+            .map_err(unread)?
+        {
+            info.map_err(unread)?;
+            count += 1;
+        }
+        Ok(count)
     }
 
     /// The newest commit from `head` that touches `path`, as `git log -1
@@ -1682,6 +1767,87 @@ pub(crate) mod tests {
         );
         assert_eq!(tree_path(".config", "../../code.md"), None);
         assert_eq!(tree_path("", "./a/b.md"), Some("a/b.md".into()));
+    }
+
+    /// main-checkouts' "A dropped repository's checkout goes once it holds
+    /// nothing": the commits a revision holds that no ref of origin's
+    /// reaches, as `git rev-list --count <revision> --not --remotes=origin`
+    /// counts them, read in flume's own process. On a clone of a remote, a
+    /// commit of its own counts 1, origin's tip counts 0, and a revision
+    /// the clone lacks gives the words naming it.
+    #[test]
+    fn the_commits_origin_lacks() {
+        let scratch = Scratch::new("origin-lacks");
+        let (clone, tip) = cloned(&scratch, "");
+        let reader = Reader::at(&clone);
+        git(
+            Path::new(&clone),
+            &["switch", "--quiet", "--detach", "origin/main"],
+        );
+        assert_eq!(reader.origin_lacks(&tip), Ok(0));
+        assert_eq!(reader.origin_lacks("HEAD"), Ok(0));
+        git(
+            Path::new(&clone),
+            &["commit", "--quiet", "--allow-empty", "-m", "its own"],
+        );
+        assert_eq!(reader.origin_lacks("HEAD"), Ok(1));
+        let counted = git(
+            Path::new(&clone),
+            &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"],
+        );
+        assert_eq!(counted, "1", "git counts as the reader does");
+        let lacked = reader.origin_lacks("refs/heads/none");
+        assert_eq!(lacked, Err("refs/heads/none names no commit".to_string()));
+    }
+
+    /// main-checkouts' acts: each write a keep makes, through the child
+    /// call on a scratch clone. A detached worktree is added, its folder
+    /// removed by hand, and added again by `--force` over git's
+    /// registration; a ref is set and deleted; a key of the clone's own
+    /// configuration is set and unset, and unset again with nothing set.
+    #[test]
+    fn a_main_checkouts_writes() {
+        let scratch = Scratch::new("checkouts-writes");
+        let (clone, tip) = cloned(&scratch, "");
+        let calls = direct(&scratch.path("state"));
+        let git_at = Git::at(&clone, &calls);
+        let folder = scratch.path("checkout");
+        let named = folder.to_string_lossy().into_owned();
+        git_at
+            .add_worktree(&named, &tip, None)
+            .expect("the checkout");
+        std::fs::remove_dir_all(&folder).expect("the folder removed by hand");
+        assert!(
+            git_at.add_worktree(&named, &tip, None).is_err(),
+            "git adds a worktree over a registration with no --force"
+        );
+        git_at
+            .add_worktree_over(&named, &tip)
+            .expect("the checkout added over its registration");
+        assert_eq!(git(&folder, &["rev-parse", "HEAD"]), tip);
+        assert_eq!(git(&folder, &["branch", "--show-current"]), "");
+
+        git_at
+            .update_ref("refs/boomdrive/view", &tip)
+            .expect("the ref set");
+        let reader = Reader::at(&clone);
+        assert_eq!(reader.reference("refs/boomdrive/view"), Ok(Some(tip)));
+        git_at
+            .delete_ref("refs/boomdrive/view")
+            .expect("the ref deleted");
+        assert_eq!(reader.reference("refs/boomdrive/view"), Ok(None));
+
+        git_at
+            .set_config("boomdrive.drive", "home")
+            .expect("the key set");
+        assert_eq!(reader.config("boomdrive.drive"), Ok(Some("home".into())));
+        git_at
+            .unset_config("boomdrive.drive")
+            .expect("the key unset");
+        assert_eq!(reader.config("boomdrive.drive"), Ok(None));
+        git_at
+            .unset_config("boomdrive.drive")
+            .expect("a key unset again");
     }
 
     /// An answer as one line of text: none where there is none or it
