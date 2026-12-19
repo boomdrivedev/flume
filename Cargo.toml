@@ -189,3 +189,11 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = [
   "http-proto",
   "reqwest-blocking-client",
 ] }
+# The tests of flume host's main checkouts, at the versions the runner's
+# tests took them, whose code and tests moved to flume
+# (flume-host-keeps-a-main-checkout-of-each-repository): a property test
+# of every view's facts, by the library a-pattern-lives-in-code-that-agents-call
+# names for Rust (a-rule-over-every-input-is-one-property-test), and a
+# scratch folder of a test's own.
+proptest = "1"
+tempfile = "3"

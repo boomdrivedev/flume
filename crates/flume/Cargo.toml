@@ -179,3 +179,7 @@ weir-resident = { workspace = true, features = ["kit"] }
 # already locks.
 ed25519-dalek = "2"
 base64 = "0.22"
+# The main checkouts' tests, as the runner's took them: a property test of
+# every view's facts, and a scratch folder of a test's own.
+proptest.workspace = true
+tempfile.workspace = true
