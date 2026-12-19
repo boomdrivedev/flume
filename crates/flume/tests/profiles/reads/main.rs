@@ -8,7 +8,11 @@
 //! the sluice fetcher's head for a launch, which a stand-in sluice host
 //! answers, starts none; an act, a checkout's move, starts git
 //! (flumes-reads-start-no-git-process,
-//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact). A keep of the
+//! main checkouts that makes, moves, records and removes nothing starts
+//! none, and one that moves a main checkout starts the move's and the
+//! records' calls alone
+//! (flume-host-keeps-a-main-checkout-of-each-repository).
 //!
 //! The test has no libtest harness, so its `main` puts the counting `git`
 //! first on the path before any thread starts: a change of the
@@ -516,5 +520,69 @@ fn main() {
         other => panic!("the moved checkout read as {other:?}"),
     }
     git(at, &["worktree", "unlock", "."]);
-    println!("reads: 100 rounds of reads started no git process; a checkout's move started git");
+
+    main_checkouts(&counting);
+    println!(
+        "reads: 100 rounds of reads started no git process; a checkout's move started git; \
+         a quiet keep of the main checkouts started none, and a main checkout's move started git"
+    );
+}
+
+/// git-reads' "A quiet keep starts no git process" and "A main
+/// checkout's move starts git": the main checkouts of a clone whose view
+/// stands at origin's tip, another's that holds a change and is left, and
+/// a dropped repository's that holds a commit, kept twice under the
+/// counting `git`, start no git; once origin's `main` of the first moves
+/// and its clone is fetched, a keep starts the move's call and the
+/// records' two, and the view stands at origin's new tip.
+fn main_checkouts(counting: &Counting) {
+    use common::checkouts::{keeping, Host};
+    use flume::host::checkouts::Outcome;
+    let host = Host::new();
+    let flume = host.origin("agentplot/flume");
+    let eddy = host.origin("agentplot/eddy");
+    host.origin("agentplot/gone");
+    let (outcome, _) = host.keep(&keeping(&[
+        "agentplot/flume",
+        "agentplot/eddy",
+        "agentplot/gone",
+    ]));
+    assert_eq!(outcome, Outcome::Kept, "the main checkouts made");
+    let view = |address: &str| host.home.join("Code").join(address);
+    std::fs::write(view("agentplot/eddy").join("README"), "mine\n").expect("a change");
+    eddy.land("main", "README", "two\n");
+    let gone = view("agentplot/gone");
+    std::fs::write(gone.join("README"), "mine\n").expect("a commit's change");
+    git(&gone, &["commit", "--quiet", "--all", "-m", "mine"]);
+    let kept = keeping(&["agentplot/flume", "agentplot/eddy"]);
+
+    counting.reset();
+    for _ in 0..2 {
+        let (outcome, _) = host.keep(&kept);
+        assert_eq!(outcome, Outcome::Kept, "a quiet keep");
+    }
+    assert_eq!(
+        counting.count(),
+        0,
+        "the git processes of two quiet keeps of the main checkouts"
+    );
+    assert!(
+        gone.exists(),
+        "the dropped view holding a commit is removed"
+    );
+
+    let landed = flume.land("main", "README", "two\n");
+    counting.reset();
+    let (outcome, lines) = host.keep(&kept);
+    assert_eq!(outcome, Outcome::Kept, "{lines:?}");
+    assert_eq!(
+        counting.count(),
+        3,
+        "the git processes of a main checkout's move and its records: {lines:?}"
+    );
+    assert_eq!(
+        git(&view("agentplot/flume"), &["rev-parse", "HEAD"]),
+        landed,
+        "the main checkout at origin's new tip"
+    );
 }
