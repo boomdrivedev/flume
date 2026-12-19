@@ -210,7 +210,10 @@ flume checks this once, at the first start after flume host starts. On a
 host that lacks any of it, and on every other host, macOS among them,
 flume ends each process whose environment holds the start's own secret,
 which every process the agent starts inherits. Only a process that
-clears its environment escapes that.
+clears its environment escapes that. On a Linux host that lacks any of
+it, `flume status` gives each agent a line `no scope, so it runs in its
+terminal's cgroup:` and why: such an agent shares that cgroup, `flume
+host`'s where flume started the terminal's server.
 
 ## Agents' settings and roles
 

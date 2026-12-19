@@ -7792,9 +7792,10 @@ fn a_held_state_written_before_its_trace() {
     );
 }
 
-/// A start's hold with words and a scope and one with neither, and an
-/// end answered ended and one that left a process, each read back
-/// unchanged; the hold with neither writes no words and no scope.
+/// A start's hold with words and a scope, one with neither, and one with
+/// neither and why the host made no scope, and an end answered ended and
+/// one that left a process, each read back unchanged; the hold with
+/// neither writes no words, no scope and no why.
 #[test]
 fn a_hold_round_trips() {
     let held = StartHold {
@@ -7805,6 +7806,7 @@ fn a_hold_round_trips() {
             "--".into(),
         ],
         scope: Some("flume-agent-0123456789abcdef.scope".into()),
+        unscoped: None,
     };
     round_trips(held);
     round_trips(StartHold::default());
@@ -7812,6 +7814,10 @@ fn a_hold_round_trips() {
         serde_json::to_value(StartHold::default()).expect("a hold as JSON"),
         serde_json::json!({})
     );
+    round_trips(StartHold {
+        unscoped: Some("systemd-run is not on the login environment's PATH".into()),
+        ..StartHold::default()
+    });
     round_trips(HoldEnded::Ended);
     round_trips(HoldEnded::Left {
         words: "41 sleep".into(),
@@ -7869,17 +7875,20 @@ fn a_places_holds_round_trip() {
             identity: identity(),
             secret: Secret("s2".into()),
             scope: Some("flume-agent-0123456789abcdef.scope".into()),
+            unscoped: None,
             ended_at: Some(1_900),
         },
         HoldHeld {
             identity: next,
             secret: Secret("s3".into()),
             scope: None,
+            unscoped: Some("systemd-run is not on the login environment's PATH".into()),
             ended_at: None,
         },
     ];
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
+    assert!(json["start_holds"][0].get("unscoped").is_none(), "{json}");
     assert!(json["start_holds"][1].get("scope").is_none(), "{json}");
     assert!(json["start_holds"][1].get("ended_at").is_none(), "{json}");
     let before = serde_json::to_value(held()).expect("held state as JSON");

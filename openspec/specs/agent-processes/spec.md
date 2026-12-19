@@ -7,7 +7,7 @@ Every process that a stage's agent starts, at any depth, is held with the agent 
 
 ### Requirement: Each start asks the host for its hold
 
-At each start of an agent, and of a command stage's run, the core SHALL ask the host for the start's hold by the start's secret, SHALL record the hold with the place before the terminal opens the start, and SHALL give the hold's words in the start's command. The start's mark is its secret in `FLUME_SECRET`, which its command carries already (`every-process-of-a-stages-agent-ends-with-the-agent`).
+At each start of an agent, and of a command stage's run, the core SHALL ask the host for the start's hold by the start's secret, SHALL record the hold with the place before the terminal opens the start, with why the host made no scope where the hold says why, and SHALL give the hold's words in the start's command. The start's mark is its secret in `FLUME_SECRET`, which its command carries already (`every-process-of-a-stages-agent-ends-with-the-agent`).
 
 #### Scenario: A host with a scope
 
@@ -92,7 +92,16 @@ On Linux with cgroup v2, where `systemd-run --user --scope` started under the ho
 #### Scenario: A shell held in its scope
 
 - **WHEN** the host test `the_real_host_holds_a_start_in_its_scope_where_it_has_one` asks the real host for a hold, runs under its words a shell that starts one `sleep` in a session of its own and one in its background, then ends the hold
-- **THEN** on a host with a scope both sleeps ran in that scope and neither runs after the end, and on a host with none the hold gave no words and no scope
+- **THEN** on a host with a scope both sleeps ran in that scope and neither runs after the end, and on a host with none the hold gave no words and no scope, and why on Linux alone
+
+### Requirement: The real host says why it makes no scope on Linux
+
+On Linux, where the real host makes no scope, its hold SHALL give no words and no scope, and SHALL say why: cgroups that are not version 2, no `PATH` in the login environment, `systemd-run` or `systemctl` not on it, or the test scope's failure in `systemd-run`'s words or past its bound of ten seconds. Elsewhere it SHALL say none (`a-memory-kill-ends-only-the-work-it-kills-in`).
+
+#### Scenario: Why a host makes no scope
+
+- **WHEN** the unit test `a_host_that_makes_no_scope_says_why` finds the scoping of a host whose cgroup v2 file does not exist, of a login environment with no `PATH`, and of one whose `PATH` holds no `systemd-run`
+- **THEN** each says why in its own words: the cgroups are not version 2 naming the file, the login environment holds no `PATH`, and `systemd-run` is not on its `PATH`
 
 ### Requirement: The real host ends every process that carries a start's mark
 
