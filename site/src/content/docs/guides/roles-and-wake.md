@@ -19,7 +19,7 @@ holds](#an-address-an-agent-already-holds)).
 ## A role's address
 
 A role's address is `<stream>/<role>`: the role `<role>` of the stream
-`<stream>`, a [stream](/flume/guides/agent-settings/#streams) the
+`<stream>`, a [stream](/guides/agent-settings/#streams) the
 host declares. `east/ops` is ops of the stream `east`. Each part is a
 word of letters, digits, `.`, `_` and `-`. Any recipient name of that
 form is an address; any other name is a session's.
@@ -28,7 +28,7 @@ The stream says where a role's run runs and how much of the host it
 takes. It never bounds whom a place may ask: a launch may name any
 stream's role as its recipient, and a stage's agent may put its
 question to any stream's role ([who answers a
-place](/flume/guides/callers-and-holds/#who-answers-a-place)). A
+place](/guides/callers-and-holds/#who-answers-a-place)). A
 launch, a wake and a recipient write an address whole:
 
 ```sh
@@ -39,7 +39,7 @@ flume launch --kind fix --name the-parser-reads-tabs \
 ## Roles come from a source
 
 A source of kinds the host declares
-([kinds from a source on the host](/flume/guides/kinds/#kinds-from-a-source-on-the-host))
+([kinds from a source on the host](/guides/kinds/#kinds-from-a-source-on-the-host))
 may also declare the roles it answers. Its file in `sources/` names
 `roles`, the file holding them, which the source's own tool writes:
 
@@ -82,7 +82,7 @@ answers = "The work's scope, for the stream north, which runs on another host."
 
 flume reads every source's roles as their files stand at each launch,
 wake, start, stall and status, and writes nothing in them. The
-[configuration reference](/flume/reference/configuration/#a-sources-roles)
+[configuration reference](/reference/configuration/#a-sources-roles)
 gives every key and fault.
 
 The roles are the source's because every fact of a role's run is: its
@@ -96,7 +96,7 @@ own:
   its accounts;
 - **the lock of the source's kinds**, the host's trust in the content
   that drives agents with its accounts
-  ([the locks of kinds](/flume/reference/configuration/#the-locks-of-kinds));
+  ([the locks of kinds](/reference/configuration/#the-locks-of-kinds));
 - **its streams**, with their room, pools, terminals and labels' reserves.
 
 The host's configuration names no role and no answerer. A
@@ -122,7 +122,7 @@ launch would be:
 - **its stream** is its address's, and its label its kind's, so its
   room, its pool and its terminal are that stream's;
 - **its intent and settings** are its entry's, standing as a launch's
-  in their layers ([agent settings](/flume/guides/agent-settings/));
+  in their layers ([agent settings](/guides/agent-settings/));
 - **its role** is the address, which its agents carry as their session's
   name. It has no recipient of its own.
 
@@ -263,7 +263,7 @@ taking an end is acting on it. An end the run leaves unconfirmed stays
 pending for the address, shown expired in status once the host's span
 passes. Its `waiting` gives every place that waits on the address,
 delivered or not, with the question, its key and any hold on it
-([flume inbox](/flume/guides/callers-and-holds/#flume-inbox)).
+([flume inbox](/guides/callers-and-holds/#flume-inbox)).
 A run woken after another sees every question still waiting on its
 role, whichever stream asked it.
 
@@ -278,7 +278,7 @@ behind `east`. The answerer is the stream's last word on its places:
   as its recipient;
 - every stall of a place in the stream reaches the answerer, besides
   the place's recipients and the role its question named
-  ([stalls](/flume/guides/callers-and-holds/#stalls));
+  ([stalls](/guides/callers-and-holds/#stalls));
 - a role's run that stalls has its stall delivered to the answerer, and
   never to its own address.
 

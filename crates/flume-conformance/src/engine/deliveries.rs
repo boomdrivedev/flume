@@ -12,6 +12,7 @@
 //! and the claims of the hand-overs in flight held by flume host alone
 //! (flume-host-holds-the-claims-of-hand-overs-in-flight).
 
+use super::selected::{STAGE_ENDS, V4_DELIVERY};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -284,7 +285,7 @@ fn numbers_that_skip(_: &()) -> Outcome {
         .map(|(_, event)| event)
         .collect();
     ensure!(
-        !between.is_empty() && between.iter().all(|event| event.name() != "v4.Delivery"),
+        !between.is_empty() && between.iter().all(|event| event.name() != V4_DELIVERY),
         "the events between: {between:?}"
     );
     Ok(())
@@ -545,15 +546,11 @@ fn a_store_that_speaks_versions_one_and_two(_: &()) -> Outcome {
     world.drive.speak(&[1, 2]);
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = delivered(&world, "one", &["ops"], None)?;
-    let names: Vec<String> = world
-        .drive
-        .events()
-        .iter()
-        .map(|event| event.name().to_string())
-        .collect();
+    let events = world.drive.events();
+    let names: Vec<&str> = events.iter().map(Event::name).collect();
     ensure!(
-        names.iter().any(|name| name.ends_with(".StageEnded"))
-            && names.iter().all(|name| !name.starts_with("v4.")),
+        names.iter().any(|name| STAGE_ENDS.contains(name))
+            && events.iter().all(|event| event.version() != DELIVERIES),
         "the store's events: {names:?}"
     );
     ensure!(
@@ -629,7 +626,7 @@ fn an_ends_delivery_and_a_landings(_: &()) -> Outcome {
     let key = key_of(&world, "one", "stage/code/1/delivered")?;
     let together = world.drive.taken().iter().any(|events| {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
-        names.len() == 2 && names[0].ends_with(".StageEnded") && names[1] == "v4.Delivery"
+        names.len() == 2 && STAGE_ENDS.contains(&names[0]) && names[1] == V4_DELIVERY
     });
     ensure!(
         together,
@@ -642,7 +639,7 @@ fn an_ends_delivery_and_a_landings(_: &()) -> Outcome {
         .take()
         .ok_or("no write")?;
     ensure!(
-        before.iter().any(|name| name == "v4.Delivery"),
+        before.iter().any(|name| name == V4_DELIVERY),
         "the store before the write that records the end: {before:?}"
     );
     let held = world.held(&id).ok_or("no place")?;

@@ -189,7 +189,7 @@ stream's agents in its own session ([seeing a stream's agents](#seeing-a-streams
 `default` stream's agents run in flume's own session, `flume`, unless
 `[streams.default]` names another. A launch's `--agent
 session=<name>` opens its place's agents in that session whatever their
-stream ([a stream's sessions](/flume/guides/agent-settings/#a-streams-sessions)).
+stream ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)).
 flume starts a session's server, headless, the first time an agent
 opens in it. Where herdr does not take a session's name, the start is
 refused in herdr's words. In each session:
@@ -250,7 +250,7 @@ flume runs every program herdr starts, each by herdr's kind for it:
 `muse`. A stage names its program by that name, or by a path whose file
 name is that name, and a program none of these names refuses the
 launch, naming the program, the stage and the layer. Claude Code runs
-under its own profile ([the Claude Code plugin](/flume/guides/claude-code/)).
+under its own profile ([the Claude Code plugin](/guides/claude-code/)).
 Every other program runs under flume's common profile, over an entry of
 its name and herdr's kind for it, and its agent opens in its own pane as
 Claude Code's does.
@@ -274,7 +274,7 @@ not build, `degraded` in its JSON form, with how flume reads it.
 
 A program with no profile of its own, every one but Claude Code, starts
 in its pane through flume's launcher,
-[`flume ack launched`](/flume/reference/commands/#run-by-agents): herdr
+[`flume ack launched`](/reference/commands/#run-by-agents): herdr
 runs the launcher under the program's kind, given the program's path.
 The launcher checks the start against what flume recorded for it, the
 environment and the program, records its word with its process, and
@@ -336,7 +336,7 @@ with no call to herdr.
 
 An agent that stops short needing an answer stays in its pane, kept
 open for the answer for its `keep_open`, an hour by default ([the agent
-kept open](/flume/guides/callers-and-holds/#the-agent-kept-open)). A
+kept open](/guides/callers-and-holds/#the-agent-kept-open)). A
 retry with words, or a message, to its place is typed into that pane as
 a message is: once the agent waits, its input cleared first, read back as
 received or typed once more. The agent reads the question and the
@@ -377,7 +377,7 @@ nothing flume did not make.
 
 The place keeps its stream wherever its agents open: they count in
 `work`'s bound and the host's, take accounts from `work`'s pool and take
-their label's share. [A stream's sessions](/flume/guides/agent-settings/#a-streams-sessions)
+their label's share. [A stream's sessions](/guides/agent-settings/#a-streams-sessions)
 gives the order an agent's session is read in, and what refuses a
 start.
 

@@ -692,7 +692,9 @@ fn each_commands_help_says_its_words() {
     // with its checks and no agent, only a conflict or a failure launching its
     // fix, and host's that it holds a socket to the cloud of each account the
     // host is attached to and a host attached to none opens none, citing no
-    // claim and naming no hosting; none names a word of ours, launch's names
+    // claim and naming no hosting, and clone's that it gives the folder of
+    // the host's clone of a repository and when it was last fetched and
+    // fetches nothing; none names a word of ours, launch's names
     // no `--caller`, and needs' never says "cannot deliver past"
     // (flumes-pages-and-help-speak-to-any-hosts-operator).
     let world = World::new();
@@ -743,6 +745,10 @@ fn each_commands_help_says_its_words() {
         ("take", "only a conflict or a failure launches its fix"),
         ("host", "It holds a socket to the cloud of each account the host is attached to"),
         ("host", "a host attached to no account opens none"),
+        ("clone", "<REPOSITORY>"),
+        ("clone", "The folder of the host's clone of the repository at the address `<owner>/<name>`"),
+        ("clone", "when that clone was last fetched, read from the clone and the fetcher's record"),
+        ("clone", "It fetches nothing"),
     ] {
         let words = help(&world, command);
         assert!(

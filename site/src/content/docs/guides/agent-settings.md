@@ -15,7 +15,7 @@ with the layer it came from, and the account with what chose it.
 
 | Setting | What it is |
 |---|---|
-| `program` | the agent program: any program herdr starts, by its name or a path to it, such as `claude`, `codex` or `amp` ([programs herdr starts](/flume/guides/places-and-herdr/#programs-herdr-starts)) |
+| `program` | the agent program: any program herdr starts, by its name or a path to it, such as `claude`, `codex` or `amp` ([programs herdr starts](/guides/places-and-herdr/#programs-herdr-starts)) |
 | `model` | the model, in its program's own name, or a table of programs ([the model](#the-model)) |
 | `effort` | how hard the model works on each turn, in its program's own word, or a table of programs ([the effort](#the-effort)) |
 | `instructions` | text appended to the agent's system prompt, written to a file of the start's own and passed as `--append-system-prompt-file`, so it may hold newlines |
@@ -61,7 +61,7 @@ it pools. flume reads no other key of a host's kind tables. Its tables
 for a stream, for every agent and for all of a repository's kinds name
 no stage, since a stage's name is its kind's. Each refuses a `program`,
 an `env`, a `beside` or a `stages` table, naming the table and the key
-([what refuses](/flume/reference/configuration/#what-refuses)).
+([what refuses](/reference/configuration/#what-refuses)).
 `beside` comes only from the launch and the kind, since where a pane
 opens is the caller's to say or the kind's to need. No layer gives an
 environment: an agent's environment is its account's, beside flume's
@@ -184,7 +184,7 @@ no origin on a forge goes by its folder, with a leading `~` read as your
 home. Where the configuration has a table
 under a repository's address, that table is the repository's whole, and
 a table under its folder is not read for it
-([a repository's name](/flume/reference/configuration/#a-repositorys-name)).
+([a repository's name](/reference/configuration/#a-repositorys-name)).
 Settings for a kind or a stage the place does not run are
 ignored. Each agent runs under whichever account its stage's pool
 gives.
@@ -319,7 +319,7 @@ the field. A launch's declaration is not read for it.
 
 `keep_open` is how long an agent that stops short needing an answer is
 kept open for it ([the agent kept
-open](/flume/guides/callers-and-holds/#the-agent-kept-open)). An answer
+open](/guides/callers-and-holds/#the-agent-kept-open)). An answer
 within that time goes into the session of the agent that asked, which
 keeps what it had read and its prompt cache, and its stage carries on
 there. Past it, flume ends the agent, freeing its room and its account,
@@ -364,13 +364,13 @@ gives it with its layer, as `keep_open = 1h (from default)`.
 
 An agent is kept open only where its multiplexer can type words into a
 running agent: under herdr, and never under the printed command
-([places and herdr](/flume/guides/places-and-herdr/#an-agent-kept-open)).
+([places and herdr](/guides/places-and-herdr/#an-agent-kept-open)).
 
 Where the stage's kind hibernates it, an agent kept open whose time
 passes is hibernated rather than let go: flume ends it once quiet and
 keeps its session, and its answer, by a message or a retry with words,
 resumes that session with the question and the answer
-([`flume hibernate` and `resume`](/flume/reference/commands/#flume-hibernate-and-resume)).
+([`flume hibernate` and `resume`](/reference/commands/#flume-hibernate-and-resume)).
 
 ## How long a conversation idles
 
@@ -436,7 +436,7 @@ refuse the host's configuration, naming the table, the key and the
 name. An account whose `env` gives one of the names refuses the stage
 at its start, naming the variable, the account, the stage and the
 layer, until a retry after you mend one or the other
-([what refuses](/flume/reference/configuration/#what-refuses)).
+([what refuses](/reference/configuration/#what-refuses)).
 
 Each start resolves it and keeps it. Status gives it with its layer, as
 `drive_variables = ["TOOL_DRIVE"] (from host)`, beside the place's
@@ -847,7 +847,7 @@ own configuration and the repository's as it lays its own sources.
 Claude Code takes them by `--settings <file>`: flume writes the agent's
 resolved keys as one JSON object to `own-settings.json`, in the start's
 own folder, readable by your user alone, and names it ([the Claude Code
-plugin](/flume/guides/claude-code/#the-plugin-flume-hands-its-agents)).
+plugin](/guides/claude-code/#the-plugin-flume-hands-its-agents)).
 Claude Code reads that file after the user's, the project's and the
 local settings and merges it over them. A key flume passes replaces a
 value beneath it, merges into a table beneath it key by key, and joins
@@ -1097,7 +1097,7 @@ A place of `local` runs in `default`.
 
 A launch whose stream is none of the host's streams is refused, naming the
 stream, with nothing made. A role's run runs in its address's stream,
-`east` for `east/ops` ([roles and wake](/flume/guides/roles-and-wake/#the-run-that-serves-a-role)).
+`east` for `east/ops` ([roles and wake](/guides/roles-and-wake/#the-run-that-serves-a-role)).
 
 ### The queue across streams
 
@@ -1219,7 +1219,7 @@ session is, and an agent stays in the one it opened in. No launch,
 kind, repository or label names a multiplexer: the stream is where you
 try one. The local layer may set a stream's `multiplexer`, as it sets
 its `session`; its `view`, `terminal_app` and `title` are the managed
-layer's. [Seeing a stream's agents](/flume/guides/places-and-herdr/#seeing-a-streams-agents)
+layer's. [Seeing a stream's agents](/guides/places-and-herdr/#seeing-a-streams-agents)
 says what each view and terminal app does.
 
 ### Labels
@@ -1284,7 +1284,7 @@ than its bound, a label holds more reserved than it is owed, or a
 label's table holds any key but `owed` and `reserved`, `reserve` and
 `keep_free` among them. Each of its starts is refused, naming the
 stream and why, until the configuration is mended and the stage
-retried ([what refuses](/flume/reference/configuration/#what-refuses)). A label has no pool, account or bound of its own: those
+retried ([what refuses](/reference/configuration/#what-refuses)). A label has no pool, account or bound of its own: those
 are its stream's.
 
 ## Pools of accounts
@@ -1369,9 +1369,9 @@ reported for it in a session flume started: for each window, how much
 of it is used and when it resets. Claude Code reports its windows to its
 plugins as each response comes back, and in every session flume starts,
 flume's plugin passes each report to `flume hook usage` ([Claude
-Code](/flume/guides/claude-code/#the-plugin-flume-hands-its-agents)). flume keeps it as the reading
+Code](/guides/claude-code/#the-plugin-flume-hands-its-agents)). flume keeps it as the reading
 of the account that session runs under, in the account's own document
-beside its spent time ([state](/flume/reference/state/#the-hosts-own-documents)),
+beside its spent time ([state](/reference/state/#the-hosts-own-documents)),
 with when flume took it and from which agent's session. Where your host
 reads its accounts itself, an account may name that reading too ([the
 host's reading](#the-hosts-reading)); otherwise it names nothing for
@@ -1623,7 +1623,7 @@ The agent starts with:
 - its account's `env`, where it runs under an account;
 - each of its `drive_variables`, set to the id of its place's drive;
 - flume's own `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and
-  `FLUME_STAGE` ([the Claude Code plugin](/flume/guides/claude-code/)).
+  `FLUME_STAGE` ([the Claude Code plugin](/guides/claude-code/)).
 
 A pane's shell reads no startup files. Text beyond ASCII in a prompt
 reaches the agent whole only when that environment sets a UTF-8 locale,
@@ -1686,7 +1686,7 @@ The start after a spent agent goes on with that agent's own
 conversation where the agent program can carry it to the account
 chosen. Claude Code carries it when the chosen account's configuration
 home reaches the transcript the spent agent wrote ([the Claude Code
-plugin](/flume/guides/claude-code/#a-conversation-carried)). flume then
+plugin](/guides/claude-code/#a-conversation-carried)). flume then
 starts the agent in that session, and its prompt is flume's words alone,
 with the way to stop short:
 
@@ -1707,7 +1707,7 @@ earlier agent stopped at its account's usage limit and that what it
 committed and left is in the place. The agent reads only that.
 
 A retry of a conversation reported lost carries it too. A stage a
-kind declares a `conversation` ([kinds](/flume/guides/kinds/)) is lost
+kind declares a `conversation` ([kinds](/guides/kinds/)) is lost
 when its agent stops with nothing delivered: its pane was closed, or
 the host or the terminal restarted. `flume retry <place> --stage
 <stage>` then goes on with the lost agent's own session. Its start takes the
@@ -2017,4 +2017,4 @@ account of the pool is back, neither spent nor past its threshold:
 `short of a usable account of the pool work, the soonest back at
 1793304000`.
 
-The [state reference](/flume/reference/state/) lists the JSON fields.
+The [state reference](/reference/state/) lists the JSON fields.

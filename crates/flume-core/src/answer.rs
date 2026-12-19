@@ -210,6 +210,13 @@ pub enum Answer {
         drives: Vec<AttachedDrive>,
         file: String,
     },
+    /// The host's clone of a repository, its folder, the copies the host's
+    /// fetcher keeps of it and when it was last fetched, read with no call
+    /// to a remote; a repository the host keeps no clone of is an answer
+    /// too (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+    /// a-rule-two-tools-apply-has-one-owner).
+    #[serde(rename = "clone")]
+    CloneRead(CloneStatus),
 }
 
 /// A drive a host attached to serves: its id, and its name where the cloud
@@ -823,6 +830,22 @@ pub struct CheckoutStatus {
     /// keeps, beside its base, each with its age at the ask; none where
     /// its binding names no merge queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies: Option<CopiesStatus>,
+}
+
+/// The host's clone of the repository at an address, as the core reads
+/// it for a caller: the address as asked, the folder the host gives for
+/// it, `fetched`, when the newest answered fetch of any of its remotes
+/// began, and the copies the host's fetcher keeps of the folder, each
+/// with its age at the ask. Each is written, `null` where it is none: no
+/// folder where the host keeps no clone, and then no copies; no
+/// `fetched` where no fetch was answered or the copies could not be read
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloneStatus {
+    pub repository: String,
+    pub folder: Option<String>,
+    pub fetched: Option<String>,
     pub copies: Option<CopiesStatus>,
 }
 

@@ -709,3 +709,12 @@ Where the first start of a stage since it last delivered waits for room, the sta
 
 - **WHEN** the conformance scenario "a session entered while the host has no room counts what the place commits while it waits" enters build again on a host with no room, a commit lands on the place's branch while build's session waits, and then the host has room and the session's agent makes no commit and goes quiet
 - **THEN** the session delivers on the commit made while it waited, and where nothing was committed since it came to wait, it does not deliver on a commit made before (25, 70)
+
+### Requirement: A place of a simple kind runs one stage at a time
+
+A place of a simple kind SHALL have at most one stage run working, starting or waiting for room at a time, a run that waits for room counting as that run. A start beside it SHALL be refused, the refusal naming that run's stage, run number and state, and a wait for room that is not that run SHALL end (30, 70).
+
+#### Scenario: A second wait beside the place's run
+
+- **WHEN** the conformance scenario "a place left with a second stage waiting for room beside its current one" frees the host's room for a place of the stages `a` then `b`, `a` its current stage and both waiting for room
+- **THEN** one agent opens, `a`'s, and `b` reads not reached with no wait, its start refused and its words gone (30, 70)

@@ -24,7 +24,9 @@ const framesOnly = args.includes("--frames-only");
 const onlyPage = args.includes("--page") ? args[args.indexOf("--page") + 1] : null;
 mkdirSync(out, { recursive: true });
 
-const BASE = "/flume";
+// The site is built for the root of flume.boomdrive.dev, so the server
+// serves dist/ at its own root.
+const BASE = "";
 const types = {
   ".html": "text/html",
   ".css": "text/css",

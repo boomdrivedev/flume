@@ -14,11 +14,11 @@ optional.
 
 Two files in `$XDG_CONFIG_HOME/flume/`, `~/.config/flume/` by default,
 read as one at each command, and its agents' settings at each agent's
-start ([two layers](/flume/guides/agent-settings/#two-layers)):
+start ([two layers](/guides/agent-settings/#two-layers)):
 
 - `config.toml`, the managed layer, written by whoever manages the
   host, whole by flume's Nix module on a host that installs flume
-  with Nix ([install with Nix](/flume/install/#install-with-nix)). A
+  with Nix ([install with Nix](/install/#install-with-nix)). A
   file that is not there is an empty one. A file flume cannot
   read makes every command refuse, naming its fault.
 - `config.local.toml`, the local layer, read over the managed one key
@@ -103,10 +103,10 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `view` | `"terminal"`, `"app"` | How `flume open` shows a stream's agents where the stream names none: in a window of a terminal app, or in the multiplexer's own app. `"terminal"` where none is given. |
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | The program that opens a stream's window where the stream names none: Ghostty, Terminal.app on macOS, or none, `flume open` printing the line to run. `"printed"` where none is given. Any other name refuses each stream's `flume open` that takes it, naming the window profiles there are; every other command runs. |
 | `pool` | a pool's name | The pool of a place whose stream names none. With none, such a place's agents run under no account. |
-| `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/flume/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
-| `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/flume/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
-| `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/flume/reference/state/)). flume makes no folder of its own there and clones nothing. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
-| `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose release must be 0.129.0 or later, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/flume/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
+| `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
+| `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
+| `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/reference/state/)). flume makes no folder of its own there and clones nothing. [`flume clone <owner/name>`](/reference/commands/#flume-clone) gives the folder of a repository's clone there and when it was last fetched. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
+| `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose release must be 0.129.0 or later, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
 | `inbox` | `"millpond"` | The host's inbox, which keeps each standing follow of a drive whose sources this host runs, `sources`, as a source of the drive's settings ([a drive's follows](#a-drives-follows)). `"millpond"` reads the drive's settings with `millpond settings` and records new ones with `millpond settings --set`. With none, the host keeps no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. Any other word, or a value that is not a string, refuses the configuration, naming `host.inbox` and `millpond`. |
 | `sources` | a list of drives' ids, such as `["drv-a"]` | The drives whose sources this host runs. Each standing follow of such a drive becomes a source of the drive's settings on this host, through `inbox`, and a follow that ends leaves it ([a drive's follows](#a-drives-follows)). Name each drive on one host of the drive alone: two hosts that name one drive each record its settings, and the newest record stands. With none, the host records no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty ids refuses the configuration, naming `host.sources`, and a list that names a drive while `inbox` is not given refuses it, naming `host.inbox`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
@@ -150,7 +150,7 @@ and comment stays as it was:
 
 Settings that do not read as TOML are never written over: the inbox
 refuses them, naming the drive and why. flume host says each recording
-and each refusal in one line ([`flume host`](/flume/reference/commands/#flume-host)).
+and each refusal in one line ([`flume host`](/reference/commands/#flume-host)).
 Until headwater declares the source, millpond's status names it as a
 source that no declaration of the host declares, and the drive's other
 sources run as before.
@@ -158,7 +158,7 @@ sources run as before.
 ### `[streams.<stream>]`
 
 A stream the host runs places in
-([streams](/flume/guides/agent-settings/#streams)). The stream
+([streams](/guides/agent-settings/#streams)). The stream
 `default` always stands, holding every place nothing names a stream
 for; a `[streams.default]` table gives it keys of its own.
 
@@ -167,9 +167,9 @@ for; a `[streams.default]` table gives it keys of its own.
 | `agents` | a whole number from 1 | the bound on the stream's agents running at once, within the host's | the host's bound alone |
 | `priority` | a whole number, negative allowed | the stream's priority among streams, higher starting first: waiting stages start by it first, then by their place's | `0` |
 | `pool` | a pool's name | the pool its places' agents take accounts from | `[host] pool` |
-| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/flume/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
-| `session` | a string herdr takes as a session's name | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/flume/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
-| `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | the multiplexer its agents run in, read at each start; an agent stays in the one it opened in ([a stream's multiplexer](/flume/guides/agent-settings/#a-streams-multiplexer-and-view)); under Rex each of its sessions is a Rex server of flume's own at `<state>/terminal/rex/<session>.sock` ([places under Rex](/flume/guides/places-and-herdr/#places-under-rex)) | `[host] multiplexer` |
+| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
+| `session` | a string herdr takes as a session's name | the herdr session its agents open in, but those of a kind or a stage it names another for ([a stream's sessions](/guides/agent-settings/#a-streams-sessions)) | the stream's own name, and flume's own session for `default` |
+| `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | the multiplexer its agents run in, read at each start; an agent stays in the one it opened in ([a stream's multiplexer](/guides/agent-settings/#a-streams-multiplexer-and-view)); under Rex each of its sessions is a Rex server of flume's own at `<state>/terminal/rex/<session>.sock` ([places under Rex](/guides/places-and-herdr/#places-under-rex)) | `[host] multiplexer` |
 | `view` | `"terminal"`, `"app"` | how `flume open` shows its agents | `[host] view` |
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | the program that opens its window | `[host] terminal_app` |
 | `title` | a string | its window's title, which a window manager can file the window by | the stream's name |
@@ -187,7 +187,7 @@ and the profiles there are, and every other stream runs. One whose
 ### `[streams.<stream>.labels.<label>]`
 
 A label's share of the stream's agents
-([labels](/flume/guides/agent-settings/#labels)). The stream holds it
+([labels](/guides/agent-settings/#labels)). The stream holds it
 only where it states `agents`, and what its labels are owed together
 is no more than its `agents`.
 
@@ -203,7 +203,7 @@ naming it ([what refuses](#what-refuses)).
 ### `[streams.<stream>.kinds.<kind>]`
 
 The session the stream opens one kind's agents in, beside its own
-([a stream's sessions](/flume/guides/agent-settings/#a-streams-sessions)).
+([a stream's sessions](/guides/agent-settings/#a-streams-sessions)).
 The kind is named as `[kinds.<kind>]` names it, whatever source and
 version it resolves to.
 
@@ -236,7 +236,7 @@ may pin either, or a table holding them, as `"streams.work.kinds"`.
 ### `[pools.<pool>]`
 
 A pool of accounts
-([pools of accounts](/flume/guides/agent-settings/#pools-of-accounts)).
+([pools of accounts](/guides/agent-settings/#pools-of-accounts)).
 It may hold accounts of several programs. A stage whose layers name its
 program takes only that program's accounts. A stage whose layers name
 none takes the accounts whose program can run it, its mode mapped and
@@ -247,8 +247,8 @@ its last agent ran, and a conversation goes to no other program.
 
 | Key | Values | Meaning |
 |---|---|---|
-| `strategy` | `"fill-first"`, `"least-busy"`, `"most-left"` | how an account is chosen. `fill-first`: the first usable one in order. `least-busy`: the usable one running the fewest of flume's agents, equals in order. `most-left`: the usable one with the most of its allowance left by its reading ([an account's reading](/flume/guides/agent-settings/#an-accounts-reading)). Required. |
-| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which the account takes no new start until that window resets, under every strategy ([a threshold](/flume/guides/agent-settings/#a-threshold)). `100` where left out. |
+| `strategy` | `"fill-first"`, `"least-busy"`, `"most-left"` | how an account is chosen. `fill-first`: the first usable one in order. `least-busy`: the usable one running the fewest of flume's agents, equals in order. `most-left`: the usable one with the most of its allowance left by its reading ([an account's reading](/guides/agent-settings/#an-accounts-reading)). Required. |
+| `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which the account takes no new start until that window resets, under every strategy ([a threshold](/guides/agent-settings/#a-threshold)). `100` where left out. |
 | `accounts` | a list of tables | the pool's accounts, in order, at least one |
 
 Each account:
@@ -256,10 +256,10 @@ Each account:
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
 | `name` | a string | the account's name, unique in its pool | refused |
-| `program` | a string | the program it runs, such as `claude` or `codex`; it takes only stages of that program. A stage whose layers name no program takes it where that program can run the stage, and then runs that program ([a pool chooses the program](/flume/guides/agent-settings/#a-pool-chooses-the-program)). A pool with no account of a program that can run a stage refuses that stage | refused |
+| `program` | a string | the program it runs, such as `claude` or `codex`; it takes only stages of that program. A stage whose layers name no program takes it where that program can run the stage, and then runs that program ([a pool chooses the program](/guides/agent-settings/#a-pool-chooses-the-program)). A pool with no account of a program that can run a stage refuses that stage | refused |
 | `env` | a table of strings | its agents' environment, over the login environment, beside the [drive variables](#drive_variables) | no variable |
 | `agents` | a whole number from 1 | the bound on agents running under it at once | no bound of its own |
-| `usage` | a path | the file of your host's own reading of the account, which flume takes as its reading where it is newer than its sessions' ([the host's reading](/flume/guides/agent-settings/#the-hosts-reading)) | no host's reading |
+| `usage` | a path | the file of your host's own reading of the account, which flume takes as its reading where it is newer than its sessions' ([the host's reading](/guides/agent-settings/#the-hosts-reading)) | no host's reading |
 
 In `env`, a leading `~` is your home and `$VAR` or `${VAR}` a variable
 of your login environment, read at each start. A variable the login
@@ -269,7 +269,7 @@ An account's reading is the usage windows its agent program reports in
 the sessions flume starts, which flume keeps in the account's own
 document, or your host's own reading in the file its `usage` names,
 where that is newer ([an account's
-reading](/flume/guides/agent-settings/#an-accounts-reading)). Its
+reading](/guides/agent-settings/#an-accounts-reading)). Its
 `usage` reads `~` and `$VAR` as `env` does, at each read, and status
 gives it as `<set>`. An account that names any other key is refused.
 
@@ -416,27 +416,27 @@ setting comes before one for every stage. `instructions` is a string.
 `model` is a string, its agent program's own name for a model, or a
 table of programs whose values are strings, as `model = { claude =
 "opus", codex = "gpt-5.5" }`, the agent's entry its program's
-([the model](/flume/guides/agent-settings/#the-model)). `effort` is a
+([the model](/guides/agent-settings/#the-model)). `effort` is a
 string, its agent program's own word, as Claude Code's `low`, `medium`,
 `high`, `xhigh` and `max`, or a table of programs as a model's is
-([the effort](/flume/guides/agent-settings/#the-effort)). `mode` is one of `plan`, `ask`, `edits` and `full`, or a
+([the effort](/guides/agent-settings/#the-effort)). `mode` is one of `plan`, `ask`, `edits` and `full`, or a
 table of programs whose values are strings, as `mode = { claude =
 "auto" }`. `keep_open` is a string, `<n>` or `<n>s` seconds, `<n>m`
 minutes or `<n>h` hours: how long an agent is kept open for an answer
 once it stops short needing one, `0` keeping none, and one hour where
 no layer gives one
-([how long an agent is kept open](/flume/guides/agent-settings/#how-long-an-agent-is-kept-open)).
+([how long an agent is kept open](/guides/agent-settings/#how-long-an-agent-is-kept-open)).
 It is one time for every program, never a table of programs.
 `hibernate_after` is a string of the same form: how long a
 conversation whose kind hibernates it may idle before flume hibernates
 it, `0` never, one time for every program too
-([how long a conversation idles](/flume/guides/agent-settings/#how-long-a-conversation-idles)).
+([how long a conversation idles](/guides/agent-settings/#how-long-a-conversation-idles)).
 `drive_variables` is a list of names of variables
 ([`drive_variables`](#drive_variables)).
 `programs` is a table of programs' own settings
 ([`programs`](#programs)). Any other key is not read.
-[Agent settings](/flume/guides/agent-settings/) gives the layers and
-[the mode](/flume/guides/agent-settings/#the-mode) what each mode
+[Agent settings](/guides/agent-settings/) gives the layers and
+[the mode](/guides/agent-settings/#the-mode) what each mode
 means.
 
 ### `[repos."<repository>".kinds.<kind>.agents]`
@@ -459,7 +459,7 @@ whole ([a repository's name](#a-repositorys-name)). It comes after the repositor
 kind, and before the host's settings for the kind in every repository.
 It is how a host speaks for a repository it does not write to, a fork
 of another project among them
-([what a commit says about who made it](/flume/guides/agent-settings/#what-a-commit-says-about-who-made-it)).
+([what a commit says about who made it](/guides/agent-settings/#what-a-commit-says-about-who-made-it)).
 A `program`, `env`, `beside`, `stages` or `streams` in it refuses the
 file.
 
@@ -528,7 +528,7 @@ place's drive.
 
 Every agents table above gives `programs`, a table of programs' own
 settings, each entry named for a program
-([a program's own settings](/flume/guides/agent-settings/#a-programs-own-settings)):
+([a program's own settings](/guides/agent-settings/#a-programs-own-settings)):
 
 | Key | Values | Meaning |
 |---|---|---|
@@ -552,7 +552,7 @@ moves. flume reads no `$VAR` in a path, and no `~` or `$VAR` inside a
 value. A key of Claude Code's that another setting owns, `env`,
 `model`, `effortLevel`, `permissions.defaultMode` and the rest, is left out of a named
 file
-([keys another setting owns](/flume/guides/agent-settings/#keys-another-setting-owns)).
+([keys another setting owns](/guides/agent-settings/#keys-another-setting-owns)).
 Given in a table's `settings`, it refuses the launch, or the start, of
 each agent the table gives settings to. A credential goes in an
 account's `env`, never in `programs`: a value shaped as one refuses
@@ -641,7 +641,7 @@ naming the stage, the pool and the program. It refuses the stage at its
 launch, with nothing made, or at a later start, which reads the file as
 it stands then. A
 stage so refused waits for a retry
-([a pool that cannot run a stage](/flume/guides/agent-settings/#a-pool-that-cannot-run-a-stage)).
+([a pool that cannot run a stage](/guides/agent-settings/#a-pool-that-cannot-run-a-stage)).
 
 A stream's labels can refuse each of its starts, naming the stream and
 why:
@@ -680,7 +680,7 @@ the roles file.
 
 `$XDG_CONFIG_HOME/flume/sources/`, beside `config.toml`, holds one file
 per source of kinds the host declares
-([kinds from a source on the host](/flume/guides/kinds/#kinds-from-a-source-on-the-host)):
+([kinds from a source on the host](/guides/kinds/#kinds-from-a-source-on-the-host)):
 
 ```toml
 # ~/.config/flume/sources/acme.toml
@@ -704,7 +704,7 @@ The sources belong to the host's configuration as its accounts do: a
 person, or a program that manages the host, writes each file whole,
 renames a new one over it, and deletes it. flume's Nix module writes
 each source it declares, and no other
-([install with Nix](/flume/install/#install-with-nix)). `config.local.toml` declares
+([install with Nix](/install/#install-with-nix)). `config.local.toml` declares
 no source. No sources directory is a host with no sources. A `sources`
 that cannot be listed, a file of that name among them, makes every
 command refuse, as a `config.toml` that cannot be read does.
@@ -730,7 +730,7 @@ source is refused, naming the directory as missing.
 
 The file a source's `roles` names declares the roles the source
 answers, each at its address, `<stream>/<role>`, on a stream the host
-declares ([roles and wake](/flume/guides/roles-and-wake/)). The
+declares ([roles and wake](/guides/roles-and-wake/)). The
 source's own tool writes it, whole, and renames it over the old one.
 flume reads it as it stands at each launch, wake, start, stall and
 status, and writes nothing in it. It gives `roles` alone, a table of
@@ -763,7 +763,7 @@ answers = "The work's scope, for the stream north, which runs on another host."
 |---|---|---|
 | `kind` | one of the source's own kinds by its name, `operator` or `acme/operator`, its version the locks' | refused |
 | `repository` | the repository of the run's place; a leading `~` is your home | refused, but where `repositories` is given |
-| `repositories` | a standing role's repositories, a list of locations each read as `repository` is, the first its place's repository; given in place of `repository` and `base`, each checkout at its repository's default branch ([a standing role](/flume/guides/roles-and-wake/#a-standing-role)) | none: the run reads its `repository` |
+| `repositories` | a standing role's repositories, a list of locations each read as `repository` is, the first its place's repository; given in place of `repository` and `base`, each checkout at its repository's default branch ([a standing role](/guides/roles-and-wake/#a-standing-role)) | none: the run reads its `repository` |
 | `priority` | a whole number, the run's priority in the host's queue | `0` |
 | `base` | the base the run's place is cut from | the repository's default branch |
 | `brief` | the run's brief | none |
@@ -771,12 +771,12 @@ answers = "The work's scope, for the stream north, which runs on another host."
 | `intent` | the intent the run serves | the repository and base, as for any launch |
 | `agents` | the run's agents' settings, as a launch's `--agent` gives them: `program`, `model`, `effort`, `instructions`, `beside`, `session`, `mode`, `keep_open` and `programs`, `model` and `effort` each a string or a table of programs, and each stage's under `stages.<stage>`; a file a program's own settings name is read beside the roles file | none |
 | `answers` | what the role answers, in words a stage's agent reads to choose it; with none, no prompt lists the role | none |
-| `answerer` | `true` where the role stands behind its address's stream ([the answerer behind a stream](/flume/guides/roles-and-wake/#the-answerer-behind-a-stream)) | `false` |
+| `answerer` | `true` where the role stands behind its address's stream ([the answerer behind a stream](/guides/roles-and-wake/#the-answerer-behind-a-stream)) | `false` |
 | `kinds` | a table of the kinds the run's session launches its projects as, each kind as a launch names it with the words of when it serves, which the run's prompt gives; flume checks none against a source | none |
 
 **A standing agent's entry**, an agent that already runs for the role
 and takes its ends as notices ([an address an agent already
-holds](/flume/guides/roles-and-wake/#an-address-an-agent-already-holds)):
+holds](/guides/roles-and-wake/#an-address-an-agent-already-holds)):
 `agent`, the name the multiplexer knows it by; `session`, the session it
 lives in, else the session the address's stream opens its own agents
 in; and `answers` and `answerer` as a run's.
@@ -901,7 +901,7 @@ one needed. It names a place's origin `elaboration:<repository>/<place>`,
 the repository as Boom finds it for the repository's folder and the
 place's folder name, and reads the person's round on it with
 `boom wait --origin <origin> --timeout 0s` on the place's drive
-([a stage that proposes](/flume/guides/kinds/#a-stage-that-proposes)).
+([a stage that proposes](/guides/kinds/#a-stage-that-proposes)).
 
 ### `[kinds]`
 
@@ -943,7 +943,7 @@ for that launch alone, and need no lock. Its `[profiles]` and
 A kind from a source on the host runs only where a lock records its
 identity at its content's hash. A lock records flume's own kinds too,
 to pick the version a launch that names none takes
-([locks](/flume/guides/kinds/#locks)). flume reads two:
+([locks](/guides/kinds/#locks)). flume reads two:
 
 | Lock | Read |
 |---|---|
@@ -966,7 +966,7 @@ hash = "sha256:cd34…"
 A lock that is not there records nothing. A lock that cannot be read
 refuses each launch that needs it, naming the file and its fault, and
 no other. flume writes a lock only at
-[`flume kinds lock`](/flume/reference/commands/#flume-kinds-lock), and
+[`flume kinds lock`](/reference/commands/#flume-kinds-lock), and
 never commits one: the repository's lock reaches its places once you
 commit it on their base.
 
@@ -1017,14 +1017,14 @@ kind. A table holding both refuses the launch, naming the field.
 | `version`, `branch`, `lands`, `label` | as a kind's | as a kind's | as a kind's |
 | `regions.<region>` | a table | a region: `initial`, the state it starts at, and `states.<state>`, its states | refused |
 | `states.<state>.machine` | `"stage"` | the state is a stage, running flume's stage template; any other template refuses the launch | not a stage |
-| `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs` ([a stage's sessions](/flume/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |
+| `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs` ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |
 | `states.<state>.final` | `true`, `false` | its region's run is over once it holds the state | `false` |
 | `states.<state>.decision` | `{ kind, answers }` | a question its caller answers while the region holds the state | none |
 | `states.<state>.transitions` | an array of `{ when, to }` | where the region moves, and on what: `final`, a stage's end; `response`, an answer; `ev`, one of `region.entered`, `place.submission` and `place.submissions` | none |
 | `landing_fix` | a kind's identity | refuses the launch, until a statechart kind's landing fix is designed | none |
 
-[Kinds](/flume/guides/kinds/) says what each deliverable needs and how
-a kind runs through, and [prompt parts](/flume/reference/prompt-parts/)
+[Kinds](/guides/kinds/) says what each deliverable needs and how
+a kind runs through, and [prompt parts](/reference/prompt-parts/)
 lists what a prompt may ask for.
 
 ## Environment

@@ -118,29 +118,29 @@ fails "The herdr manifest gives a version" \
   "plugins/herdr/herdr-plugin.toml" '"0.1.0"'
 
 fresh
-append .github/workflows/ci.yml '          git tag "$TAG"'
+append .github/workflows/sluice.yml '          git tag "$TAG"'
 fails "A workflow that tags" \
-  ".github/workflows/ci.yml" 'git tag "$TAG"'
+  ".github/workflows/sluice.yml" 'git tag "$TAG"'
 
 fresh
-append .github/workflows/ci.yml '          git push origin "refs/tags/$TAG"'
+append .github/workflows/sluice.yml '          git push origin "refs/tags/$TAG"'
 fails "A workflow that pushes a tag" \
-  ".github/workflows/ci.yml" 'git push origin "refs/tags/$TAG"'
+  ".github/workflows/sluice.yml" 'git push origin "refs/tags/$TAG"'
 
 fresh
-append .github/workflows/ci.yml '          git push origin "+HEAD:refs/heads/release"'
+append .github/workflows/sluice.yml '          git push origin "+HEAD:refs/heads/release"'
 fails "A workflow that pushes the release branch" \
-  ".github/workflows/ci.yml" 'git push origin "+HEAD:refs/heads/release"'
+  ".github/workflows/sluice.yml" 'git push origin "+HEAD:refs/heads/release"'
 
 fresh
-append .github/workflows/ci.yml '          gh release create "$TAG" --notes-file notes.md'
+append .github/workflows/sluice.yml '          gh release create "$TAG" --notes-file notes.md'
 fails "A workflow that makes a GitHub release" \
-  ".github/workflows/ci.yml" 'gh release create "$TAG"'
+  ".github/workflows/sluice.yml" 'gh release create "$TAG"'
 
 fresh
-append .github/workflows/ci.yml '          sh set-version.sh "${TAG#v}"'
+append .github/workflows/sluice.yml '          sh set-version.sh "${TAG#v}"'
 fails "A workflow that writes a version" \
-  ".github/workflows/ci.yml" 'sh set-version.sh'
+  ".github/workflows/sluice.yml" 'sh set-version.sh'
 
 fresh
 after cliff.toml '[changelog]' 'output = "CHANGELOG.md"'
