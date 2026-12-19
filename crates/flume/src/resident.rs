@@ -904,7 +904,7 @@ pub fn stores_document(
 /// That core takes the stores of the slots and brings each one into line.
 pub struct DriveLead {
     build: Build,
-    state: std::path::PathBuf,
+    folders: weir_resident::store::Folders,
     tasks: Tasks,
     opened: Arc<Opened>,
     /// The host's attachments, none for a lead whose host is not attached.
@@ -953,18 +953,19 @@ struct Led {
 }
 
 impl DriveLead {
-    /// The lead. It opens its stores on `tasks` into the slots `opened`,
-    /// and the stores end once the token of `tasks` is cancelled. The cores
-    /// of `build` take the stores of the slots.
+    /// The lead. It opens its stores in flume's folders `folders` on
+    /// `tasks` into the slots `opened`, and the stores end once the token
+    /// of `tasks` is cancelled. The cores of `build` take the stores of the
+    /// slots.
     pub fn new(
         build: Build,
-        state: std::path::PathBuf,
+        folders: weir_resident::store::Folders,
         tasks: Tasks,
         opened: Arc<Opened>,
     ) -> DriveLead {
         DriveLead {
             build: opened.cores(build),
-            state,
+            folders,
             tasks,
             opened,
             accounts: None,
@@ -1006,7 +1007,7 @@ impl DriveLead {
             return Ok(());
         }
         let store = Arc::new(
-            crate::profiles::drive_store(&self.state, HOST_STORE, None, &self.tasks).await?,
+            crate::profiles::drive_store(&self.folders, HOST_STORE, None, &self.tasks).await?,
         );
         *host = Some(store.clone());
         self.opened.fill_host(store);
@@ -1236,7 +1237,7 @@ impl DriveLead {
             .and_then(|attached| attached.as_ref().map(|attached| attached.host_toml.clone()));
         let opened = match attached {
             Ok(attached) => {
-                crate::profiles::drive_store(&self.state, drive, attached, &self.tasks).await
+                crate::profiles::drive_store(&self.folders, drive, attached, &self.tasks).await
             }
             Err(why) => Err(why),
         };
@@ -1608,7 +1609,9 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// Starts flume host, then serves on `tasks` until their token is
 /// cancelled.
 /// It opens flume's store of the host first, and then flume's store of
-/// each drive it serves, `local` among them, in the state folder `state`.
+/// each drive it serves, `local` among them, in flume's data folder or
+/// state folder of `folders`
+/// (a-history-that-only-its-host-holds-lives-in-the-data-folder).
 /// The drives include each drive that a `host.toml` of `accounts` names.
 /// It opens each store into the slots that each core of flume host takes.
 /// Only then does it bind the socket at `socket`. So no ask reaches flume
@@ -1626,7 +1629,7 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 ///   ([`crate::host::keep_follows`]).
 ///
 /// At the start it reads the repositories that a client gave each drive,
-/// from `repositories.json` in `state`. Where the file does not read, it
+/// from `repositories.json` in the state folder. Where the file does not read, it
 /// says so in one line. It hands the one holder of the repositories to the
 /// server of the socket, which takes the asks that change them. It also
 /// hands the holder to each socket to the cloud, which sends them
@@ -1650,12 +1653,13 @@ pub async fn serves<Q: Subscribes>(
     build: Build,
     queue: Q,
     every: Seconds,
-    state: &std::path::Path,
+    folders: &weir_resident::store::Folders,
     socket: &std::path::Path,
     accounts: crate::host::attach::Accounts,
     tasks: &Tasks,
     lines: Say,
 ) -> Result<(), String> {
+    let state = folders.state.as_path();
     let say = subject(lines.clone());
     // flume host's slots of its open stores. Each core that flume host
     // builds takes them (reads-go-through-the-resident). Each commit that
@@ -1664,7 +1668,7 @@ pub async fn serves<Q: Subscribes>(
     let opened = Arc::new(Opened::moving(changed.clone()));
     let keeps = DriveLead::new(
         build.clone(),
-        state.to_path_buf(),
+        folders.clone(),
         tasks.clone(),
         opened.clone(),
     )
@@ -1833,6 +1837,10 @@ pub async fn children(
 pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<(), String> {
     let state = crate::host::config::flume_state()?;
     let _lock = lock(&state)?;
+    let folders = weir_resident::store::Folders {
+        data: crate::host::config::flume_data()?,
+        state: state.clone(),
+    };
     let socket = crate::served::socket()?;
     // The host's attachments. The host's key signs the sync of each store.
     // The credential store gives the key only when a sync asks for a token.
@@ -1856,7 +1864,7 @@ pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<
         let lines: Say = Arc::new(|line| eprintln!("{line}"));
         let say = subject(lines.clone());
         let served = serves(
-            build, queue, every, &state, &socket, accounts, &tasks, lines,
+            build, queue, every, &folders, &socket, accounts, &tasks, lines,
         );
         if let Err(why) = served.await {
             tasks.stop().await;
@@ -2289,6 +2297,23 @@ mod tests {
         }
     }
 
+    /// flume's data folder and state folder in the kit's scratch, where the
+    /// lead opens its stores.
+    fn folders_of(kit: &weir_resident::kit::Kit) -> weir_resident::store::Folders {
+        weir_resident::store::Folders {
+            data: kit.data().to_path_buf(),
+            state: kit.state().to_path_buf(),
+        }
+    }
+
+    /// The folders of a lead that opens no store.
+    fn no_folders() -> weir_resident::store::Folders {
+        weir_resident::store::Folders {
+            data: std::path::PathBuf::new(),
+            state: std::path::PathBuf::new(),
+        }
+    }
+
     /// The host's attachments in the scratch folder `accounts` under
     /// `state`. A key store in memory signs their syncs.
     fn accounts_in(state: &std::path::Path) -> crate::host::attach::Accounts {
@@ -2556,12 +2581,7 @@ mod tests {
             // The core of the lead brings the store in the slot into line
             // with the place's question alone. It commits nothing to the
             // core's own drive store.
-            let lead = DriveLead::new(
-                build,
-                std::path::PathBuf::new(),
-                kit.tasks().clone(),
-                opened,
-            );
+            let lead = DriveLead::new(build, no_folders(), kit.tasks().clone(), opened);
             assert!(lead.keep().await.is_ok_and(|commits| commits == 1));
             let taken = open.taken();
             assert_eq!(
@@ -2689,7 +2709,7 @@ mod tests {
                 fake_core(Arc::default(), Arc::default()),
                 Driven::default(),
                 3600,
-                kit.state(),
+                &folders_of(&kit),
                 &socket,
                 no_accounts(kit.state()),
                 &tasks,
@@ -2724,16 +2744,17 @@ mod tests {
     fn a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            let _held = crate::profiles::drive_store(kit.state(), HOST_STORE, None, kit.tasks())
-                .await
-                .expect("the test holds the store");
+            let _held =
+                crate::profiles::drive_store(&folders_of(&kit), HOST_STORE, None, kit.tasks())
+                    .await
+                    .expect("the test holds the store");
             let socket = kit.state().join("host.sock");
             let tasks = kit.tasks().scope();
             let refused = serves(
                 fake_core(Arc::default(), Arc::default()),
                 Driven::default(),
                 3600,
-                kit.state(),
+                &folders_of(&kit),
                 &socket,
                 no_accounts(kit.state()),
                 &tasks,
@@ -2741,7 +2762,7 @@ mod tests {
             )
             .await
             .expect_err("flume host's start is refused");
-            let folder = kit.state().join("stores/flume_host");
+            let folder = kit.data().join("stores/flume_host");
             assert!(
                 refused.contains("flume's store of the host, flume_host, did not open")
                     && refused.contains(&folder.display().to_string()),
@@ -2764,7 +2785,7 @@ mod tests {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             let _held = crate::profiles::drive_store(
-                kit.state(),
+                &folders_of(&kit),
                 flume_core::drive::LOCAL_DRIVE,
                 None,
                 kit.tasks(),
@@ -2777,7 +2798,7 @@ mod tests {
                 fake_core(Arc::default(), Arc::default()),
                 Driven::default(),
                 3600,
-                kit.state(),
+                &folders_of(&kit),
                 &socket,
                 no_accounts(kit.state()),
                 &tasks,
@@ -2805,7 +2826,7 @@ mod tests {
                     .expect("the document's JSON");
             assert_eq!(document["stores"], serde_json::json!([]), "{document}");
             assert_eq!(document["closed"][0]["store"], "flume_local", "{document}");
-            let folder = kit.state().join("stores/flume_local");
+            let folder = kit.data().join("stores/flume_local");
             let why = document["closed"][0]["why"].as_str().unwrap_or_default();
             assert!(why.contains(&folder.display().to_string()), "{document}");
             tasks.stop().await;
@@ -2911,7 +2932,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             );
@@ -3038,7 +3059,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3060,8 +3081,15 @@ mod tests {
                     "local".to_string()
                 ])
             );
-            for drive in ["drv-a", "drv-b", "local"] {
-                let folder = kit.state().join(format!("stores/flume_{drive}"));
+            // drv-a's store, which syncs, lies in the state folder, and
+            // drv-b's and `local`'s, which only the host holds, in the data
+            // folder (a-history-that-only-its-host-holds-lives-in-the-data-folder).
+            for (drive, root) in [
+                ("drv-a", kit.state()),
+                ("drv-b", kit.data()),
+                ("local", kit.data()),
+            ] {
+                let folder = root.join(format!("stores/flume_{drive}"));
                 assert!(
                     folder.join(weir_resident::store::LEADER_LOCK).exists(),
                     "{} holds no leader's lock",
@@ -3109,7 +3137,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 fake_core(Arc::default(), Arc::default()),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3128,7 +3156,7 @@ mod tests {
                     host: crate::host::attach::tests::HOST_ID.into(),
                 })
             );
-            let folder = kit.state().join("stores/flume_host");
+            let folder = kit.data().join("stores/flume_host");
             assert!(
                 folder.join(weir_resident::store::LEADER_LOCK).exists(),
                 "{} holds no leader's lock",
@@ -3201,7 +3229,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3232,13 +3260,17 @@ mod tests {
                 opened.drives(),
                 Ok(vec!["d1".to_string(), "local".to_string()])
             );
-            let mut folders: Vec<String> = std::fs::read_dir(kit.state().join("stores"))
-                .expect("the stores' folder")
-                .flatten()
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect();
-            folders.sort();
-            assert_eq!(folders, ["flume_d1", "flume_host", "flume_local"]);
+            let folders = |root: &std::path::Path| {
+                let mut folders: Vec<String> = std::fs::read_dir(root.join("stores"))
+                    .expect("the stores' folder")
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect();
+                folders.sort();
+                folders
+            };
+            assert_eq!(folders(kit.state()), ["flume_d1"]);
+            assert_eq!(folders(kit.data()), ["flume_host", "flume_local"]);
             keeps.close().await;
         });
     }
@@ -3271,7 +3303,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3328,7 +3360,7 @@ mod tests {
             let keeps = Arc::new(
                 DriveLead::new(
                     fake_core(Arc::default(), Arc::default()),
-                    kit.state().to_path_buf(),
+                    folders_of(&kit),
                     kit.tasks().clone(),
                     opened.clone(),
                 )
@@ -3415,7 +3447,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 fake_core(Arc::default(), Arc::default()),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3508,7 +3540,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3640,7 +3672,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             )
@@ -3758,7 +3790,7 @@ mod tests {
             );
             let lead = DriveLead::new(
                 world_cores(&world),
-                std::path::PathBuf::new(),
+                no_folders(),
                 kit.tasks().clone(),
                 opened,
             );
@@ -3787,7 +3819,7 @@ mod tests {
             opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(world.drive.clone()));
             let lead = DriveLead::new(
                 world_cores(&world),
-                std::path::PathBuf::new(),
+                no_folders(),
                 kit.tasks().clone(),
                 opened,
             );
@@ -3885,7 +3917,7 @@ mod tests {
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(
                 world_cores(&world),
-                kit.state().to_path_buf(),
+                folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             );
@@ -3970,7 +4002,7 @@ mod tests {
             opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(world.drive.clone()));
             let lead = DriveLead::new(
                 world_cores(&world),
-                std::path::PathBuf::new(),
+                no_folders(),
                 kit.tasks().clone(),
                 opened,
             );
@@ -4036,7 +4068,7 @@ mod tests {
             opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(world.drive.clone()));
             let lead = DriveLead::new(
                 world_cores(&world),
-                std::path::PathBuf::new(),
+                no_folders(),
                 kit.tasks().clone(),
                 opened,
             );
@@ -4070,7 +4102,7 @@ mod tests {
             Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
         let opened = Arc::new(Opened::default());
         opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(Arc::new(Panics)));
-        let keeps = DriveLead::new(build, std::path::PathBuf::new(), tasks.clone(), opened);
+        let keeps = DriveLead::new(build, no_folders(), tasks.clone(), opened);
         let (_changed, changes) = watch::channel(0u64);
         let (asks, asked) = mpsc::unbounded_channel();
         let stop = tasks.token().clone();

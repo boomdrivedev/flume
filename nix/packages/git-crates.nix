@@ -35,51 +35,63 @@
     hash = "sha256-xty8D/x79vKqFaaip14B9lIQFM25SILwKBTH+XaM90k=";
   };
   "weir-attach-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-bounded-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
+  };
+  "weir-branch-0.0.0" = {
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-cadence-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-capture-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-delivery-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
+  };
+  "weir-drive-id-0.0.0" = {
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-engine-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-instance-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-kinds-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-pack-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-policy-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-resident-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
   "weir-schema-0.0.0" = {
-    rev = "47487cc3b530ca373cf59ae531976bc45a1774e3";
-    hash = "sha256-3yBI24XXq6xeTnCORX6UFgNt1cxSPnKoofLUB73irDw=";
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
+  };
+  "weir-sign-0.0.0" = {
+    rev = "4c0aac17fc476088fca435263f0c89f47cdc4fe9";
+    hash = "sha256-2cRap1lZw7SSHdMWqWnHIJvU7/6zpI6IcnCMLHx4Zyg=";
   };
 }

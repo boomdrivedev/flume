@@ -82,6 +82,16 @@ fn the_logs_searches_are_held_to_the_definition() {
     assert_eq!(unclassed(&SEARCHED, &passed_over), Vec::<&str>::new());
 }
 
+/// flume's folders under the scratch folder `state`: `state` as its
+/// state folder, and `data/` of it as its data folder, as weir-resident's
+/// kit gives them.
+fn folders(state: &Path) -> weir_resident::store::Folders {
+    weir_resident::store::Folders {
+        data: state.join("data"),
+        state: state.to_path_buf(),
+    }
+}
+
 /// flume's store, opened on tasks of its own as flume host opens it.
 struct Opened {
     drive: Arc<LiveStoreDrive>,
@@ -93,7 +103,7 @@ impl Opened {
     /// opens it, speaking the versions the cloud speaks.
     async fn at(state: &Path) -> Opened {
         let tasks = Tasks::new();
-        let drive = drive_store(state, LOCAL_DRIVE, None, &tasks)
+        let drive = drive_store(&folders(state), LOCAL_DRIVE, None, &tasks)
             .await
             .expect("the store opens");
         Opened {
@@ -106,10 +116,15 @@ impl Opened {
     /// flume's schema.
     async fn of_every_version(state: &Path) -> Opened {
         let tasks = Tasks::new();
-        let drive =
-            drive_store_speaking(state, LOCAL_DRIVE, None, &tasks, livestore::EVERY_VERSION)
-                .await
-                .expect("the store opens");
+        let drive = drive_store_speaking(
+            &folders(state),
+            LOCAL_DRIVE,
+            None,
+            &tasks,
+            livestore::EVERY_VERSION,
+        )
+        .await
+        .expect("the store opens");
         Opened {
             drive: Arc::new(drive),
             tasks,
@@ -594,7 +609,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
                     .expect("the commit")
             })
             .await;
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         let mut files: Vec<String> = std::fs::read_dir(&folder)
             .expect("the store's folder")
             .map(|entry| {
@@ -673,6 +688,7 @@ fn attached_by_a_scratch_host_toml(
             drives: vec![weir_attach::Drive {
                 id: drive.into(),
                 name: None,
+                stores: vec!["flume".into()],
             }],
             tools: Default::default(),
         },
@@ -701,7 +717,7 @@ async fn attached_store(kit: &kit::Kit) -> (Arc<LiveStoreDrive>, Tasks, weir_att
     let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), ATTACHED);
     let tasks = Tasks::new();
     let drive = Arc::new(
-        drive_store(kit.state(), ATTACHED, Some(attached), &tasks)
+        drive_store(&folders(kit.state()), ATTACHED, Some(attached), &tasks)
             .await
             .expect("the store opens"),
     );
@@ -888,7 +904,7 @@ fn a_store_opened_again_keeps_its_places() {
         assert_eq!(before, vec![place]);
         opened.stop().await;
         let again = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens again"),
         );
@@ -904,15 +920,15 @@ fn a_store_opened_again_keeps_its_places() {
 fn a_second_leader_is_refused() {
     kit::run(Setup::default(), |kit| async move {
         let first = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
-        let refused = drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+        let refused = drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
             .await
             .err()
             .expect("a second leader is refused");
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         assert!(refused.contains(&folder.display().to_string()), "{refused}");
         let asked = first.clone();
         let places = kit
@@ -953,7 +969,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // Its lock went with it, and the store opened again holds the
         // place.
         let again = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens again once its end ran"),
         );
@@ -992,7 +1008,7 @@ fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
             drive_store_speaking(
-                kit.state(),
+                &folders(kit.state()),
                 LOCAL_DRIVE,
                 None,
                 kit.tasks(),
@@ -1211,7 +1227,7 @@ const STREAMED: [&str; 2] = [
 fn a_place_reads_as_places_gives_it() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
@@ -1272,7 +1288,7 @@ fn a_repeated_launch_commits_nothing() {
         let refused = refused.expect_err("a launch with another branch is refused");
         assert!(refused.contains(PLACE), "{refused}");
         opened.stop().await;
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
             memchr::memmem::find_iter(&log, LAUNCHED.as_bytes()).count(),
@@ -1335,7 +1351,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
             "the run with its one end"
         );
         opened.stop().await;
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
             memchr::memmem::find_iter(&log, STAGE_ENDED.as_bytes()).count(),
@@ -1379,7 +1395,7 @@ fn a_failed_runs_end_of_version_two_is_kept() {
             "the run with its one end, failed"
         );
         opened.stop().await;
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
             memchr::memmem::find_iter(&log, FAILED_END.as_bytes()).count(),
@@ -1437,7 +1453,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
         let answer = held.moves[0].answer.as_ref().expect("its answer");
         assert_eq!((answer.done, answer.words.as_deref()), (true, None));
         opened.stop().await;
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
             memchr::memmem::find_iter(&log, MOVE_ANSWERED.as_bytes()).count(),
@@ -1455,7 +1471,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
 fn a_move_committed_wakes_the_wait_on_the_moves() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
@@ -1639,7 +1655,7 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
             [vec![(true, Some("hst-a"))], vec![(true, Some("hst-a"))]]
         );
         opened.stop().await;
-        let folder = kit.state().join(STORES).join("flume_local");
+        let folder = kit.data().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
             memchr::memmem::find_iter(&log, CONTROL_ANSWERED.as_bytes()).count(),
@@ -1658,7 +1674,7 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
 fn a_control_committed_wakes_the_wait_on_the_controls() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
