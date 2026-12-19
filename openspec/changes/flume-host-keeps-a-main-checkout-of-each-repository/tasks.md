@@ -4,8 +4,8 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 1. flume's git for a checkout
 
-- [ ] 1.1 `git::Reader` reads the commits that a revision holds and no ref under `refs/remotes/origin/` reaches, as `git rev-list --count <rev> --not --remotes=origin` counts them, in flume's own process (design 2). The unit test `git::tests::the_commits_origin_lacks` proves it on a scratch clone: a commit of its own counts 1, a commit that origin's refs reach counts 0, and a revision the clone lacks gives the words. Check: `devenv shell -- cargo test -p flume --lib git::tests::the_commits_origin_lacks`.
-- [ ] 1.2 `git::Git` writes what a keep writes, each through the child call: a detached worktree added by `--force` over a registration whose folder is gone, a ref set and deleted by `update-ref`, and a key set and unset in the repository's own configuration (design 2). The unit test `git::tests::a_main_checkouts_writes` proves each on a scratch clone. Check: `devenv shell -- cargo test -p flume --lib git::tests::a_main_checkouts_writes`.
+- [x] 1.1 `git::Reader` reads the commits that a revision holds and no ref under `refs/remotes/origin/` reaches, as `git rev-list --count <rev> --not --remotes=origin` counts them, in flume's own process (design 2). The unit test `git::tests::the_commits_origin_lacks` proves it on a scratch clone: a commit of its own counts 1, a commit that origin's refs reach counts 0, and a revision the clone lacks gives the words. Check: `devenv shell -- cargo test -p flume --lib git::tests::the_commits_origin_lacks`.
+- [x] 1.2 `git::Git` writes what a keep writes, each through the child call: a detached worktree added by `--force` over a registration whose folder is gone, a ref set and deleted by `update-ref`, and a key set and unset in the repository's own configuration (design 2). The unit test `git::tests::a_main_checkouts_writes` proves each on a scratch clone. Check: `devenv shell -- cargo test -p flume --lib git::tests::a_main_checkouts_writes`.
 
 ## 2. Where flume host reads the roots, the drives and the ask
 
