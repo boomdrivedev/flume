@@ -8,7 +8,7 @@ A keep of the main checkouts SHALL read each clone's refs, configuration and wor
 
 #### Scenario: A quiet keep starts no git process
 
-- **WHEN** the test `reads`, after its rounds of reads, keeps the main checkouts of a clone whose checkout stands at origin's tip, another's that holds a change and is left, and a dropped repository's that holds a commit, under the counting `git`
+- **WHEN** the test `reads`, after its rounds of reads, keeps twice the main checkouts of a clone whose checkout stands at origin's tip, another's that holds a change and is left, and a dropped repository's that holds a commit, under the counting `git`
 - **THEN** the counting `git` counts no call
 
 ### Requirement: A main checkout's acts start git
@@ -18,4 +18,4 @@ A main checkout's make, move and removal, and its records in the clone, are acts
 #### Scenario: A main checkout's move starts git
 
 - **WHEN** the test `reads` moves origin's `main` of the clone whose checkout stands at origin's tip, fetches the clone, and keeps the main checkouts under the counting `git`
-- **THEN** the counting `git` counts the move's and the records' calls, and the checkout stands at origin's new tip
+- **THEN** the counting `git` counts the move's call and the records' two, and the checkout stands at origin's new tip

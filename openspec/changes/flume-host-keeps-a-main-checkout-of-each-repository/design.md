@@ -142,6 +142,16 @@ A drive's workspace is named by its `name` where the name is in the runner's for
 
 The keeper writes nothing to flume's store and reads none of it. A checkout lies under `[host] main_checkouts`, never under a clone's `places/`. So no launch, settle, list or tidy reads it as a place (`one-live-place-for-each-repository-kind-and-name@96bd66e9aee7`).
 
+### 11. What a keep settles where the runner had no case
+
+- An account's `host.toml` that does not read is named once while it does not read, as a left checkout is, since the keeper runs each minute. Not taken: naming it at each keep, as the host's own `host.toml` that does not read is named, which the decision asks for.
+- A `registered_repositories` that is not a table of arrays of names makes its file not read, so it holds back every removal (`a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over`). An entry that is no `<owner>/<name>` is passed over, as the runner passed it over. Not taken: dropping only that drive's repositories, which would let go of a checkout the file may name.
+- A drive that two files name keeps its first file's repositories, as it is listed at its first file.
+- A dropped repository's records are forgotten with no line where its folder is no longer the checkout, since nothing is removed. The runner said `removed: clone`.
+- A departed drive's workspace is taken only for a recorded word of letters, digits, `-` and `_`, so an id names it too and no word names a path outside the root.
+- The configuration that does not read is said once while its words stay the same, and that keep keeps nothing.
+- `resident::serves` takes what the keeper reads at each keep, so a test's flume host keeps nothing and reads no file of the host's.
+
 ## Risks / Trade-offs
 
 - [A drive that only the host's own host.toml lists keeps no checkout. On deneb, the runner's `willdan` drive is in no account's host.toml. Once the root is named, flume host would remove that drive's clean checkouts.] → The root is off until named. crew-drops-the-runner's switch names it only on a host whose every kept drive is in an account's host.toml, or once flume reads the host's own drives through weir.

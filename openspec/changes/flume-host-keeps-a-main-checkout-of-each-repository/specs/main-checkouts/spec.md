@@ -31,7 +31,7 @@ Where the host's configuration names no `[host] main_checkouts` or no `[host] cl
 
 #### Scenario: No root named
 
-- **WHEN** the unit test `views::no_root_keeps_nothing` keeps a host whose `host.toml` registers a repository whose clone stands, once with no `main_checkouts` and once with no `clones`
+- **WHEN** the test `views::no_root_keeps_nothing` keeps a host whose `host.toml` registers a repository whose clone stands, once with no `main_checkouts` and once with no `clones`
 - **THEN** the keep says nothing, and no folder and no record is written
 
 ### Requirement: A repository with no clone has no checkout
@@ -148,7 +148,7 @@ Where `boomdrive.view` names a path that the root no longer gives, `flume host` 
 
 #### Scenario: The old checkout clean
 
-- **WHEN** the tests `views::a_new_root_the_old_view_clean` and `views::a_new_root_while_sluice_keeps_the_default_branch` keep a repository under a root, then under another
+- **WHEN** the tests `views::a_new_root_the_old_view_clean` and `views::a_new_root_while_the_merge_queue_keeps_the_default_branch` keep a repository under a root, then under another, the second with the clone's `main` guarded as a merge queue guards a branch it keeps
 - **THEN** the keep says `agentplot/flume: view removed from <old path>` and makes the checkout at the new path, and no branch of the clone is written
 
 #### Scenario: The old checkout holding work
@@ -201,12 +201,12 @@ On removing a checkout, `flume host` SHALL remove the owner's folder above it on
 
 ### Requirement: A host.toml that does not read lets go of nothing
 
-Where an account's `host.toml` does not read, `flume host` SHALL remove and forget no checkout, since that file may name its repository. It SHALL still keep the checkouts of the repositories that the files that read name.
+Where an account's `host.toml` does not read, `flume host` SHALL remove and forget no checkout, since that file may name its repository, and name the file once while it does not read. It SHALL still keep the checkouts of the repositories that the files that read name.
 
 #### Scenario: A file that does not read
 
-- **WHEN** the unit test `dropped::an_unread_host_toml_lets_go_of_nothing` keeps a repository, then keeps with that account's `host.toml` no longer TOML and a second account's file naming another repository
-- **THEN** the first repository's checkout and records stay, and the second's checkout is made
+- **WHEN** the test `dropped::an_unread_host_toml_lets_go_of_nothing` keeps a repository, then keeps with that account's `host.toml` no longer TOML and a second account's file naming another repository
+- **THEN** the keep names the file that does not read, the first repository's checkout and records stay, and the second's checkout is made
 
 ### Requirement: The keeper of the checkouts
 
@@ -214,12 +214,12 @@ Where an account's `host.toml` does not read, `flume host` SHALL remove and forg
 
 #### Scenario: A landing on a scratch host
 
-- **WHEN** the unit test `views::flume_host_keeps_the_checkouts_at_its_start_and_each_minute` starts the keeper over two repositories on a paused clock, origin's `main` of each moves and the clone is fetched, a tracked file of one checkout is changed, and a minute passes
-- **THEN** the keeper says `flume host: agentplot/flume: view moved to origin/main at <commit>` for the clean checkout and `flume host: agentplot/sluice: view left at ...` naming the change for the edited one, and the edited checkout and its change stay as they were
+- **WHEN** the test `views::flume_host_keeps_the_checkouts_at_its_start_and_each_minute` starts the keeper over two repositories on a paused clock, origin's `main` of each moves and the clone is fetched, a tracked file of one checkout is changed, and a minute passes
+- **THEN** the keeper says `flume host: agentplot/flume: view moved to origin/main at <commit>` for the clean checkout and `flume host: agentplot/eddy: view left at ...` naming the change for the edited one, and the edited checkout and its change stay as they were
 
 #### Scenario: Left for the person
 
-- **WHEN** the unit test `dropped::left_for_the_user` starts the keeper over a dropped repository whose checkout holds a commit the forge lacks
+- **WHEN** the test `dropped::left_for_the_user` starts the keeper over a dropped repository whose checkout holds a commit the forge lacks
 - **THEN** the keeper says `flume host: agentplot/flume: left: held by the view's HEAD, 1 commit the forge lacks`, and the checkout and the clone stay
 
 #### Scenario: A stopped keep

@@ -31,8 +31,8 @@ Where asked, `flume host` SHALL keep, for each drive of the accounts' `host.toml
 
 #### Scenario: The drives' folders
 
-- **WHEN** the unit tests `code_workspace::two_drives_sharing_an_owner`, `code_workspace::an_owner_written_in_two_cases`, `code_workspace::a_drive_keeping_none`, `workspaces::a_drive_keeping_none` and `workspaces::a_kept_repository_with_no_view` read the drives
-- **THEN** each drive lists its own repositories as written, a drive keeping none has its workspace with no folders and says `no folders`, and a repository with no checkout is listed all the same
+- **WHEN** the unit tests `code_workspace::two_drives_sharing_an_owner`, `code_workspace::a_second_accounts_drive_follows_the_firsts`, `code_workspace::an_owner_written_in_two_cases`, `code_workspace::a_drive_keeping_none`, `workspaces::a_drive_keeping_none` and `workspaces::a_kept_repository_with_no_view` read the drives
+- **THEN** each drive lists its own repositories as written, a second account's drives after the first's, a drive keeping none has its workspace with no folders and says `no folders`, and a repository with no checkout is listed all the same
 
 ### Requirement: A drive's workspace takes its name, else its id
 
@@ -40,8 +40,8 @@ A drive's workspace SHALL be named by the drive's `name` where it is 1 to 32 low
 
 #### Scenario: A name out of form
 
-- **WHEN** the unit test `code_workspace::a_drive_named_out_of_form_takes_its_id` reads drives named `Home Work`, none, and `work` twice, under four ids
-- **THEN** each of the four drive's workspaces is named by its id
+- **WHEN** the unit test `code_workspace::a_drive_named_out_of_form_takes_its_id` reads drives named `Home Work`, none, `work` twice and `garden`, under five ids
+- **THEN** each of the first four drives' workspaces is named by its id, and `garden`'s by its name
 
 ### Requirement: A workspace keeps all but its folders
 
@@ -119,4 +119,4 @@ Where an account's `host.toml` does not read, `flume host` SHALL write and remov
 #### Scenario: A file that does not read
 
 - **WHEN** the unit test `workspaces::an_unread_host_toml_holds_back` keeps the workspaces with one account's `host.toml` that does not read
-- **THEN** no workspace is written or removed
+- **THEN** the keep names the file, and no workspace is written or removed; once the file reads, the next keep writes the workspace
