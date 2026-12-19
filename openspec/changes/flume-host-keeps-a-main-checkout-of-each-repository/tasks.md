@@ -38,5 +38,5 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 6. The pages and the specs
 
-- [ ] 6.1 `site/src/content/docs/reference/configuration.md` gives `main_checkouts` its row of `[host]` and its refusal. `commands.md`'s `flume host` says that flume host keeps each drive's main checkouts and their workspaces, when, and what it says. `state.md` gives the host's own `host.toml` with its `[workspaces]`, and the records in the clone: `refs/boomdrive/view`, `boomdrive.view` and `boomdrive.drive`. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 6.1 `site/src/content/docs/reference/configuration.md` gives `main_checkouts` its row of `[host]` and its refusal. `commands.md`'s `flume host` says that flume host keeps each drive's main checkouts and their workspaces, when, and what it says. `state.md` gives the host's own `host.toml` with its `[workspaces]`, and the records in the clone: `refs/boomdrive/view`, `boomdrive.view` and `boomdrive.drive`. Check: `sluice exec <base> -- moon run site:build`.
 - [ ] 6.2 The deltas `main-checkouts`, `drive-workspaces`, `host-configuration`, `git-reads` and `host-module` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
