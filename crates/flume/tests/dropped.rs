@@ -56,7 +56,8 @@ fn kept(scratch: &Scratch) -> PathBuf {
 }
 
 /// Commits on the branch `wip` in the view, then puts the view back
-/// where flume host put it, so only `wip` holds what the forge lacks.
+/// where flume host put it, so only the clone's `wip` holds what the
+/// forge lacks.
 fn wip(scratch: &Scratch, view: &Path) {
     let put = head(scratch, view);
     scratch.git(view, &["switch", "--quiet", "--create", "wip"]);
@@ -65,8 +66,6 @@ fn wip(scratch: &Scratch, view: &Path) {
     scratch.git(view, &["commit", "--quiet", "-m", "wip"]);
     scratch.git(view, &["switch", "--quiet", "--detach", &put]);
 }
-
-const HELD_BY_WIP: &str = "agentplot/flume: left: held by branch wip, 1 commit the forge lacks";
 
 const REMOVED: &str = "agentplot/flume: removed: view";
 
@@ -114,6 +113,9 @@ fn a_stranger_in_the_data_directory() {
     assert!(!records(&scratch, &bare));
 }
 
+/// main-checkouts' "A branch or a place of the clone": a branch of the
+/// clone's that the forge lacks holds no view, so the dropped view goes,
+/// and the clone keeps the branch and is not fetched.
 #[test]
 fn dropped_while_holding_work() {
     let scratch = Scratch::new();
@@ -122,6 +124,7 @@ fn dropped_while_holding_work() {
     let view = view(&scratch);
     wip(&scratch, &view);
     let bare = scratch.clone_of("agentplot/flume");
+    let wip = scratch.git(&bare, &["rev-parse", "refs/heads/wip"]);
     let fetched = scratch.git(&bare, &["rev-parse", "refs/remotes/origin/main"]);
     let commit = origin.commit("main", "README", "two\n");
     assert_ne!(commit, fetched);
@@ -129,7 +132,9 @@ fn dropped_while_holding_work() {
     let (outcome, lines) = scratch.keep(&keeping(&[]));
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [HELD_BY_WIP]);
+    assert_eq!(lines, [REMOVED]);
+    assert_gone(&scratch);
+    assert_eq!(scratch.git(&bare, &["rev-parse", "refs/heads/wip"]), wip);
     assert_eq!(
         scratch.git(&bare, &["rev-parse", "refs/remotes/origin/main"]),
         fetched,
@@ -153,14 +158,19 @@ fn dropped_with_nothing_of_its_own() {
     assert_eq!(lines, Vec::<String>::new());
 }
 
+/// main-checkouts' "Held by the checkout's work": a change in the view
+/// holds it, and once the change is gone, the next keep removes it.
 #[test]
 fn emptied_later() {
     let scratch = Scratch::new();
     let view = kept(&scratch);
-    wip(&scratch, &view);
+    std::fs::write(view.join("README"), "mine\n").expect("a change in the view");
     let (_, lines) = scratch.keep(&keeping(&[]));
-    assert_eq!(lines, [HELD_BY_WIP]);
-    scratch.git(&view, &["branch", "--quiet", "--delete", "--force", "wip"]);
+    assert_eq!(
+        lines,
+        ["agentplot/flume: left: held by the view's changes in 1 file"]
+    );
+    scratch.git(&view, &["checkout", "--", "README"]);
 
     let (outcome, lines) = scratch.keep(&keeping(&[]));
 
@@ -193,31 +203,27 @@ fn the_views_folder_is_not_the_view_any_more() {
     assert!(!records(&scratch, &bare), "the clone's records are left");
 }
 
+/// main-checkouts' "A branch or a place of the clone": a branch the
+/// forge lacks is the clone's, and holds no view: the view goes, and the
+/// branch stays at its commit.
 #[test]
 fn a_branch_the_forge_lacks() {
     let scratch = Scratch::new();
     let view = kept(&scratch);
     wip(&scratch, &view);
-    let put = head(&scratch, &view);
     let bare = scratch.clone_of("agentplot/flume");
     let wip = scratch.git(&bare, &["rev-parse", "refs/heads/wip"]);
 
-    for _ in 0..2 {
-        let (outcome, lines) = scratch.keep(&keeping(&[]));
-
-        assert_eq!(outcome, Outcome::Kept);
-        assert_eq!(lines, [HELD_BY_WIP]);
-        assert_eq!(head(&scratch, &view), put);
-        assert_eq!(scratch.git(&bare, &["rev-parse", "refs/heads/wip"]), wip);
-        assert!(!view.join("wip").exists());
-    }
-
-    scratch.git(&view, &["push", "--quiet", "origin", "wip"]);
     let (outcome, lines) = scratch.keep(&keeping(&[]));
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(lines, [REMOVED], "a branch the forge reaches holds it");
+    assert_eq!(lines, [REMOVED]);
     assert_gone(&scratch);
+    assert_eq!(scratch.git(&bare, &["rev-parse", "refs/heads/wip"]), wip);
+
+    let (outcome, lines) = scratch.keep(&keeping(&[]));
+    assert_eq!(outcome, Outcome::Kept);
+    assert_eq!(lines, Vec::<String>::new());
 }
 
 #[test]
@@ -264,6 +270,9 @@ fn a_commit_in_the_view() {
     assert!(scratch.clone_of("agentplot/flume").exists());
 }
 
+/// main-checkouts' "A branch or a place of the clone": a place, a
+/// worktree of the clone's, holds no view: the view goes, and the place
+/// stays as it was.
 #[test]
 fn a_place_in_the_clone() {
     let scratch = Scratch::new();
@@ -289,15 +298,13 @@ fn a_place_in_the_clone() {
     let (outcome, lines) = scratch.keep(&keeping(&[]));
 
     assert_eq!(outcome, Outcome::Kept);
-    assert_eq!(
-        lines,
-        [format!(
-            "agentplot/flume: left: held by the worktree {}",
-            place.display()
-        )]
-    );
-    assert_eq!(head(&scratch, &view), put);
+    assert_eq!(lines, [REMOVED]);
+    assert_gone(&scratch);
     assert_eq!(head(&scratch, &place), put);
+    assert_eq!(
+        scratch.git(&place, &["symbolic-ref", "HEAD"]),
+        "refs/heads/change/one"
+    );
 }
 
 #[test]

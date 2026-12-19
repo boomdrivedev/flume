@@ -13,7 +13,7 @@
 //! clone as the host's fetch last left it
 //! (sluice-host-alone-fetches-and-only-when-an-act-asks). Then each
 //! dropped repository's view, of a clone that records a view or a drive
-//! and that no drive keeps, is let go once nothing holds it ([`lacks`]),
+//! and that no drive keeps, is let go once it holds nothing ([`lacks`]),
 //! and the clone's records are forgotten; no clone is removed. Then, where
 //! asked, each drive's workspace is kept at the root of the main
 //! checkouts and each departed drive's taken, once no clone records the
@@ -541,9 +541,9 @@ fn keep_workspace(wanted: &Wanted, say: &mut dyn FnMut(String)) -> Outcome {
 
 /// Lets go of the view of the clone `clone`, whose repository no drive
 /// keeps any more, the clone recording the drive `drive`. It is let go
-/// once neither the clone nor its view holds anything the forge lacks: the
-/// view removed, then its owner folder where that is then empty, and the
-/// clone's records forgotten. Until then nothing is touched, and each
+/// once the view holds nothing the forge lacks: the view removed, then its
+/// owner folder where that is then empty, and the clone's records
+/// forgotten. Until then nothing is touched, and each
 /// thing that holds them is named. A folder at the view's path that is not
 /// the clone's worktree is left as it is. A clone that records no view and
 /// no drive is not flume host's to let go. No clone is removed. A clone
@@ -582,7 +582,11 @@ enum Removed {
 }
 
 /// `let_go`'s steps for the clone `bare` of `address`, whose recorded
-/// view is `recorded` as read.
+/// view is `recorded` as read. The view waits only on what it holds, its
+/// changes and its HEAD's commits; a branch, a tag, the stash or another
+/// worktree of the clone does not hold it, since removing a detached
+/// worktree loses none of them
+/// (flume-host-keeps-a-main-checkout-of-each-repository@05a6ee26be2f).
 fn remove_dropped(
     calls: &ChildCall,
     address: &Address,
@@ -590,27 +594,31 @@ fn remove_dropped(
     recorded: Result<Option<PathBuf>, String>,
     say: &mut dyn FnMut(String),
 ) -> Removed {
-    let read = recorded.and_then(|view| {
-        let facts = lacks::read(bare, view.as_deref())?;
-        Ok((view, facts))
+    let read = recorded.and_then(|view| match view {
+        Some(path) => {
+            if !view::is_worktree_of(bare, &path)? {
+                return Ok(None);
+            }
+            let held = lacks::view_holdings(&lacks::read_view(&path)?);
+            Ok(Some((path, held)))
+        }
+        None => Ok(None),
     });
-    let (view, facts) = match read {
-        Ok(read) => read,
+    let view = match read {
+        Ok(view) => view,
         Err(words) => {
             say(format!("{address}: not let go: {words}"));
             return Removed::Failed;
         }
     };
-    let held = lacks::holdings(&facts);
-    if !held.is_empty() {
-        for holding in held {
-            say(format!("{address}: left: held by {holding}"));
+    if let Some((path, held)) = &view {
+        if !held.is_empty() {
+            for holding in held {
+                say(format!("{address}: left: held by {holding}"));
+            }
+            return Removed::Held;
         }
-        return Removed::Held;
-    }
-    let view = view.filter(|_| facts.view.is_some());
-    if let Some(view) = &view {
-        if let Err(words) = view::remove(calls, bare, view) {
+        if let Err(words) = view::remove(calls, bare, path) {
             say(format!("{address}: view not removed: {words}"));
             return Removed::Failed;
         }
