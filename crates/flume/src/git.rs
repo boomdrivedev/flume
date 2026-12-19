@@ -779,6 +779,22 @@ impl Reader {
             .collect())
     }
 
+    /// The full name of each ref of the repository, in the order of the
+    /// names, as `git for-each-ref --format=%(refname)` lists them.
+    pub fn refs(&self) -> Result<Vec<String>, String> {
+        let repo = self.open()?;
+        let unread = |error: gix::Error| format!("the refs could not be read: {error}");
+        let references = repo.references().map_err(unread)?;
+        let mut names: Vec<String> = references
+            .all()
+            .map_err(unread)?
+            .filter_map(Result::ok)
+            .map(|reference| reference.name().as_bstr().to_str_lossy().into_owned())
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
     /// How many commits `revision` holds that no ref under
     /// `refs/remotes/origin/` reaches, as `git rev-list --count <revision>
     /// --not --remotes=origin` counts them: what a main checkout's HEAD
