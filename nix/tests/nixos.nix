@@ -91,6 +91,19 @@ in
       t.expect (unit.environment.PATH == path)
         "flume-host's PATH is not alice's profiles, the system's folders, then her ~/.local/bin: ${unit.environment.PATH}";
 
+  # A memory kill of a process in flume-host's cgroup, an agent's the host
+  # held in no scope among them, leaves flume host running, and systemd
+  # still ends its own process alone
+  # (a-memory-kill-ends-only-the-work-it-kills-in).
+  "A memory kill in flume host's cgroup on NixOS" =
+    t.expect ((unit.serviceConfig.OOMPolicy or null) == "continue")
+      "flume-host stops at a memory kill in its cgroup: OOMPolicy ${
+        unit.serviceConfig.OOMPolicy or "unset"
+      }"
+    ++ t.expect (
+      unit.serviceConfig.KillMode == "process"
+    ) "flume-host ends more than its own process: KillMode ${unit.serviceConfig.KillMode}";
+
   "Sources on NixOS" =
     t.expect (t.failures sourced == [ ]) "the system fails: ${toString (t.failures sourced)}"
     ++ runs [

@@ -144,7 +144,9 @@ service, kept running: a launchd agent on nix-darwin, a systemd user
 unit on NixOS. The service finds the programs it starts, `claude` among
 them, on a `PATH` of the user's Nix profiles, then the operating
 system's folders, then `~/.local/bin`, where Claude Code's own installer
-puts `claude`. A program your profiles install comes first.
+puts `claude`. A program your profiles install comes first. On NixOS the
+unit sets `OOMPolicy=continue`, so the kernel's memory killer ending one
+agent never stops `flume host`.
 
 Declare each source of kinds the host keeps under
 `services.flume.sources`, each key named as
