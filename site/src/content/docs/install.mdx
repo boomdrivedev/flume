@@ -144,7 +144,9 @@ service, kept running: a launchd agent on nix-darwin, a systemd user
 unit on NixOS. The service finds the programs it starts, `claude` among
 them, on a `PATH` of the user's Nix profiles, then the operating
 system's folders, then `~/.local/bin`, where Claude Code's own installer
-puts `claude`. A program your profiles install comes first.
+puts `claude`. A program your profiles install comes first. On NixOS the
+unit sets `OOMPolicy=continue`, so the kernel's memory killer ending one
+agent never stops `flume host`.
 
 Declare each source of kinds the host keeps under
 `services.flume.sources`, each key named as
@@ -208,7 +210,10 @@ flume checks this once, at the first start after flume host starts. On a
 host that lacks any of it, and on every other host, macOS among them,
 flume ends each process whose environment holds the start's own secret,
 which every process the agent starts inherits. Only a process that
-clears its environment escapes that.
+clears its environment escapes that. On a Linux host that lacks any of
+it, `flume status` gives each agent a line `no scope, so it runs in its
+terminal's cgroup:` and why: such an agent shares that cgroup, `flume
+host`'s where flume started the terminal's server.
 
 ## Agents' settings and roles
 

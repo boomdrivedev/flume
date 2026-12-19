@@ -2205,6 +2205,12 @@ pub struct AgentStatus {
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub degraded: Vec<DegradedPart>,
+    /// Why the host, which holds its starts in scopes, could hold this
+    /// start in none, so the agent runs in its terminal's cgroup, which a
+    /// memory kill shares; none where its hold made a scope or the host
+    /// makes none (a-memory-kill-ends-only-the-work-it-kills-in).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unscoped: Option<String>,
 }
 
 /// An agent's model at its start: `name`, as its layer wrote it, a table

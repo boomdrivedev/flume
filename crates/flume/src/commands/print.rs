@@ -1508,7 +1508,15 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
             degraded.read
         ));
     }
+    lines.extend(agent.unscoped.as_deref().map(unscoped_line));
     lines
+}
+
+/// An agent the host could hold in no scope of its own: it runs in its
+/// terminal's cgroup, which a memory kill shares, and why
+/// (a-memory-kill-ends-only-the-work-it-kills-in).
+fn unscoped_line(why: &str) -> String {
+    format!("    no scope, so it runs in its terminal's cgroup: {why}")
 }
 
 /// A task of the agent's own work: `own work: the task <id>
@@ -2930,6 +2938,7 @@ mod tests {
             effort: None,
             model: None,
             degraded: vec![],
+            unscoped: None,
         };
         assert_eq!(
             agent_line(&agent),
@@ -3001,6 +3010,7 @@ mod tests {
             effort: None,
             model: None,
             degraded: vec![],
+            unscoped: None,
         };
         let lines = agent_lines(&agent, "work", "fix");
         assert_eq!(
@@ -3029,6 +3039,56 @@ mod tests {
         assert!(
             !lines.iter().any(|line| line.contains("own work")),
             "{lines:#?}"
+        );
+    }
+
+    /// place-status's scenarios "An agent the host held in no scope" and
+    /// "An agent held in its scope", in the person's form.
+    #[test]
+    fn an_agent_held_in_no_scope_in_the_persons_form() {
+        let held = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:1".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: None,
+            state: AgentState::Working,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::No,
+            own_tasks: vec![],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+            unscoped: None,
+        };
+        assert!(
+            !agent_lines(&held, "work", "fix")
+                .iter()
+                .any(|line| line.contains("no scope")),
+            "an agent in its scope is named in none"
+        );
+        let unscoped = AgentStatus {
+            unscoped: Some("systemd-run is not on the login environment's PATH".into()),
+            ..held
+        };
+        assert_eq!(
+            agent_lines(&unscoped, "work", "fix").last().map(String::as_str),
+            Some(
+                "    no scope, so it runs in its terminal's cgroup: systemd-run is not on the login environment's PATH"
+            )
         );
     }
 
@@ -3679,6 +3739,7 @@ mod tests {
             effort: None,
             model: None,
             degraded: vec![],
+            unscoped: None,
         }
     }
 

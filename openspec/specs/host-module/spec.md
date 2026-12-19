@@ -53,6 +53,19 @@ host`, kept running (record 0082; core.13).
 - **WHEN** `nix:test` evaluates a nix-darwin system, and a NixOS system, each with `services.flume.package` null
 - **THEN** neither declares a launchd agent or a unit for flume
 
+### Requirement: flume host's unit outlives a memory kill in its cgroup
+
+On NixOS, flume host's unit SHALL set `OOMPolicy=continue`, so a memory
+kill of any process in its cgroup, an agent's that the host could hold
+in no scope of its own among them, never stops flume host. Its
+`KillMode` SHALL stay `process`
+(`a-memory-kill-ends-only-the-work-it-kills-in`).
+
+#### Scenario: A memory kill in flume host's cgroup on NixOS
+
+- **WHEN** `nix:test` evaluates a NixOS system of x86_64-linux with `services.flume.enable` set and `services.flume.user` alice
+- **THEN** the user unit `flume-host` sets `OOMPolicy` `continue` and `KillMode` `process`
+
 ### Requirement: settings names the managed file's tables and keys
 
 `services.flume.settings` SHALL be free-form TOML whose keys are the

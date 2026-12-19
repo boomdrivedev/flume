@@ -2037,8 +2037,14 @@ fn the_real_host_holds_a_start_in_its_scope_where_it_has_one() {
     let hold = host.hold(&secret);
     let Some(scope) = hold.scope.clone() else {
         assert!(hold.words.is_empty(), "words with no scope: {hold:?}");
+        assert_eq!(
+            hold.unscoped.is_some(),
+            cfg!(target_os = "linux"),
+            "why no scope, said on Linux alone: {hold:?}"
+        );
         return;
     };
+    assert_eq!(hold.unscoped, None, "why no scope, with a scope");
     assert_eq!(scope, flume::host::hold::scope_of(&secret));
     assert!(!scope.contains(&secret.0), "the scope names the secret");
     scope_holds_a_shell(&host, &secret, &hold.words, &scope);

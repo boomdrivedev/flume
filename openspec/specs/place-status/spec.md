@@ -905,6 +905,20 @@ Status SHALL give, with the current agent, each part of the agent seam that its 
 - **WHEN** status is asked of a place whose fake agent reads received, asking, own work, ended and last words from its terminal and builds every other part
 - **THEN** the agent's `degraded` gives `received`, `asking`, `own_work`, `ended` and `last_words` in that order, each with how flume reads it from the terminal, and the person's form a line for each, as `own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then`
 
+### Requirement: Status names an agent the host held in no scope
+
+Status SHALL give, with each live agent whose start the host, which holds its starts in scopes, could hold in no scope of its own, why, as the place recorded it: in the JSON form as `unscoped`, left out otherwise, and in the person's form as the line `no scope, so it runs in its terminal's cgroup: <why>` (`a-memory-kill-ends-only-the-work-it-kills-in`).
+
+#### Scenario: An agent the host held in no scope
+
+- **WHEN** the fake host is scripted to make no scope, saying `no user manager`, and status is asked of a fix whose code stage started
+- **THEN** the place records the start's hold with no scope and `no user manager`, the agent's `unscoped` is `no user manager`, and the person's form gives the line `no scope, so it runs in its terminal's cgroup: no user manager`
+
+#### Scenario: An agent held in its scope
+
+- **WHEN** the fake host is scripted with a scope, and status is asked of a fix whose code stage started
+- **THEN** the agent's JSON holds no `unscoped`, and the person's form names no scope missing
+
 ### Requirement: Status gives the program an account named
 
 Status SHALL give the current agent of a stage whose layers name no program, run on a pool, with its program from `account`, beside the account and where it came from, in the JSON form and the person's (`status-gives-each-fact-of-each-place-with-where-it-came-from`).

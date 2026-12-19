@@ -23,7 +23,8 @@ use std::sync::{Arc, Condvar, Mutex};
 /// read, the recipient the calling command's environment names, the
 /// host user's login environment, an exclusive room lock, and what
 /// another process does while a command sleeps, whether it has a scope
-/// to hold a start's processes in, what an end of a hold leaves, and what
+/// to hold a start's processes in, or why it could make none, what an end
+/// of a hold leaves, and what
 /// another process does while a hold ends, and the host's own reading of
 /// an account by the path it is read at. It reads no configuration file
 /// and no reading's file
@@ -131,6 +132,9 @@ struct HostState {
     sources: BTreeMap<String, HostSource>,
     /// Whether a start's hold makes a scope, false until set.
     scope: bool,
+    /// Why a start's hold makes no scope, in the host's words, none until
+    /// set.
+    unscoped: Option<String>,
     /// What the next end of a hold leaves, in the host's words, once.
     leave: Option<String>,
 }
@@ -213,6 +217,7 @@ impl Default for FakeHost {
                 labels_named: BTreeMap::new(),
                 configuration: HostConfiguration::default(),
                 scope: false,
+                unscoped: None,
                 leave: None,
             }),
             room: Arc::default(),
@@ -241,6 +246,13 @@ impl FakeHost {
     /// none of either while it has none.
     pub fn has_scope(&self, scope: bool) {
         lock(&self.state).scope = scope;
+    }
+
+    /// Why a start's hold makes no scope from now on, in `words`, as a
+    /// host that holds its starts in scopes and could make none says it;
+    /// a scope it makes says none.
+    pub fn scope_fails(&self, words: &str) {
+        lock(&self.state).unscoped = Some(words.to_string());
     }
 
     /// The next end of a hold leaves a process, in `words`, once; every
@@ -975,12 +987,17 @@ impl Host for FakeHost {
 
     fn hold(&self, secret: &Secret) -> StartHold {
         self.log.push(format!("hold {}", secret.0));
-        if !lock(&self.state).scope {
-            return StartHold::default();
+        let state = lock(&self.state);
+        if !state.scope {
+            return StartHold {
+                unscoped: state.unscoped.clone(),
+                ..StartHold::default()
+            };
         }
         StartHold {
             words: vec!["/host/bin/hold".into(), secret.0.clone(), "--".into()],
             scope: Some(format!("hold-{}", secret.0)),
+            unscoped: None,
         }
     }
 

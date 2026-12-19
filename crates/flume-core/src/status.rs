@@ -439,6 +439,11 @@ impl Engine {
                     effort,
                     model: model_status(start),
                     degraded,
+                    unscoped: held
+                        .start_holds
+                        .iter()
+                        .find(|hold| hold.identity == start.identity)
+                        .and_then(|hold| hold.unscoped.clone()),
                 }
             })
             .collect();
