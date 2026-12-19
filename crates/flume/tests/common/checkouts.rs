@@ -66,6 +66,41 @@ pub fn drives(drives: &[(&str, &[&str])]) -> Config {
     }
 }
 
+/// An account's `host.toml` naming each of `drives` by the id
+/// `drv-<name>` and its name, and registering to each its addresses.
+pub fn account<D: AsRef<str>, A: AsRef<str>>(drives: &[(D, Vec<A>)]) -> String {
+    let names: Vec<String> = drives
+        .iter()
+        .map(|(name, _)| {
+            let name = name.as_ref();
+            format!("{{ id = \"drv-{name}\", name = \"{name}\" }}")
+        })
+        .collect();
+    let mut text = format!(
+        "format = \"weir-attachment/1\"\n\
+         host_id = \"hst-0123456789abcdef0123456789abcdef\"\n\
+         account_id = \"own\"\n\
+         cloud_origin = \"https://cloud.example\"\n\
+         drives = [{}]\n",
+        names.join(", ")
+    );
+    if !drives.is_empty() {
+        text.push_str("\n[registered_repositories]\n");
+        for (name, addresses) in drives {
+            let addresses: Vec<String> = addresses
+                .iter()
+                .map(|address| format!("{:?}", address.as_ref()))
+                .collect();
+            text.push_str(&format!(
+                "drv-{} = [{}]\n",
+                name.as_ref(),
+                addresses.join(", ")
+            ));
+        }
+    }
+    text
+}
+
 /// A scratch host, removed when dropped.
 pub struct Host {
     scratch: Scratch,
@@ -125,34 +160,11 @@ impl Host {
         self.calls.clone()
     }
 
-    /// Writes `config`'s files: the account `own`'s `host.toml`, naming
-    /// each drive by the id `drv-<name>` and its name, registering its
-    /// addresses, and the host's own `host.toml`, asking for the
-    /// workspaces where it asks.
+    /// Writes `config`'s files: the account `own`'s `host.toml`, as
+    /// [`account`] writes it, and the host's own `host.toml`, asking for
+    /// the workspaces where it asks.
     pub fn configure(&self, config: &Config) {
-        let names: Vec<String> = config
-            .drives
-            .iter()
-            .map(|(name, _)| format!("{{ id = \"drv-{name}\", name = \"{name}\" }}"))
-            .collect();
-        let mut text = format!(
-            "format = \"weir-attachment/1\"\n\
-             host_id = \"hst-0123456789abcdef0123456789abcdef\"\n\
-             account_id = \"own\"\n\
-             cloud_origin = \"https://cloud.example\"\n\
-             drives = [{}]\n",
-            names.join(", ")
-        );
-        if !config.drives.is_empty() {
-            text.push_str("\n[registered_repositories]\n");
-            for (name, addresses) in &config.drives {
-                let addresses: Vec<String> = addresses
-                    .iter()
-                    .map(|address| format!("{address:?}"))
-                    .collect();
-                text.push_str(&format!("drv-{name} = [{}]\n", addresses.join(", ")));
-            }
-        }
+        let text = account(&config.drives);
         self.write_account("own", &text);
         let host = self.home.join(".config/flume/host.toml");
         std::fs::write(
