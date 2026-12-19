@@ -6,6 +6,7 @@
 //! A main checkout is no place
 //! (one-live-place-for-each-repository-kind-and-name).
 
+pub mod code_workspace;
 pub mod drives;
 pub mod lacks;
 pub mod view;
