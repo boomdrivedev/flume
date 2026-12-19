@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 58,
+  "branch": "main",
+  "head": "07a460e1fddf2d4c537a2ff7bcba9569d9b14a20",
+  "from": {
+    "agent": "bolt/a-change-is-checked-as-it-will-archive",
+    "worktree": "pull/264",
+    "head": "bolt/a-change-is-checked-as-it-will-archive"
+  },
+  "submitted": "2026-12-09T18:53:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "3eccdb325711550ff1d4acedf07e6bcf64ef77da",
+    "on": "777cfc4455893abe46b24fb00d25429b4642b2c9",
+    "submissions": [
+      58
+    ]
+  },
+  "result": "passed",
+  "landed_as": "450d8ab53b082e1381e9b6f1569fe46e09172b94",
+  "subject": "bolt/a-change-is-checked-as-it-will-archive",
+  "under_test_ms": 31000
+}

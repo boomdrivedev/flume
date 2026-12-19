@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 148,
+  "branch": "main",
+  "head": "1dd7eb9eff7bc8ac4259b3ee15cf880bc068fae2",
+  "from": {
+    "agent": "bolt/flume-publishes-through-timbers-action",
+    "worktree": "pull/307",
+    "head": "bolt/flume-publishes-through-timbers-action"
+  },
+  "submitted": "2026-12-15T20:44:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "90b4ef20a5b036a27c3d6192215b800b9fec9844",
+    "on": "d8036b0292ae1863661665cb25fdb9d2c87b8856",
+    "submissions": [
+      148
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8a3c108bfa55e2bff1a84be7c987fb348ee2ad22",
+  "subject": "bolt/flume-publishes-through-timbers-action",
+  "under_test_ms": 32000,
+  "span": "00-476fa5c2e1a9e5843140181e0bb379aa-224656c6985fa62a-01"
+}

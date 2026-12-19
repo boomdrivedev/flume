@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 116,
+  "branch": "main",
+  "head": "204d8b1a6fc5c9b68b2322198b069e2cff1def5a",
+  "from": {
+    "agent": "bolt/a-submission-is-sent-once",
+    "worktree": "pull/293",
+    "head": "bolt/a-submission-is-sent-once"
+  },
+  "submitted": "2026-12-13T19:00:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/settling/spec.md"
+    ],
+    "with": [
+      {
+        "id": 115,
+        "from": {
+          "agent": "bolt/flume-is-released-by-timbers-publish",
+          "worktree": "pull/292",
+          "head": "bolt/flume-is-released-by-timbers-publish"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-13T20:13:49Z"
+  },
+  "subject": "bolt/a-submission-is-sent-once",
+  "beside": {
+    "behind": 115,
+    "why": "conflict"
+  },
+  "span": "00-d3980c80ff8b243aea9a8aaa14517a82-7bb10940ce1642d4-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-13T19:00:41Z"
+  }
+}

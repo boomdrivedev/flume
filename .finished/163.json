@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 163,
+  "branch": "main",
+  "head": "41dd94030f0c4fe0ad7f7d06c24298f04d305dfb",
+  "from": {
+    "agent": "fix/a-place-runs-one-stage-at-a-time",
+    "worktree": "pull/313",
+    "head": "fix/a-place-runs-one-stage-at-a-time"
+  },
+  "submitted": "2026-12-18T00:24:51Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1485ae9b88d74340e5bfe5245fae97fd742f7cb4",
+    "on": "ca45d0f0b52b7635d6a692729c074a7227ec790c",
+    "submissions": [
+      163
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f5ea4eabfb1837588bb0d3b5ac2c2d5ec6b124c0",
+  "subject": "fix/a-place-runs-one-stage-at-a-time",
+  "under_test_ms": 130000,
+  "span": "00-db0d32cd7c813f84a32decff31eb8836-85629a593292b058-01"
+}

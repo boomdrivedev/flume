@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 167,
+  "branch": "main",
+  "head": "386a6115126d355e6b8aa9997d3f5db5d94eaf28",
+  "from": {
+    "agent": "fix/a-place-delivers-what-its-name-says-or-stops-short",
+    "worktree": "pull/316",
+    "head": "fix/a-place-delivers-what-its-name-says-or-stops-short"
+  },
+  "submitted": "2026-12-18T05:46:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3fc4a04c161432b183a9c32829b98764b48260c2",
+    "on": "a708599e46d4070eabbc755226b96a2a8299e043",
+    "submissions": [
+      167
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a1ea39f6e66d56f5c0f88e5569d1aeb1a3cac855",
+  "subject": "fix/a-place-delivers-what-its-name-says-or-stops-short",
+  "under_test_ms": 120000,
+  "span": "00-2e24e6d4e0ffa3a7978eb25883ddac45-d9a2e026fa79c985-01"
+}

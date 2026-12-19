@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 20,
+  "branch": "main",
+  "head": "486d1146b25030a4c592d47ad8c129a8f61995bb",
+  "from": {
+    "agent": "bolt/flume-calls-the-cloud-under-weirs-retry-policy",
+    "worktree": "pull/236",
+    "head": "bolt/flume-calls-the-cloud-under-weirs-retry-policy"
+  },
+  "submitted": "2026-12-07T02:10:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "655c3bd55ae5c8a7aec9fa2749cef446f14e23fb",
+    "on": "87d12f9f95cac97ff3c7867b64edebd907ff3c9f",
+    "submissions": [
+      20
+    ]
+  },
+  "result": "passed",
+  "landed_as": "be6259cddb0dc023ef9d1bbdea6d040ad4bc6e73",
+  "subject": "bolt/flume-calls-the-cloud-under-weirs-retry-policy",
+  "under_test_ms": 34000
+}

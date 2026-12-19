@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 63,
+  "branch": "main",
+  "head": "974eea1b33f1ca843eefadda61f16a14231ea98b",
+  "from": {
+    "agent": "fix/main--core-names-no-tool-in-release",
+    "worktree": "pull/268",
+    "head": "fix/main--core-names-no-tool-in-release"
+  },
+  "submitted": "2026-12-09T21:42:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "416f806da10ed1ebfc70670756a6e5c499e89f2b",
+    "on": "4cef2bbcdb4a076e2897e23ff30e45f340fc9b68",
+    "submissions": [
+      63
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f6ca901e24e4209112c376e37ef244f38190255b",
+  "subject": "fix/main--core-names-no-tool-in-release",
+  "under_test_ms": 94000
+}

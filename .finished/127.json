@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 127,
+  "branch": "main",
+  "head": "168a8a4575a888aae752cfca1b77d888bb1142c7",
+  "from": {
+    "agent": "fix/main--the-hellos-doc-names-no-tool",
+    "worktree": "pull/297",
+    "head": "fix/main--the-hellos-doc-names-no-tool"
+  },
+  "submitted": "2026-12-14T01:28:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c4a770985c6599f44c51e4ef839dae521b2895f3",
+    "on": "cfc03226d1dca1ab444ee9c265f0810492fb4b1e",
+    "submissions": [
+      127
+    ]
+  },
+  "result": "passed",
+  "landed_as": "92d087265546786a3806e8d5dc3cedd70abcf76f",
+  "subject": "fix/main--the-hellos-doc-names-no-tool",
+  "under_test_ms": 84000,
+  "span": "00-c78c854a2e262b528c3a6243e816c10d-617076c6cb185357-01"
+}

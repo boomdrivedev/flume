@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 160,
+  "branch": "main",
+  "head": "ee71f4bfad7cd7943efc45df5ab4503f0ff16225",
+  "from": {
+    "agent": "bolt/flumes-guard-reads-the-hosts-fetcher",
+    "worktree": "pull/311",
+    "head": "bolt/flumes-guard-reads-the-hosts-fetcher"
+  },
+  "submitted": "2026-12-16T22:47:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "217c9a80c844ea5bd05ca2706e558f9b6d023313",
+    "on": "685dc02a5a29912d772c181c1d9c38c183a6e983",
+    "submissions": [
+      160
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3c6474ca1e4ba03dd9f15fd44599cc60f24fc42b",
+  "subject": "bolt/flumes-guard-reads-the-hosts-fetcher",
+  "under_test_ms": 123000,
+  "span": "00-ae628db7b91819620ac457609feb979e-4217d823d08b5016-01"
+}

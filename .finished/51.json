@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 51,
+  "branch": "main",
+  "head": "8daedae9d17b1dfe5c40b54785162cd214e14a6b",
+  "from": {
+    "agent": "bolt/a-stage-that-proposes-waits-for-the-persons-round",
+    "worktree": "pull/259",
+    "head": "bolt/a-stage-that-proposes-waits-for-the-persons-round"
+  },
+  "submitted": "2026-12-09T02:59:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "7571c5cc948219996f2916bf0a200aec1ec132a0",
+    "on": "8cf3c6d92075454e223332eb961a1223a80c8ae0",
+    "submissions": [
+      51
+    ]
+  },
+  "result": "passed",
+  "landed_as": "02e1eaeb298b62713f1b897e2e54824e80b008ae",
+  "subject": "bolt/a-stage-that-proposes-waits-for-the-persons-round",
+  "under_test_ms": 40000
+}

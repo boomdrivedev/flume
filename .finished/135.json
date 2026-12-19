@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 135,
+  "branch": "main",
+  "head": "dd8b7bc8e779b5241375952ec4c242b352e79f89",
+  "from": {
+    "agent": "bolt/a-place-calls-no-git-remote-where-sluice-runs",
+    "worktree": "pull/300",
+    "head": "bolt/a-place-calls-no-git-remote-where-sluice-runs"
+  },
+  "submitted": "2026-12-14T06:03:40Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "bc571782a9bcf24288ec6e093dad45bd322f4533",
+    "on": "6ff6819cb67705a4f580d70f9cb3a38acb51e9fb",
+    "submissions": [
+      135
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4cce1b21de74322666bf19baed9ccf063c61e471",
+  "subject": "bolt/a-place-calls-no-git-remote-where-sluice-runs",
+  "under_test_ms": 121000,
+  "span": "00-3c215ab4f00b07cc31cc706f6542bad7-5196e59fe208dda7-01"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 138,
+  "branch": "main",
+  "head": "65c6072f37240268beebdf45baef332e9ee100f5",
+  "from": {
+    "agent": "bolt/flume-keeps-role-messages-apart",
+    "worktree": "pull/301",
+    "head": "bolt/flume-keeps-role-messages-apart"
+  },
+  "submitted": "2026-12-14T18:05:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9677045a4e8f98ef8c0ba49d0d7ae6bffe0b0da6",
+    "on": "4cce1b21de74322666bf19baed9ccf063c61e471",
+    "submissions": [
+      138
+    ]
+  },
+  "result": "passed",
+  "landed_as": "32d46f9c373fd1de3cec20453e82f48c89625136",
+  "subject": "bolt/flume-keeps-role-messages-apart",
+  "under_test_ms": 136000,
+  "span": "00-090ab3ea61a64844adbe8bc1a58b5655-a3f9ec76a99d43c6-01"
+}

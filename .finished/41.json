@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 41,
+  "branch": "main",
+  "head": "37a3997482a49640df4b8f77fd4e368f3c5cbaac",
+  "from": {
+    "agent": "fix/main--a-prompt-sent-through-rex-arrives-as-one-paste",
+    "worktree": "pull/253",
+    "head": "fix/main--a-prompt-sent-through-rex-arrives-as-one-paste"
+  },
+  "submitted": "2026-12-08T17:22:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ab08bacc21f021721826c290416688f2d3dfb809",
+    "on": "af548e376e0f4914bd7d0cd30e7fe1a00e2fed02",
+    "submissions": [
+      41
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e25a39d841cd7777101c44aa446d96c56fadefda",
+  "subject": "fix/main--a-prompt-sent-through-rex-arrives-as-one-paste",
+  "under_test_ms": 77000
+}

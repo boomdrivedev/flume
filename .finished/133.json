@@ -1,0 +1,47 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 133,
+  "branch": "main",
+  "head": "205c04cdeadf9a63d24b519c551d81b72f509ef1",
+  "from": {
+    "agent": "bolt/a-place-calls-no-git-remote-where-sluice-runs",
+    "worktree": "pull/300",
+    "head": "bolt/a-place-calls-no-git-remote-where-sluice-runs"
+  },
+  "submitted": "2026-12-14T05:42:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/merge-queue-profile/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md"
+    ],
+    "with": [
+      {
+        "id": 131,
+        "from": {
+          "agent": "bolt/flume-takes-each-base-from-sluice-host",
+          "worktree": "pull/298",
+          "head": "bolt/flume-takes-each-base-from-sluice-host"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-14T06:03:40Z"
+  },
+  "subject": "bolt/a-place-calls-no-git-remote-where-sluice-runs",
+  "beside": {
+    "behind": 131,
+    "why": "conflict"
+  },
+  "span": "00-05d36622a158ebb6d469bf042b153bbf-4f0fc18d6886a350-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-14T05:42:51Z"
+  }
+}

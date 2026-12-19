@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 29,
+  "branch": "main",
+  "head": "7183956d5bbae486ef986f8a8ee66cca1606c5a3",
+  "from": {
+    "agent": "fix/main--status-waits-on-a-busy-socket",
+    "worktree": "pull/245",
+    "head": "fix/main--status-waits-on-a-busy-socket"
+  },
+  "submitted": "2026-12-07T15:49:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/command-line/spec.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-07T15:58:20Z"
+  },
+  "subject": "fix/main--status-waits-on-a-busy-socket"
+}

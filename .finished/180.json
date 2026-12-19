@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 180,
+  "branch": "main",
+  "head": "1d0998af1d8ea4eea4393b6d75675a1d94764859",
+  "from": {
+    "agent": "bolt/flume-prints-where-a-repositorys-clone-is",
+    "worktree": "pull/323",
+    "head": "bolt/flume-prints-where-a-repositorys-clone-is"
+  },
+  "submitted": "2026-12-18T21:45:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9254537eaa1b410a2385095079eb354b89ff31c1",
+    "on": "f3260e0c2794a235735919bc5075e57f59ca96de",
+    "submissions": [
+      180
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2dcd2a238897a2a47e91e0639b97cdad1b856072",
+  "subject": "bolt/flume-prints-where-a-repositorys-clone-is",
+  "under_test_ms": 149000,
+  "span": "00-5345c00f7acf8ef601d911cd67f86e18-c1d403289b9deafa-01"
+}

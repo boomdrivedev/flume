@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 132,
+  "branch": "main",
+  "head": "2bed66f409be8a81f398bcf96feda4ea6672dd04",
+  "from": {
+    "agent": "bolt/flume-declines-an-offer-it-cannot-take",
+    "worktree": "pull/299",
+    "head": "bolt/flume-declines-an-offer-it-cannot-take"
+  },
+  "submitted": "2026-12-14T05:42:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b587f12a7556845f0a7bf7405ab0cef3a1fc68eb",
+    "on": "31ef88c7a830f906c3d2eec6f4d63da9b6f93b06",
+    "submissions": [
+      132
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6ff6819cb67705a4f580d70f9cb3a38acb51e9fb",
+  "subject": "bolt/flume-declines-an-offer-it-cannot-take",
+  "under_test_ms": 211000,
+  "span": "00-e24c3967aa8bc4f461f524859af754bc-146b567570cdfe97-01"
+}

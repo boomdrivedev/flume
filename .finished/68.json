@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 68,
+  "branch": "main",
+  "head": "9324adc8fb1f781d000e0e9af2070fcb66391483",
+  "from": {
+    "agent": "fix/main--a-notices-key-is-the-key-confirm-takes",
+    "worktree": "pull/273",
+    "head": "fix/main--a-notices-key-is-the-key-confirm-takes"
+  },
+  "submitted": "2026-12-10T16:27:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cad12a79e6e7e9ee000e8e151dd25c4656d09d6a",
+    "on": "f5722ecfdea01033ef67ec56269cb7c0af3678ec",
+    "submissions": [
+      68
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8bf21e6cb6c3a44dfc33d13a89c9903c5bc93fd1",
+  "subject": "fix/main--a-notices-key-is-the-key-confirm-takes",
+  "under_test_ms": 101000
+}

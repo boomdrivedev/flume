@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 118,
+  "branch": "main",
+  "head": "e890e9a230cdc9ad9b3c2a474dccf534644e597c",
+  "from": {
+    "agent": "bolt/a-step-knows-its-piece",
+    "worktree": "pull/295",
+    "head": "bolt/a-step-knows-its-piece"
+  },
+  "submitted": "2026-12-13T19:00:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9a9cedb631a9695770b5d2c665fbb930bdd17cb0",
+    "on": "979ea477ecd625fc8c9310f16761adee546936e7",
+    "submissions": [
+      118
+    ]
+  },
+  "result": "passed",
+  "landed_as": "cd202a0eb801511f62e3769b51653329a0bf7fe9",
+  "subject": "bolt/a-step-knows-its-piece",
+  "under_test_ms": 237000,
+  "span": "00-6f2c225554ce1707405c0010feebd062-9c076a74e860017d-01"
+}

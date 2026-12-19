@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 84,
+  "branch": "main",
+  "head": "50dd58916cf131413555a340a548a9f21a047c82",
+  "from": {
+    "agent": "bolt/a-machine-takes-the-work-the-cloud-offers",
+    "worktree": "pull/284",
+    "head": "bolt/a-machine-takes-the-work-the-cloud-offers"
+  },
+  "submitted": "2026-12-12T00:53:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2cfdaa9493725291a381c84df555cd9b63c67e79",
+    "on": "c7d7a0ebe832c562f2eba04bcd403ae3bc4abd48",
+    "submissions": [
+      84
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dbbd540fc7ce98ef65288d80bdebfb461e29b014",
+  "subject": "bolt/a-machine-takes-the-work-the-cloud-offers",
+  "under_test_ms": 32000,
+  "span": "00-7aaa4b7ba6bee9ed3287e36e56b0f177-721c898a9fbf3abb-01"
+}

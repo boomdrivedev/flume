@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 178,
+  "branch": "main",
+  "head": "e60624ad46c1bb8e3371071ecbc8ff9036893ef3",
+  "from": {
+    "agent": "fix/main--mains-two-finished-changes-are-archived",
+    "worktree": "pull/322",
+    "head": "fix/main--mains-two-finished-changes-are-archived"
+  },
+  "submitted": "2026-12-18T21:12:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d1d00f8cdad2e5ac01504548aef3302fb0bef8b1",
+    "on": "c4b9e379644754ddc75e308decc159c38e417082",
+    "submissions": [
+      178
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f3260e0c2794a235735919bc5075e57f59ca96de",
+  "subject": "fix/main--mains-two-finished-changes-are-archived",
+  "under_test_ms": 27000,
+  "span": "00-114f08a1a99b2da495b0a5f9b73f58f6-d84f17f29856a634-01"
+}

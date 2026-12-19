@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 162,
+  "branch": "main",
+  "head": "508f8b7ba4fac589e06a976ebba8dc857592d0d1",
+  "from": {
+    "agent": "bolt/flumes-change-kind-proposes-only-guiding-claims",
+    "worktree": "pull/312",
+    "head": "bolt/flumes-change-kind-proposes-only-guiding-claims"
+  },
+  "submitted": "2026-12-17T15:35:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c6728f77e643e73b5f7ea71361b706f993ed2d1c",
+    "on": "3c6474ca1e4ba03dd9f15fd44599cc60f24fc42b",
+    "submissions": [
+      162
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ca45d0f0b52b7635d6a692729c074a7227ec790c",
+  "subject": "bolt/flumes-change-kind-proposes-only-guiding-claims",
+  "under_test_ms": 116000,
+  "span": "00-3a5fcbaef1ceba53e16569eab176d17e-36c0e03cac96f1fb-01"
+}

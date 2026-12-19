@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 154,
+  "branch": "main",
+  "head": "54d76658631ca7a7f99be761c3a0f882ddc8aeba",
+  "from": {
+    "agent": "bolt/flumes-checks-outside-the-gate-run-without-nix",
+    "worktree": "pull/310",
+    "head": "bolt/flumes-checks-outside-the-gate-run-without-nix"
+  },
+  "submitted": "2026-12-16T14:24:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "79cd51fec1faae67c68a47bf1db96f02a8473694",
+    "on": "8030a68e74cceaa197e6b24e5abbaa2e1fe31003",
+    "submissions": [
+      154
+    ]
+  },
+  "result": "passed",
+  "landed_as": "685dc02a5a29912d772c181c1d9c38c183a6e983",
+  "subject": "bolt/flumes-checks-outside-the-gate-run-without-nix",
+  "under_test_ms": 145000,
+  "span": "00-f648f1a83dcf9dffd79cd1efd9f9edd8-950ac10be66b734a-01"
+}

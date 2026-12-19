@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 47,
+  "branch": "main",
+  "head": "d0cb7e9fcd29b21dd092828f1d3e4b2fc8a00a98",
+  "from": {
+    "agent": "bolt/flumes-deliveries-are-events-of-its-store",
+    "worktree": "pull/258",
+    "head": "bolt/flumes-deliveries-are-events-of-its-store"
+  },
+  "submitted": "2026-12-09T02:30:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4244439f40f6dc18544c63bf58e006ce2940c2e3",
+    "on": "374ad05f7f4ccd129c9a8ce1beaae5446f13b127",
+    "submissions": [
+      47
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8cf3c6d92075454e223332eb961a1223a80c8ae0",
+  "subject": "bolt/flumes-deliveries-are-events-of-its-store",
+  "under_test_ms": 39000
+}

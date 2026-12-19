@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 145,
+  "branch": "main",
+  "head": "ccb18f0dfd454bff64b2e4ee1eccb08b91359146",
+  "from": {
+    "agent": "bolt/flume-takes-rex-stable",
+    "worktree": "pull/306",
+    "head": "bolt/flume-takes-rex-stable"
+  },
+  "submitted": "2026-12-15T14:42:51Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0275552d8789c5f293b734ad8db998b1783902bd",
+    "on": "1c49a2165decae5edd66e329f127a6aeea189656",
+    "submissions": [
+      145
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d8036b0292ae1863661665cb25fdb9d2c87b8856",
+  "subject": "bolt/flume-takes-rex-stable",
+  "under_test_ms": 141000,
+  "span": "00-7fa14c9a0975a48a625c7efc9d703c6f-e586efbe5c126388-01"
+}

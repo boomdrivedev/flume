@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 165,
+  "branch": "main",
+  "head": "36b9b74cabf9b8129be4b5c571f05079cbd19817",
+  "from": {
+    "agent": "fix/main--builds-under-nixpkgs-2611s-cargo-hook-and-takes-rex-1-0-1",
+    "worktree": "pull/315",
+    "head": "fix/main--builds-under-nixpkgs-2611s-cargo-hook-and-takes-rex-1-0-1"
+  },
+  "submitted": "2026-12-18T03:24:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "913c3f00d0732420d4aec033b8bb0126b3420f19",
+    "on": "9d9be859d9603a9c00fb5387af97ad70a41cd774",
+    "submissions": [
+      165
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2e75314dc126f2d23ab38360aefa448b3ad519c1",
+  "subject": "fix/main--builds-under-nixpkgs-2611s-cargo-hook-and-takes-rex-1-0-1",
+  "under_test_ms": 28000,
+  "span": "00-7770260fd723b7a1c939b2a26207d19f-5b62ff48e8b64853-01"
+}

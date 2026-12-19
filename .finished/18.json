@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 18,
+  "branch": "main",
+  "head": "2e83db49dcb329ade2b9451a2e191ef6a1268744",
+  "from": {
+    "agent": "bolt/a-change-place-checks-its-specs-before-it-delivers",
+    "worktree": "pull/234",
+    "head": "bolt/a-change-place-checks-its-specs-before-it-delivers"
+  },
+  "submitted": "2026-12-06T02:42:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "93e33eb58f68c77872d82970c3f6ddd6f15ef67f",
+    "on": "d2b5ca8ca8a3f0f1fe06e5bc9852b807c470cc08",
+    "submissions": [
+      18
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a45cf01a75e1acef2e83d9f9fc459c6bf4b8a624",
+  "subject": "bolt/a-change-place-checks-its-specs-before-it-delivers",
+  "under_test_ms": 28000
+}

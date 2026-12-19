@@ -1,0 +1,49 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 48,
+  "branch": "main",
+  "head": "01223dc3782fa0d0c72e319d37970d8315dde984",
+  "from": {
+    "agent": "bolt/a-stage-that-proposes-waits-for-the-persons-round",
+    "worktree": "pull/259",
+    "head": "bolt/a-stage-that-proposes-waits-for-the-persons-round"
+  },
+  "submitted": "2026-12-09T02:30:23Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "Cargo.lock",
+      "Cargo.toml",
+      "crates/flume-conformance/src/seams/claims.rs",
+      "crates/flume-core/src/lib.rs",
+      "crates/flume-fakes/src/claims.rs",
+      "crates/flume-fakes/src/lib.rs",
+      "crates/flume-seams/src/claims.rs",
+      "crates/flume-seams/src/lib.rs",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md"
+    ],
+    "with": [
+      {
+        "id": 47,
+        "from": {
+          "agent": "bolt/flumes-deliveries-are-events-of-its-store",
+          "worktree": "pull/258",
+          "head": "bolt/flumes-deliveries-are-events-of-its-store"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-09T02:59:28Z"
+  },
+  "subject": "bolt/a-stage-that-proposes-waits-for-the-persons-round",
+  "beside": {
+    "behind": 47,
+    "why": "conflict"
+  }
+}

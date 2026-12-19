@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 186,
+  "branch": "main",
+  "head": "03ea532ddd8c2e24ce585e34fa35dc5a77ef7d3c",
+  "from": {
+    "agent": "fix/main--an-agents-memory-kill-never-stops-flume-host",
+    "worktree": "pull/326",
+    "head": "fix/main--an-agents-memory-kill-never-stops-flume-host"
+  },
+  "submitted": "2026-12-19T05:20:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e94fd4152c2f84417d26a9e33e86eb75b7fdc553",
+    "on": "d1ed230d424e86bb6fce0bf747dade12e4d9c977",
+    "submissions": [
+      186
+    ]
+  },
+  "result": "passed",
+  "landed_as": "03dde9fab8e7dd51c25765d8332113916f962101",
+  "subject": "fix/main--an-agents-memory-kill-never-stops-flume-host",
+  "under_test_ms": 264000,
+  "span": "00-c6f50a18776af38584822d8bc330198e-d902bfe4808b4e4c-01"
+}

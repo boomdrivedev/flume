@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 176,
+  "branch": "main",
+  "head": "9d90990f214e3a67a54fac9f96d44f528ef29372",
+  "from": {
+    "agent": "fix/a-take-on-an-answer-shows-in-status-and-is-settled-when-its-process-ends",
+    "worktree": "pull/320",
+    "head": "fix/a-take-on-an-answer-shows-in-status-and-is-settled-when-its-process-ends"
+  },
+  "submitted": "2026-12-18T07:03:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "02af24aa82c68d9cd9b33a255715561b661e75d7",
+    "on": "dc46c795687b61aa176a71e9e40bb8fc2905793e",
+    "submissions": [
+      176
+    ]
+  },
+  "result": "passed",
+  "landed_as": "adb54130990354a5b125a75919fce432916506d6",
+  "subject": "fix/a-take-on-an-answer-shows-in-status-and-is-settled-when-its-process-ends",
+  "under_test_ms": 116000,
+  "span": "00-69a2ca2cf4ab5dca3612a58b85d3dd27-8d4bbf2da9864ca2-01"
+}

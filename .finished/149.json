@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 149,
+  "branch": "main",
+  "head": "90c841286a77b039ca880d1f703cbd03003232c6",
+  "from": {
+    "agent": "fix/main--a-spent-seat-gets-no-start-before-its-known-reset",
+    "worktree": "pull/308",
+    "head": "fix/main--a-spent-seat-gets-no-start-before-its-known-reset"
+  },
+  "submitted": "2026-12-15T20:46:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8a9546a376929dc0b89742da2a10b04cf41609e5",
+    "on": "8a3c108bfa55e2bff1a84be7c987fb348ee2ad22",
+    "submissions": [
+      149
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c0815317faf40e315b2132517fbbd372eaa63625",
+  "subject": "fix/main--a-spent-seat-gets-no-start-before-its-known-reset",
+  "under_test_ms": 162000,
+  "span": "00-35bd77836695992f916a521e9bb7c6ce-9f2242e68eedbac1-01"
+}

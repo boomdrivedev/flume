@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 50,
+  "branch": "main",
+  "head": "40a7f6a1cc8c162fc6560dcbb5a88c46cb1472ef",
+  "from": {
+    "agent": "fix/main--a-run-carried-on-after-an-answer-is-judged-again",
+    "worktree": "pull/260",
+    "head": "fix/main--a-run-carried-on-after-an-answer-is-judged-again"
+  },
+  "submitted": "2026-12-09T02:59:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/seam-contracts/spec.md",
+      "site/src/content/docs/reference/state.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-09T04:56:59Z"
+  },
+  "subject": "fix/main--a-run-carried-on-after-an-answer-is-judged-again"
+}

@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 117,
+  "branch": "main",
+  "head": "e138dba79c9c809ff88f52934b9ff64550405ccd",
+  "from": {
+    "agent": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+    "worktree": "pull/294",
+    "head": "bolt/flume-launches-where-the-copy-names-no-default-branch"
+  },
+  "submitted": "2026-12-13T19:00:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume/src/commands/mcp.rs"
+    ],
+    "with": [
+      {
+        "id": 115,
+        "from": {
+          "agent": "bolt/flume-is-released-by-timbers-publish",
+          "worktree": "pull/292",
+          "head": "bolt/flume-is-released-by-timbers-publish"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-13T20:14:02Z"
+  },
+  "subject": "bolt/flume-launches-where-the-copy-names-no-default-branch",
+  "beside": {
+    "behind": 115,
+    "why": "conflict"
+  },
+  "span": "00-c72f008efce60c86d9f7acff2923966a-1a1683060358107d-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-13T19:00:41Z"
+  }
+}
