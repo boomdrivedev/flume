@@ -75,6 +75,13 @@ expect "$named" 'settings.host.clones = "repositories" evaluates' [ "$status" -n
 expect "$named" "its failure names no services.flume.settings.host.clones: $err" \
   says "$err" "services.flume.settings.host.clones"
 
+named="A root of the main checkouts under no home"
+fresh
+fails mainCheckoutsUnderNoHome
+expect "$named" 'settings.host.main_checkouts = "Code" evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.host.main_checkouts: $err" \
+  says "$err" "services.flume.settings.host.main_checkouts"
+
 named="A path value"
 fresh
 fails path
