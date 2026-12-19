@@ -55,9 +55,10 @@ the host's `flume host` names a release.
 Each version after `v0.55.0` is timber's: each landing on `main` whose
 commits change what flume is made from and call for a new version gets
 one. timber's publish names the version from those commits, tags the
-commit `main` landed `v<version>`, and lists the commits in its notes. It
-makes no archive, so you install that version through the flake at its
-tag, with `withVersion`, as the next section says.
+commit `main` landed `v<version>`, and lists the commits in its notes.
+Once `beta` takes the version, timber gives it a GitHub release of those
+notes. It makes no archive, so you install that version through the
+flake at its tag, with `withVersion`, as the next section says.
 
 ## Install with Nix
 
@@ -121,7 +122,7 @@ binary with `flume.version` beside it and builds nothing again:
 ```
 
 `settings` is the host's configuration, each key named as the
-[configuration reference](/flume/reference/configuration/) names it. A
+[configuration reference](/reference/configuration/) names it. A
 key the module does not know passes to the file as you write it, and
 flume reads it as it reads any key of the file. On nix-darwin the file
 is the primary user's; on NixOS, `services.flume.user` names the user.
@@ -147,7 +148,7 @@ puts `claude`. A program your profiles install comes first.
 
 Declare each source of kinds the host keeps under
 `services.flume.sources`, each key named as
-[the source's file](/flume/reference/configuration/#the-hosts-sources)
+[the source's file](/reference/configuration/#the-hosts-sources)
 names it:
 
 ```nix
@@ -216,9 +217,9 @@ declares the streams the host runs its places in and the pools of
 accounts its agents run under. A source of kinds the host declares
 beside it may declare the roles it answers on those streams, each a
 recipient flume launches a run for.
-[Agent settings](/flume/guides/agent-settings/) and
-[roles and wake](/flume/guides/roles-and-wake/) say how, and the
-[configuration reference](/flume/reference/configuration/) lists every
+[Agent settings](/guides/agent-settings/) and
+[roles and wake](/guides/roles-and-wake/) say how, and the
+[configuration reference](/reference/configuration/) lists every
 key.
 
 ## The herdr plugin
@@ -256,7 +257,7 @@ that acts. A caller keeps watch over the host with
 `flume settle --every`, so every place, one whose submission waits on
 the merge queue among them, moves within its bound; while none does,
 flume runs attended, as
-[keeping watch over the host](/flume/guides/places-and-herdr/#keeping-watch-over-the-host)
+[keeping watch over the host](/guides/places-and-herdr/#keeping-watch-over-the-host)
 says.
 
 The plugin changes none of herdr's configuration, and herdr's plugins
@@ -272,7 +273,7 @@ description = "flume: places in flight"
 ```
 
 The sidebar's rows are yours to add too, as
-[setting up herdr](/flume/guides/places-and-herdr/#setting-up-herdr)
+[setting up herdr](/guides/places-and-herdr/#setting-up-herdr)
 shows. Until herdr's configuration holds the entry and the rows,
 `flume status` names what it lacks under the line naming the host's
 watch.
@@ -283,7 +284,7 @@ flume writes its plugin itself, for each agent it starts, and hands it
 to the agent with `--plugin-dir`, so an agent's hooks always match the
 binary that started it. Nothing needs installing for that. The plugin
 also pins the place's line under each agent's prompt, as
-[the status line](/flume/guides/claude-code/#the-status-line) says.
+[the status line](/guides/claude-code/#the-status-line) says.
 
 For `/launch` and status in your own sessions, add flume's marketplace
 and install the plugin from it:
@@ -324,7 +325,7 @@ merge_queue = "sluice"
 
 A launch of a kind that lands, in a repository that binds no merge
 queue, is refused. The binding is read at the repository's default
-branch. [Launching a fix](/flume/guides/walkthrough/) goes on from
+branch. [Launching a fix](/guides/walkthrough/) goes on from
 here.
 
 A pane's shell reads no startup files, so flume hands the agent your
