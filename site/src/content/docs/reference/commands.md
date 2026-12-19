@@ -10,6 +10,7 @@ sidebar:
 | `flume launch` | Make one place and start, hold or queue its first stage. |
 | `flume status [<place>]` | Every fact of a place, or of every place, and of the host; with `--line`, each place's one line; with `--binding`, the repository's binding, its merge queue and which kinds land there. |
 | `flume list` | A line for each place on the host, under its repository, and each stream, reading only what flume keeps; `--all` adds the places that landed or were dropped. |
+| `flume clone <owner/name>` | The folder of the host's clone of a repository by its address, and when that clone was last fetched, fetching nothing. |
 | `flume prompt <place> <stage>` | The exact prompt a stage would be sent at its next start, starting nothing. |
 | `flume message <target> <words>` | Hand a place's agent words as a prompt, once it waits, or leave them at a role's address, `<stream>/<role>`, as a delivery its session takes at its next wait; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
 | `flume hold <place> <words>` | Hold the place's next stage, `--stage`, or its submission, `--submission`, with words saying what for; or, `--waiting`, the move the place waits on, with words saying who makes it and an optional bound. |
@@ -81,7 +82,7 @@ places on the host where something is pending first, unless a caller
 keeps watch over the host with `flume settle --every`. A place that
 waits only on an answer, its caller's word or a drop is not read then;
 the command that acts on it settles it.
-`flume status`, `flume list`, `flume prompt`, `flume store`,
+`flume status`, `flume list`, `flume clone`, `flume prompt`, `flume store`,
 `flume launches` and `flume mcp` only read, `flume status --line` and `flume hook status-line` among
 them. `flume open` and `flume relay` settle nothing, and `flume kinds
 lock` writes its lock and settles nothing.
@@ -397,6 +398,70 @@ With `--json` the answer is `{"list":{"places":[…],"streams":[…]}}`,
 the same lines and their parts. The [state
 reference](/reference/state/#the-answer-of-flume-list-json)
 lists the fields.
+
+## `flume clone`
+
+```sh
+flume clone <owner/name>
+```
+
+The folder of the host's one clone of the repository at the address
+`<owner>/<name>`, and when that clone was last fetched. A program that
+needs the clone asks flume for it, and keeps no rule of its own of
+where the clone lies. The folder is `<clones>/<owner>/<name>`, where
+the bare repository `<clones>/<owner>/<name>/<name>.git` stands under
+the root of clones that the host's configuration names
+([`[host] clones`](/reference/configuration/#host)), the folder
+flume host launches an offered repository's places in. It needs no
+repository to run in.
+
+When the clone was last fetched comes from the record of the host's
+fetcher ([`[host] fetcher`](/reference/configuration/#host)):
+each remote's copy of the clone, with when its last answered fetch
+began and ended, a refusal that stands since, and its age, the seconds
+since that fetch began. The clone was last fetched when the newest of
+those fetches began. The command reads the clone and the fetcher's
+record alone: it fetches nothing, calls no remote and starts no git.
+Its answer is the same in form whichever fetcher the host binds.
+
+For a person it prints the address and the folder, then a line for
+each copy as `flume status` prints it, or why the copies could not be
+read:
+
+```console
+$ flume clone acme/atlas
+acme/atlas: /home/you/clones/acme/atlas
+  copy of origin: fetched 3m ago, at 2026-12-12T10:00:00Z
+```
+
+A repository the host keeps no clone of is an answer too, and exits
+`0`, as an address that is not one owner and one name does:
+
+```console
+$ flume clone acme/gone
+acme/gone: no clone on this host
+```
+
+With `--json` the answer is `{"clone":{…}}`, each field written,
+`null` where it is none:
+
+| Field | |
+|---|---|
+| `repository` | The address, as asked. |
+| `folder` | The folder of the host's clone, `<clones>/<owner>/<name>`; `null` where the host keeps no clone of it. |
+| `fetched` | When the newest answered fetch of any of its remotes began, in RFC 3339; `null` where none was answered or the copies could not be read. |
+| `copies` | `{"read":[…]}`, each remote's copy with its `remote`, `began`, `ended`, `refused` and `age` in seconds, each `null` where it has none; or `{"could_not_read":<words>}`; `null` where there is no folder. |
+
+```json
+{"clone":{"repository":"acme/atlas","folder":"/home/you/clones/acme/atlas","fetched":"2026-12-12T10:00:00Z","copies":{"read":[{"remote":"origin","began":"2026-12-12T10:00:00Z","ended":"2026-12-12T10:00:02Z","refused":null,"age":180}]}}}
+```
+
+```json
+{"clone":{"repository":"acme/gone","folder":null,"fetched":null,"copies":null}}
+```
+
+It exits `1` only where it could not ask: where no flume host answers,
+or flume's core could not be built.
 
 ## `flume prompt`
 

@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::Seconds;
 
 pub use flume_events::{
-    launch_declined_event, lease_taken_event, unanswered_of, AnswerFacts, ControlActFacts,
-    ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event, HoldFacts,
-    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts,
-    Offers, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts,
-    TakeFacts, DECLINES, DELIVERIES, SPOKEN, VERSIONS,
+    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v2, v3, v4,
+    v5, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts,
+    EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberFacts,
+    OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts, RoomWaitFacts,
+    RunEndFacts, RunFacts, StageFacts, TakeFacts, DECLINES, DELIVERIES, SPOKEN, VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -125,8 +125,11 @@ pub trait DriveStore: Send + Sync {
 /// The names of the events that [`DriveStore::launches`] gives: a place's
 /// launch, of version 1 or 3, and its end
 /// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
-pub const LAUNCH_AND_END_EVENTS: [&str; 3] =
-    ["v1.PlaceLaunched", "v3.PlaceLaunched", "v1.PlaceEnded"];
+pub const LAUNCH_AND_END_EVENTS: [&str; 3] = [
+    name_of::<v1::PlaceLaunched>(),
+    name_of::<v3::PlaceLaunched>(),
+    name_of::<v1::PlaceEnded>(),
+];
 
 /// One event of flume's store with its number in the store's settled
 /// order, which a reader saves as its position
@@ -263,6 +266,19 @@ mod tests {
         fn sync(&self) -> Result<StoreSync, String> {
             Ok(StoreSync::NoBackend)
         }
+    }
+
+    /// seam-contracts' "The launch and end events held to the definition":
+    /// a place's launch of each version and its end, and the check of them
+    /// as read answers nothing
+    /// (a-reader-names-each-event-by-its-stores-generated-definition).
+    #[test]
+    fn the_launch_and_end_events_are_held_to_the_definition() {
+        assert_eq!(
+            LAUNCH_AND_END_EVENTS,
+            ["v1.PlaceLaunched", "v3.PlaceLaunched", "v1.PlaceEnded"]
+        );
+        assert_eq!(unclassed(&LAUNCH_AND_END_EVENTS, &[]), Vec::<&str>::new());
     }
 
     /// A store that gives no offers of its own refuses them, naming the

@@ -255,8 +255,17 @@ fn a_failed_end_joins_as_failed() {
     put.ends = vec![code_end(1, StageState::Failed, 0, 100)];
     let mut events = vec![launched_of(&put, false).expect("a launch")];
     events.extend(crate::tests::runs_of(&stored));
+    // The end is read by its generated name, held to the definition
+    // (a-reader-names-each-event-by-its-stores-generated-definition). The
+    // test reads a failed run's end, which version 2 alone holds, so
+    // version 1's end is passed over.
+    let failed_end = name_of::<v2::StageEnded>();
+    assert_eq!(
+        unclassed(&[failed_end], &[name_of::<v1::StageEnded>()]),
+        Vec::<&str>::new()
+    );
     assert!(
-        events.iter().any(|event| event.name() == "v2.StageEnded"),
+        events.iter().any(|event| event.name() == failed_end),
         "{events:?}"
     );
     let (joined, _) = join(std::slice::from_ref(&put), &events);

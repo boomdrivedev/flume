@@ -345,6 +345,18 @@ fn the_store_as_the_cloud_speaks_it() {
     }
 }
 
+/// drive-store-schema's "The makers held to the definition": the one maker
+/// is `v1.MoveMade`'s field `by`, and the check of the makers' events as
+/// read answers nothing
+/// (an-event-that-names-its-maker-is-pushed-by-its-maker,
+/// a-reader-names-each-event-by-its-stores-generated-definition).
+#[test]
+fn the_makers_are_held_to_the_definition() {
+    assert_eq!(flume_events::MAKERS, [("v1.MoveMade", "by")]);
+    let read: Vec<&str> = flume_events::MAKERS.iter().map(|(name, _)| *name).collect();
+    assert_eq!(flume_events::unclassed(&read, &[]), Vec::<&str>::new());
+}
+
 /// drive-store-schema's "The versions and the names": the versions that
 /// flume-events gives are the folders of `schema/`, 1, 2, 3, 4 and 5, and
 /// its names are `v<N>.<Name>` of each file of each version but its shared

@@ -175,7 +175,7 @@ core.14).
 
 #### Scenario: An account spent for an hour
 
-- **WHEN** status is asked while work-3 is spent for an hour because no reset was read in "You've hit your weekly limit · resets Nov 8, 12am (UTC)"
+- **WHEN** status is asked while work-3 is spent for an hour because no reset was read in "You've hit your limit" and its reading gives no window at its limit
 - **THEN** work-3 gives its spent time and `spent_unread` with those words, and the person's form gives them under its line (56, 146)
 
 #### Scenario: A pool with readings
@@ -992,3 +992,15 @@ Status SHALL give a place's current agent's `own_tasks`: each task of its own wo
 
 - **WHEN** status is asked of a place whose agent is read waiting with no own work
 - **THEN** `own_tasks` is empty, and the person's form gives no own-work line
+
+### Requirement: Status gives the reading's window that holds an account spent
+
+Where an account is spent until its reading's reset because its words
+named none, status SHALL give `spent_window`, with that window and the
+words, and no `spent_unread`, and the person's form SHALL say so under
+the account's line (56, 146, 184).
+
+#### Scenario: An account held to its reading's reset
+
+- **WHEN** status is asked while work-4 is spent until Monday because no reset was read in "You've hit your weekly limit" and its host's reading gives its `7-day` window 100% used resetting Monday
+- **THEN** work-4 gives its spent time, Monday, and `spent_window` with `7-day` and those words, and no `spent_unread`, and the person's form gives `spent until its reading's reset in 7-day: no reset read in "You've hit your weekly limit"` under its line (56, 146, 184)
