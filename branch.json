@@ -1,0 +1,18 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-host-keeps-each-repositorys-main-checkout",
+  "log": "sluice/log@1",
+  "base": "2b37415f40cd1dd78b81a33e807553375e3d940e",
+  "verified": false,
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "2b37415f40cd1dd78b81a33e807553375e3d940e",
+  "made_from": "main",
+  "kept": "2026-12-19T11:00:27Z"
+}
