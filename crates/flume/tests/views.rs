@@ -9,8 +9,8 @@
 
 mod common;
 
-use common::checkouts::{keeping, Host as Scratch};
-use flume::host::checkouts::{Keeping, Outcome};
+use common::checkouts::{keeping, until, Host as Scratch};
+use flume::host::checkouts::{Keeping, Outcome, EVERY};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -1058,4 +1058,72 @@ fn put_at_origins_tip_by_the_user() {
     assert_eq!(head(&scratch, &view), tip);
     assert!(detached(&scratch, &view), "the view is on a branch");
     assert_eq!(read(&view.join("README")), "two\n");
+}
+
+/// main-checkouts' "A landing on a scratch host": flume host's keeper
+/// keeps at its start, making both views, and once a minute has passed on
+/// its paused clock, moves the clean view to origin's landing and names
+/// the edited one left with its change, each line after `flume host: `;
+/// the edited view and its change stay as they were.
+#[test]
+fn flume_host_keeps_the_checkouts_at_its_start_and_each_minute() {
+    let scratch = Scratch::new();
+    let flume = scratch.origin("agentplot/flume");
+    let eddy = scratch.origin("agentplot/eddy");
+    let flume_view = view(&scratch);
+    let eddy_view = scratch.home.join("Code/agentplot/eddy");
+    let eddy_clone = scratch.clone_of("agentplot/eddy");
+    let config = keeping(&["agentplot/flume", "agentplot/eddy"]);
+    let (host, flume, eddy) = (&scratch, &flume, &eddy);
+    let (flume_view, eddy_view, eddy_clone) = (&flume_view, &eddy_view, &eddy_clone);
+
+    scratch.with_keeper(&config, |said| async move {
+        let first = said.wait_for(2).await;
+        assert_eq!(
+            first,
+            [
+                format!(
+                    "flume host: {}",
+                    made(flume_view, "main", &flume.tip("main"))
+                ),
+                format!(
+                    "flume host: agentplot/eddy: view made at {}, at origin/main {}",
+                    eddy_view.display(),
+                    &eddy.tip("main")[..7]
+                ),
+            ]
+        );
+        until(
+            || host.holds(eddy_clone, &["config", "boomdrive.view"]),
+            "record of the eddy view",
+        )
+        .await;
+        let put = head(host, eddy_view);
+        let landed = flume.land("main", "README", "two\n");
+        eddy.land("main", "README", "two\n");
+        std::fs::write(eddy_view.join("README"), "mine\n").expect("a change in the view");
+
+        tokio::time::advance(EVERY).await;
+        let lines = said.wait_for(4).await;
+
+        assert_eq!(
+            lines[2..],
+            [
+                format!(
+                    "flume host: agentplot/flume: view moved to origin/main at {}",
+                    &landed[..7]
+                ),
+                format!(
+                    "flume host: agentplot/eddy: view left at {}, at {}, 1 commit behind \
+                     origin/main, held by {CHANGED}",
+                    eddy_view.display(),
+                    &put[..7]
+                ),
+            ]
+        );
+        assert_eq!(head(host, flume_view), landed);
+        assert_eq!(head(host, eddy_view), put);
+    });
+
+    assert_eq!(read(&eddy_view.join("README")), "mine\n");
 }

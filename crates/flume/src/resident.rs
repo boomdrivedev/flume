@@ -53,6 +53,15 @@
 //! it serves, and each core that it builds runs its git through them
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call,
 //! a-resident-ends-its-leftover-worker-groups-when-it-starts).
+//!
+//! flume host keeps the main checkout of each repository of each drive,
+//! and each drive's workspace beside them where asked, by a keeper of its
+//! own, beside the keeper of the follows: once at its start and once each
+//! minute, its git through the same children
+//! ([`crate::host::keep_checkouts`];
+//! flume-host-keeps-a-main-checkout-of-each-repository). The keeper
+//! writes nothing to flume's store and reads none of it, so a main
+//! checkout is no place (one-live-place-for-each-repository-kind-and-name).
 
 use crate::commands::{Build, BuildOver};
 use flume_core::Answer;
@@ -1623,7 +1632,10 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 ///   the cloud of each account the host is attached to
 ///   ([`crate::host::socket::carry`]),
 /// - the keeper of each drive's follows that those sockets hear
-///   ([`crate::host::keep_follows`]).
+///   ([`crate::host::keep_follows`]),
+/// - the keeper of each drive's main checkouts and their workspaces, by
+///   what `checkouts` reads at each keep ([`crate::host::keep_checkouts`];
+///   flume-host-keeps-a-main-checkout-of-each-repository).
 ///
 /// At the start it reads the repositories that a client gave each drive,
 /// from `repositories.json` in `state`. Where the file does not read, it
@@ -1653,6 +1665,7 @@ pub async fn serves<Q: Subscribes>(
     state: &std::path::Path,
     socket: &std::path::Path,
     accounts: crate::host::attach::Accounts,
+    checkouts: crate::host::checkouts::ReadKeeping,
     tasks: &Tasks,
     lines: Say,
 ) -> Result<(), String> {
@@ -1760,6 +1773,7 @@ pub async fn serves<Q: Subscribes>(
         let changes = changed.subscribe();
         let carrying = tasks.clone();
         let follows = crate::host::keep_follows(tasks, lines.clone());
+        crate::host::keep_checkouts(tasks, checkouts, lines.clone());
         tasks.spawn(move |_| async move {
             crate::host::socket::carry(
                 cores,
@@ -1846,7 +1860,7 @@ pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
         let tasks = Tasks::new();
-        let (_children, build) = match children(over, &state, &tasks).await {
+        let (children, build) = match children(over, &state, &tasks).await {
             Ok(owned) => owned,
             Err(why) => {
                 tasks.stop().await;
@@ -1855,8 +1869,9 @@ pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<
         };
         let lines: Say = Arc::new(|line| eprintln!("{line}"));
         let say = subject(lines.clone());
+        let checkouts = crate::host::keeping_of_host(Arc::new(children.clone()));
         let served = serves(
-            build, queue, every, &state, &socket, accounts, &tasks, lines,
+            build, queue, every, &state, &socket, accounts, checkouts, &tasks, lines,
         );
         if let Err(why) = served.await {
             tasks.stop().await;
@@ -2676,6 +2691,21 @@ mod tests {
         )
     }
 
+    /// What a test's flume host keeps its main checkouts by: no root, so
+    /// it keeps none and reads no file of the host's.
+    fn no_checkouts(state: &std::path::Path) -> crate::host::checkouts::ReadKeeping {
+        let calls = crate::git::direct(&state.join("checkouts"));
+        let accounts = state.join("accounts");
+        Arc::new(move || {
+            Ok(crate::host::checkouts::Keeping {
+                calls: calls.clone(),
+                clones: None,
+                main_checkouts: None,
+                accounts: accounts.clone(),
+            })
+        })
+    }
+
     #[test]
     fn a_commit_asked_at_once_after_flume_host_serves() {
         use weir_resident::kit::{self, Setup};
@@ -2692,6 +2722,7 @@ mod tests {
                 kit.state(),
                 &socket,
                 no_accounts(kit.state()),
+                no_checkouts(kit.state()),
                 &tasks,
                 quiet(),
             )
@@ -2736,6 +2767,7 @@ mod tests {
                 kit.state(),
                 &socket,
                 no_accounts(kit.state()),
+                no_checkouts(kit.state()),
                 &tasks,
                 quiet(),
             )
@@ -2780,6 +2812,7 @@ mod tests {
                 kit.state(),
                 &socket,
                 no_accounts(kit.state()),
+                no_checkouts(kit.state()),
                 &tasks,
                 quiet(),
             )

@@ -12,9 +12,48 @@ use super::{fetch, git, Scratch};
 use flume::git::ChildCall;
 use flume::host::checkouts::{self, Keeping, Memory, Outcome};
 use std::cell::RefCell;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+/// The lines flume host's keeper said, in order, as it says them.
+#[derive(Clone, Default)]
+pub struct Said(Arc<Mutex<Vec<String>>>);
+
+impl Said {
+    /// Each line said so far.
+    pub fn lines(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Waits until `count` lines are said, letting the runtime run, and
+    /// gives them; the test fails once 30 seconds of real time pass.
+    pub async fn wait_for(&self, count: usize) -> Vec<String> {
+        until(|| self.lines().len() >= count, &format!("{count} lines")).await;
+        self.lines()
+    }
+}
+
+/// Waits until `done` holds, letting the runtime run, so that a paused
+/// clock is never advanced by the wait; the test fails, naming `what`,
+/// once 30 seconds of real time pass.
+pub async fn until(done: impl Fn() -> bool, what: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "flume host's keeper gave no {what} within 30 seconds"
+        );
+        tokio::task::yield_now().await;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 
 /// What a keep keeps: each drive by its name, with its addresses, in
 /// order; the root of the main checkouts under the home; and whether the
@@ -211,6 +250,42 @@ impl Host {
             &mut |line| lines.push(line),
         );
         (outcome, lines)
+    }
+
+    /// Runs `test` on a runtime whose clock is paused, with flume host's
+    /// keeper of the main checkouts started on its tasks over `config`, its
+    /// files written first, each line it says given to `test`'s [`Said`];
+    /// the tasks stopped once `test` ends.
+    pub fn with_keeper<F, Fut>(&self, config: &Config, test: F)
+    where
+        F: FnOnce(Said) -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        self.configure(config);
+        let keeping = self.keeping(config);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let tasks = weir_resident::tasks::Tasks::new();
+            let said = Said::default();
+            let heard = said.clone();
+            flume::host::keep_checkouts(
+                &tasks,
+                Arc::new(move || Ok(keeping.clone())),
+                Arc::new(move |line: &str| {
+                    heard
+                        .0
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(line.to_string())
+                }),
+            );
+            test(said).await;
+            tasks.stop().await;
+        });
     }
 
     /// git's output from `args` in `dir`, trimmed; panics with git's words

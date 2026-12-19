@@ -480,3 +480,26 @@ fn an_unread_host_toml_lets_go_of_nothing() {
     );
     assert_eq!(scratch.git(&bare, &["config", "boomdrive.drive"]), "home");
 }
+
+/// main-checkouts' "Left for the person": flume host's keeper, at its
+/// start, leaves a dropped repository's view that holds a commit the
+/// forge lacks, and names it after `flume host: `; the view and the clone
+/// stay.
+#[test]
+fn left_for_the_user() {
+    let scratch = Scratch::new();
+    let view = kept(&scratch);
+    std::fs::write(view.join("README"), "mine\n").expect("a change in the view");
+    scratch.git(&view, &["commit", "--quiet", "--all", "-m", "mine"]);
+    let commit = head(&scratch, &view);
+
+    scratch.with_keeper(&keeping(&[]), |said| async move {
+        assert_eq!(
+            said.wait_for(1).await,
+            ["flume host: agentplot/flume: left: held by the view's HEAD, 1 commit the forge lacks"]
+        );
+    });
+
+    assert_eq!(head(&scratch, &view), commit);
+    assert!(scratch.clone_of("agentplot/flume").exists());
+}

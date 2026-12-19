@@ -44,6 +44,7 @@ pub mod view;
 
 use crate::git::{ChildCall, Git, Reader};
 use crate::host::clones::{self, Found};
+use crate::resident::{subject, Say};
 use code_workspace::{Act, Wanted};
 use drives::{Address, Drives};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,7 +53,11 @@ use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+use tokio::time::{sleep_until, Instant};
 use view::{OldAct, ViewAct};
+use weir_resident::tasks::Tasks;
 
 /// The key in a clone's own git config that records the word of the
 /// drive that keeps its repository, the word its workspace is named by.
@@ -100,6 +105,84 @@ pub struct Memory {
     left: BTreeMap<String, String>,
     no_clone: BTreeSet<String>,
     unread: BTreeSet<String>,
+}
+
+/// How long the keeper waits after the start of one keep before the next:
+/// a keep reads only the host's own files and calls no remote, and a
+/// landing reaches a view within a minute of the clone's fetch, whichever
+/// act fetched it
+/// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+pub const EVERY: Duration = Duration::from_secs(60);
+
+/// What the keeper reads at each keep: what it keeps by, the host's
+/// configuration as it stands then, or why it does not read.
+pub type ReadKeeping = Arc<dyn Fn() -> Result<Keeping, String> + Send + Sync>;
+
+/// Starts the keeper of the main checkouts on `tasks`, so it ends with
+/// them: one keep at its start and one [`EVERY`] after the start of each,
+/// one at a time, each on the blocking pool, by what `read` gives then.
+/// Each line goes through [`subject`] to `lines`, so it starts with
+/// `flume host: `. Once `tasks` stop, a keep in hand stops between
+/// repositories, and no other starts. What `read` cannot give is said
+/// once while its words stay the same, and that keep keeps nothing.
+pub fn keeper(tasks: &Tasks, read: ReadKeeping, lines: Say) {
+    let say = subject(lines);
+    let on = tasks.clone();
+    tasks.spawn(move |stop| async move {
+        let memory = Arc::new(Mutex::new(Memory::default()));
+        let unread = Arc::new(Mutex::new(None::<String>));
+        let stopping = Arc::new(AtomicBool::new(false));
+        let mut next = Instant::now();
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => return,
+                () = sleep_until(next) => {}
+            }
+            next = Instant::now() + EVERY;
+            let (reading, held, unsaid, stops, saying) = (
+                read.clone(),
+                memory.clone(),
+                unread.clone(),
+                stopping.clone(),
+                say.clone(),
+            );
+            let kept = on.core_caught(move || {
+                let keeping = reading();
+                let mut said = unsaid.lock().unwrap_or_else(PoisonError::into_inner);
+                let keeping = match keeping {
+                    Ok(keeping) => {
+                        *said = None;
+                        keeping
+                    }
+                    Err(words) => {
+                        if said.as_ref() != Some(&words) {
+                            saying(&format!("the main checkouts are not kept: {words}"));
+                            *said = Some(words);
+                        }
+                        return;
+                    }
+                };
+                drop(said);
+                let mut memory = held.lock().unwrap_or_else(PoisonError::into_inner);
+                keep(&keeping, &mut memory, &stops, &mut |line| saying(&line));
+            });
+            tokio::pin!(kept);
+            let ended = tokio::select! {
+                ended = &mut kept => ended,
+                () = stop.cancelled() => {
+                    stopping.store(true, Ordering::SeqCst);
+                    let _ = kept.await;
+                    return;
+                }
+            };
+            if let Err(panicked) = ended {
+                say(&format!(
+                    "a keep of the main checkouts ended: {}",
+                    panicked.words().unwrap_or("it panicked")
+                ));
+            }
+        }
+    });
 }
 
 /// The key of `address` in the keeper's memory, as GitHub compares one.
