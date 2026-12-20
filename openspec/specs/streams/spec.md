@@ -209,18 +209,17 @@ Status SHALL give, for each stream, each drive for which a live control paused i
 
 ### Requirement: A place's stream is chosen once, at its launch, and kept
 
-A place's stream SHALL be the launch's, else its intent's affinity's,
-else the one the host names for its repository and kind, for its
-repository, or for its kind, in that order, else its attached drive's
-own stream, else `default`; it SHALL be fixed at the launch and kept
-with where it came from, and nothing after the launch, a live
-control's move among them, SHALL change it. A launch naming none of
-the host's streams SHALL be refused naming it, leaving nothing made
-(4, 8, 143, 147).
+A place's stream SHALL be the launch's, else the host's for its
+repository and kind, for its repository, or for its kind, in that
+order, else its attached drive's own stream, else `default`, and no
+other place's record SHALL choose it; it SHALL be fixed at the launch
+and kept with where it came from, and nothing after the launch, a live
+control's move among them, SHALL change it. A launch naming none of the host's streams SHALL be refused
+naming it, leaving nothing made (4, 8, 143, 147).
 
 #### Scenario: Each source in its order
 
-- **WHEN** the host names `stream = "work"` for `[repos."/r"]` and `stream = "personal"` for `[kinds.chore]`, and chore@1 is launched in `/r` naming no stream and no intent with an affinity
+- **WHEN** the host names `stream = "work"` for `[repos."/r"]` and `stream = "personal"` for `[kinds.chore]`, and chore@1 is launched in `/r` naming no stream
 - **THEN** the place runs in `work`, from `host-repository`, since the repository's word comes before the kind's (143)
 
 #### Scenario: The launch's stream
@@ -240,8 +239,8 @@ the host's streams SHALL be refused naming it, leaving nothing made
 
 #### Scenario: A later place of an intent
 
-- **WHEN** an intent's affinity stands in `personal` and a launch of the intent in `/r`, whose host's word is `work`, names no stream
-- **THEN** the place runs in `personal`, from `intent` (143, 147)
+- **WHEN** a place of an intent runs in `personal`, which its launch named, and a later launch of the intent in `/r`, whose host's word is `work`, names no stream
+- **THEN** the later place runs in `work`, from `host-repository` (143, 147)
 
 #### Scenario: A place of an attached drive
 
