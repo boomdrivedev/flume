@@ -61,6 +61,15 @@ expect "$named" 'settings.streams.work.agents = "five" evaluates' [ "$status" -n
 expect "$named" "its failure names no services.flume.settings.streams.work.agents: $err" \
   says "$err" "services.flume.settings.streams.work.agents"
 
+named="A selector's mistyped key"
+fresh
+fails selectorMistyped
+expect "$named" 'settings.selectors = [ { match.kind = 3; stream = "work"; } ] evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.selectors: $err" \
+  says "$err" "services.flume.settings.selectors"
+expect "$named" "its failure names no match.kind: $err" \
+  says "$err" "match.kind"
+
 named="A collector off the loopback"
 fresh
 fails collectorOffTheLoopback

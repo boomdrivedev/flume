@@ -1,6 +1,7 @@
 # Evaluations that fail, each read by its words in nix/tests/scripts.sh,
 # since a failure's message cannot be read by the evaluation it ends: a
-# mistyped declared key, a telemetry collector off the host's loopback, a
+# mistyped declared key, a selector's mistyped key, a telemetry collector
+# off the host's loopback, a
 # root of the host's clones under no home, a root of the host's main
 # checkouts under no home, a path where the file takes a
 # string, and the package of a system the
@@ -51,6 +52,14 @@ let
 in
 {
   mistyped = text { streams.work.agents = "five"; };
+  selectorMistyped = text {
+    selectors = [
+      {
+        match.kind = 3;
+        stream = "work";
+      }
+    ];
+  };
   collectorOffTheLoopback = text { telemetry.collector = "http://otel.example:4318"; };
   clonesUnderNoHome = text { host.clones = "repositories"; };
   mainCheckoutsUnderNoHome = text { host.main_checkouts = "Code"; };

@@ -25,8 +25,6 @@ terminal_app = "printed"
 view = "terminal"
 
 [kinds.change]
-label = "construction"
-stream = "work"
 undeclared = "passes as written"
 
 [kinds.change.agents]
@@ -61,9 +59,6 @@ model = "sonnet"
 [kinds.change.agents.stages.code.mode]
 scribe = "ask-first"
 
-[kinds.research]
-label = "inception"
-
 [pools.work]
 strategy = "most-left"
 threshold = 90
@@ -83,15 +78,8 @@ program = "scribe"
 [pools.work.accounts.env]
 SCRIBE_HOME = "~/.scribe-work-2"
 
-[repos."acme/acme"]
-stream = "work"
-
 [repos."acme/acme".agents]
 effort = "medium"
-
-[repos."acme/acme".kinds.fix]
-label = "operation"
-stream = "personal"
 
 [repos."acme/acme".kinds.fix.agents]
 effort = "low"
@@ -99,8 +87,38 @@ effort = "low"
 [repos."acme/acme".kinds.fix.agents.stages.code]
 model = "sonnet"
 
-[repos."~/Code/upstream-fork"]
+[[selectors]]
+label = "construction"
+stream = "work"
+
+[selectors.match]
+kind = "change"
+
+[[selectors]]
+label = "inception"
+
+[selectors.match]
+kind = "research"
+
+[[selectors]]
+stream = "work"
+
+[selectors.match]
+repository = "acme/acme"
+
+[[selectors]]
+label = "operation"
 stream = "personal"
+
+[selectors.match]
+kind = "fix"
+repository = "acme/acme"
+
+[[selectors]]
+stream = "personal"
+
+[selectors.match]
+repository = "~/Code/upstream-fork"
 
 [streams.personal]
 

@@ -3,7 +3,9 @@
 # the host's configuration. It sets
 # host.multiplexer and neither host.terminal nor a stream's points or
 # pace, which the module does not declare, and one key no declaration
-# names that flume's reader passes over. Every value is one flume reads
+# names that flume's reader passes over. Each place's stream and label
+# are given by `selectors`, a repository by its address and by its
+# folder under `~`, and no kind's or repository's table gives either. Every value is one flume reads
 # without a fault: `printed` where a multiplexer or a terminal app is
 # named, a settings file, `people-settings.json`, the reader's test makes
 # beside the file, and `[telemetry]` sending to the host's loopback with
@@ -69,10 +71,36 @@
     ];
   };
 
-  kinds = {
-    change = {
+  selectors = [
+    {
+      match.kind = "change";
       stream = "work";
       label = "construction";
+    }
+    {
+      match.kind = "research";
+      label = "inception";
+    }
+    {
+      match.repository = "acme/acme";
+      stream = "work";
+    }
+    {
+      match = {
+        repository = "acme/acme";
+        kind = "fix";
+      };
+      stream = "personal";
+      label = "operation";
+    }
+    {
+      match.repository = "~/Code/upstream-fork";
+      stream = "personal";
+    }
+  ];
+
+  kinds = {
+    change = {
       agents = {
         model = "opus";
         effort = "high";
@@ -115,23 +143,16 @@
       # No declaration names it, and flume's reader passes over it.
       undeclared = "passes as written";
     };
-    research.label = "inception";
   };
 
   repos = {
     "acme/acme" = {
-      stream = "work";
       agents.effort = "medium";
-      kinds.fix = {
-        stream = "personal";
-        label = "operation";
-        agents = {
-          effort = "low";
-          stages.code.model = "sonnet";
-        };
+      kinds.fix.agents = {
+        effort = "low";
+        stages.code.model = "sonnet";
       };
     };
-    "~/Code/upstream-fork".stream = "personal";
   };
 
   agents = {

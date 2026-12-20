@@ -892,7 +892,7 @@ fn the_modules_files_read_whole() {
     assert_eq!(
         config.kinds.keys().collect::<Vec<_>>(),
         ["change"],
-        "research's table gives no agents"
+        "research's label is a selector's, and it has no table"
     );
     assert_eq!(
         config.repos_agents[&acme]
@@ -916,7 +916,11 @@ fn the_modules_files_read_whole() {
             .and_then(flume_seams::PerProgram::one),
         Some("sonnet")
     );
-    assert_eq!(config.repos[&fork], BTreeMap::new());
+    assert_eq!(
+        config.repos.keys().collect::<Vec<_>>(),
+        [&acme],
+        "the fork's stream is a selector's, and it has no table"
+    );
     assert_eq!(
         config
             .every_agent
