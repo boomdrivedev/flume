@@ -1361,8 +1361,7 @@ fn spent_until(world: &World, pool: &str, account: &str) -> Option<AccountSpent>
         account: account.into(),
     })? {
         HostDocument::Account(document) => document.spent,
-        HostDocument::Intent(_)
-        | HostDocument::Watch(_)
+        HostDocument::Watch(_)
         | HostDocument::Notes(_)
         | HostDocument::Controls(_)
         | HostDocument::Kept(_) => None,

@@ -1,7 +1,7 @@
 //! The store seam's answers, and the host's own documents it keeps
 //! beside the places' held state.
 
-use crate::{AccountMove, HeldDocument, HeldState, MoveOn, PlaceId, Revision, Seconds, SentNote};
+use crate::{HeldDocument, HeldState, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -107,21 +107,20 @@ pub trait Store: Send + Sync {
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
-/// an intent by its digest, the host's watch, one for the host, the notes
-/// or the live controls of a drive, one of each for each drive, or a kept
-/// branch by its repository and branch. The host keeps no document of
-/// deliveries: each is an event of the store of
-/// its drive
-/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+/// the host's watch, one for the host, the notes or the live controls of a
+/// drive, one of each for each drive, or a kept branch by its repository
+/// and branch. The host keeps no document of deliveries: each is an event
+/// of the store of its drive
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
+/// and none of a place's intent, since no record of an earlier agent picks
+/// a later agent's account
+/// (flume-chooses-an-account-at-each-start-under-the-room-lock).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostKey {
     Account {
         pool: String,
         account: String,
-    },
-    Intent {
-        digest: String,
     },
     Watch,
     /// The notes of the drive `drive`, by its id
@@ -149,7 +148,6 @@ impl std::fmt::Display for HostKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             HostKey::Account { pool, account } => write!(f, "account {pool}/{account}"),
-            HostKey::Intent { digest } => write!(f, "intent {digest}"),
             HostKey::Watch => write!(f, "the host's watch"),
             HostKey::Notes { drive } => write!(f, "the notes of the drive {drive}"),
             HostKey::Controls { drive } => write!(f, "the live controls of the drive {drive}"),
@@ -167,14 +165,13 @@ pub struct HostVersioned {
     pub document: HostDocument,
 }
 
-/// A host's own document: an account's spent time and reading, an
-/// intent's affinity, the host's watch, a drive's notes, a drive's live
-/// controls, or a kept branch's record.
+/// A host's own document: an account's spent time and reading, the host's
+/// watch, a drive's notes, a drive's live controls, or a kept branch's
+/// record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostDocument {
     Account(AccountDocument),
-    Intent(Affinity),
     Watch(Watched),
     Notes(DriveNotes),
     Controls(DriveControls),
@@ -450,52 +447,6 @@ pub struct AccountSpent {
     pub again: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
-}
-
-/// An intent's affinity: the stream its agents keep to, the pool and
-/// account they keep to for each program they run, each move it made
-/// between accounts, and when its last place went, none while a place of
-/// it stands
-/// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Affinity {
-    pub stream: String,
-    /// For each program the intent's agents run, as its accounts name
-    /// it, the account the first of them on that program started on, as
-    /// moved since.
-    #[serde(default)]
-    pub accounts: BTreeMap<String, AffinityAccount>,
-    pub moves: Vec<AccountMove>,
-    pub gone: Option<Seconds>,
-    /// The one account a document written before an intent kept one
-    /// per program holds, and its pool; read and never written.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pool: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account: Option<String>,
-    /// The program the intent's last agent ran, which a stage whose layers
-    /// name no program keeps to while that program can run it; none while
-    /// no start with a pool has run, and in a document written before
-    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last: Option<String>,
-}
-
-/// The account an intent's agents on one program keep to, and its pool.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AffinityAccount {
-    pub pool: String,
-    pub account: String,
-}
-
-impl Affinity {
-    /// Whether the affinity for `program` once left `account`.
-    pub fn left(&self, program: &str, account: &str) -> bool {
-        self.moves.iter().any(|moved| {
-            moved.from == account
-                && matches!(&moved.on, MoveOn::Intent { program: Some(moved) } if moved == program)
-        })
-    }
 }
 
 /// The name of the file in a place's own folder that a stage's run

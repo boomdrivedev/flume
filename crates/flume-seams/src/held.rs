@@ -1885,9 +1885,10 @@ impl CheckoutHeld {
 }
 
 /// An intent's key: the name a launch gave it, else the repository and
-/// base the place is cut from, each with the digest that names the
-/// intent's document on the host, the SHA-256 in hex of `name:<name>` or
-/// `base:<repository id>:<base>`.
+/// base the place is cut from, each with its digest, the SHA-256 in hex
+/// of `name:<name>` or `base:<repository id>:<base>`. It is a fact of the
+/// place, and chooses nothing of where or when its agents run
+/// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "from", rename_all = "kebab-case")]
 pub enum IntentKey {
@@ -1902,7 +1903,7 @@ pub enum IntentKey {
 }
 
 impl IntentKey {
-    /// The digest that names the intent's document.
+    /// The intent's digest, as its key holds it.
     pub fn digest(&self) -> &str {
         match self {
             IntentKey::Launch { digest, .. } | IntentKey::Base { digest, .. } => digest,
@@ -3049,8 +3050,8 @@ pub struct StartRecord {
 }
 
 /// The account a start runs under: its pool, its name, and whether the
-/// intent's affinity, the pool's strategy or the conversation it carries
-/// chose it.
+/// pool's strategy or the conversation it carries chose it, or an
+/// intent's affinity where an earlier version chose it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountHeld {
     pub pool: String,
@@ -3058,20 +3059,24 @@ pub struct AccountHeld {
     pub from: AccountFrom,
 }
 
-/// What chose a start's account: the intent's affinity, the pool's
-/// strategy, or, for a lost conversation's start, the account its lost
-/// start ran under, which holds its conversation.
+/// What chose a start's account: the pool's strategy, or, for a lost or
+/// hibernated conversation's start, the account its earlier start ran
+/// under, which holds its conversation
+/// (flume-chooses-an-account-at-each-start-under-the-room-lock).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountFrom {
+    /// An intent's affinity, which an earlier version wrote: no start of
+    /// this version gives it, and a held state that holds it reads as
+    /// written (an-upgrade-of-flume-or-sluice-starts-with-no-state).
     Affinity,
     Strategy,
     Conversation,
 }
 
 /// A move from one account to another: of a stage, whose start went to
-/// another account than its last, or of an intent, whose affinity moved;
-/// why, and when. The agents after it start without the earlier
+/// another account than its last, or of an intent, as an earlier version
+/// wrote it; why, and when. The agents after it start without the earlier
 /// account's cache. A stage's move after its agent stopped at its
 /// account's usage limit says whether its conversation went with it, none
 /// for any other. A move off an account past its threshold names the
@@ -3093,16 +3098,19 @@ pub struct AccountMove {
     pub until: Option<Seconds>,
 }
 
-/// What moved between accounts: a stage, or the intent's affinity for
-/// the program whose account moved, none on a move recorded before an
-/// intent kept an account per program
-/// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+/// What moved between accounts: a stage, or, as an earlier version wrote
+/// it, an intent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "on", rename_all = "snake_case")]
 pub enum MoveOn {
     Stage {
         stage: String,
     },
+    /// An intent's affinity's move for the program whose account moved,
+    /// none where the version that wrote it kept one account for the
+    /// intent. Only an earlier version wrote it: no start of this version
+    /// gives it, and a held state that holds it reads as written
+    /// (an-upgrade-of-flume-or-sluice-starts-with-no-state).
     Intent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         program: Option<String>,

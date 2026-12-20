@@ -4664,13 +4664,14 @@ fn a_pool_and_a_reading() {
     assert!(unstated.get("threshold").is_none());
 }
 
-/// A move off an account past its threshold names the window that held it
-/// and when that window resets; a move written before reads with neither.
+/// A stage's move off an account past its threshold names the window
+/// that held it and when that window resets; a move written before reads
+/// with neither.
 #[test]
 fn a_move_past_a_threshold() {
     let moved = AccountMove {
-        on: MoveOn::Intent {
-            program: Some("agent".into()),
+        on: MoveOn::Stage {
+            stage: "code".into(),
         },
         from: "work-1".into(),
         to: "work-2".into(),
@@ -4687,8 +4688,8 @@ fn a_move_past_a_threshold() {
     assert_eq!(json["until"], serde_json::json!(61_200));
     assert_eq!(MoveWhy::Threshold.name(), "threshold");
     let before: AccountMove = serde_json::from_value(serde_json::json!({
-        "on": "intent",
-        "program": "agent",
+        "on": "stage",
+        "stage": "code",
         "from": "work-1",
         "to": "work-2",
         "why": "spent",
@@ -4699,6 +4700,95 @@ fn a_move_past_a_threshold() {
     assert_eq!(before.until, None);
     let written = serde_json::to_value(&before).unwrap();
     assert!(written.get("window").is_none() && written.get("until").is_none());
+}
+
+/// The seam-contracts spec's scenario "A stage's move": a held state
+/// whose moves hold code's move, spent, reads back unchanged.
+#[test]
+fn a_stages_move() {
+    let state = HeldState {
+        moves: vec![AccountMove {
+            on: MoveOn::Stage {
+                stage: "code".into(),
+            },
+            from: "agent-1".into(),
+            to: "agent-2".into(),
+            why: MoveWhy::Spent,
+            at: 47_400,
+            carried: None,
+            window: None,
+            until: None,
+        }],
+        ..held()
+    };
+    round_trips(state.clone());
+    assert_eq!(
+        serde_json::to_value(&state).expect("held state as JSON")["moves"],
+        serde_json::json!([{
+            "on": "stage",
+            "stage": "code",
+            "from": "agent-1",
+            "to": "agent-2",
+            "why": "spent",
+            "at": 47_400,
+        }])
+    );
+}
+
+/// The seam-contracts spec's scenario "A held state an earlier version
+/// wrote": its place's stream from its intent, a start's account from an
+/// affinity, and an intent's moves with a program and with none read as
+/// written, and its JSON written again is the JSON read
+/// (an-upgrade-of-flume-or-sluice-starts-with-no-state).
+#[test]
+fn a_held_state_an_earlier_version_wrote_reads_as_written() {
+    let mut json = serde_json::to_value(held()).expect("held state as JSON");
+    json["place"]["stream"]["from"] = "intent".into();
+    json["stages"][0]["start"]["account"]["from"] = "affinity".into();
+    json["moves"] = serde_json::json!([
+        {
+            "on": "intent",
+            "program": "agent",
+            "from": "agent-1",
+            "to": "agent-2",
+            "why": "spent",
+            "at": 47_400,
+        },
+        {
+            "on": "intent",
+            "from": "work-1",
+            "to": "work-2",
+            "why": "spent",
+            "at": 47_400,
+        },
+    ]);
+    let read: HeldState = serde_json::from_value(json.clone()).expect("read as written");
+    assert_eq!(read.place.stream.from, StreamFrom::Intent);
+    assert_eq!(
+        read.stages[0]
+            .start
+            .as_ref()
+            .and_then(|start| start.account.as_ref())
+            .map(|account| account.from),
+        Some(AccountFrom::Affinity)
+    );
+    assert_eq!(
+        read.moves
+            .iter()
+            .map(|moved| moved.on.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            MoveOn::Intent {
+                program: Some("agent".into())
+            },
+            MoveOn::Intent { program: None }
+        ]
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        json,
+        "the JSON written again"
+    );
 }
 
 #[test]
@@ -4995,9 +5085,6 @@ fn the_hosts_own_documents_and_their_keys() {
             pool: "work".into(),
             account: "work-1".into(),
         },
-        HostKey::Intent {
-            digest: "d1".into(),
-        },
         HostKey::Kept {
             repository: "/r".into(),
             branch: "fix/one".into(),
@@ -5085,10 +5172,6 @@ fn the_hosts_own_documents_and_their_keys() {
     );
     assert_eq!(before.window, None);
     assert!(json.get("window").is_none());
-    round_trips(HostVersioned {
-        version: 4,
-        document: HostDocument::Intent(two_programs()),
-    });
     assert_eq!(
         HostKey::Account {
             pool: "work".into(),
@@ -5097,110 +5180,6 @@ fn the_hosts_own_documents_and_their_keys() {
         .to_string(),
         "account work/work-1"
     );
-}
-
-/// An affinity holding an account for `agent` and one for `other`, and
-/// an intent's move for `agent`.
-fn two_programs() -> Affinity {
-    Affinity {
-        stream: "work".into(),
-        accounts: BTreeMap::from([
-            (
-                "agent".into(),
-                AffinityAccount {
-                    pool: "work".into(),
-                    account: "agent-2".into(),
-                },
-            ),
-            (
-                "other".into(),
-                AffinityAccount {
-                    pool: "work".into(),
-                    account: "other-1".into(),
-                },
-            ),
-        ]),
-        moves: vec![AccountMove {
-            on: MoveOn::Intent {
-                program: Some("agent".into()),
-            },
-            from: "agent-1".into(),
-            to: "agent-2".into(),
-            why: MoveWhy::Spent,
-            at: 47_400,
-            carried: None,
-            window: None,
-            until: None,
-        }],
-        gone: Some(50_000),
-        pool: None,
-        account: None,
-        last: None,
-    }
-}
-
-/// The seam-contracts spec's scenario "An affinity with its last
-/// program".
-#[test]
-fn an_affinity_keeps_its_last_program() {
-    let affinity = Affinity {
-        last: Some("other".into()),
-        ..two_programs()
-    };
-    round_trips(affinity.clone());
-    let json = serde_json::to_value(&affinity).unwrap();
-    assert_eq!(json["last"], serde_json::json!("other"));
-    let mut before = serde_json::to_value(two_programs()).unwrap();
-    assert!(before.get("last").is_none(), "{before}");
-    before.as_object_mut().unwrap().remove("last");
-    let read: Affinity = serde_json::from_value(before.clone()).expect("written before");
-    assert_eq!(read.last, None);
-    assert_eq!(serde_json::to_value(&read).unwrap(), before);
-}
-
-#[test]
-fn an_affinity_of_two_programs() {
-    let affinity = two_programs();
-    round_trips(affinity.clone());
-    let json = serde_json::to_value(&affinity).unwrap();
-    assert_eq!(json["moves"][0]["program"], serde_json::json!("agent"));
-    assert!(json.get("pool").is_none() && json.get("account").is_none());
-    assert!(affinity.left("agent", "agent-1"));
-    assert!(!affinity.left("other", "agent-1"));
-    assert!(!affinity.left("agent", "agent-2"));
-}
-
-#[test]
-fn an_affinity_written_before() {
-    let json = serde_json::json!({
-        "stream": "work",
-        "pool": "work",
-        "account": "work-2",
-        "moves": [{
-            "on": "intent",
-            "from": "work-1",
-            "to": "work-2",
-            "why": "spent",
-            "at": 47_400,
-        }],
-        "gone": null,
-    });
-    let before: Affinity = serde_json::from_value(json).expect("read");
-    assert_eq!(before.pool.as_deref(), Some("work"));
-    assert_eq!(before.account.as_deref(), Some("work-2"));
-    assert!(before.accounts.is_empty());
-    assert_eq!(before.moves[0].on, MoveOn::Intent { program: None });
-    assert!(!before.left("agent", "work-1"));
-    round_trips(before.clone());
-    let taken = Affinity {
-        pool: None,
-        account: None,
-        ..before
-    };
-    let written = serde_json::to_value(&taken).unwrap();
-    assert!(written.get("pool").is_none() && written.get("account").is_none());
-    assert!(written["moves"][0].get("program").is_none());
-    assert_eq!(written["accounts"], serde_json::json!({}));
 }
 
 #[test]

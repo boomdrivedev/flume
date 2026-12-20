@@ -13,9 +13,9 @@
 //! `made.jsonl` a stage's run wrote there
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 //! The host's own documents lie beside the places, an account's spent
-//! time at `accounts/<pool>/<account>.json`, an intent's affinity at
-//! `intents/<digest>.json`, the host's watch at `watch.json` and a drive's
-//! notes at `notes/<drive>.json`, its id escaped as a digest is
+//! time at `accounts/<pool>/<account>.json`, the host's watch at
+//! `watch.json` and a drive's notes at `notes/<drive>.json`, its id
+//! escaped as an account's name is
 //! (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work),
 //! and a kept branch's record at `kept/<repository>%3A<branch>.json`, the
 //! repository and the branch each escaped as a drive's id is and joined by
@@ -25,7 +25,9 @@
 //! user alone. No document of deliveries lies here: each delivery is an
 //! event of the store of its drive, and a `deliveries.json` an earlier
 //! release left is read by nothing
-//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it). A file an agent's command lists is
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
+//! and so is an `intents/` folder an earlier version wrote, which no key
+//! reaches (an-upgrade-of-flume-or-sluice-starts-with-no-state). A file an agent's command lists is
 //! written into the place's folder whole, beside and renamed over,
 //! readable by the host's user alone, and goes with the folder. Nothing is
 //! written into a repository
@@ -117,7 +119,6 @@ impl StateDir {
                 self.root.join("accounts").join(flat_name(pool)),
                 flat_name(account),
             ),
-            HostKey::Intent { digest } => (self.root.join("intents"), flat_name(digest)),
             HostKey::Watch => (self.root.clone(), "watch".into()),
             HostKey::Notes { drive } => (self.root.join("notes"), flat_name(drive)),
             HostKey::Controls { drive } => (self.root.join("controls"), flat_name(drive)),
