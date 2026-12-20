@@ -37,6 +37,7 @@ pub mod list;
 pub mod live_controls;
 pub mod made_things;
 pub mod messages;
+pub mod observations;
 pub mod open;
 pub mod open_sessions;
 pub mod own_settings;
@@ -84,6 +85,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(place_line::scenarios());
     every.extend(tidying::scenarios());
     every.extend(restart::scenarios());
+    every.extend(observations::scenarios());
     every.extend(deliveries::scenarios());
     every.extend(answers::scenarios());
     every.extend(places::scenarios());

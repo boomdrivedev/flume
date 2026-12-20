@@ -40,7 +40,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
   - each other suite whose scenario reads a start not live by a flag, or a closed start's room freed before its agent's exit: each reads the observation, the fake terminal's stop sending the exit.
 
   Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 4.3 The new `crates/flume-conformance/src/engine/observations.rs`, listed in `engine/mod.rs`, holds each engine scenario of the agent-observation delta by the name the delta gives it, each citing the statement's clauses it holds as the suite's other scenarios cite them, 70 for room, 77 for a restart and 98 for a terminal's answers among them. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
+- [x] 4.3 The new `crates/flume-conformance/src/engine/observations.rs`, listed in `engine/mod.rs`, holds each engine scenario of the agent-observation delta by the name the delta gives it, each citing the statement's clauses it holds as the suite's other scenarios cite them, 70 for room, 77 for a restart and 98 for a terminal's answers among them. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 
 ## 5. herdr's watch
 

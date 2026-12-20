@@ -1335,7 +1335,18 @@ impl Engine {
             return self.message_hibernating(place, index, words);
         }
         let Some((_, start)) = read.state.live_start() else {
-            return Answer::refused(format!("the place {place} has no live agent"));
+            // An agent whose exit a settle wrote is named with it.
+            let exited = read
+                .state
+                .current
+                .and_then(|index| read.state.stages[index].start.as_ref())
+                .and_then(|start| {
+                    let observed = start.observed.as_ref()?;
+                    let exit = observed.observation.exit()?;
+                    Some(format!(": its agent {} {}", start.identity, exit.words()))
+                })
+                .unwrap_or_default();
+            return Answer::refused(format!("the place {place} has no live agent{exited}"));
         };
         // An agent whose exit its watch heard takes no message, whether or
         // not a settle wrote it yet (one-observation-says-whether-a-starts-agent-lives).
