@@ -237,6 +237,10 @@ impl Engine {
         words: Option<String>,
         record: &dyn Fn(&mut HeldState) -> bool,
     ) -> Result<(), String> {
+        // The hibernated agent's exit its watch heard is written first: a
+        // stage resumes only once its agent's exit is recorded
+        // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
+        self.record(place);
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self
@@ -254,7 +258,7 @@ impl Engine {
                     return Step::Keep(false);
                 }
                 let stage = &mut held.stages[index];
-                let Some(start) = stage.start.as_ref().filter(|start| !start.live) else {
+                let Some(start) = stage.start.as_ref().filter(|start| start.exited()) else {
                     return Step::Keep(false);
                 };
                 let carry = CarryFrom {
@@ -369,7 +373,7 @@ impl Engine {
                 return Step::Keep(());
             }
             match held.stages[index].start.as_mut() {
-                Some(start) if start.live && start.first_quiet.is_some() => {
+                Some(start) if !start.exited() && start.first_quiet.is_some() => {
                     start.first_quiet = None;
                     Step::Write(())
                 }
@@ -380,7 +384,7 @@ impl Engine {
     }
 
     /// The step itself for the start `due` holds: claimed, closed, then
-    /// recorded not live.
+    /// its agent's exit recorded.
     fn hibernate_start(
         &self,
         id: &PlaceId,
@@ -407,7 +411,7 @@ impl Engine {
                 let Some(start) = current_start(held, due.index, &identity) else {
                     return Step::Keep(false);
                 };
-                if !start.live || start.hibernated.is_some() {
+                if start.exited() || start.hibernated.is_some() {
                     return Step::Keep(false);
                 }
                 start.hibernated = Some(HibernationHeld {
@@ -438,13 +442,13 @@ impl Engine {
     /// Where the stage at `index`, which proposes, would end, its start
     /// `start`'s agent hibernates in place of its end, whatever its kind
     /// says of hibernating, and the stage waits on the person's round on
-    /// its place's origin, its session kept. For a live start it is the
-    /// same claim on the start as any hibernation, recording the stage's
-    /// round in the same write; then the agent closed where `close` says
-    /// it still runs, and the start read not live, the stage hibernating
-    /// with no end. A start with no live agent, a conversation lost or
-    /// hibernated idle that its caller finishes, is recorded hibernating
-    /// by its round in that one write. The round's `began` is when the
+    /// its place's origin, its session kept. For a start whose agent lives
+    /// it is the same claim on the start as any hibernation, recording the
+    /// stage's round in the same write; then the agent closed where `close`
+    /// says it still runs, and its exit recorded, the stage hibernating
+    /// with no end. A start whose agent exited, a conversation lost or
+    /// hibernated idle that its caller finishes, is recorded hibernating by
+    /// its round, with its exit, in that one write. The round's `began` is when the
     /// start that proposed began, the last resume's start for a resumed
     /// session, `since` now, and the round it last took is kept
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
@@ -458,7 +462,8 @@ impl Engine {
         close: bool,
     ) -> bool {
         let identity = start.identity.clone();
-        let live = start.live;
+        let observation = self.observe(id, start, crate::Look::Life);
+        let live = !observation.exited();
         let now = self.host.now();
         let began = start
             .resumes
@@ -473,8 +478,14 @@ impl Engine {
                     .hibernated
                     .as_ref()
                     .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
-                if start.live != live || by_round || (live && start.hibernated.is_some()) {
+                if (live && start.exited()) || by_round || (live && start.hibernated.is_some()) {
                     return Step::Keep(false);
+                }
+                if !live && !start.exited() {
+                    start.observed = Some(Observed {
+                        observation: observation.clone(),
+                        at: now,
+                    });
                 }
                 start.hibernated = Some(HibernationHeld {
                     since: now,
@@ -507,16 +518,17 @@ impl Engine {
     }
 
     /// Ends the agent of the start `due` holds, whose hibernation is
-    /// claimed, where `close` says it still runs, and records the start
-    /// not live; a close the terminal refuses is a failed end, and lets
-    /// go of the claim.
+    /// claimed, where `close` says it still runs, and records its exit once
+    /// its watch heard it, the stage then hibernating; until it hears it,
+    /// the claim stands and a settle carries it on. A close the terminal
+    /// refuses is a failed end, and lets go of the claim.
     fn end_hibernated(&self, id: &PlaceId, due: &Due, close: bool) -> Result<bool, String> {
         let identity = &due.start.identity;
         if close {
             if let Closed::Refused { reason } = self.agent_on(&due.start).close() {
                 self.failed_end(id, identity, &reason);
                 self.update(id, |held| match current_start(held, due.index, identity) {
-                    Some(start) if start.live => {
+                    Some(start) if !start.exited() => {
                         start.hibernated = None;
                         if let Some(end) = held.stages[due.index].end.as_mut() {
                             if end
@@ -533,16 +545,23 @@ impl Engine {
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
+        let observation = self.observe(id, &due.start, crate::Look::Life);
+        if !observation.exited() {
+            return Ok(false);
+        }
         let now = self.host.now();
-        Ok(self
+        let recorded = self
             .update(id, |held| {
                 let Some(start) = current_start(held, due.index, identity) else {
                     return Step::Keep(false);
                 };
-                if !start.live || start.hibernated.is_none() {
+                if start.exited() || start.hibernated.is_none() {
                     return Step::Keep(false);
                 }
-                start.live = false;
+                start.observed = Some(Observed {
+                    observation: observation.clone(),
+                    at: now,
+                });
                 start.first_quiet = None;
                 start.past_limit = false;
                 start.handing = None;
@@ -557,12 +576,16 @@ impl Engine {
                 }
                 Step::Write(true)
             })
-            .unwrap_or(false))
+            .unwrap_or(false);
+        if recorded {
+            self.forget_watch(identity);
+        }
+        Ok(recorded)
     }
 
     /// A settle's step for a start whose hibernation was claimed and
-    /// whose agent was not yet recorded ended: carried on once the agent
-    /// is quiet or stopped, never forced; true when it changed something.
+    /// whose agent's exit is not yet recorded: carried on once the agent is
+    /// quiet or exited, never forced; true when it changed something.
     pub(crate) fn carry_hibernation_on(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -573,7 +596,7 @@ impl Engine {
         let Some(start) = read.state.stages[index]
             .start
             .clone()
-            .filter(|start| start.live && start.hibernated.is_some())
+            .filter(|start| !start.exited() && start.hibernated.is_some())
         else {
             return false;
         };
@@ -602,16 +625,16 @@ pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
     let index = held.current?;
     let stage = &held.stages[index];
     let closed = stage.end.as_ref()?.closed?;
-    let ended = stage.start.as_ref().is_some_and(|start| !start.live);
+    let ended = stage.start.as_ref().is_some_and(StartHeld::exited);
     (closed.by == ClosedBy::Hibernated && closed.ended_at.is_some() && ended).then_some(index)
 }
 
 /// Whether the place's current start's hibernation is claimed and its
-/// agent not yet recorded ended, which a settle carries on.
+/// agent's exit not yet recorded, which a settle carries on.
 pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
     held.current
         .and_then(|index| held.stages[index].start.as_ref())
-        .is_some_and(|start| start.live && start.hibernated.is_some())
+        .is_some_and(|start| !start.exited() && start.hibernated.is_some())
 }
 
 /// The current stage at `index` and its live start under `identity`, as a
@@ -637,7 +660,7 @@ fn current_start<'a>(
 fn due(held: &HeldState, place: &PlaceId) -> Result<Due, String> {
     let index = held.current.unwrap_or(0);
     let stage = &held.stages[index];
-    let Some(start) = stage.start.clone().filter(|start| start.live) else {
+    let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
         return Err(format!("the place {place} has no live agent"));
     };
     let kept_open = stage.state == StageState::EndedShort

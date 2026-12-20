@@ -367,7 +367,7 @@ impl Engine {
     pub(crate) fn place_terminal(&self, held: &HeldState) -> Result<Arc<dyn Terminal>, String> {
         let starts = || held.stages.iter().filter_map(|stage| stage.start.as_ref());
         match starts()
-            .find(|start| start.live)
+            .find(|start| !start.exited())
             .or_else(|| starts().max_by_key(|start| start.started_at))
         {
             Some(start) => self.terminal_of(start),

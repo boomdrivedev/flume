@@ -234,10 +234,10 @@ impl Engine {
                 return Reached::Yes(sent);
             }
         }
-        if !start.live {
+        if start.exited() {
             return Reached::No;
         }
-        let state = self.state_of(agent.as_deref(), &folder, start);
+        let state = self.state_of(agent.as_deref(), id, start);
         let left = matches!(state, AgentState::Working | AgentState::Asking);
         if recorded.is_none() && left {
             return Reached::Yes(sent);

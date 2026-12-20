@@ -1361,7 +1361,7 @@ fn the_start_after_a_spent_account(_: &()) -> Outcome {
     let code = stage_held(&world, &id, 0)?;
     let next = code.start.ok_or("code never started")?;
     ensure_eq!(
-        (next.n, next.live, code.state),
+        (next.n, !next.exited(), code.state),
         (2, true, StageState::Begun),
         "code's next start"
     );
@@ -2263,7 +2263,7 @@ fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
         held.stages[0]
             .start
             .as_ref()
-            .is_some_and(|start| start.live),
+            .is_some_and(|start| !start.exited()),
         "a did not start: {:?}",
         held.stages[0].state
     );

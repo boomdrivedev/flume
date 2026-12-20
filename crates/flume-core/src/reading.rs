@@ -56,6 +56,15 @@ impl AgentReading {
             && self.own_record != Reading::Unknown
     }
 
+    /// Quiet as [`AgentReading::quiet`] reads it, its state read as
+    /// `state`: what its terminal reads standing under its identity.
+    pub fn quiet_as(&self, state: AgentState) -> bool {
+        state == AgentState::Waiting
+            && self.asking == Reading::No
+            && self.own_work == Reading::No
+            && self.own_record != Reading::Unknown
+    }
+
     /// Quiet but for its state, which the terminal does not read: asking
     /// no one, running no work of its own and keeping its start's record.
     /// An agent whose own record says its latest turn stopped at its usage
@@ -199,7 +208,7 @@ impl Engine {
                 let prompted = !start.prompt.sendings.is_empty()
                     || start.prompt.carried
                     || start.prompt.received_at.is_some();
-                if prompted || self.state_of(Some(agent), &folder, start) == AgentState::Waiting {
+                if prompted || self.state_of(Some(agent), id, start) == AgentState::Waiting {
                     Reading::Yes
                 } else {
                     Reading::No
@@ -415,7 +424,7 @@ impl Engine {
     pub(crate) fn read_agent(&self, place: &PlaceId, start: &StartHeld) -> AgentReading {
         let agent = self.agent(&start.program);
         let folder = self.store.folder(place);
-        let state = self.state_of(agent.as_deref(), &folder, start);
+        let state = self.state_of(agent.as_deref(), place, start);
         let own_record = own_record(agent.as_deref(), &folder, start);
         match agent {
             Some(agent) => {
@@ -448,16 +457,29 @@ impl Engine {
     /// in, but asking only where the agent profile's mark says it asks, or
     /// where its profile does not build asking, so the terminal's reading
     /// is its asking, and unknown otherwise, never waiting, so nothing is
-    /// typed into a dialog flume cannot name. Nothing of the agent's own
-    /// record says whether it ended: its exit is its terminal's watch's
+    /// typed into a dialog flume cannot name. It reads stopped only where
+    /// the agent's observation is exited, and unknown while it comes up or
+    /// its watch's sender is out of reach; a terminal's reading of it
+    /// stopped while its watch heard no exit reads unknown, so it is not
+    /// quiet. Nothing of the agent's own record says whether it ended: its
+    /// exit is its terminal's watch's
     /// (one-observation-says-whether-a-starts-agent-lives).
     pub(crate) fn state_of(
         &self,
         agent: Option<&dyn Agent>,
-        folder: &str,
+        id: &PlaceId,
         start: &StartHeld,
     ) -> AgentState {
-        self.terminal_state(agent, folder, start)
+        match self.observe(id, start, crate::Look::Life) {
+            Observation::Exited { .. } => AgentState::Stopped,
+            Observation::ComingUp | Observation::Unknown { .. } => AgentState::Unknown,
+            Observation::Lives { .. } => {
+                match self.terminal_state(agent, &self.store.folder(id), start) {
+                    AgentState::Stopped => AgentState::Unknown,
+                    state => state,
+                }
+            }
+        }
     }
 
     /// The agent's state as its terminal reads it, asking taken only where
@@ -565,7 +587,6 @@ impl Engine {
         let Some(read) = self.store.read(id) else {
             return;
         };
-        let folder = self.store.folder(id);
         let readings: Vec<(Identity, bool)> = read
             .state
             .live_starts()
@@ -574,8 +595,7 @@ impl Engine {
                 if agent.parts().builds(Part::OwnWork) {
                     return None;
                 }
-                let waiting =
-                    self.state_of(Some(agent.as_ref()), &folder, start) == AgentState::Waiting;
+                let waiting = self.state_of(Some(agent.as_ref()), id, start) == AgentState::Waiting;
                 Some((start.identity.clone(), waiting))
             })
             .collect();
@@ -589,7 +609,10 @@ impl Engine {
                 let Some(index) = held.index_of(identity) else {
                     continue;
                 };
-                let Some(start) = held.stages[index].start.as_mut().filter(|start| start.live)
+                let Some(start) = held.stages[index]
+                    .start
+                    .as_mut()
+                    .filter(|start| !start.exited())
                 else {
                     continue;
                 };

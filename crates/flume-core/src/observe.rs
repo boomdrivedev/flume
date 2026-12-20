@@ -240,10 +240,85 @@ impl Engine {
     pub fn arm_live(&self) {
         for read in self.store.read_every() {
             let held = read.state;
+            // A tidied place's tidy ended every agent of it.
+            if matches!(held.phase, Phase::Tidied { .. }) {
+                continue;
+            }
             for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
                 if !start.exited() {
                     self.observe(&held.place.id, start, Look::Life);
                 }
+            }
+        }
+    }
+
+    /// Writes the observation of each start of the place `id` whose record
+    /// holds no exit, where it differs from the record by its kind or why,
+    /// never by its time alone, in one write; a watch whose exit it writes
+    /// is dropped (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    /// The steps that read the observation take the close it implies; this
+    /// writes what they read.
+    pub(crate) fn record(&self, id: &PlaceId) {
+        self.record_of(id, None);
+    }
+
+    /// [`Engine::record`] for the start under `only` alone, where it names
+    /// one, as a close of that start writes what its watch heard.
+    pub(crate) fn record_of(&self, id: &PlaceId, only: Option<&Identity>) {
+        use crate::start::Starts;
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        let seen: Vec<(Identity, Observation)> = read
+            .state
+            .live_starts()
+            .filter(|(_, start)| only.is_none_or(|only| *only == start.identity))
+            .filter_map(|(_, start)| {
+                let observation = self.observe(id, start, Look::Life);
+                let differs = start
+                    .observed
+                    .as_ref()
+                    .is_none_or(|kept| kept.observation.differs(&observation));
+                differs.then(|| (start.identity.clone(), observation))
+            })
+            .collect();
+        if seen.is_empty() {
+            return;
+        }
+        let now = self.host.now();
+        let written = self
+            .update(id, |held| {
+                let mut written = vec![];
+                for (identity, observation) in &seen {
+                    let Some(start) = held
+                        .index_of(identity)
+                        .and_then(|index| held.stages[index].start.as_mut())
+                        .filter(|start| !start.exited())
+                    else {
+                        continue;
+                    };
+                    if start
+                        .observed
+                        .as_ref()
+                        .is_none_or(|kept| kept.observation.differs(observation))
+                    {
+                        start.observed = Some(Observed {
+                            observation: observation.clone(),
+                            at: now,
+                        });
+                        written.push((identity.clone(), observation.clone()));
+                    }
+                }
+                if written.is_empty() {
+                    crate::Step::Keep(written)
+                } else {
+                    crate::Step::Write(written)
+                }
+            })
+            .unwrap_or_default();
+        for (identity, observation) in written {
+            if observation.exited() {
+                self.forget_watch(&identity);
             }
         }
     }
@@ -323,6 +398,7 @@ mod tests {
         let (id, start) = begun(&world, &engine, "one");
         assert!(start.named, "the open named its agent");
         world.terminal.log.clear();
+        let engine = world.engine();
         assert_eq!(
             engine.observe(&id, &start, Look::Life),
             Observation::lives()
@@ -378,8 +454,8 @@ mod tests {
     #[test]
     fn observe_a_recorded_exit_with_no_watch_armed() {
         let world = World::new();
+        let (id, mut start) = begun(&world, &world.engine(), "one");
         let engine = world.engine();
-        let (id, mut start) = begun(&world, &engine, "one");
         start.observed = Some(Observed {
             observation: Observation::Exited { exit: Exit::Gone },
             at: 1,
@@ -428,6 +504,7 @@ mod tests {
         let world = World::new();
         let engine = world.engine();
         let (id, start) = begun(&world, &engine, "one");
+        let before = arms(&world, &start);
         assert_eq!(
             engine.observe(&id, &start, Look::Life),
             Observation::lives()
@@ -443,13 +520,17 @@ mod tests {
             lost,
             "lost until the settle after"
         );
-        assert_eq!(arms(&world, &start), 1);
+        assert_eq!(arms(&world, &start), before);
         engine.settle_begins();
         assert_eq!(
             engine.observe(&id, &start, Look::Life),
             Observation::lives()
         );
-        assert_eq!(arms(&world, &start), 2, "armed again at the next settle");
+        assert_eq!(
+            arms(&world, &start),
+            before + 1,
+            "armed again at the next settle"
+        );
         engine.forget_watch(&start.identity);
         assert!(!engine.watches.holds(&start.identity));
     }

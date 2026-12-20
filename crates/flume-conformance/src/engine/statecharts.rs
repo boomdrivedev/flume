@@ -316,7 +316,7 @@ fn a_statechart_kind_launched(_: &()) -> Outcome {
     let start = session
         .start
         .as_ref()
-        .filter(|start| start.live)
+        .filter(|start| !start.exited())
         .ok_or("the session's start is not live")?;
     ensure_eq!(
         start.identity.stage.as_str(),
@@ -678,7 +678,7 @@ fn one_session_per_persona(_: &()) -> Outcome {
                 stage
                     .start
                     .as_ref()
-                    .filter(|start| start.live)
+                    .filter(|start| !start.exited())
                     .map(|start| start.identity.stage.clone()),
             )
         })
@@ -822,7 +822,7 @@ pub fn stops_short(
 pub fn session(world: &World, id: &PlaceId, name: &str) -> Option<(StageState, bool)> {
     world.held(id)?.stages.into_iter().find_map(|stage| {
         (stage.name == name).then(|| {
-            let live = stage.start.as_ref().is_some_and(|start| start.live);
+            let live = stage.start.as_ref().is_some_and(|start| !start.exited());
             (stage.state, live)
         })
     })
@@ -1320,7 +1320,7 @@ fn a_lost_session_retried(_: &()) -> Outcome {
         retried
             .start
             .as_ref()
-            .is_some_and(|start| start.live && start.n == 2),
+            .is_some_and(|start| !start.exited() && start.n == 2),
         "the session's second start is not live"
     );
     ensure_eq!(
@@ -1392,7 +1392,7 @@ fn live_sessions(world: &World, id: &PlaceId) -> Vec<String> {
         .map(|held| {
             held.stages
                 .into_iter()
-                .filter(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+                .filter(|stage| stage.start.as_ref().is_some_and(|start| !start.exited()))
                 .map(|stage| stage.name)
                 .collect()
         })

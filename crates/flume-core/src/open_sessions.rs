@@ -44,8 +44,8 @@ use flume_seams::*;
 impl Engine {
     /// The agent of the place's current stage kept open for its answer,
     /// as `held` reads now: its stage ended short needing an answer, its
-    /// time kept open not yet passed, its start live and no letting go
-    /// recorded; none otherwise.
+    /// time kept open not yet passed, its start's record holding no exit
+    /// and no letting go recorded; none otherwise.
     pub(crate) fn kept_open(&self, held: &HeldState) -> Option<Kept> {
         self.kept_open_at(held, answer_index(held)?)
     }
@@ -56,7 +56,7 @@ impl Engine {
     pub(crate) fn kept_open_at(&self, held: &HeldState, index: usize) -> Option<Kept> {
         let kept = Kept::at(held, Some(index))?;
         let open = kept.end.closed.is_none()
-            && kept.start.live
+            && !kept.start.exited()
             && kept
                 .end
                 .open_until
@@ -168,7 +168,7 @@ impl Engine {
     /// one wrote it.
     fn let_go(&self, id: &PlaceId, held: &HeldState, kept: &Kept) -> bool {
         let start = &kept.start;
-        let reading = start.live.then(|| self.read_agent(id, start));
+        let reading = (!start.exited()).then(|| self.read_agent(id, start));
         let hibernates = held.declared(kept.index).hibernates;
         let Some(by) = self.let_go_by(id, kept, reading.as_ref(), hibernates) else {
             return false;
@@ -186,7 +186,7 @@ impl Engine {
             end.closed = Some(SessionClosed {
                 at: now,
                 by,
-                ended_at: (!start.live).then_some(now),
+                ended_at: start.exited().then_some(now),
                 left_in_pane: left,
             });
             Step::Write(true)
@@ -195,8 +195,8 @@ impl Engine {
     }
 
     /// Why the agent `kept` holds open is let go now, as `reading` reads
-    /// it where its start is live: its caller's stop, which leaves its
-    /// start not live; its agent ended, read stopped, or not the start's,
+    /// it where its start's record holds no exit: its caller's stop, whose
+    /// close the record holds; its agent ended, read exited, or not the start's,
     /// one the terminal brought back bare; its account spent, by its own
     /// record or the host's documents, an account past its pool's
     /// threshold not among them; or its time passed, which hibernates it
@@ -263,7 +263,7 @@ impl Engine {
             return false;
         };
         let start = &kept.start;
-        if !start.live {
+        if start.exited() {
             return closed.ended_at.is_none() && self.ended_let_go(id, &kept, false);
         }
         let reading = self.read_agent(id, start);
@@ -287,8 +287,8 @@ impl Engine {
         self.ended_let_go(id, &kept, true)
     }
 
-    /// The agent `kept` holds let go, ended now: its start no longer live
-    /// where `live` says it was, and its close recording when; one whose
+    /// The agent `kept` holds let go, ended now, where its start's record
+    /// holds no exit as `live` says, its close recording when; one whose
     /// close reads hibernated records, in the same write, its start's
     /// hibernation since now, why `kept_open`, where none is recorded;
     /// true when this write took it.
@@ -301,7 +301,7 @@ impl Engine {
             if held.stages[index]
                 .start
                 .as_ref()
-                .is_none_or(|start| start.live != live)
+                .is_none_or(|start| start.exited() == live)
             {
                 return Step::Keep(false);
             }
@@ -315,7 +315,6 @@ impl Engine {
             closed.ended_at = Some(now);
             let hibernated = closed.by == ClosedBy::Hibernated;
             if let Some(start) = held.stages[index].start.as_mut() {
-                start.live = false;
                 start.first_quiet = None;
                 start.past_limit = false;
                 if hibernated && start.hibernated.is_none() {
@@ -510,14 +509,20 @@ impl Kept {
         // A settle that read the agent let go since, its session ended, as
         // the settle its own quiet starts reads it once it delivers on the
         // answer and ends, ended it after it took the answer: the stage
-        // carries on under its start, live again, and the settle that
-        // follows reads its end as any running stage's.
+        // carries on under its start, begun again with its agent's exit
+        // recorded, and the settle that follows reads its end as any
+        // running stage's. A kept-open agent that took its answer never
+        // stopped living, so nothing reopens its start.
         let ended = end.closed.is_some_and(|closed| {
             matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane
         });
         let stage = &mut held.stages[self.index];
         let name = stage.name.clone();
-        let Some(start) = stage.start.as_ref().filter(|start| start.live || ended) else {
+        let Some(start) = stage
+            .start
+            .as_ref()
+            .filter(|start| !start.exited() || ended)
+        else {
             return false;
         };
         let (n, answered) = (start.n, start.answered);
@@ -535,7 +540,6 @@ impl Kept {
         end.claim = None;
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
-            start.live = true;
             start.answered += 1;
             start.first_quiet = None;
             start.past_limit = false;

@@ -1691,7 +1691,7 @@ fn waits_to_start(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Out
         format!("{stage} once its start was refused")
     );
     ensure!(
-        waiting.start.as_ref().is_none_or(|start| !start.live),
+        waiting.start.as_ref().is_none_or(|start| start.exited()),
         "{stage} holds a live start"
     );
     ensure_eq!(held.current, Some(index), "the current stage");

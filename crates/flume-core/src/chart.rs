@@ -90,7 +90,7 @@ impl Engine {
             )
         };
         let stage = &held.stages[index];
-        let Some(start) = stage.start.clone().filter(|start| start.live) else {
+        let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
             if !unstarted(stage.state) {
                 return false;
             }
@@ -122,8 +122,7 @@ impl Engine {
             self.end_start(
                 id,
                 &start.identity,
-                |start, state| {
-                    start.live = false;
+                |_, state| {
                     if *state == StageState::Starting || state.running() {
                         *state = StageState::Stopped;
                     }
@@ -145,8 +144,7 @@ impl Engine {
         self.end_start(
             id,
             &start.identity,
-            |start, state| {
-                start.live = false;
+            |_, state| {
                 if *state == StageState::Starting || state.running() {
                     *state = StageState::Stopped;
                 }

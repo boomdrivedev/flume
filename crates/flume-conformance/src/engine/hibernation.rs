@@ -256,7 +256,7 @@ pub(super) fn hibernating(
             stage.state,
             stage.starts,
             stage.end.is_none(),
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why))
         ),
         (
@@ -622,7 +622,7 @@ fn a_stage_whose_kind_does_not_hibernate_it(_: &()) -> Outcome {
         (
             world.stage_state(&id, "talk"),
             closed(&world).len(),
-            start.live,
+            !start.exited(),
             start.hibernated
         ),
         (Some(StageState::Begun), 0, true, None),
@@ -729,7 +729,7 @@ fn a_code_stage_kept_open_its_hour(_: &()) -> Outcome {
     ensure_eq!(
         (
             code.state,
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why))
         ),
         (
@@ -835,7 +835,7 @@ pub(super) fn resumed_as(
     let stage = stage_of(world, id, "talk")?;
     let start = stage.start.clone().ok_or("talk holds no start")?;
     ensure_eq!(
-        (&start.identity, start.n, stage.starts, start.live),
+        (&start.identity, start.n, stage.starts, !start.exited()),
         (identity, identity.start, starts, true),
         "talk's start, its number, the stage's starts and whether it is live"
     );
@@ -1226,7 +1226,7 @@ pub(super) fn code_resumed(world: &World, id: &PlaceId, resume: u32, answer: &st
     let stage = stage_of(world, id, "code")?;
     let start = stage.start.clone().ok_or("code holds no start")?;
     ensure_eq!(
-        (&start.identity, start.n, stage.starts, start.live),
+        (&start.identity, start.n, stage.starts, !start.exited()),
         (&resumed, 1, 1, true),
         "code's start, its number, the stage's starts and whether it is live"
     );

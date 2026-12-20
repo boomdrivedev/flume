@@ -410,7 +410,7 @@ pub fn waits_on_its_round(world: &World, id: &PlaceId, since: Seconds, starts: u
             draft.state,
             draft.starts,
             draft.end.is_none(),
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why)),
             draft.round.as_ref().map(|round| round.since),
         ),
@@ -526,7 +526,7 @@ fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
         (
             conclude.state,
             conclude.end.is_none(),
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why)),
             conclude.round.map(|round| (round.began, round.since)),
         ),
@@ -688,7 +688,7 @@ fn an_accept_moves_the_place_on(_: &()) -> Outcome {
     ensure!(
         draft
             .start
-            .is_some_and(|start| start.resumes.is_empty() && !start.live),
+            .is_some_and(|start| start.resumes.is_empty() && start.exited()),
         "draft's session was resumed"
     );
     Ok(())
@@ -843,7 +843,7 @@ fn two_notes_sent_back(_: &()) -> Outcome {
     ensure_eq!(
         (
             &start.identity,
-            start.live,
+            !start.exited(),
             draft.starts,
             draft.state.running()
         ),
@@ -1158,7 +1158,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
         .ok_or("draft's start holds no resume")?
         .clone();
     ensure_eq!(
-        (&start.identity, start.live, resume.by, resume.conversation.carried, draft.starts),
+        (&start.identity, !start.exited(), resume.by, resume.conversation.carried, draft.starts),
         (&resumed, true, ResumedBy::Message, true, 1),
         "draft's start, whether it is live, what resumed it, whether it carried the session, and its starts"
     );

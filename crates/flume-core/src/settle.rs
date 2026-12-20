@@ -302,6 +302,13 @@ impl Engine {
             }
             self.end_live_holds(id);
         }
+        // The record follows what the steps observed of each live start,
+        // the exits they closed starts on among them, and the hold of each
+        // start whose exit it wrote ends at once
+        // (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now,
+        // every-process-of-a-stages-agent-ends-with-the-agent).
+        self.record(id);
+        self.end_live_holds(id);
         self.collect_take(id);
         self.forecast_base(id);
         self.stall(id);
@@ -500,6 +507,9 @@ impl Engine {
     /// refused at its start and current, and the stage after that is not
     /// this settle's to start.
     fn advance(&self, id: &PlaceId) -> bool {
+        // The ended stage's agent's exit its watch heard is written first:
+        // the next stage starts once it is recorded.
+        self.record(id);
         let next = self.update(id, |held| {
             let Some(index) = held.current else {
                 return Step::Keep(None);
@@ -509,7 +519,7 @@ impl Engine {
                 ended.state,
                 StageState::Delivered | StageState::Finished | StageState::Repeating
             );
-            if !ends || ended.start.as_ref().is_some_and(|start| start.live) {
+            if !ends || ended.start.as_ref().is_some_and(|start| !start.exited()) {
                 return Step::Keep(None);
             }
             if ended.state == StageState::Repeating {
@@ -548,6 +558,7 @@ impl Engine {
     /// lands is submitted as any place's. The update reads the place
     /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
+        self.record(id);
         self.update(id, |held| {
             let last = held.stages.len().checked_sub(1);
             let delivered = last
@@ -555,7 +566,7 @@ impl Engine {
                 .is_some_and(|last| {
                     let stage = &held.stages[last];
                     matches!(stage.state, StageState::Delivered | StageState::Finished)
-                        && !stage.start.as_ref().is_some_and(|start| start.live)
+                        && !stage.start.as_ref().is_some_and(|start| !start.exited())
                 });
             if held.role.is_none()
                 || held.place.kind.lands

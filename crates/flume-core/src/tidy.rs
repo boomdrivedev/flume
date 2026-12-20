@@ -154,7 +154,7 @@ impl Engine {
                         );
                     }
                 }
-                self.with_start(id, &identity, |start, _| start.live = false);
+                self.record_of(id, Some(&identity));
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume

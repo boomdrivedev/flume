@@ -104,7 +104,7 @@ fn a_receipt_read_before_another_settle_ended_the_start(_: &()) -> Outcome {
         world
             .held(&id)
             .and_then(|held| held.stages[0].start.clone())
-            .is_some_and(|start| !start.live),
+            .is_some_and(|start| start.exited()),
         "code's start reads live"
     );
     Ok(())

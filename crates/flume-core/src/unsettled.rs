@@ -79,8 +79,7 @@ impl Engine {
             self.end_start(
                 id,
                 identity,
-                |start, state| {
-                    start.live = false;
+                |_, state| {
                     *state = StageState::NeverBegun;
                 },
                 Some(end),
@@ -96,6 +95,7 @@ impl Engine {
         } else {
             (Some(StartReason::Unsettled.after(&held, start)), None)
         };
+        self.record_of(id, Some(identity));
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
@@ -105,7 +105,6 @@ impl Engine {
                 };
                 let stage = &mut held.stages[at];
                 if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
                     start.first_quiet = None;
                 }
                 stage.state = StageState::WaitingForRoom;

@@ -131,6 +131,7 @@ impl Engine {
                 return false;
             }
         }
+        self.record_of(id, Some(identity));
         let again = words_after(start);
         let carry = after_uncarried(start, words);
         {
@@ -142,7 +143,6 @@ impl Engine {
                 };
                 let stage = &mut held.stages[at];
                 if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
                     start.first_quiet = None;
                     start.past_limit = false;
                 }

@@ -1394,7 +1394,7 @@ fn no_agent_live(world: &World, id: &PlaceId) -> bool {
         held.stages
             .iter()
             .filter_map(|stage| stage.start.as_ref())
-            .all(|start| !start.live)
+            .all(|start| start.exited())
     })
 }
 

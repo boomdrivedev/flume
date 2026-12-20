@@ -287,7 +287,7 @@ fn answered_in_session(
             stage.state,
             stage.starts,
             start.n,
-            start.live,
+            !start.exited(),
             start.answered,
             stage.end.clone()
         ),
@@ -450,7 +450,7 @@ fn live(world: &World, id: &PlaceId, who: &Identity) -> Result<bool, String> {
         .into_iter()
         .filter_map(|stage| stage.start)
         .find(|start| &start.identity == who)
-        .map(|start| start.live)
+        .map(|start| !start.exited())
         .ok_or_else(|| format!("no start is {who}"))
 }
 
@@ -1188,7 +1188,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         *seen.lock().expect("the settle's reading") = stage.map(|stage| {
             (
                 stage.end.as_ref().and_then(|end| end.closed),
-                stage.start.as_ref().is_some_and(|start| start.live),
+                stage.start.as_ref().is_some_and(|start| !start.exited()),
             )
         });
     });
@@ -1228,7 +1228,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         (
             stage.state,
             stage.starts,
-            stage.start.as_ref().map(|start| (start.n, start.live, start.answered)),
+            stage.start.as_ref().map(|start| (start.n, !start.exited(), start.answered)),
             world.terminal.log.count("open")
         ),
         (StageState::Delivered, 1, Some((1, false, 1)), 1),

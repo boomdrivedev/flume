@@ -93,7 +93,7 @@ impl Engine {
                 return sent;
             };
             let stage = &held.stages[index];
-            let Some(start) = stage.start.clone().filter(|start| start.live) else {
+            let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
                 return sent;
             };
             if !matches!(stage.state, StageState::Starting | StageState::Started) {
@@ -130,7 +130,7 @@ impl Engine {
                     // Another settle may have ended the start since it was
                     // read: the word is taken only while it still starts.
                     self.with_start(id, identity, |start, state| {
-                        if start.live && *state == StageState::Starting {
+                        if !start.exited() && *state == StageState::Starting {
                             start.dialog = None;
                             *state = StageState::Started;
                         }
@@ -145,7 +145,7 @@ impl Engine {
                 let answered =
                     stage.state == StageState::Starting && self.agent_on(&start).answer_trust();
                 let stopped =
-                    self.state_of(Some(agent.as_ref()), &folder, &start) == AgentState::Stopped;
+                    self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
                 // Any other question it shows a person holds the start,
                 // which waits on them however long.
                 let dialog = match (answered, stopped) {
@@ -175,33 +175,34 @@ impl Engine {
                         };
                         return self.read_uncarried(id, index, &start, words) || sent;
                     }
-                    self.never_begun(id, &held, &start, stopped);
+                    self.never_begun(id, &held, &start);
                     return true;
                 }
                 return sent;
             }
-            if let Some(record) = self.prompt_received(agent.as_ref(), &folder, &start) {
+            if let Some(record) = self.prompt_received(agent.as_ref(), id, &start) {
                 let now = self.host.now();
                 // Another settle may have ended the start since it was
                 // read, its agent read stopped or lost: the receipt is
                 // recorded only while the start still runs, so it never
                 // writes the stage begun over that end.
                 self.with_start(id, identity, |start, state| {
-                    if start.live && matches!(*state, StageState::Starting | StageState::Started) {
+                    if !start.exited()
+                        && matches!(*state, StageState::Starting | StageState::Started)
+                    {
                         received_now(start, record.as_deref(), now);
                         *state = StageState::Begun;
                     }
                 });
                 return true;
             }
-            let state = self.state_of(Some(agent.as_ref()), &folder, &start);
+            let state = self.state_of(Some(agent.as_ref()), id, &start);
             if state == AgentState::Stopped {
                 let end = self.read_out(&held, &start, false);
                 self.end_start(
                     id,
                     identity,
-                    |start, state| {
-                        start.live = false;
+                    |_, state| {
                         *state = StageState::Lost;
                     },
                     Some(end),
@@ -230,7 +231,7 @@ impl Engine {
                     if carries(&start) {
                         return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
                     }
-                    self.never_begun(id, &held, &start, false);
+                    self.never_begun(id, &held, &start);
                     return true;
                 }
             }
@@ -268,7 +269,7 @@ impl Engine {
                     SentWatching::Began => {
                         let now = self.host.now();
                         self.with_start(id, identity, |start, state| {
-                            if start.live
+                            if !start.exited()
                                 && matches!(*state, StageState::Starting | StageState::Started)
                             {
                                 received_now(start, None, now);
@@ -286,7 +287,7 @@ impl Engine {
                 Sent::Refused { reason } => {
                     let failure =
                         format!("the terminal did not send {identity} its prompt: {reason}");
-                    self.never_begun(id, &held, &start, false);
+                    self.never_begun(id, &held, &start);
                     self.update(id, |held| {
                         held.failures.push(failure.clone());
                         Step::Write(())
@@ -302,15 +303,9 @@ impl Engine {
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     /// The end carries what the terminal shows of the agent, its last words
     /// and the commits since the start, and how its agent began without its
-    /// settings where the place recorded so. Its agent is read ended where
-    /// it `stopped`.
-    pub(crate) fn never_begun(
-        &self,
-        id: &PlaceId,
-        held: &HeldState,
-        start: &StartHeld,
-        stopped: bool,
-    ) {
+    /// settings where the place recorded so. Whether its agent lives is its
+    /// observation's (one-observation-says-whether-a-starts-agent-lives).
+    pub(crate) fn never_begun(&self, id: &PlaceId, held: &HeldState, start: &StartHeld) {
         let mut end = self.read_out(held, start, true);
         end.unsettled = held
             .unsettled
@@ -321,9 +316,6 @@ impl Engine {
             id,
             &start.identity,
             |start, state| {
-                if stopped {
-                    start.live = false;
-                }
                 start.dialog = None;
                 *state = StageState::NeverBegun;
             },
@@ -382,7 +374,7 @@ impl Engine {
         if stage.state != StageState::NeverBegun {
             return false;
         }
-        let Some(start) = stage.start.clone().filter(|start| start.live) else {
+        let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
             return false;
         };
         if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
@@ -391,12 +383,11 @@ impl Engine {
         let Some(agent) = self.agent(&start.program) else {
             return false;
         };
-        let folder = self.store.folder(id);
         let identity = &start.identity;
         if self.began_otherwise(agent.as_ref(), id, &start).is_some() {
             return false;
         }
-        let received = self.prompt_received(agent.as_ref(), &folder, &start);
+        let received = self.prompt_received(agent.as_ref(), id, &start);
         if received.is_none()
             && !(start.prompt.sendings.is_empty()
                 && self.started(agent.as_ref(), id, &start) == Reading::Yes)
@@ -412,7 +403,7 @@ impl Engine {
             if stage.state != StageState::NeverBegun {
                 return Step::Keep(false);
             }
-            let Some(start) = stage.start.as_mut().filter(|start| start.live) else {
+            let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) else {
                 return Step::Keep(false);
             };
             start.dialog = None;
@@ -465,9 +456,10 @@ impl Engine {
     fn prompt_received(
         &self,
         agent: &dyn Agent,
-        folder: &str,
+        id: &PlaceId,
         start: &StartHeld,
     ) -> Option<Option<String>> {
+        let folder = &self.store.folder(id);
         if agent.parts().builds(Part::Received) {
             return match agent.received(folder, &start.identity, &start.prompt.text) {
                 Received::Received { record } => Some(Some(record)),
@@ -479,7 +471,7 @@ impl Engine {
             return None;
         }
         matches!(
-            self.state_of(Some(agent), folder, start),
+            self.state_of(Some(agent), id, start),
             AgentState::Working | AgentState::Asking
         )
         .then_some(None)

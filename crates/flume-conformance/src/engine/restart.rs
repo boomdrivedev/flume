@@ -182,7 +182,7 @@ fn talk_live(world: &World, id: &PlaceId) -> Result<bool, String> {
         .into_iter()
         .find(|stage| stage.name == "talk")
         .and_then(|stage| stage.start)
-        .map(|start| start.live)
+        .map(|start| !start.exited())
         .ok_or_else(|| "talk has no start".to_string())
 }
 

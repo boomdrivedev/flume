@@ -177,8 +177,7 @@ impl Engine {
             self.end_start(
                 id,
                 &identity,
-                |start, state| {
-                    start.live = false;
+                |_, state| {
                     if *state == StageState::Starting || state.running() {
                         *state = StageState::Stopped;
                     }
@@ -204,8 +203,7 @@ impl Engine {
         self.end_start(
             id,
             &identity,
-            |start, state| {
-                start.live = false;
+            |_, state| {
                 if *state == StageState::Starting {
                     *state = StageState::NeverBegun;
                 } else if state.running() {
@@ -1048,7 +1046,7 @@ impl Engine {
                 held.place.claims_origin.as_deref().unwrap_or("its origin")
             ));
         }
-        let reading = start.live.then(|| self.read_agent(place, &start));
+        let reading = (!start.exited()).then(|| self.read_agent(place, &start));
         let running = reading
             .as_ref()
             .is_some_and(|reading| reading.state != AgentState::Stopped);
@@ -1075,7 +1073,10 @@ impl Engine {
                 read.state.stages[index]
                     .start
                     .as_ref()
-                    .is_some_and(|start| !start.live && start.hibernated.is_some())
+                    .is_some_and(|start| {
+                        start.hibernated.is_some()
+                            && self.observe(place, start, crate::Look::Life).exited()
+                    })
             });
             if !waits {
                 return Answer::refused(format!(
@@ -1279,6 +1280,15 @@ impl Engine {
         let Some((_, start)) = read.state.live_start() else {
             return Answer::refused(format!("the place {place} has no live agent"));
         };
+        // An agent whose exit its watch heard takes no message, whether or
+        // not a settle wrote it yet (one-observation-says-whether-a-starts-agent-lives).
+        if let Some(exit) = self.observe(place, start, crate::Look::Life).exit() {
+            return Answer::refused(format!(
+                "the agent {} {}; nothing was typed",
+                start.identity,
+                exit.words()
+            ));
+        }
         match self.hand(place, start, words, bound, answering.by.as_deref()) {
             Ok(_) => self.acted(Act::Message, place),
             Err(reason) => Answer::refused(reason),
@@ -1319,7 +1329,7 @@ impl Engine {
             return self.hand_by_take(place, start, agent.as_ref(), words, deadline, by);
         }
         loop {
-            let state = self.state_of(Some(agent.as_ref()), &folder, start);
+            let state = self.state_of(Some(agent.as_ref()), place, start);
             let asking = self.read_asking(agent.as_ref(), &folder, start);
             if state == AgentState::Asking || asking == Reading::Yes {
                 return Err(format!(
@@ -1387,7 +1397,7 @@ impl Engine {
             loop {
                 let received = if watched {
                     matches!(
-                        self.state_of(Some(agent.as_ref()), &folder, start),
+                        self.state_of(Some(agent.as_ref()), place, start),
                         AgentState::Working | AgentState::Asking
                     )
                 } else {
@@ -1468,7 +1478,7 @@ impl Engine {
     ) -> Result<Handed, String> {
         let identity = &start.identity;
         let folder = self.store.folder(place);
-        let state = self.state_of(Some(agent), &folder, start);
+        let state = self.state_of(Some(agent), place, start);
         if state == AgentState::Asking || self.read_asking(agent, &folder, start) == Reading::Yes {
             return Err(format!(
                 "the agent {identity} is asking a person; nothing was typed"
@@ -1501,7 +1511,7 @@ impl Engine {
                 let Some(start) = held
                     .index_of(identity)
                     .and_then(|index| held.stages[index].start.as_mut())
-                    .filter(|start| start.live)
+                    .filter(|start| !start.exited())
                 else {
                     return Step::Keep(false);
                 };
@@ -2071,7 +2081,7 @@ fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
         (true, Some(at)) => held.stages[at]
             .start
             .as_ref()
-            .filter(|start| start.live)
+            .filter(|start| !start.exited())
             .map(|start| (at, start)),
         _ => held.live_start(),
     }

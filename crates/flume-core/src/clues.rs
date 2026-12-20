@@ -28,7 +28,7 @@ impl Engine {
         }
         let index = held.current?;
         let stage = &held.stages[index];
-        let agent = stage.start.as_ref().filter(|start| start.live);
+        let agent = stage.start.as_ref().filter(|start| !start.exited());
         let state = match agent {
             Some(_) if stage.state == StageState::Starting => "starting".to_string(),
             Some(start) => {

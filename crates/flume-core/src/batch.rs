@@ -277,7 +277,7 @@ impl Engine {
                     }
                     let_go.push(claim.which());
                 }
-                Some((StageState::Starting | StageState::Started, start)) if start.live => {}
+                Some((StageState::Starting | StageState::Started, start)) if !start.exited() => {}
                 _ => let_go.push(claim.which()),
             }
         }
@@ -559,7 +559,7 @@ impl Engine {
                     .as_ref()
                     .map(|start| (index, start))
             })
-            .filter(|(_, start)| start.live && start.identity.to_string() == identity)
+            .filter(|(_, start)| !start.exited() && start.identity.to_string() == identity)
         else {
             return Answer::refused(format!(
                 "no live agent of {place}'s current stage is {identity}"
@@ -597,7 +597,7 @@ impl Engine {
                 let Some(start) = held.stages[index]
                     .start
                     .as_mut()
-                    .filter(|start| start.live && start.identity == start_identity)
+                    .filter(|start| !start.exited() && start.identity == start_identity)
                 else {
                     return Step::Keep(None);
                 };

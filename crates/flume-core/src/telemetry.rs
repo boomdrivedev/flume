@@ -252,7 +252,7 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
         });
     }
     for stage in &held.stages {
-        if let Some(start) = stage.start.as_ref().filter(|start| start.live) {
+        if let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) {
             if start.asking_since.is_some() && stage.state.running() {
                 waits.push(WaitRead {
                     on: WaitParty::Person,
@@ -833,7 +833,6 @@ pub(crate) mod tests {
                 text: format!("the brief: {PHRASE}"),
                 ..Prompt::default()
             },
-            live: true,
             begun_at: Some(at),
             first_quiet: None,
             last_head: Revision::new("c1"),
@@ -1119,7 +1118,12 @@ pub(crate) mod tests {
         assert_eq!(span.as_ref().map(String::len), Some(16));
 
         let mut short = running(started.clone(), StageState::EndedShort, 1, 160);
-        short.stages[0].start.as_mut().unwrap().live = false;
+        short.stages[0].start.as_mut().unwrap().observed = Some(flume_seams::Observed {
+            observation: flume_seams::Observation::Exited {
+                exit: flume_seams::Exit::Ended,
+            },
+            at: 0,
+        });
         short.stages[0].end = Some(StageEnd {
             needs: Some(StopKind::NeedsAnswer),
             words: Some(format!("{PHRASE}: which way?")),
@@ -1168,7 +1172,12 @@ pub(crate) mod tests {
         assert!(retried.waits.is_empty());
 
         let mut delivered = running(retried.clone(), StageState::Delivered, 2, 6160);
-        delivered.stages[0].start.as_mut().unwrap().live = false;
+        delivered.stages[0].start.as_mut().unwrap().observed = Some(flume_seams::Observed {
+            observation: flume_seams::Observation::Exited {
+                exit: flume_seams::Exit::Ended,
+            },
+            at: 0,
+        });
         let signals = write(Some(&retried), &mut delivered, 9760, &mut ids);
         assert_eq!(named(&signals), ["span code", "end"]);
         let (_, from, to, attributes) = span_named(&signals, "code");
@@ -1263,7 +1272,12 @@ pub(crate) mod tests {
         let mut working = running(launched.clone(), StageState::Begun, 1, 200);
         write(Some(&launched), &mut working, 200, &mut ids);
         let mut dropped = running(working.clone(), StageState::Stopped, 1, 200);
-        dropped.stages[0].start.as_mut().unwrap().live = false;
+        dropped.stages[0].start.as_mut().unwrap().observed = Some(flume_seams::Observed {
+            observation: flume_seams::Observation::Exited {
+                exit: flume_seams::Exit::Ended,
+            },
+            at: 0,
+        });
         dropped.phase = Phase::Over {
             over: Over::Dropped,
             kept: None,

@@ -510,7 +510,7 @@ fn s41_brought_back_bare(_: &()) -> Outcome {
         world.held(&id).is_some_and(|held| held
             .stages
             .iter()
-            .all(|stage| stage.start.as_ref().is_none_or(|start| !start.live))),
+            .all(|stage| stage.start.as_ref().is_none_or(|start| start.exited()))),
         "a start stays live after its agent was ended"
     );
     Ok(())

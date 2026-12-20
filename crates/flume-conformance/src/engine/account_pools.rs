@@ -2507,7 +2507,7 @@ fn secret_of(world: &World, id: &PlaceId) -> Result<String, String> {
     held.stages
         .iter()
         .filter_map(|stage| stage.start.as_ref())
-        .find(|start| start.live)
+        .find(|start| !start.exited())
         .map(|start| start.secret.0.clone())
         .ok_or_else(|| format!("{id} has no live start"))
 }
