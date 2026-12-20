@@ -45,7 +45,7 @@ pub use resolver::FakeResolver;
 pub use store::FakeStore;
 pub use submitter::FakeSubmitter;
 pub use telemetry::FakeTelemetry;
-pub use terminal::FakeTerminal;
+pub use terminal::{FakeTerminal, FAKE_LOST};
 pub use window::FakeWindow;
 
 use std::sync::{Mutex, MutexGuard};

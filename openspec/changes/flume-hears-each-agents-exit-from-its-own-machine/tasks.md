@@ -10,7 +10,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 2. The fake terminal
 
-- [ ] 2.1 `crates/flume-fakes/src/terminal.rs` builds `watch`, as decision 10 gives:
+- [x] 2.1 `crates/flume-fakes/src/terminal.rs` builds `watch`, as decision 10 gives:
   - a run number for each agent, with a bare bring-back starting a new run;
   - exits heard, unless held back, at a kill, a close, a state set or scheduled stopped and `forget_all`, each calling the wake once;
   - `hold_exit`, `send_exit`, `no_sender`, `lose` and `reach`;

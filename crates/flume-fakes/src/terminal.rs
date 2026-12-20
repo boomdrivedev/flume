@@ -1,9 +1,9 @@
 use crate::{lock, FakeHost, Log};
 use flume_seams::{
-    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Host, Identity, KeyName,
-    NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Seconds, Sent,
-    SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
-    ViewCommand, NO_PROCESS,
+    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, Heard, Host, Identity,
+    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Seconds,
+    Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed,
+    View, ViewCommand, Wake, Watch, NO_PROCESS,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -12,8 +12,19 @@ use std::time::Duration;
 /// The terminal seam: the agents it runs by identity, each one's state
 /// as set or as scheduled by the fake clock, what each shows and holds
 /// typed, what was sent to each, and whether it sends and closes; it
-/// settles nothing and keeps no watch (no-terminal-settles-a-place). A
-/// send clears what the agent holds typed before it types.
+/// settles nothing and keeps no watch over the host
+/// (no-terminal-settles-a-place). A send clears what the agent holds
+/// typed before it types. Each open or run starts a run of its own, and
+/// an agent brought back bare is another run. It arms a watch on each
+/// identity it is asked, logging each arm `watch <identity>`: armed on no
+/// run, or on one brought back bare or already stopped, it hears the run
+/// gone at once; otherwise it hears the run's exit once its program ends
+/// by a test's kill, its close, a state set or scheduled stopped, or the
+/// host forgetting every agent, calling its wake once then, unless a test
+/// holds the exit back until it sends it. A test scripts a watch with no
+/// sender yet, and puts a watch's sender out of reach, which every watch
+/// on that identity hears lost for good, calling its wake once, until it
+/// brings the sender back (an-agent-lives-until-its-machine-sends-its-exit).
 /// Each open is logged with where it was asked to open, beside a pane,
 /// in a session or in the terminal's own. An open not beside a pane
 /// makes a tab for its place in a workspace for its repository and base,
@@ -65,7 +76,7 @@ use std::time::Duration;
 /// (a-fake-is-proved-by-its-seams-suite-alone).
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
-    state: Mutex<TerminalState>,
+    state: Arc<Mutex<TerminalState>>,
     before_open: Mutex<Vec<BeforeOpen>>,
     pub log: Log,
 }
@@ -138,6 +149,101 @@ struct TerminalState {
     /// What a watched send to each agent answers once it delivered, by
     /// its identity, as scripted; the turn seen where none is.
     watched: BTreeMap<String, SentWatching>,
+    /// How many runs were ever started, numbering each.
+    run_count: u32,
+    /// Each watch armed, by its number.
+    armed: Vec<Armed>,
+    /// The agents whose exits are held back, by identity, until sent.
+    held_exits: BTreeSet<String>,
+    /// The agents whose watches have no sender yet, by identity.
+    no_sender: BTreeSet<String>,
+    /// The agents whose watches' sender is out of reach, by identity.
+    lost: BTreeSet<String>,
+    /// The exit each run ended with, by its identity and run, where a test
+    /// sent one; ended with no code read otherwise.
+    exits: BTreeMap<(String, u32), Exit>,
+}
+
+/// What the fake says of a watch whose sender is out of reach.
+pub const FAKE_LOST: &str = "the fake terminal's sender is out of reach";
+
+/// A watch the fake armed: on its agent's run current when it was armed,
+/// none where none ran or it was brought back bare, its wake, and what it
+/// heard for good once it heard its exit or lost its sender.
+struct Armed {
+    key: String,
+    run: Option<u32>,
+    wake: Wake,
+    heard: Option<Heard>,
+}
+
+/// What each watch not yet done hears now, kept for good, and the wake of
+/// each that heard its exit or lost its sender, which the caller calls
+/// with no lock held.
+fn hear(state: &mut TerminalState, now: Seconds) -> Vec<Wake> {
+    let mut wakes = vec![];
+    for at in 0..state.armed.len() {
+        if state.armed[at].heard.is_some() {
+            continue;
+        }
+        let key = state.armed[at].key.clone();
+        let run = state.armed[at].run;
+        let heard = if state.lost.contains(&key) {
+            Some(Heard::Lost {
+                why: FAKE_LOST.into(),
+            })
+        } else {
+            let alive = run.is_some_and(|run| {
+                state.agents.get(&key).is_some_and(|running| {
+                    running.run == run && running.read(now) != AgentState::Stopped
+                })
+            });
+            if alive || state.held_exits.contains(&key) {
+                None
+            } else {
+                let exit = run
+                    .and_then(|run| state.exits.get(&(key.clone(), run)).cloned())
+                    .unwrap_or(Exit::Ended);
+                Some(Heard::Exited { exit })
+            }
+        };
+        if let Some(heard) = heard {
+            state.armed[at].heard = Some(heard);
+            wakes.push(state.armed[at].wake.clone());
+        }
+    }
+    wakes
+}
+
+/// One watch of the fake's, by its number.
+struct FakeWatch {
+    state: Arc<Mutex<TerminalState>>,
+    host: Arc<FakeHost>,
+    at: usize,
+}
+
+impl Watch for FakeWatch {
+    /// What it heard for good; else no sender yet while its run lives
+    /// with none scripted, held back while its exit is, and nothing while
+    /// its run lives.
+    fn heard(&self) -> Heard {
+        let now = self.host.now();
+        let (heard, wakes) = {
+            let mut state = lock(&self.state);
+            let wakes = hear(&mut state, now);
+            let armed = &state.armed[self.at];
+            let heard = match &armed.heard {
+                Some(heard) => heard.clone(),
+                None if state.no_sender.contains(&armed.key) => Heard::NotYet,
+                None => Heard::Nothing,
+            };
+            (heard, wakes)
+        };
+        for wake in wakes {
+            wake();
+        }
+        heard
+    }
 }
 
 /// A named agent in a part, its own named `own`, by its name and the
@@ -231,6 +337,11 @@ fn where_words(at: &OpenIn) -> String {
 }
 
 struct Running {
+    /// Its run's number.
+    run: u32,
+    /// Whether the terminal brought it back bare, after a restart, rather
+    /// than an open or a run starting it.
+    bare: bool,
     /// Whether it is a command stage's run, which `run` started, and no
     /// agent.
     ran: bool,
@@ -249,6 +360,8 @@ struct Running {
 impl Running {
     fn new(state: AgentState, command: AgentCommand) -> Running {
         Running {
+            run: 0,
+            bare: false,
             ran: false,
             state,
             schedule: vec![],
@@ -262,13 +375,24 @@ impl Running {
             leaves_typed: false,
         }
     }
+
+    /// Its state by the clock's `now`: the latest of its schedule due, or
+    /// its state as set.
+    fn read(&self, now: Seconds) -> AgentState {
+        self.schedule
+            .iter()
+            .filter(|(at, _)| *at <= now)
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, scheduled)| *scheduled)
+            .unwrap_or(self.state)
+    }
 }
 
 impl FakeTerminal {
     pub fn new(host: Arc<FakeHost>) -> FakeTerminal {
         FakeTerminal {
             host,
-            state: Mutex::new(TerminalState {
+            state: Arc::new(Mutex::new(TerminalState {
                 agents: BTreeMap::new(),
                 comes_up: AgentState::Waiting,
                 sends: true,
@@ -301,7 +425,13 @@ impl FakeTerminal {
                 processes: BTreeMap::new(),
                 watched: BTreeMap::new(),
                 typed_refused: None,
-            }),
+                run_count: 0,
+                armed: vec![],
+                held_exits: BTreeSet::new(),
+                no_sender: BTreeSet::new(),
+                lost: BTreeSet::new(),
+                exits: BTreeMap::new(),
+            })),
             before_open: Mutex::default(),
             log: Log::default(),
         }
@@ -319,10 +449,12 @@ impl FakeTerminal {
     }
 
     pub fn set_state(&self, agent: &Identity, state: AgentState) {
-        if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
-            running.state = state;
-            running.schedule.clear();
-        }
+        self.changing(|terminal| {
+            if let Some(running) = terminal.agents.get_mut(&agent.to_string()) {
+                running.state = state;
+                running.schedule.clear();
+            }
+        });
     }
 
     /// From the clock's `at`, the agent reads `state`.
@@ -339,15 +471,77 @@ impl FakeTerminal {
 
     /// The host restarted: no agent the terminal ran survives.
     pub fn forget_all(&self) {
-        lock(&self.state).agents.clear();
+        self.changing(|terminal| terminal.agents.clear());
     }
 
-    /// An agent the terminal resumed under `agent`'s identity, waiting.
+    /// An agent the terminal brought back bare under `agent`'s identity,
+    /// waiting: another run than its start's.
     pub fn resume(&self, agent: &Identity) {
-        lock(&self.state).agents.insert(
-            agent.to_string(),
-            Running::new(AgentState::Waiting, AgentCommand::default()),
-        );
+        self.changing(|terminal| {
+            terminal.run_count += 1;
+            let mut running = Running::new(AgentState::Waiting, AgentCommand::default());
+            running.run = terminal.run_count;
+            running.bare = true;
+            terminal.agents.insert(agent.to_string(), running);
+        });
+    }
+
+    /// The agent's exit is held back: its watch hears nothing of its end,
+    /// as a pane read stopped before its program's exit is sent, until
+    /// [`FakeTerminal::send_exit`].
+    pub fn hold_exit(&self, agent: &Identity) {
+        lock(&self.state).held_exits.insert(agent.to_string());
+    }
+
+    /// The agent's program exits with `exit`: it reads stopped, and its
+    /// watch hears that exit, an exit held back among them, calling its
+    /// wake once.
+    pub fn send_exit(&self, agent: &Identity, exit: Exit) {
+        self.changing(|terminal| {
+            let key = agent.to_string();
+            terminal.held_exits.remove(&key);
+            if let Some(running) = terminal.agents.get_mut(&key) {
+                running.state = AgentState::Stopped;
+                running.schedule.clear();
+                let run = running.run;
+                terminal.exits.insert((key, run), exit);
+            }
+        });
+    }
+
+    /// The agent's watches have no sender yet: each answers no sender
+    /// while its run lives.
+    pub fn no_sender(&self, agent: &Identity) {
+        lock(&self.state).no_sender.insert(agent.to_string());
+    }
+
+    /// The agent's watches' sender is out of reach: each watch on it hears
+    /// it lost for good, calling its wake once, and each armed while it is
+    /// hears it lost at once, until [`FakeTerminal::reach`].
+    pub fn lose(&self, agent: &Identity) {
+        self.changing(|terminal| {
+            terminal.lost.insert(agent.to_string());
+        });
+    }
+
+    /// The agent's watches' sender is back: a watch armed from now on
+    /// hears its agent.
+    pub fn reach(&self, agent: &Identity) {
+        lock(&self.state).lost.remove(&agent.to_string());
+    }
+
+    /// `change` made to the terminal's state, then what each watch hears
+    /// now, each wake called once the lock is let go.
+    fn changing(&self, change: impl FnOnce(&mut TerminalState)) {
+        let now = self.host.now();
+        let wakes = {
+            let mut state = lock(&self.state);
+            change(&mut state);
+            hear(&mut state, now)
+        };
+        for wake in wakes {
+            wake();
+        }
     }
 
     /// The next send to a session runs `during`, as what happens while
@@ -736,13 +930,7 @@ impl FakeTerminal {
         let Some(running) = state.agents.get(key) else {
             return AgentState::Stopped;
         };
-        running
-            .schedule
-            .iter()
-            .filter(|(at, _)| *at <= now)
-            .max_by_key(|(at, _)| *at)
-            .map(|(_, scheduled)| *scheduled)
-            .unwrap_or(running.state)
+        running.read(now)
     }
 }
 
@@ -902,6 +1090,8 @@ impl FakeTerminal {
             OpensAs::NotComeUp(screen) => return Opened::NotComeUp { screen },
         };
         let mut running = Running::new(comes_up, command.clone());
+        state.run_count += 1;
+        running.run = state.run_count;
         running.ran = ran;
         running.carried = carried;
         running.at = at.clone();
@@ -932,6 +1122,51 @@ impl Terminal for FakeTerminal {
             Some(words) => Err(words.clone()),
             None => Ok(()),
         }
+    }
+
+    /// A watch on `agent`'s run current now, logged `watch <identity>`:
+    /// gone at once where no run is, or the run was brought back bare or
+    /// already stopped with its exit not held back; its sender lost at
+    /// once while it is out of reach.
+    fn watch(&self, agent: &Identity, wake: Wake) -> Box<dyn Watch> {
+        self.log.push(format!("watch {agent}"));
+        let key = agent.to_string();
+        let now = self.host.now();
+        let mut state = lock(&self.state);
+        let current = state.agents.get(&key);
+        let gone = match current {
+            None => true,
+            Some(running) => {
+                running.bare
+                    || (running.read(now) == AgentState::Stopped
+                        && !state.held_exits.contains(&key))
+            }
+        };
+        let run = current
+            .filter(|running| !running.bare)
+            .map(|running| running.run);
+        let heard = if state.lost.contains(&key) {
+            Some(Heard::Lost {
+                why: FAKE_LOST.into(),
+            })
+        } else if gone {
+            Some(Heard::Exited { exit: Exit::Gone })
+        } else {
+            None
+        };
+        state.armed.push(Armed {
+            key,
+            run,
+            wake,
+            heard,
+        });
+        let at = state.armed.len() - 1;
+        drop(state);
+        Box::new(FakeWatch {
+            state: self.state.clone(),
+            host: self.host.clone(),
+            at,
+        })
     }
 
     /// As scripted, unknown with [`NO_PROCESS`] where nothing is, each
@@ -1130,6 +1365,11 @@ impl Terminal for FakeTerminal {
         if let Some(running) = state.agents.get_mut(&key) {
             running.state = AgentState::Stopped;
             running.schedule.clear();
+        }
+        let wakes = hear(&mut state, self.host.now());
+        drop(state);
+        for wake in wakes {
+            wake();
         }
         Closed::Closed
     }
