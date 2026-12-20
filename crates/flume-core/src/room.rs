@@ -1007,6 +1007,7 @@ impl Engine {
                 place.kind.label.as_ref().map(|name| LabelHeld {
                     name: name.clone(),
                     from: LabelFrom::Kind,
+                    selector: None,
                 })
             })
     }

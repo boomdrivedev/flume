@@ -4,7 +4,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 1. The seams' words for a selector
 
-- [ ] 1.1 `crates/flume-seams/src/host.rs` gives `SelectorMatch`, a selector's `repository` and `kind`, each optional and each left out of the JSON where none. `StreamHeld` and `LabelHeld` each hold `selector`, a `SelectorMatch` where a selector gave the value, left out of the JSON where none and read as none where absent. `LabelFrom` gains `HostRepository`, written `host-repository` (design 1, 4). The new unit test `a_held_streams_selector_round_trips` in `round_trip.rs` round-trips a stream with `selector` `{ "kind": "fix" }`, and reads one an earlier release wrote with no `selector` as none. `a_label_and_its_share` gives `host-repository` among `LabelFrom`'s words. Check: `devenv shell -- cargo test -p flume-seams -- a_held_streams_selector_round_trips a_label_and_its_share`.
+- [x] 1.1 `crates/flume-seams/src/host.rs` gives `SelectorMatch`, a selector's `repository` and `kind`, each optional and each left out of the JSON where none. `StreamHeld` and `LabelHeld` each hold `selector`, a `SelectorMatch` where a selector gave the value, left out of the JSON where none and read as none where absent. `LabelFrom` gains `HostRepository`, written `host-repository` (design 1, 4). The new unit test `a_held_streams_selector_round_trips` in `round_trip.rs` round-trips a stream with `selector` `{ "kind": "fix" }`, and reads one an earlier release wrote with no `selector` as none. `a_label_and_its_share` gives `host-repository` among `LabelFrom`'s words. Check: `devenv shell -- cargo test -p flume-seams -- a_held_streams_selector_round_trips a_label_and_its_share`.
 
 ## 2. The host's selectors in its configuration
 

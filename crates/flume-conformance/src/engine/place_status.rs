@@ -718,6 +718,7 @@ fn a_place_of_an_attached_drive(_: &()) -> Outcome {
         StreamHeld {
             name: "drv-a".into(),
             from: StreamFrom::Drive,
+            selector: None,
         },
         "the stream of the drive, which has no name"
     );

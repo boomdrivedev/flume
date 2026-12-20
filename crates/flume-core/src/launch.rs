@@ -1743,11 +1743,13 @@ impl Engine {
             Some(name) => StreamHeld {
                 name: name.clone(),
                 from: StreamFrom::Launch,
+                selector: None,
             },
             None => match self.affinity(intent) {
                 Some((_, affinity)) => StreamHeld {
                     name: affinity.stream,
                     from: StreamFrom::Intent,
+                    selector: None,
                 },
                 None => self
                     .host
@@ -1759,11 +1761,13 @@ impl Engine {
                             .map(|name| StreamHeld {
                                 name,
                                 from: StreamFrom::Drive,
+                                selector: None,
                             })
                     })
                     .unwrap_or_else(|| StreamHeld {
                         name: DEFAULT_STREAM.into(),
                         from: StreamFrom::Default,
+                        selector: None,
                     }),
             },
         };

@@ -1254,7 +1254,8 @@ fn dropped_an_hour_after_the_last_place(_: &()) -> Outcome {
         place.place.stream,
         StreamHeld {
             name: DEFAULT_STREAM.into(),
-            from: StreamFrom::Default
+            from: StreamFrom::Default,
+            selector: None,
         },
         "the later place's stream"
     );
@@ -1626,7 +1627,8 @@ fn a_document_written_before_whose_account_is_gone(_: &()) -> Outcome {
         place.place.stream,
         StreamHeld {
             name: "work".into(),
-            from: StreamFrom::Intent
+            from: StreamFrom::Intent,
+            selector: None,
         },
         "the later place's stream, from the affinity"
     );

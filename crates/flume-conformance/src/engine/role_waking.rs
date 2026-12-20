@@ -915,6 +915,7 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
         StreamHeld {
             name: "east".into(),
             from: StreamFrom::Launch,
+            selector: None,
         },
         "the run's stream, its address's"
     );
@@ -923,6 +924,7 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
         Some(LabelHeld {
             name: "planning".into(),
             from: LabelFrom::Kind,
+            selector: None,
         }),
         "the run's label, its kind's"
     );

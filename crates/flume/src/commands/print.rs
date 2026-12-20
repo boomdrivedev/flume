@@ -5738,6 +5738,7 @@ mod tests {
             stream: StreamHeld {
                 name: "default".into(),
                 from: StreamFrom::Default,
+                selector: None,
             },
             label: None,
             intent: IntentKey::Launch {
@@ -7467,6 +7468,7 @@ mod tests {
         let stream = StreamHeld {
             name: "work".into(),
             from: flume_seams::StreamFrom::HostRepository,
+            selector: None,
         };
         let intent = IntentKey::Launch {
             name: "ship".into(),
@@ -7475,6 +7477,7 @@ mod tests {
         let label = LabelHeld {
             name: "construction".into(),
             from: flume_seams::LabelFrom::HostRepositoryKind,
+            selector: None,
         };
         assert_eq!(
             stream_line(&stream, Some(&label), &intent),
@@ -7493,6 +7496,7 @@ mod tests {
         let stream = StreamHeld {
             name: "vpp".into(),
             from: StreamFrom::Drive,
+            selector: None,
         };
         let intent = IntentKey::Base {
             repository: "/r".into(),

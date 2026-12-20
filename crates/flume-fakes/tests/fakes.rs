@@ -2900,6 +2900,7 @@ fn a_stream_named_for_a_place() {
         Some(StreamHeld {
             name: "nightly".into(),
             from: StreamFrom::HostRepositoryKind,
+            selector: None,
         })
     );
     assert_eq!(
@@ -2907,6 +2908,7 @@ fn a_stream_named_for_a_place() {
         Some(StreamHeld {
             name: "work".into(),
             from: StreamFrom::HostRepository,
+            selector: None,
         })
     );
     assert_eq!(
@@ -2914,6 +2916,7 @@ fn a_stream_named_for_a_place() {
         Some(StreamHeld {
             name: "personal".into(),
             from: StreamFrom::HostKind,
+            selector: None,
         })
     );
     assert_eq!(named("/s", "fix"), None);
@@ -3508,6 +3511,7 @@ fn a_scripted_label() {
             read[0].label.clone().map(|name| LabelHeld {
                 name,
                 from: LabelFrom::Kind,
+                selector: None,
             })
         });
     assert_eq!(
@@ -3515,6 +3519,7 @@ fn a_scripted_label() {
         Some(LabelHeld {
             name: "operation".into(),
             from: LabelFrom::Kind,
+            selector: None,
         })
     );
     kinds.set_label("deploy", None);
@@ -3535,6 +3540,7 @@ fn the_hosts_labels_shares_and_layers_are_scripted() {
         Some(LabelHeld {
             name: "operation".into(),
             from: LabelFrom::HostRepositoryKind,
+            selector: None,
         })
     );
     assert_eq!(
@@ -3542,6 +3548,7 @@ fn the_hosts_labels_shares_and_layers_are_scripted() {
         Some(LabelHeld {
             name: "inception".into(),
             from: LabelFrom::HostKind,
+            selector: None,
         })
     );
     assert_eq!(

@@ -130,6 +130,7 @@ fn stream(name: &str, from: StreamFrom) -> StreamHeld {
     StreamHeld {
         name: name.into(),
         from,
+        selector: None,
     }
 }
 
@@ -733,6 +734,7 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
             Some(LabelHeld {
                 name: "inception".into(),
                 from: LabelFrom::HostKind,
+                selector: None,
             }),
             "research's label in {repository}"
         );

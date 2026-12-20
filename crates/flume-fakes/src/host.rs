@@ -830,6 +830,7 @@ impl Host for FakeHost {
             state.streams_named.get(&key).map(|name| StreamHeld {
                 name: name.clone(),
                 from,
+                selector: None,
             })
         })
     }
@@ -850,6 +851,7 @@ impl Host for FakeHost {
                 .map(|name| LabelHeld {
                     name: name.clone(),
                     from,
+                    selector: None,
                 })
         })
     }

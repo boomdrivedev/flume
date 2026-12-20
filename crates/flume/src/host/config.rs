@@ -647,6 +647,7 @@ impl HostConfig {
         let held = |name: &String, from| StreamHeld {
             name: name.clone(),
             from,
+            selector: None,
         };
         named
             .repository_kind
@@ -675,6 +676,7 @@ impl HostConfig {
         let held = |name: &String, from| LabelHeld {
             name: name.clone(),
             from,
+            selector: None,
         };
         named
             .repository_kind
@@ -3433,6 +3435,7 @@ label = "inception"
             StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             }
         );
         let pool = config.pool_for(&stream.name).unwrap();
@@ -3502,6 +3505,7 @@ label = "inception"
             Some(LabelHeld {
                 name: "inception".into(),
                 from: LabelFrom::HostKind,
+                selector: None,
             })
         );
         assert_eq!(config.label_for(&folder(acme), "fix"), None);
@@ -3549,6 +3553,7 @@ label = "inception"
             Some(LabelHeld {
                 name: "construction".into(),
                 from: LabelFrom::HostRepositoryKind,
+                selector: None,
             })
         );
         assert_eq!(
@@ -3556,6 +3561,7 @@ label = "inception"
             Some(LabelHeld {
                 name: "operation".into(),
                 from: LabelFrom::HostKind,
+                selector: None,
             })
         );
         assert_eq!(
@@ -4007,6 +4013,7 @@ label = "inception"
             StreamHeld {
                 name: "nightly".into(),
                 from: StreamFrom::HostRepositoryKind,
+                selector: None,
             }
         );
         assert_eq!(
@@ -4014,6 +4021,7 @@ label = "inception"
             StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             },
             "the repository's word before the kind's"
         );
@@ -4022,6 +4030,7 @@ label = "inception"
             StreamHeld {
                 name: "personal".into(),
                 from: StreamFrom::HostKind,
+                selector: None,
             }
         );
         assert_eq!(
@@ -4899,6 +4908,7 @@ label = "inception"
             Some(StreamHeld {
                 name: "nightly".into(),
                 from: StreamFrom::HostKind,
+                selector: None,
             })
         );
         assert_eq!(
@@ -5125,6 +5135,7 @@ label = "inception"
                 Some(StreamHeld {
                     name: "nightly".into(),
                     from: StreamFrom::HostRepositoryKind,
+                    selector: None,
                 }),
                 "the local kind's stream set into the managed repository's table"
             );
@@ -5570,6 +5581,7 @@ label = "inception"
             Some(StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             })
         );
         assert_eq!(
@@ -5577,6 +5589,7 @@ label = "inception"
             Some(LabelHeld {
                 name: "operation".into(),
                 from: LabelFrom::HostRepositoryKind,
+                selector: None,
             })
         );
         let scratch = Scratch::new("by-address");
@@ -5614,6 +5627,7 @@ label = "inception"
             Some(StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             })
         );
     }
@@ -5633,6 +5647,7 @@ label = "inception"
             Some(StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             })
         );
         assert_eq!(config.label_for(&acme, "fix"), None);
@@ -5651,6 +5666,7 @@ label = "inception"
             Some(StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             })
         );
     }

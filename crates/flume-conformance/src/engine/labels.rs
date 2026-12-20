@@ -226,6 +226,7 @@ fn held(name: &str, from: LabelFrom) -> Option<LabelHeld> {
     Some(LabelHeld {
         name: name.into(),
         from,
+        selector: None,
     })
 }
 

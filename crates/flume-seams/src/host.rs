@@ -191,21 +191,58 @@ pub struct Share {
     pub unknown: Vec<String>,
 }
 
-/// Where a place's label came from: the host's configuration for its
-/// repository and kind, the host's for its kind, or the kind's own.
+/// A selector's match: the repository it names, by its address or its
+/// folder as written, and the kind, each none where the match names none
+/// and never both none, each left out of the JSON where none (`selector`,
+/// the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SelectorMatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+impl std::fmt::Display for SelectorMatch {
+    /// The match as TOML writes an inline table, its repository before its
+    /// kind: `{ repository = "/r", kind = "fix" }`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let keys: Vec<String> = [("repository", &self.repository), ("kind", &self.kind)]
+            .into_iter()
+            .filter_map(|(key, value)| value.as_ref().map(|value| (key, value)))
+            .map(|(key, value)| {
+                let written = serde_json::to_string(value).unwrap_or_default();
+                format!("{key} = {written}")
+            })
+            .collect();
+        match keys.is_empty() {
+            true => write!(f, "{{}}"),
+            false => write!(f, "{{ {} }}", keys.join(", ")),
+        }
+    }
+}
+
+/// Where a place's label came from: the host's selector for its
+/// repository and kind, for its kind or for its repository, or the
+/// kind's own (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LabelFrom {
     HostRepositoryKind,
     HostKind,
+    HostRepository,
     Kind,
 }
 
-/// A label by its name and where it came from.
+/// A label by its name, where it came from, and the match of the
+/// selector that gave it, none where no selector did, left out of the
+/// JSON where none and read as none where a record holds none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelHeld {
     pub name: String,
     pub from: LabelFrom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selector: Option<SelectorMatch>,
 }
 
 /// The layer of the host's configuration a value came from: the managed
@@ -528,11 +565,11 @@ pub enum StreamFrom {
     /// The intent's affinity stands in it
     /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
     Intent,
-    /// The host's configuration for the repository and kind.
+    /// The host's selector for the repository and kind.
     HostRepositoryKind,
-    /// The host's configuration for the repository.
+    /// The host's selector for the repository.
     HostRepository,
-    /// The host's configuration for the kind.
+    /// The host's selector for the kind.
     HostKind,
     /// The place's drive's own stream, where an attachment of the host
     /// names the drive
@@ -551,11 +588,17 @@ pub struct AttachedDrive {
     pub name: Option<String>,
 }
 
-/// A stream by its name and where it came from.
+/// A stream by its name, where it came from, and the match of the
+/// selector that gave it, none where no selector did, left out of the
+/// JSON where none and read as none where a record holds none, as one an
+/// earlier release wrote does
+/// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamHeld {
     pub name: String,
     pub from: StreamFrom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selector: Option<SelectorMatch>,
 }
 
 /// Where a stage's pool came from: its stream's `pool`, or the host's
@@ -1101,19 +1144,19 @@ pub trait Host: Send + Sync {
     /// alone when no `[streams.default]` table states its own.
     fn streams(&self) -> BTreeMap<String, Stream>;
 
-    /// The stream the host's configuration names for `kind` in
-    /// `repository`, as it stands now: its word for the repository and
-    /// kind, else for the repository, else for the kind, with where it
-    /// came from; none when it names none. The repository's words are
-    /// its address's table's when the configuration has a table under
-    /// it, whole, else its folder's.
+    /// The stream the host's selectors give `kind` in `repository`, as
+    /// they stand now: the first selector that gives one, for the
+    /// repository and kind, else for the kind, else for the repository,
+    /// with where it came from and the selector's match; none when none
+    /// gives one. The repository is named by its address where any
+    /// selector names that address, else by its folder
+    /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
     fn stream_for(&self, repository: &RepositoryName, kind: &str) -> Option<StreamHeld>;
 
-    /// The label the host's configuration gives `kind` in `repository`,
-    /// as it stands now: its word for the repository and kind, else for
-    /// the kind, with where it came from; none when it gives none. The
-    /// repository's word is its address's table's when the configuration
-    /// has a table under it, whole, else its folder's.
+    /// The label the host's selectors give `kind` in `repository`, as
+    /// they stand now, in the order and by the name [`Host::stream_for`]
+    /// reads them, with where it came from and the selector's match; none
+    /// when none gives one.
     fn label_for(&self, repository: &RepositoryName, kind: &str) -> Option<LabelHeld>;
 
     /// The host's configuration as it stands now: every value with its
