@@ -6211,37 +6211,202 @@ label = "inception"
 
     #[test]
     fn by_address_a_stream_is_set_locally_and_pinned() {
-        // The local layer sets an address's key under the
-        // same key, and a pin names it as any other.
-        let managed = "[repos.\"acme/acme\"]\nstream = \"work\"\n";
-        let local = "[repos.\"acme/acme\"]\nstream = \"personal\"\n";
+        // The local layer sets an address's selector by the same match,
+        // and the pin `selectors` passes it over
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+        let managed = selector("match = { repository = \"acme/acme\" }\nstream = \"work\"");
+        let local = selector("match = { repository = \"acme/acme\" }\nstream = \"personal\"");
         let acme = acme_at_r();
-        let config = HostConfig::layers(managed, Some(local)).unwrap();
+        let config = HostConfig::layers(&managed, Some(&local)).unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
         assert_eq!(
             config.stream_for(&acme, "fix").map(|held| held.name),
             Some("personal".into())
         );
+        let key = "selectors[{ repository = \"acme/acme\" }]";
         assert_eq!(
-            value_at(&config, "repos.\"acme/acme\".stream"),
+            value_at(&config, &format!("{key}.stream")),
             Some(("\"personal\"".into(), ConfigLayer::Local))
         );
-        let pinned = format!("[host]\npin = ['repos.\"acme/acme\".stream']\n{managed}");
-        let config = HostConfig::layers(&pinned, Some(local)).unwrap();
+        let pinned = format!("[host]\npin = [\"selectors\"]\n{managed}");
+        let config = HostConfig::layers(&pinned, Some(&local)).unwrap();
         assert_eq!(
             config.stream_for(&acme, "fix").map(|held| held.name),
             Some("work".into())
         );
         assert_eq!(
-            value_at(&config, "repos.\"acme/acme\".stream"),
+            value_at(&config, &format!("{key}.stream")),
             Some(("\"work\"".into(), ConfigLayer::Managed))
         );
         assert_eq!(
             config.configuration.passed_over,
             vec![PinnedKey {
-                key: "repos.\"acme/acme\".stream".into(),
-                pin: "repos.\"acme/acme\".stream".into(),
+                key: key.into(),
+                pin: "selectors".into(),
             }]
+        );
+    }
+
+    /// A managed selector of `{ kind = "fix" }` giving `work` and
+    /// `operation`.
+    fn managed_fix() -> String {
+        selector("match = { kind = \"fix\" }\nstream = \"work\"\nlabel = \"operation\"")
+    }
+
+    #[test]
+    fn selectors_set_locally_by_match() {
+        // A local selector's stream and label each over the managed
+        // selector's of its match, and a new match added
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+        let config = HostConfig::layers(
+            &managed_fix(),
+            Some(&selector(
+                "match = { kind = \"fix\" }\nstream = \"personal\"",
+            )),
+        )
+        .unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        let fix = matching(None, Some("fix"));
+        assert_eq!(
+            config.stream_for(&folder("/r"), "fix"),
+            Some(StreamHeld {
+                name: "personal".into(),
+                from: StreamFrom::HostKind,
+                selector: Some(fix.clone()),
+            })
+        );
+        assert_eq!(
+            config.label_for(&folder("/r"), "fix"),
+            Some(LabelHeld {
+                name: "operation".into(),
+                from: LabelFrom::HostKind,
+                selector: Some(fix),
+            })
+        );
+        let config = HostConfig::layers(
+            &managed_fix(),
+            Some(
+                &(selector("match = { repository = \"/r\" }\nstream = \"nightly\"")
+                    + "[streams.nightly]\nagents = 1\n"),
+            ),
+        )
+        .unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        assert_eq!(config.streams["nightly"].agents, Some(1));
+        assert_eq!(
+            config.stream_for(&folder("/r"), "chore"),
+            Some(StreamHeld {
+                name: "nightly".into(),
+                from: StreamFrom::HostRepository,
+                selector: Some(matching(Some("/r"), None)),
+            })
+        );
+        assert_eq!(
+            config
+                .stream_for(&folder("/r"), "fix")
+                .map(|held| held.name),
+            Some("work".into()),
+            "the managed selectors kept"
+        );
+    }
+
+    #[test]
+    fn selectors_pinned() {
+        // The pin `selectors` passes over every local selector, each named
+        // by its match, and the rest of the local layer is taken; local
+        // selectors out of their form leave the local layer not taken.
+        let managed = format!(
+            "[host]\npin = [\"selectors\"]\n[streams.work]\nagents = 6\n{}",
+            selector("match = { kind = \"fix\" }\nstream = \"work\"")
+        );
+        let config = HostConfig::layers(
+            &managed,
+            Some(
+                &("[streams.work]\nagents = 3\n".to_string()
+                    + &selector("match = { kind = \"fix\" }\nstream = \"personal\"")),
+            ),
+        )
+        .unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        assert_eq!(config.streams["work"].agents, Some(3));
+        assert_eq!(
+            config
+                .stream_for(&folder("/r"), "fix")
+                .map(|held| held.name),
+            Some("work".into())
+        );
+        assert_eq!(
+            config.configuration.passed_over,
+            vec![PinnedKey {
+                key: "selectors[{ kind = \"fix\" }]".into(),
+                pin: "selectors".into(),
+            }]
+        );
+        for local in [
+            selector("match = { kind = \"fix\" }\nstream = \"personal\"")
+                + &selector("match = { kind = \"fix\" }\nlabel = \"planning\""),
+            selector("match = { kind = \"fix\" }") + "[streams.work]\nagents = 3\n",
+        ] {
+            let config = HostConfig::layers(&managed_fix(), Some(&local)).unwrap();
+            let LocalLayer::NotTaken { keys, fault } = &config.configuration.local else {
+                panic!("local selectors at fault taken: {local}");
+            };
+            assert!(keys.is_empty(), "{keys:?}");
+            assert!(
+                fault
+                    .as_deref()
+                    .is_some_and(|fault| fault.contains("{ kind = \"fix\" }")),
+                "{fault:?}"
+            );
+            assert_eq!(
+                config
+                    .stream_for(&folder("/r"), "fix")
+                    .map(|held| held.name),
+                Some("work".into()),
+                "the managed layer read alone"
+            );
+            assert_eq!(config.streams.get("work"), None);
+        }
+    }
+
+    #[test]
+    fn selectors_values_with_their_layers() {
+        // Each selector's stream and label by its match, with its layer
+        // (status-gives-each-fact-of-each-place-with-where-it-came-from).
+        let config = HostConfig::layers(
+            &managed_fix(),
+            Some(&selector(
+                "match = { kind = \"fix\" }\nstream = \"personal\"",
+            )),
+        )
+        .unwrap();
+        assert_eq!(
+            value_at(&config, "selectors[{ kind = \"fix\" }].stream"),
+            Some(("\"personal\"".into(), ConfigLayer::Local))
+        );
+        assert_eq!(
+            value_at(&config, "selectors[{ kind = \"fix\" }].label"),
+            Some(("\"operation\"".into(), ConfigLayer::Managed))
+        );
+        let keys: Vec<&str> = config
+            .configuration
+            .values
+            .iter()
+            .map(|value| value.key.as_str())
+            .filter(|key| key.starts_with("selectors"))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "selectors[{ kind = \"fix\" }].stream",
+                "selectors[{ kind = \"fix\" }].label"
+            ],
+            "no match given as a value of its own"
+        );
+        let alone = HostConfig::layers(&managed_fix(), None).unwrap();
+        assert_eq!(
+            value_at(&alone, "selectors[{ kind = \"fix\" }].stream"),
+            Some(("\"work\"".into(), ConfigLayer::Managed))
         );
     }
 }
