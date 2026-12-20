@@ -31,7 +31,7 @@ the same answers you do.
 | The host's configuration in a managed layer and a local one over it, the managed one pinning keys | ✓ | ✓ |
 | Labels owed a stream's agents, each holding some of them reserved | ✓ | ✓ |
 | Pools of accounts, a spent account paused and its agent's conversation carried to another where the host shares it, else its stage started afresh | ✓ | ✓ |
-| An intent's agents kept to one account while it is usable | ✓ | ✓ |
+| Each start's account its carried conversation's, else the pool's strategy's pick, with no affinity kept | ✓ | ✓ |
 | A pool choosing the account with the most of its allowance left by the windows its agent program reports, and starting nothing on an account past its threshold | ✓ | ✓ |
 | Each agent's start checked against its program and environment | ✓ | ✓ |
 | Agents in herdr panes, one workspace per base, or a printed command | ✓ | ✓ |

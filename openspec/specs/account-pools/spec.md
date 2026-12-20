@@ -2,9 +2,9 @@
 
 ## Purpose
 The pools of accounts a host's work runs under: a stage's pool from its
-stream or the host, the account chosen by the pool's strategy among those
-usable for the stage's program, an intent kept to its account while it is
-usable, and a spent account set aside until its reset.
+stream or the host, the account of the conversation a start carries,
+else the one chosen by the pool's strategy among those usable for the
+stage's program, and a spent account set aside until its reset.
 
 ## Requirements
 
