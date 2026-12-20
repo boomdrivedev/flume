@@ -334,6 +334,7 @@ LC_ALL=C
 export LC_ALL
 log="$STAND_IN_LOG/${REX_BLOCK#block:}"
 mkdir -p "$log"
+printf '%s' "$$" > "$log/pid"
 printf '%s\0' "$@" > "$log/argv"
 printf '%s\n' "$0" > "$log/program"
 if [ -n "$A_SECRET" ]; then printf '%s' "$A_SECRET" > "$log/secret"; fi
@@ -498,6 +499,21 @@ const START: Duration = Duration::from_secs(20);
 /// The bound on the start of a program that never reports, which no
 /// bound sees begin.
 const NEVER_UP_START: Duration = Duration::from_secs(4);
+
+/// Ends the stand-in whose process id `pid` names, as its own exit would,
+/// returning once the process is gone.
+fn end_stand_in(pid: &str) {
+    let pid: i32 = pid.trim().parse().expect("the stand-in's process id");
+    // SAFETY: a signal to a process the test started, by its id.
+    unsafe {
+        libc::kill(pid, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // SAFETY: signal 0 asks only whether the process stands.
+    while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
 
 /// A test's own folder for the Rex profile: its state, the stand-in and
 /// the programs beside it, the stand-ins' logs, a scratch repository and
@@ -2967,6 +2983,16 @@ impl TerminalHarness for Harness {
     fn submitted(&self, identity: &Identity) -> Vec<String> {
         let block = self.seam.block(identity).expect("the block recorded");
         self.fixture.got(&block.id)
+    }
+
+    /// The stand-in in the agent's block ended by its process id.
+    fn end_program(&self, identity: &Identity) {
+        let block = self.seam.block(identity).expect("the block recorded");
+        let pid = self
+            .fixture
+            .kept_text(&block.id, "pid")
+            .expect("the stand-in's process id");
+        end_stand_in(&pid);
     }
 
     /// Rex holds no start at a question it can read.

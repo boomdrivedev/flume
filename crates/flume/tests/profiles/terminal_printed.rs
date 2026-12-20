@@ -28,6 +28,26 @@ struct Harness {
 impl TerminalHarness for Harness {
     type Seam = Printed;
 
+    /// The agent's program exits 0, as `flume ack leased` writes its
+    /// lease ended.
+    fn end_program(&self, identity: &Identity) {
+        write_lease(&self.folder(), identity, &serde_json::json!({"ended": 0}));
+    }
+
+    /// The agent's lease renewed, as `flume ack leased` renews it while
+    /// its command runs.
+    fn comes_up(&self, identity: &Identity) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock")
+            .as_secs();
+        write_lease(
+            &self.folder(),
+            identity,
+            &serde_json::json!({"renewed": now, "until": now + 60}),
+        );
+    }
+
     fn seam(&self) -> &Printed {
         &self.seam
     }
@@ -833,4 +853,14 @@ fn an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it() {
         text.contains(token),
         "the environment lacks the token: {text}"
     );
+}
+
+/// Writes the lease of the start under `identity` in the place's own
+/// `folder`, as `flume ack leased` writes it.
+fn write_lease(folder: &str, identity: &Identity, lease: &serde_json::Value) {
+    let path = std::path::Path::new(folder)
+        .join("printed")
+        .join(format!("{}.lease", identity.to_string().replace('/', "%")));
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the lease's folder");
+    std::fs::write(&path, lease.to_string()).expect("the lease");
 }

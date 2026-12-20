@@ -77,6 +77,7 @@ use std::time::{Duration, Instant};
 const STAND_IN: &str = r#"#!/bin/sh
 log="$STAND_IN_LOG/$HERDR_PANE_ID"
 mkdir -p "$log"
+printf '%s' "$$" > "$log/pid"
 printf '%s\0' "$@" > "$log/argv"
 printf '%s\n' "$0" > "$log/program"
 printf '%s\n' "$PATH" > "$log/path"
@@ -830,6 +831,18 @@ impl Harness {
 impl TerminalHarness for Harness {
     type Seam = Herdr;
 
+    /// The stand-in in the agent's pane ended by its process id.
+    fn end_program(&self, identity: &Identity) {
+        let started = self.started_in(identity);
+        let pid = self
+            .server
+            .kept(&started, "pid")
+            .first()
+            .cloned()
+            .expect("the stand-in's process id");
+        end_stand_in(&pid);
+    }
+
     fn seam(&self) -> &Herdr {
         &self.seam
     }
@@ -1077,6 +1090,21 @@ impl Harness {
             .get(&identity.to_string())
             .cloned()
             .unwrap_or_else(|| self.seam.pane(identity).expect("the pane recorded").id)
+    }
+}
+
+/// Ends the stand-in whose process id `pid` names, as its own exit would,
+/// returning once the process is gone.
+fn end_stand_in(pid: &str) {
+    let pid: i32 = pid.trim().parse().expect("the stand-in's process id");
+    // SAFETY: a signal to a process the test started, by its id.
+    unsafe {
+        libc::kill(pid, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // SAFETY: signal 0 asks only whether the process stands.
+    while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

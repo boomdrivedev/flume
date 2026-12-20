@@ -1125,6 +1125,11 @@ impl FakeTerminalHarness {
 impl TerminalHarness for FakeTerminalHarness {
     type Seam = FakeTerminal;
 
+    /// The fake's program killed, its watch hearing its exit at once.
+    fn end_program(&self, identity: &Identity) {
+        self.terminal.kill(identity);
+    }
+
     fn seam(&self) -> &FakeTerminal {
         &self.terminal
     }

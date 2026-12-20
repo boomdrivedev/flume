@@ -32,7 +32,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 4. The conformance suites
 
-- [ ] 4.1 `crates/flume-conformance/src/seams/terminal.rs` holds the scenarios `a watch hears its agent's exit`, `a watch armed on an agent already gone hears its exit at once` and `a watch on an identity never opened hears it gone`, each ending its agent's program through its harness, and the fake terminal passes them (design 10). Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_terminal_passes_the_terminal_scenarios`.
+- [x] 4.1 `crates/flume-conformance/src/seams/terminal.rs` holds the scenarios `a watch hears its agent's exit`, `a watch armed on an agent already gone hears its exit at once` and `a watch on an identity never opened hears it gone`, each ending its agent's program through its harness, and the fake terminal passes them (design 10). Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_terminal_passes_the_terminal_scenarios`.
 - [ ] 4.2 The engine's existing scenarios read the deltas' changed scenarios:
   - `terminal_readings.rs`: the agent's exit sent in "Lost with its screen", and the four read from the terminal;
   - `held_state.rs` and `restart.rs`: a restart's watch hearing gone, and a bare agent's start exited from the first settle with its room free;
