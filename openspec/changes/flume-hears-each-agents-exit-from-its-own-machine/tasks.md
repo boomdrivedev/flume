@@ -44,7 +44,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 5. herdr's watch
 
-- [ ] 5.1 `crates/flume/src/host/exit.rs`, listed in `host/mod.rs`, gives `notice(pid, started)`, as decision 4 gives:
+- [x] 5.1 `crates/flume/src/host/exit.rs`, listed in `host/mod.rs`, gives `notice(pid, started)`, as decision 4 gives:
   - kqueue's `EVFILT_PROC` and `NOTE_EXIT` on macOS, and a pidfd and `poll` on Linux, through `libc`;
   - the process's start time checked before and after registering;
   - a stop at drop;
