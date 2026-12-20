@@ -11,12 +11,10 @@
 //! back. Where the pool holds none, the stage is refused at its launch or
 //! at a later start. A live start's report is taken as its account's
 //! reading by compare-and-set, keeping its spent time, and an earlier
-//! report changes nothing. An intent keeps an account for each program
-//! its agents run while it is usable. Its affinity for that program alone
-//! moves where the strategy goes when that account is spent or full, and
-//! never back. An intent's document that an earlier release wrote is read
-//! as its account's program's, and the document goes an hour after the
-//! intent's last place. An agent stopped at its account's usage limit
+//! report changes nothing. A start takes the account of the conversation
+//! it carries, else the strategy's pick, and no record of an earlier agent
+//! picks it, so one intent's agents may run on several accounts. An agent
+//! stopped at its account's usage limit
 //! pauses the account for every flume process until the reset its record
 //! names, or for an hour. Once quiet, the agent is ended and its stage
 //! started again with flume's words, carrying its conversation where the
@@ -25,7 +23,6 @@
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
 use super::carried_conversations::{lost_with_host, retry_talk, talk, talking};
-use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
@@ -95,44 +92,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: room_the_host_now_has,
         },
         Scenario {
-            name: "account pools: three places of one intent on a least-busy pool start on the first one's account, and once it is spent the next start goes to another, the affinity moving",
+            name: "account pools: three places of one intent on a least-busy pool start on work-1, work-2 and work-1, each from the strategy, and once work-1 is spent a fourth starts on work-2 from the strategy, no move recorded",
             cites: &["S56", "147", "145"],
             run: s56_three_units_of_one_intent,
         },
         Scenario {
-            name: "account pools: three places of one intent each running code on one program and review on another keep an account for each, the later starts from the affinity with no move, and once the first program's account is spent its next start moves the intent for that program alone",
+            name: "account pools: three places of one intent each running code on agent and review on other start every code on agent-1 and every review on other-1 from the strategy, and once agent-1 is spent a fourth's code starts on agent-2 from the strategy, no move recorded",
             cites: &["S80", "147", "145"],
             run: s80_two_programs_of_one_intent,
         },
         Scenario {
-            name: "account pools: a start on another program while the intent's account for its first program is at its bound records no move and leaves that account as it was",
-            cites: &["147", "145"],
-            run: a_start_on_another_program,
-        },
-        Scenario {
-            name: "account pools: an intent's document written before, holding one account and a move with no program, reads as that account's program's affinity, and its next change writes an account for each program and the move naming its program",
-            cites: &["147", "153"],
-            run: a_document_written_before,
-        },
-        Scenario {
-            name: "account pools: an intent's document written before whose account its pool no longer declares reads with its stream alone, and the intent's next start takes the strategy's choice",
-            cites: &["147", "153"],
-            run: a_document_written_before_whose_account_is_gone,
-        },
-        Scenario {
-            name: "account pools: an affinity that moved stays on its new account once the old one's reset passes, and a start the strategy sends back to the old one leaves the affinity where it is",
+            name: "account pools: An account an earlier agent left: a place's code on a fill-first pool started on work-2 while work-1 was spent, and its review, once work-1's reset passes, starts on work-1 from the strategy",
             cites: &["147", "145"],
             run: never_back,
-        },
-        Scenario {
-            name: "account pools: an intent's affinity is gone an hour after its last place is tidied, and a place of the intent launched after is placed by the strategy, its stream chosen without the intent",
-            cites: &["147", "143"],
-            run: dropped_an_hour_after_the_last_place,
-        },
-        Scenario {
-            name: "account pools: two places on one repository and base naming no intent share that intent and its affinity",
-            cites: &["147", "145"],
-            run: no_intent_named,
         },
         Scenario {
             name: "account pools: an agent's usage limit resetting at 15:00 pauses its account for another flume process's start until then, and a start after may take it again",
@@ -215,7 +187,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_spent_time_and_a_reading,
         },
         Scenario {
-            name: "account pools: a fill-first pool's account whose reading gives its 5-hour window 92% used takes no start until 17:00, its two agents working on, the intent's affinity moving off it for the next stage, and after 17:00 a place of another intent starts on it while the intent stays where it moved",
+            name: "account pools: a fill-first pool's account whose reading gives its 5-hour window 92% used takes no start until 17:00, its two agents working on, a place whose code ran on it starting its review on work-2 from the strategy with no move, and after 17:00 the place's next stage starts on it",
             cites: &["S87", "31", "145", "147", "185"],
             run: s87_past_ninety_percent,
         },
@@ -260,7 +232,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_spent_seat_with_no_reset_keeps_its_hourly_one_start,
         },
         Scenario {
-            name: "account pools: A full week the host reads: the host's reading of work-1's 7-day window at 100%, its reset days away, holds work-1 from an intent's affinity and from the strategy, though a session's later report gives only five_hour, and a newer report of that window under the threshold frees it",
+            name: "account pools: A full week the host reads: the host's reading of work-1's 7-day window at 100%, its reset days away, holds work-1 from a later stage of a place whose code ran on it and from a new intent's start, though a session's later report gives only five_hour, and a newer report of that window under the threshold frees it",
             cites: &["185", "184", "147", "145"],
             run: a_full_week_the_host_reads,
         },
@@ -325,7 +297,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_reading_at_its_limit,
         },
         Scenario {
-            name: "account pools: a stage started again once its account is past its threshold moves to another, its move and its intent's saying the window and when it resets",
+            name: "account pools: a stage started again once its account is past its threshold moves to another, the stage's move alone saying the window and when it resets",
             cites: &["185", "145", "147", "56"],
             run: a_stage_moved_off_a_threshold,
         },
@@ -335,9 +307,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: past_the_streams_threshold,
         },
         Scenario {
-            name: "account pools: Its agents run on and its intent moves: two agents of vpp on work-1 work on once its reading passes vpp's 60, an intent of vpp whose affinity is work-1 starts its next stage on work-2, its move saying work-1 is past its threshold in five_hour until 17:00, and after 17:00 a place of another intent of vpp starts on work-1",
+            name: "account pools: Its agents run on: two agents of vpp on work-1 work on once its reading passes vpp's 60, a place of vpp whose code ran on work-1 starts its review on work-2 from the strategy with no move, and after 17:00 a place of vpp starts on work-1",
             cites: &["143", "145", "147", "185"],
-            run: its_agents_run_on_and_its_intent_moves,
+            run: its_agents_run_on,
         },
         Scenario {
             name: "streams: A threshold with no pool: a stream stating a threshold of 60, with no pool named anywhere, starts its agent under no account",
@@ -380,14 +352,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: most_left_with_no_reading_anywhere,
         },
         Scenario {
-            name: "account pools: an intent's next start on a most-left pool stays on its affinity's account while it is usable, though another's reading leaves more",
+            name: "account pools: A later stage of one place: a place's review on a most-left pool starts on work-2 from the strategy, work-2's reading leaving more, though its code ran on work-1, which is still usable, and no move is recorded",
             cites: &["147", "145"],
-            run: most_left_after_the_affinity,
+            run: a_later_stage_of_one_place_on_most_left,
         },
         Scenario {
-            name: "account pools: a lost talk whose start ran under work-2 starts under work-2 from its conversation at its retry, though the intent's affinity keeps work-1, which stays, no move recorded",
+            name: "account pools: a lost talk whose start ran under work-2 starts under work-2 from its conversation at its retry, though the strategy would choose work-1, no move recorded",
             cites: &["S113", "145", "147"],
-            run: the_lost_starts_account_while_the_intent_keeps_another,
+            run: the_lost_starts_account_over_the_strategys_pick,
         },
         Scenario {
             name: "account pools: a lost talk whose start's account work-1 is spent at its retry starts under work-2 by the strategy, its move from work-1 to work-2 saying spent and that its conversation went with it",
@@ -430,19 +402,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_naming_no_program_on_no_pool,
         },
         Scenario {
-            name: "account pools: a review naming no program after a code naming other starts on other-1 from the intent's affinity for its last program, though fill-first's first account is agent-1, and no move is recorded",
+            name: "account pools: a review naming no program after a code naming other starts on agent-1 from the strategy, fill-first's first account, its program agent from account, and no move is recorded",
             cites: &["147", "173"],
-            run: a_stage_that_names_no_program_keeps_to_the_last_program,
-        },
-        Scenario {
-            name: "account pools: a review naming no program whose mode names agent alone, after a code naming other, starts on agent-1 from the strategy, no move recorded, the affinity keeping other-1 for other and agent-1 for agent, its last program agent",
-            cites: &["147", "173"],
-            run: the_last_program_cannot_run_the_stage,
-        },
-        Scenario {
-            name: "account pools: a review naming no program whose intent's last program's account other-1 is spent starts on agent-1 from the strategy, the affinity keeping other-1 for other with no move and writing agent-1 for agent, its last program agent",
-            cites: &["147", "173"],
-            run: the_last_programs_account_is_spent,
+            run: a_stage_that_names_no_program_takes_the_strategys_pick,
         },
         Scenario {
             name: "account pools: once quiet, a review naming no program whose agent on other-1 stopped at its usage limit is ended and starts afresh on agent-1, its program agent from account, status giving its move from other-1 to agent-1 as spent and its conversation as stayed, since agent-1 runs another program, no carry asked of a profile",
@@ -450,7 +412,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_spent_agents_stage_moves_to_another_program,
         },
         Scenario {
-            name: "account pools: a lost talk naming no program whose start ran on other-1 starts on other-1 from its conversation at its retry, its program other from account, though fill-first's first account is now agent-1, no move recorded and the affinity as it was",
+            name: "account pools: a lost talk naming no program whose start ran on other-1 starts on other-1 from its conversation at its retry, its program other from account, though fill-first's first account is now agent-1, no move recorded",
             cites: &["145", "179", "173"],
             run: a_lost_conversations_retry,
         },
@@ -470,9 +432,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_no_account_can_run,
         },
         Scenario {
-            name: "account pools: flume prompt of a review naming no program, its intent's last program other with other-1 usable, holds other's way to stop short, writing no held state, affinity or account document",
+            name: "account pools: flume prompt of a review naming no program, its fill-first pool holding other-1 and then agent-1, both usable, holds other's way to stop short, the strategy's pick, writing no held state or account document",
             cites: &["29", "119", "173"],
-            run: the_preview_of_a_stage_on_the_last_program,
+            run: the_preview_of_a_stage_on_the_strategys_pick,
         },
         Scenario {
             name: "launching: flume's default and a pool: a fix's code naming no program runs flume's default from default on a stream with no pool, and other from account under other-1 on a stream whose pool holds other-1 alone",
@@ -1094,34 +1056,6 @@ fn no_pool_and_a_drive_variable(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The intent `name`'s affinity as the host's document holds it.
-pub fn affinity(world: &World, intent: &IntentKey) -> Option<Affinity> {
-    match world.store.host_document(&HostKey::Intent {
-        digest: intent.digest().to_string(),
-    })? {
-        HostDocument::Intent(affinity) => Some(affinity),
-        HostDocument::Account(_)
-        | HostDocument::Watch(_)
-        | HostDocument::Notes(_)
-        | HostDocument::Controls(_)
-        | HostDocument::Kept(_) => None,
-    }
-}
-
-/// The account the intent's affinity keeps for `program`, as its pool
-/// and name.
-pub fn kept(world: &World, intent: &IntentKey, program: &str) -> Option<(String, String)> {
-    affinity(world, intent)?
-        .accounts
-        .remove(program)
-        .map(|kept| (kept.pool, kept.account))
-}
-
-/// The intent the place `id` serves.
-fn intent_of(world: &World, id: &PlaceId) -> Result<IntentKey, String> {
-    Ok(world.held(id).ok_or("no held state")?.place.intent)
-}
-
 /// A least-busy pool `work` of `work-1` and `work-2`, the host's own.
 fn least_busy(world: &World) {
     pool(
@@ -1140,166 +1074,58 @@ fn s56_three_units_of_one_intent(_: &()) -> Outcome {
         .iter()
         .map(|name| fix_of(&world, None, name, Some("the-surfaces")))
         .collect::<Result<_, _>>()?;
-    for id in &units {
+    for (id, account) in units.iter().zip(["work-1", "work-2", "work-1"]) {
         ensure_eq!(
-            account_of(&world, id, "code"),
-            on("work", "work-1"),
-            "{id}'s account, though work-2 runs fewer"
+            chosen(&world, id, "code"),
+            by(account, AccountFrom::Strategy),
+            "{id}'s account"
         );
     }
-    let start = world
-        .held(&units[1])
-        .and_then(|held| held.stages[0].start.clone());
-    ensure_eq!(
-        start
-            .and_then(|start| start.account)
-            .map(|account| account.from),
-        Some(AccountFrom::Affinity),
-        "what chose the second unit's account"
-    );
-    let intent = intent_of(&world, &units[0])?;
     spent(&world, "work", "work-1", world.host.now() + 3600);
     let next = fix_of(&world, None, "d", Some("the-surfaces"))?;
     ensure_eq!(
-        account_of(&world, &next, "code"),
-        on("work", "work-2"),
+        chosen(&world, &next, "code"),
+        by("work-2", AccountFrom::Strategy),
         "the next start's account once work-1 is spent"
     );
-    let moved = AccountMove {
-        on: MoveOn::Intent {
-            program: Some("agent".into()),
-        },
-        from: "work-1".into(),
-        to: "work-2".into(),
-        why: MoveWhy::Spent,
-        at: world.host.now(),
-        carried: None,
-        window: None,
-        until: None,
-    };
-    let held = affinity(&world, &intent).ok_or("no affinity")?;
-    ensure_eq!(
-        (kept(&world, &intent, "agent"), held.moves.clone()),
-        (on("work", "work-2"), vec![moved.clone()]),
-        "the affinity's account for agent and its moves"
-    );
-    ensure_eq!(
-        world.held(&next).map(|held| held.moves),
-        Some(vec![moved]),
-        "the moves the place records"
-    );
+    for id in units.iter().chain([&next]) {
+        ensure_eq!(
+            world.held(id).map(|held| held.moves),
+            Some(vec![]),
+            "the moves {id} records"
+        );
+    }
     Ok(())
 }
 
 fn never_back(_: &()) -> Outcome {
     let world = World::new();
-    least_busy(&world);
-    let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
-    let intent = intent_of(&world, &first)?;
-    let reset = world.host.now() + 600;
-    spent(&world, "work", "work-1", reset);
-    fix_of(&world, None, "b", Some("the-surfaces"))?;
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    world.host.set_host_pool(Some("work"));
+    in_steps(&world);
+    spent(&world, "work", "work-1", world.host.now() + 600);
+    let id = steps_in(&world, None, "a")?;
+    ensure_eq!(
+        chosen(&world, &id, "code"),
+        by("work-2", AccountFrom::Strategy),
+        "the code, work-1 spent"
+    );
     world.host.advance(601);
-    let after = fix_of(&world, None, "c", Some("the-surfaces"))?;
+    steps_to(&world, &id, "a", "review")?;
     ensure_eq!(
-        account_of(&world, &after, "code"),
-        on("work", "work-2"),
-        "the start after work-1's reset"
-    );
-    spent(&world, "work", "work-2", world.host.now() + 600);
-    let back = fix_of(&world, None, "d", Some("the-surfaces"))?;
-    ensure_eq!(
-        account_of(&world, &back, "code"),
-        on("work", "work-1"),
-        "the start the strategy places once work-2 is spent"
-    );
-    let held = affinity(&world, &intent).ok_or("no affinity")?;
-    ensure_eq!(
-        (kept(&world, &intent, "agent"), held.moves.len()),
-        (on("work", "work-2"), 1),
-        "the affinity for agent, which never moves back"
+        chosen(&world, &id, "review"),
+        by("work-1", AccountFrom::Strategy),
+        "the review once work-1's reset passes"
     );
     ensure_eq!(
-        world.held(&back).map(|held| held.moves.len()),
-        Some(0),
-        "moves recorded for a start that moved no affinity"
-    );
-    Ok(())
-}
-
-fn dropped_an_hour_after_the_last_place(_: &()) -> Outcome {
-    let world = World::new();
-    least_busy(&world);
-    world.host.set_stream("personal", Some(Stream::default()));
-    let first = fix_of(&world, Some("personal"), "a", Some("the-surfaces"))?;
-    let intent = intent_of(&world, &first)?;
-    ensure_eq!(
-        affinity(&world, &intent).map(|held| held.stream),
-        Some("personal".to_string()),
-        "the affinity's stream"
-    );
-    deliver_fix(&world, &first);
-    world.settle(&first);
-    ensure!(world.held(&first).is_none(), "the landed place is kept");
-    let tidied_at = world.host.now();
-    ensure_eq!(
-        affinity(&world, &intent).and_then(|held| held.gone),
-        Some(tidied_at),
-        "when the affinity's last place went"
-    );
-    world.host.advance(61 * 60);
-    let later = fix_of(&world, None, "b", Some("the-surfaces"))?;
-    let place = world.held(&later).ok_or("no held state")?;
-    ensure_eq!(
-        place.place.stream,
-        StreamHeld {
-            name: DEFAULT_STREAM.into(),
-            from: StreamFrom::Default
-        },
-        "the later place's stream"
-    );
-    let start = place.stages[0].start.clone().ok_or("no start")?;
-    ensure_eq!(
-        start.account.map(|account| account.from),
-        Some(AccountFrom::Strategy),
-        "what chose the later place's account"
-    );
-    let held = affinity(&world, &intent).ok_or("no affinity written again")?;
-    ensure_eq!(
-        (held.stream.as_str(), held.gone, held.moves.len()),
-        (DEFAULT_STREAM, None, 0),
-        "the affinity the later place wrote"
-    );
-    ensure_eq!(
-        kept(&world, &intent, "agent"),
-        account_of(&world, &later, "code"),
-        "the affinity's account for agent the later place wrote"
-    );
-    Ok(())
-}
-
-fn no_intent_named(_: &()) -> Outcome {
-    let world = World::new();
-    least_busy(&world);
-    let one = fix_of(&world, None, "one", None)?;
-    let two = fix_of(&world, None, "two", None)?;
-    let (first, second) = (intent_of(&world, &one)?, intent_of(&world, &two)?);
-    ensure!(
-        matches!(&first, IntentKey::Base { repository, base, .. } if repository == REPOSITORY && base == "main"),
-        "the intent: {first:?}"
-    );
-    ensure_eq!(first, second, "the two places' intents");
-    for id in [&one, &two] {
-        ensure_eq!(
-            account_of(&world, id, "code"),
-            on("work", "work-1"),
-            "{id}'s account"
-        );
-    }
-    ensure_eq!(
-        kept(&world, &first, "agent"),
-        on("work", "work-1"),
-        "the shared affinity's account for agent"
+        world.held(&id).map(|held| held.moves),
+        Some(vec![]),
+        "the moves the place records"
     );
     Ok(())
 }
@@ -1385,6 +1211,59 @@ pub fn code_delivered(world: &World, id: &PlaceId, name: &str) -> Outcome {
     Ok(())
 }
 
+/// The repository's kind `steps`, landing nothing, whose code, review and
+/// check each name no program.
+fn in_steps(world: &World) {
+    let stages = ["code", "review", "check"]
+        .map(|name| stage(name, Some(Deliverable::Commits), "{{brief}}"))
+        .to_vec();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("steps", false, stages)]);
+}
+
+/// The place `name` of the kind `steps` serving the intent the-surfaces,
+/// launched in `stream` and settled once.
+fn steps_in(world: &World, stream: Option<&str>, name: &str) -> Result<PlaceId, String> {
+    launched(&world.engine.launch(&Launch {
+        stream: stream.map(str::to_string),
+        intent: Some("the-surfaces".into()),
+        ..launch("steps", name, Some("x"))
+    }))?;
+    let id = World::id("steps", name);
+    world.settle(&id);
+    Ok(id)
+}
+
+/// The stage before `next` of the place `name` of the kind `steps`
+/// delivered on its branch, and `next` started.
+fn steps_to(world: &World, id: &PlaceId, name: &str, next: &str) -> Outcome {
+    world.commit(&format!("steps/{name}"), &[&format!("{next}.rs")]);
+    world.settle(id);
+    ensure!(
+        world.stage_state(id, next).is_some_and(StageState::running),
+        "{name}'s {next} did not start: {:?}",
+        world.stage_state(id, next)
+    );
+    Ok(())
+}
+
+/// Each end the terminal was asked of the first code agent of a fix of
+/// `names`.
+fn codes_closed(world: &World, names: &[&str]) -> Vec<String> {
+    let codes: Vec<String> = names
+        .iter()
+        .map(|name| format!("close {}", World::identity("fix", name, "code", 1)))
+        .collect();
+    world
+        .terminal
+        .log
+        .of("close")
+        .into_iter()
+        .filter(|line| codes.contains(line))
+        .collect()
+}
+
 /// The account the stage `stage` of the place `id` last started under,
 /// as its name and what chose it.
 fn chosen(world: &World, id: &PlaceId, stage: &str) -> Option<(String, AccountFrom)> {
@@ -1405,32 +1284,20 @@ fn by(account: &str, from: AccountFrom) -> Option<(String, AccountFrom)> {
 fn s80_two_programs_of_one_intent(_: &()) -> Outcome {
     let world = World::new();
     two_programs(&world, None);
-    let mut intent = None;
-    for (n, name) in ["a", "b", "c"].into_iter().enumerate() {
+    let mut places = vec![];
+    for name in ["a", "b", "c"] {
         let id = of_the_surfaces(&world, "two", name, None)?;
         code_delivered(&world, &id, name)?;
-        let from = match n {
-            0 => AccountFrom::Strategy,
-            _ => AccountFrom::Affinity,
-        };
         ensure_eq!(
             (chosen(&world, &id, "code"), chosen(&world, &id, "review")),
-            (by("agent-1", from), by("other-1", from)),
+            (
+                by("agent-1", AccountFrom::Strategy),
+                by("other-1", AccountFrom::Strategy)
+            ),
             "{name}'s code and review"
         );
-        ensure_eq!(
-            world.held(&id).map(|held| held.moves),
-            Some(vec![]),
-            "{name}'s moves"
-        );
-        intent = Some(intent_of(&world, &id)?);
+        places.push(id);
     }
-    let intent = intent.ok_or("no place")?;
-    ensure_eq!(
-        affinity(&world, &intent).map(|held| held.moves),
-        Some(vec![]),
-        "the affinity's moves before agent-1 is spent"
-    );
     spent(&world, "work", "agent-1", world.host.now() + 3600);
     let next = of_the_surfaces(&world, "two", "d", None)?;
     ensure_eq!(
@@ -1441,211 +1308,17 @@ fn s80_two_programs_of_one_intent(_: &()) -> Outcome {
     code_delivered(&world, &next, "d")?;
     ensure_eq!(
         chosen(&world, &next, "review"),
-        by("other-1", AccountFrom::Affinity),
+        by("other-1", AccountFrom::Strategy),
         "the next review"
     );
-    let moved = AccountMove {
-        on: MoveOn::Intent {
-            program: Some("agent".into()),
-        },
-        from: "agent-1".into(),
-        to: "agent-2".into(),
-        why: MoveWhy::Spent,
-        at: world.host.now(),
-        carried: None,
-        window: None,
-        until: None,
-    };
-    ensure_eq!(
-        world.held(&next).map(|held| held.moves),
-        Some(vec![moved.clone()]),
-        "the moves the next place records"
-    );
-    let held = affinity(&world, &intent).ok_or("no affinity")?;
-    ensure_eq!(
-        (
-            kept(&world, &intent, "agent"),
-            kept(&world, &intent, "other"),
-            held.moves
-        ),
-        (on("work", "agent-2"), on("work", "other-1"), vec![moved]),
-        "the affinity's accounts and its moves"
-    );
-    Ok(())
-}
-
-fn a_start_on_another_program(_: &()) -> Outcome {
-    let world = World::new();
-    two_programs(&world, Some(1));
-    let code = of_the_surfaces(&world, "two", "a", None)?;
-    ensure_eq!(
-        (
-            chosen(&world, &code, "code"),
-            world.stage_state(&code, "code")
-        ),
-        (
-            by("agent-1", AccountFrom::Strategy),
-            Some(StageState::Begun)
-        ),
-        "the code holding agent-1 at its bound"
-    );
-    let intent = intent_of(&world, &code)?;
-    let review = of_the_surfaces(&world, "check", "b", None)?;
-    ensure_eq!(
-        chosen(&world, &review, "review"),
-        by("other-1", AccountFrom::Strategy),
-        "the review on other"
-    );
-    ensure_eq!(
-        world.held(&review).map(|held| held.moves),
-        Some(vec![]),
-        "the moves the review's place records"
-    );
-    let held = affinity(&world, &intent).ok_or("no affinity")?;
-    ensure_eq!(
-        (
-            kept(&world, &intent, "agent"),
-            kept(&world, &intent, "other"),
-            held.moves
-        ),
-        (on("work", "agent-1"), on("work", "other-1"), vec![]),
-        "the affinity's accounts and its moves"
-    );
-    Ok(())
-}
-
-/// The intent's document as a release before an intent kept an account
-/// per program wrote it: in `stream`, holding `account` of the pool
-/// `work`, with `moves`.
-fn written_before(
-    world: &World,
-    intent: &IntentKey,
-    stream: &str,
-    account: &str,
-    moves: Vec<AccountMove>,
-) {
-    world.store.put_host(
-        &HostKey::Intent {
-            digest: intent.digest().to_string(),
-        },
-        HostDocument::Intent(Affinity {
-            stream: stream.into(),
-            accounts: BTreeMap::new(),
-            moves,
-            gone: None,
-            pool: Some("work".into()),
-            account: Some(account.into()),
-            last: None,
-        }),
-    );
-}
-
-fn a_document_written_before(_: &()) -> Outcome {
-    let world = World::new();
-    two_programs(&world, None);
-    let id = of_the_surfaces(&world, "two", "a", Some("code"))?;
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
-        "the held code"
-    );
-    let intent = intent_of(&world, &id)?;
-    let before = AccountMove {
-        on: MoveOn::Intent { program: None },
-        from: "agent-1".into(),
-        to: "agent-2".into(),
-        why: MoveWhy::Spent,
-        at: world.host.now(),
-        carried: None,
-        window: None,
-        until: None,
-    };
-    written_before(
-        &world,
-        &intent,
-        DEFAULT_STREAM,
-        "agent-2",
-        vec![before.clone()],
-    );
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("code".into()), None, false);
-    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
-    ensure_eq!(
-        chosen(&world, &id, "code"),
-        by("agent-2", AccountFrom::Affinity),
-        "the code"
-    );
-    code_delivered(&world, &id, "a")?;
-    ensure_eq!(
-        chosen(&world, &id, "review"),
-        by("other-1", AccountFrom::Strategy),
-        "the review"
-    );
-    ensure_eq!(
-        world.held(&id).map(|held| held.moves),
-        Some(vec![]),
-        "the moves the place records"
-    );
-    let held = affinity(&world, &intent).ok_or("no affinity")?;
-    ensure_eq!(
-        (
-            kept(&world, &intent, "agent"),
-            kept(&world, &intent, "other"),
-            held.moves,
-            held.pool,
-            held.account
-        ),
-        (
-            on("work", "agent-2"),
-            on("work", "other-1"),
-            vec![AccountMove {
-                on: MoveOn::Intent {
-                    program: Some("agent".into())
-                },
-                ..before
-            }],
-            None,
-            None
-        ),
-        "the document once written again"
-    );
-    Ok(())
-}
-
-fn a_document_written_before_whose_account_is_gone(_: &()) -> Outcome {
-    let world = World::new();
-    two_programs(&world, None);
-    stream_on(&world, "work", Some("work"), 0);
-    let id = of_the_surfaces(&world, "two", "a", Some("code"))?;
-    let intent = intent_of(&world, &id)?;
-    written_before(&world, &intent, "work", "agent-9", vec![]);
-    let later = of_the_surfaces(&world, "two", "b", None)?;
-    let place = world.held(&later).ok_or("no held state")?;
-    ensure_eq!(
-        place.place.stream,
-        StreamHeld {
-            name: "work".into(),
-            from: StreamFrom::Intent
-        },
-        "the later place's stream, from the affinity"
-    );
-    ensure_eq!(
-        (chosen(&world, &later, "code"), place.moves),
-        (by("agent-1", AccountFrom::Strategy), vec![]),
-        "the later place's code and its moves"
-    );
-    let held = affinity(&world, &intent).ok_or("no affinity")?;
-    ensure_eq!(
-        (
-            held.accounts.keys().cloned().collect::<Vec<_>>(),
-            kept(&world, &intent, "agent"),
-            held.pool,
-            held.account
-        ),
-        (vec!["agent".to_string()], on("work", "agent-1"), None, None),
-        "the document once written again"
-    );
+    places.push(next);
+    for id in &places {
+        ensure_eq!(
+            world.held(id).map(|held| held.moves),
+            Some(vec![]),
+            "the moves {id} records"
+        );
+    }
     Ok(())
 }
 
@@ -2754,16 +2427,17 @@ fn s87_past_ninety_percent(_: &()) -> Outcome {
         Some(90),
         vec![account_at_home("work-1"), account_at_home("work-2")],
     );
+    in_steps(&world);
     let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
     let other = fix_of(&world, None, "b", Some("another"))?;
-    for id in [&first, &other] {
+    let id = steps_in(&world, None, "c")?;
+    for place in [&first, &other, &id] {
         ensure_eq!(
-            account_of(&world, id, "code"),
+            account_of(&world, place, "code"),
             on("work", "work-1"),
-            format!("{id}'s account")
+            format!("{place}'s code")
         );
     }
-    let intent = intent_of(&world, &first)?;
     reads(
         &world,
         "work-1",
@@ -2773,79 +2447,39 @@ fn s87_past_ninety_percent(_: &()) -> Outcome {
             window("7-day", 3_000, Some(now + 3 * 24 * 3600)),
         ],
     );
-    let next = fix_of(&world, None, "c", Some("the-surfaces"))?;
+    steps_to(&world, &id, "c", "review")?;
     ensure_eq!(
-        chosen(&world, &next, "code"),
+        chosen(&world, &id, "review"),
         by("work-2", AccountFrom::Strategy),
-        "the intent's next stage, work-1 past its threshold"
+        "the place's review, work-1 past its threshold"
     );
-    for id in [&first, &other] {
-        world.settle(id);
+    for place in [&first, &other] {
+        world.settle(place);
         ensure_eq!(
             (
-                world.stage_state(id, "code"),
-                account_of(&world, id, "code")
+                world.stage_state(place, "code"),
+                account_of(&world, place, "code")
             ),
             (Some(StageState::Begun), on("work", "work-1")),
-            format!("{id}'s agent on work-1")
+            format!("{place}'s agent on work-1")
         );
     }
     ensure_eq!(
-        world.terminal.log.count("close"),
-        0,
+        codes_closed(&world, &["a", "b"]),
+        Vec::<String>::new(),
         "agents ended for work-1's threshold"
     );
-    let moved = world
-        .status(&next)?
-        .moves
-        .into_iter()
-        .map(|status| status.moved)
-        .find(|moved| {
-            moved.on
-                == MoveOn::Intent {
-                    program: Some("agent".into()),
-                }
-        })
-        .ok_or("status gives no move of the intent")?;
     ensure_eq!(
-        (
-            moved.from.as_str(),
-            moved.to.as_str(),
-            moved.why,
-            moved.window.as_deref(),
-            moved.until
-        ),
-        (
-            "work-1",
-            "work-2",
-            MoveWhy::Threshold,
-            Some("5-hour"),
-            Some(seventeen)
-        ),
-        "the intent's move, work-1 past its threshold in 5-hour until 17:00"
-    );
-    ensure_eq!(
-        kept(&world, &intent, "agent"),
-        on("work", "work-2"),
-        "the intent's affinity for agent"
+        world.held(&id).map(|held| held.moves),
+        Some(vec![]),
+        "the moves the place records"
     );
     world.host.advance(seventeen + 1 - world.host.now());
-    let another = fix_of(&world, None, "d", Some("a-third"))?;
+    steps_to(&world, &id, "c", "check")?;
     ensure_eq!(
-        account_of(&world, &another, "code"),
-        on("work", "work-1"),
-        "a place of another intent after 17:00, no newer reading written"
-    );
-    let stays = fix_of(&world, None, "e", Some("the-surfaces"))?;
-    ensure_eq!(
-        chosen(&world, &stays, "code"),
-        by("work-2", AccountFrom::Affinity),
-        "the intent that moved, after 17:00"
-    );
-    ensure_eq!(
-        kept(&world, &intent, "agent"),
-        on("work", "work-2"),
-        "the intent's affinity for agent after 17:00"
+        chosen(&world, &id, "check"),
+        by("work-1", AccountFrom::Strategy),
+        "the place's next stage after 17:00, no newer reading written"
     );
     let carried = world.agent.log.of("carry");
     ensure!(
@@ -3267,23 +2901,6 @@ fn the_hosts_reading_newer_than_a_sessions(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The move of the intent of the place `id` for `agent`, as its status
-/// gives it.
-fn intent_move(world: &World, id: &PlaceId) -> Result<AccountMove, String> {
-    world
-        .status(id)?
-        .moves
-        .into_iter()
-        .map(|status| status.moved)
-        .find(|moved| {
-            moved.on
-                == MoveOn::Intent {
-                    program: Some("agent".into()),
-                }
-        })
-        .ok_or_else(|| format!("status of {id} gives no move of the intent"))
-}
-
 fn a_full_week_the_host_reads(_: &()) -> Outcome {
     let world = World::new();
     pool_at(
@@ -3293,11 +2910,12 @@ fn a_full_week_the_host_reads(_: &()) -> Outcome {
         None,
         vec![read_by_the_host(), account("work-2", None)],
     );
-    let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
+    in_steps(&world);
+    let first = steps_in(&world, None, "a")?;
     ensure_eq!(
         chosen(&world, &first, "code"),
         by("work-1", AccountFrom::Strategy),
-        "the intent's first start, work-1 with no reading"
+        "the place's code, work-1 with no reading"
     );
     world.host.advance(600);
     let now = world.host.now();
@@ -3313,35 +2931,22 @@ fn a_full_week_the_host_reads(_: &()) -> Outcome {
         now - 60,
         vec![window("five_hour", 1_000, Some(now + 3600))],
     );
-    let next = fix_of(&world, None, "b", Some("the-surfaces"))?;
+    steps_to(&world, &first, "a", "review")?;
     ensure_eq!(
-        chosen(&world, &next, "code"),
+        chosen(&world, &first, "review"),
         by("work-2", AccountFrom::Strategy),
-        "the intent's next start, its affinity work-1 full by the host's reading"
-    );
-    let moved = intent_move(&world, &next)?;
-    ensure_eq!(
-        (
-            moved.from.as_str(),
-            moved.to.as_str(),
-            moved.why,
-            moved.window.as_deref(),
-            moved.until
-        ),
-        (
-            "work-1",
-            "work-2",
-            MoveWhy::Threshold,
-            Some("7-day"),
-            Some(reset)
-        ),
-        "the intent's move off work-1"
+        "the place's review, work-1 full by the host's reading"
     );
     let fresh = fix_of(&world, None, "c", Some("another"))?;
     ensure_eq!(
         chosen(&world, &fresh, "code"),
         by("work-2", AccountFrom::Strategy),
         "a new intent's start, fill-first's first account full by the host's reading"
+    );
+    ensure_eq!(
+        world.held(&first).map(|held| held.moves),
+        Some(vec![]),
+        "the moves the place records"
     );
     let status = account_status(&world, "work-1")?;
     ensure_eq!(
@@ -3927,35 +3532,30 @@ fn most_left_with_no_reading_anywhere(_: &()) -> Outcome {
     Ok(())
 }
 
-fn most_left_after_the_affinity(_: &()) -> Outcome {
+fn a_later_stage_of_one_place_on_most_left(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
     read_pool(&world, Strategy::MostLeft, &["work-1", "work-2"]);
+    in_steps(&world);
     reads(&world, "work-1", now, leaving(now, 9_000));
     reads(&world, "work-2", now, leaving(now, 5_000));
-    let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
+    let id = steps_in(&world, None, "a")?;
     ensure_eq!(
-        chosen(&world, &first, "code"),
+        chosen(&world, &id, "code"),
         by("work-1", AccountFrom::Strategy),
-        "the intent's first start"
+        "the place's code"
     );
     reads(&world, "work-2", now, leaving(now, 9_500));
-    let next = fix_of(&world, None, "b", Some("the-surfaces"))?;
+    steps_to(&world, &id, "a", "review")?;
     ensure_eq!(
-        chosen(&world, &next, "code"),
-        by("work-1", AccountFrom::Affinity),
-        "the intent's next start, work-2 leaving more"
+        chosen(&world, &id, "review"),
+        by("work-2", AccountFrom::Strategy),
+        "the place's review, work-2 leaving more"
     );
     ensure_eq!(
-        world.held(&next).map(|held| held.moves),
+        world.held(&id).map(|held| held.moves),
         Some(vec![]),
-        "the next start's moves"
-    );
-    let other = fix_in(&world, None, "c")?;
-    ensure_eq!(
-        account_of(&world, &other, "code"),
-        on("work", "work-2"),
-        "a place of another intent"
+        "the moves the place records"
     );
     Ok(())
 }
@@ -3963,7 +3563,7 @@ fn most_left_after_the_affinity(_: &()) -> Outcome {
 fn a_stage_moved_off_a_threshold(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
-    let monday = now + 3 * 24 * 3600;
+    let seventeen = now + 2 * 3600;
     read_pool(&world, Strategy::FillFirst, &["work-1", "work-2"]);
     let id = begun_fix(&world, "one")?;
     ensure_eq!(
@@ -3989,8 +3589,8 @@ fn a_stage_moved_off_a_threshold(_: &()) -> Outcome {
         "work-1",
         now,
         vec![
-            window("5-hour", 9_300, Some(now + 3600)),
-            window("7-day", 9_100, Some(monday)),
+            window("5-hour", 9_200, Some(seventeen)),
+            window("7-day", 3_000, Some(now + 3 * 24 * 3600)),
         ],
     );
     let at = world.host.now();
@@ -4018,27 +3618,21 @@ fn a_stage_moved_off_a_threshold(_: &()) -> Outcome {
         .into_iter()
         .map(|status| status.moved)
         .collect();
-    let off = |on: MoveOn| AccountMove {
-        on,
-        from: "work-1".into(),
-        to: "work-2".into(),
-        why: MoveWhy::Threshold,
-        at,
-        carried: None,
-        window: Some("7-day".into()),
-        until: Some(monday),
-    };
     ensure_eq!(
         moves,
-        vec![
-            off(MoveOn::Stage {
+        vec![AccountMove {
+            on: MoveOn::Stage {
                 stage: "code".into()
-            }),
-            off(MoveOn::Intent {
-                program: Some("agent".into())
-            })
-        ],
-        "the moves, the window that holds work-1 latest named"
+            },
+            from: "work-1".into(),
+            to: "work-2".into(),
+            why: MoveWhy::Threshold,
+            at,
+            carried: None,
+            window: Some("5-hour".into()),
+            until: Some(seventeen),
+        }],
+        "the stage's move, work-1 past its threshold in 5-hour until 17:00"
     );
     Ok(())
 }
@@ -4073,7 +3667,7 @@ fn talk_resumes(world: &World, id: &PlaceId) -> Option<String> {
         .session
 }
 
-fn the_lost_starts_account_while_the_intent_keeps_another(_: &()) -> Outcome {
+fn the_lost_starts_account_over_the_strategys_pick(_: &()) -> Outcome {
     let world = World::new();
     pool(
         &world,
@@ -4089,43 +3683,25 @@ fn the_lost_starts_account_while_the_intent_keeps_another(_: &()) -> Outcome {
         by("work-2", AccountFrom::Strategy),
         "talk's first account"
     );
-    let intent = intent_of(&world, &id)?;
-    let mut kept_now = affinity(&world, &intent).ok_or("the intent keeps no affinity")?;
-    kept_now.accounts.insert(
-        "agent".into(),
-        AffinityAccount {
-            pool: "work".into(),
-            account: "work-1".into(),
-        },
-    );
-    world.store.put_host(
-        &HostKey::Intent {
-            digest: intent.digest().to_string(),
-        },
-        HostDocument::Intent(kept_now),
+    // The strategy now takes work-1 first, so the retry's account is the
+    // conversation's.
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account_at_home("work-1"), account_at_home("work-2")],
     );
     lost_with_host(&world, &id)?;
     retry_talk(&world, &id, None, false)?;
     ensure_eq!(
-        (
-            talk_account(&world, &id),
-            talk_resumes(&world, &id),
-            kept(&world, &intent, "agent")
-        ),
-        (
-            by("work-2", AccountFrom::Conversation),
-            Some("s-1".into()),
-            on("work", "work-1")
-        ),
-        "talk's account after the retry, the session it resumes and the intent's affinity"
+        (talk_account(&world, &id), talk_resumes(&world, &id)),
+        (by("work-2", AccountFrom::Conversation), Some("s-1".into())),
+        "talk's account after the retry and the session it resumes"
     );
     ensure_eq!(
-        (
-            world.held(&id).ok_or("no held state")?.moves,
-            affinity(&world, &intent).map(|kept| kept.moves.len())
-        ),
-        (vec![], Some(0)),
-        "the place's moves and the intent's"
+        world.held(&id).ok_or("no held state")?.moves,
+        vec![],
+        "the place's moves"
     );
     Ok(())
 }
@@ -4562,28 +4138,9 @@ fn pairs_code_delivered(world: &World, id: &PlaceId, name: &str) -> Outcome {
     Ok(())
 }
 
-/// The intent's affinity as `kept` reads it for `agent` and `other`, its
-/// last program and its moves.
-type Kept = (
-    Option<(String, String)>,
-    Option<(String, String)>,
-    Option<String>,
-    Vec<AccountMove>,
-);
-
-fn kept_with_last(world: &World, intent: &IntentKey) -> Result<Kept, String> {
-    let held = affinity(world, intent).ok_or("no affinity")?;
-    Ok((
-        kept(world, intent, "agent"),
-        kept(world, intent, "other"),
-        held.last,
-        held.moves,
-    ))
-}
-
-/// The account-pools spec's scenario "A stage that names no program keeps
-/// to the last program".
-fn a_stage_that_names_no_program_keeps_to_the_last_program(_: &()) -> Outcome {
+/// A review naming no program, after a code naming `other`, starts on the
+/// strategy's pick over every program that can run it.
+fn a_stage_that_names_no_program_takes_the_strategys_pick(_: &()) -> Outcome {
     let world = World::new();
     a_code_on_other(
         &world,
@@ -4596,47 +4153,6 @@ fn a_stage_that_names_no_program_keeps_to_the_last_program(_: &()) -> Outcome {
         by("other-1", AccountFrom::Strategy),
         "the code"
     );
-    pairs_code_delivered(&world, &id, "a")?;
-    ensure_eq!(
-        chosen(&world, &id, "review"),
-        by("other-1", AccountFrom::Affinity),
-        "the review"
-    );
-    ensure_eq!(
-        program_of(&world, &id, "review")?,
-        from_account("other"),
-        "the review's program"
-    );
-    ensure_eq!(
-        world.held(&id).map(|held| held.moves),
-        Some(vec![]),
-        "the place's moves"
-    );
-    ensure_eq!(
-        kept_with_last(&world, &intent_of(&world, &id)?)?,
-        (None, on("work", "other-1"), Some("other".into()), vec![]),
-        "the affinity"
-    );
-    Ok(())
-}
-
-/// The account-pools spec's scenario "The last program cannot run the
-/// stage".
-fn the_last_program_cannot_run_the_stage(_: &()) -> Outcome {
-    let world = World::new();
-    a_code_on_other(
-        &world,
-        vec![account("agent-1", None), of_other("other-1")],
-        Settings {
-            mode: Some(ModeSetting::Programs(BTreeMap::from([(
-                "agent".to_string(),
-                "edits".to_string(),
-            )]))),
-            ..Settings::default()
-        },
-    );
-    world.agent.map_mode(Mode::Edits, "edit-files");
-    let id = of_the_surfaces(&world, "pair", "a", None)?;
     pairs_code_delivered(&world, &id, "a")?;
     ensure_eq!(
         chosen(&world, &id, "review"),
@@ -4652,66 +4168,6 @@ fn the_last_program_cannot_run_the_stage(_: &()) -> Outcome {
         world.held(&id).map(|held| held.moves),
         Some(vec![]),
         "the place's moves"
-    );
-    ensure_eq!(
-        kept_with_last(&world, &intent_of(&world, &id)?)?,
-        (
-            on("work", "agent-1"),
-            on("work", "other-1"),
-            Some("agent".into()),
-            vec![]
-        ),
-        "the affinity"
-    );
-    Ok(())
-}
-
-/// The account-pools spec's scenario "The last program's account is
-/// spent".
-fn the_last_programs_account_is_spent(_: &()) -> Outcome {
-    let world = World::new();
-    a_code_on_other(
-        &world,
-        vec![
-            account("agent-1", None),
-            of_other("other-1"),
-            of_other("other-2"),
-        ],
-        Settings::default(),
-    );
-    let id = of_the_surfaces(&world, "pair", "a", None)?;
-    ensure_eq!(
-        chosen(&world, &id, "code"),
-        by("other-1", AccountFrom::Strategy),
-        "the code"
-    );
-    let intent = intent_of(&world, &id)?;
-    ensure_eq!(
-        kept_with_last(&world, &intent)?.2,
-        Some("other".to_string()),
-        "the last program before other-1 is spent"
-    );
-    spent(&world, "work", "other-1", world.host.now() + 3600);
-    pairs_code_delivered(&world, &id, "a")?;
-    ensure_eq!(
-        chosen(&world, &id, "review"),
-        by("agent-1", AccountFrom::Strategy),
-        "the review"
-    );
-    ensure_eq!(
-        world.held(&id).map(|held| held.moves),
-        Some(vec![]),
-        "the place's moves"
-    );
-    ensure_eq!(
-        kept_with_last(&world, &intent)?,
-        (
-            on("work", "agent-1"),
-            on("work", "other-1"),
-            Some("agent".into()),
-            vec![]
-        ),
-        "the affinity"
     );
     Ok(())
 }
@@ -4857,8 +4313,6 @@ fn a_lost_conversations_retry(_: &()) -> Outcome {
         Strategy::FillFirst,
         vec![account_at_home("agent-1"), of_other_at_home("other-1")],
     );
-    let intent = intent_of(&world, &id)?;
-    let kept_before = kept_with_last(&world, &intent)?;
     lost_with_host(&world, &id)?;
     retry_talk(&world, &id, None, false)?;
     ensure_eq!(
@@ -4875,12 +4329,9 @@ fn a_lost_conversations_retry(_: &()) -> Outcome {
         "talk's account after the retry, its program and the session it resumes"
     );
     ensure_eq!(
-        (
-            world.held(&id).ok_or("no held state")?.moves,
-            kept_with_last(&world, &intent)?
-        ),
-        (vec![], kept_before),
-        "the place's moves and the intent's affinity"
+        world.held(&id).ok_or("no held state")?.moves,
+        vec![],
+        "the place's moves"
     );
     Ok(())
 }
@@ -5055,22 +4506,17 @@ fn a_launch_no_account_can_run(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "The preview of a stage on the last
-/// program".
-fn the_preview_of_a_stage_on_the_last_program(_: &()) -> Outcome {
+/// The account-pools spec's scenario "The preview of a stage on the
+/// strategy's pick".
+fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
     let world = World::new();
     let other = a_code_on_other(
         &world,
-        vec![account("agent-1", None), of_other("other-1")],
+        vec![of_other("other-1"), account("agent-1", None)],
         Settings::default(),
     );
     other.stop_short_as("to stop short, tell `other` so");
     let id = of_the_surfaces(&world, "pair", "a", None)?;
-    ensure_eq!(
-        kept_with_last(&world, &intent_of(&world, &id)?)?.2,
-        Some("other".to_string()),
-        "the intent's last program"
-    );
     world.store.log.clear();
     let text = match world.engine().prompt(&id, "review") {
         Answer::Prompt { text, .. } => text,
@@ -5227,21 +4673,22 @@ fn past_the_streams_threshold(_: &()) -> Outcome {
     Ok(())
 }
 
-fn its_agents_run_on_and_its_intent_moves(_: &()) -> Outcome {
+fn its_agents_run_on(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
     let seventeen = now + 2 * 3600;
     vpp_beside_willdan(&world, Some(60), 0, 0);
+    in_steps(&world);
     let first = fix_of(&world, Some("vpp"), "a", Some("the-surfaces"))?;
     let other = fix_of(&world, Some("vpp"), "b", Some("another"))?;
-    for id in [&first, &other] {
+    let id = steps_in(&world, Some("vpp"), "c")?;
+    for place in [&first, &other, &id] {
         ensure_eq!(
-            account_of(&world, id, "code"),
+            account_of(&world, place, "code"),
             on("willdan", "work-1"),
-            format!("{id}'s account")
+            format!("{place}'s code")
         );
     }
-    let intent = intent_of(&world, &first)?;
     reads_in(
         &world,
         "willdan",
@@ -5249,68 +4696,39 @@ fn its_agents_run_on_and_its_intent_moves(_: &()) -> Outcome {
         now,
         vec![window("five_hour", 6_200, Some(seventeen))],
     );
-    let next = fix_of(&world, Some("vpp"), "c", Some("the-surfaces"))?;
+    steps_to(&world, &id, "c", "review")?;
     ensure_eq!(
-        chosen(&world, &next, "code"),
+        chosen(&world, &id, "review"),
         by("work-2", AccountFrom::Strategy),
-        "the intent's next stage, work-1 past vpp's threshold"
+        "the place's review, work-1 past vpp's threshold"
     );
-    for id in [&first, &other] {
-        world.settle(id);
+    for place in [&first, &other] {
+        world.settle(place);
         ensure_eq!(
             (
-                world.stage_state(id, "code"),
-                account_of(&world, id, "code")
+                world.stage_state(place, "code"),
+                account_of(&world, place, "code")
             ),
             (Some(StageState::Begun), on("willdan", "work-1")),
-            format!("{id}'s agent on work-1")
+            format!("{place}'s agent on work-1")
         );
     }
     ensure_eq!(
-        world.terminal.log.count("close"),
-        0,
+        codes_closed(&world, &["a", "b"]),
+        Vec::<String>::new(),
         "agents ended for vpp's threshold"
     );
-    let moved = world
-        .status(&next)?
-        .moves
-        .into_iter()
-        .map(|status| status.moved)
-        .find(|moved| {
-            moved.on
-                == MoveOn::Intent {
-                    program: Some("agent".into()),
-                }
-        })
-        .ok_or("status gives no move of the intent")?;
     ensure_eq!(
-        (
-            moved.from.as_str(),
-            moved.to.as_str(),
-            moved.why,
-            moved.window.as_deref(),
-            moved.until
-        ),
-        (
-            "work-1",
-            "work-2",
-            MoveWhy::Threshold,
-            Some("five_hour"),
-            Some(seventeen)
-        ),
-        "the intent's move, work-1 past its threshold in five_hour until 17:00"
-    );
-    ensure_eq!(
-        kept(&world, &intent, "agent"),
-        on("willdan", "work-2"),
-        "the intent's affinity for agent"
+        world.held(&id).map(|held| held.moves),
+        Some(vec![]),
+        "the moves the place records"
     );
     world.host.advance(seventeen + 1 - world.host.now());
     let another = fix_of(&world, Some("vpp"), "d", Some("a-third"))?;
     ensure_eq!(
         account_of(&world, &another, "code"),
         on("willdan", "work-1"),
-        "a place of another intent of vpp after 17:00, no newer reading written"
+        "a place of vpp after 17:00, no newer reading written"
     );
     Ok(())
 }

@@ -1,9 +1,9 @@
 //! A place's stream (each-place-runs-in-one-stream-that-the-host-declares):
-//! chosen once, at its launch, the launch's, else its intent's affinity's,
-//! else the one the host's configuration names for its repository and
-//! kind, for its repository, for its kind, else its drive's own where an
-//! attachment of the host names its drive, else `default`; kept with where
-//! it came from, and given by status. Each attached drive's stream stands
+//! chosen once, at its launch, the launch's, else the one the host's
+//! configuration names for its repository and kind, for its repository,
+//! for its kind, else its drive's own where an attachment of the host
+//! names its drive, else `default`, and no other place's record chooses
+//! it; kept with where it came from, and given by status. Each attached drive's stream stands
 //! among the host's streams, named by the drive's name, else by its id
 //! where it has none or another attached drive has the same, and takes the
 //! host's settings unless the host declares it
@@ -67,7 +67,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_streams_status_lines,
         },
         Scenario {
-            name: "streams: a later place of an intent naming no stream runs in its affinity's stream, from the intent, over the host's word for its repository",
+            name: "streams: a later place of an intent naming no stream runs in the host's word for its repository, from host-repository, though the intent's earlier place runs in personal by its launch",
             cites: &["143", "147"],
             run: a_later_place_of_an_intent,
         },
@@ -452,24 +452,21 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
     );
     world.host.set_host_pool(Some("work"));
     world.host.name_stream(Some(REPOSITORY), None, Some("work"));
-    super::account_pools::fix_of(&world, Some("personal"), "one", Some("the-surfaces"))?;
+    let earlier =
+        super::account_pools::fix_of(&world, Some("personal"), "one", Some("the-surfaces"))?;
+    ensure_eq!(
+        world.held(&earlier).map(|held| held.place.stream),
+        Some(stream("personal", StreamFrom::Launch)),
+        "the earlier place's stream"
+    );
     let later = launched(&world.engine.launch(&Launch {
         intent: Some("the-surfaces".into()),
         ..launch("fix", "two", Some("x"))
     }))?;
     ensure_eq!(
         later.stream,
-        stream("personal", StreamFrom::Intent),
-        "the later place's stream"
-    );
-    let other = launched(&world.engine.launch(&Launch {
-        intent: Some("another".into()),
-        ..launch("fix", "three", Some("x"))
-    }))?;
-    ensure_eq!(
-        other.stream,
         stream("work", StreamFrom::HostRepository),
-        "another intent's place's stream"
+        "the later place's stream, though the earlier runs in personal"
     );
     Ok(())
 }
