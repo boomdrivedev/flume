@@ -16,9 +16,9 @@ use flume_seams::{
     ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
     HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
     LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
-    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    Reading, RecipientsFrom, Seconds, SelectorMatch, SessionFrom, SessionHeld, StopKind,
+    StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits,
+    Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1448,15 +1448,28 @@ fn base_words(base: &str, from: Option<BaseFrom>) -> String {
 }
 
 /// A place's stream, its label where it has one, each with where it came
-/// from, and its intent.
+/// from, the selector that gave it as TOML writes its match where one did,
+/// and its intent
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
 fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKey) -> String {
+    let from = |selector: Option<&SelectorMatch>, from: serde_json::Value| match selector {
+        Some(selector) => format!("the selector {selector}"),
+        None => word(from),
+    };
     let label = label
-        .map(|label| format!(", label {} (from {})", label.name, word(json!(label.from))))
+        .map(|label| {
+            format!(
+                ", label {} (from {})",
+                label.name,
+                from(label.selector.as_ref(), json!(label.from))
+            )
+        })
         .unwrap_or_default();
     format!(
         "  stream {} (from {}){label}, {}",
         stream.name,
-        word(json!(stream.from)),
+        from(stream.selector.as_ref(), json!(stream.from)),
         intent_words(intent)
     )
 }
@@ -7467,7 +7480,7 @@ mod tests {
     fn a_places_label() {
         let stream = StreamHeld {
             name: "work".into(),
-            from: flume_seams::StreamFrom::HostRepository,
+            from: StreamFrom::Drive,
             selector: None,
         };
         let intent = IntentKey::Launch {
@@ -7476,16 +7489,68 @@ mod tests {
         };
         let label = LabelHeld {
             name: "construction".into(),
-            from: flume_seams::LabelFrom::HostRepositoryKind,
-            selector: None,
+            from: flume_seams::LabelFrom::HostRepository,
+            selector: Some(SelectorMatch {
+                repository: Some("acme/acme".into()),
+                kind: None,
+            }),
         };
         assert_eq!(
             stream_line(&stream, Some(&label), &intent),
-            "  stream work (from host-repository), label construction (from host-repository-kind), intent ship (from the launch)"
+            "  stream work (from drive), label construction (from the selector { repository = \"acme/acme\" }), intent ship (from the launch)"
         );
         assert_eq!(
             stream_line(&stream, None, &intent),
-            "  stream work (from host-repository), intent ship (from the launch)"
+            "  stream work (from drive), intent ship (from the launch)"
+        );
+    }
+
+    /// host-selectors' "A place's stream and label in status" and "A
+    /// stream or a label no selector gave", the person's form: each named
+    /// by the selector that gave it as TOML writes its match, else by
+    /// where it came from.
+    #[test]
+    fn a_places_stream_and_label_name_their_selectors() {
+        let stream = StreamHeld {
+            name: "talks".into(),
+            from: StreamFrom::HostRepositoryKind,
+            selector: Some(SelectorMatch {
+                repository: Some("/r".into()),
+                kind: Some("research".into()),
+            }),
+        };
+        let label = LabelHeld {
+            name: "inception".into(),
+            from: flume_seams::LabelFrom::HostKind,
+            selector: Some(SelectorMatch {
+                repository: None,
+                kind: Some("research".into()),
+            }),
+        };
+        let intent = IntentKey::Base {
+            repository: "/r".into(),
+            base: "main".into(),
+            digest: "d1".into(),
+        };
+        assert_eq!(
+            stream_line(&stream, Some(&label), &intent),
+            "  stream talks (from the selector { repository = \"/r\", kind = \"research\" }), label inception (from the selector { kind = \"research\" }), intent of /r on main"
+        );
+        let launched = StreamHeld {
+            name: "work".into(),
+            from: StreamFrom::Launch,
+            selector: None,
+        };
+        let own = LabelHeld {
+            name: "operation".into(),
+            from: flume_seams::LabelFrom::Kind,
+            selector: None,
+        };
+        assert!(
+            stream_line(&launched, Some(&own), &intent)
+                .starts_with("  stream work (from launch), label operation (from kind)"),
+            "{}",
+            stream_line(&launched, Some(&own), &intent)
         );
     }
 
