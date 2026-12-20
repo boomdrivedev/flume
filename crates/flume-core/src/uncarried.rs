@@ -131,7 +131,6 @@ impl Engine {
                 return false;
             }
         }
-        self.record_of(id, Some(identity));
         let again = words_after(start);
         let carry = after_uncarried(start, words);
         {
@@ -157,6 +156,9 @@ impl Engine {
                 Step::Write(())
             });
         }
+        // The ended agent's exit its watch heard is written once its stage
+        // no longer runs it, so it holds no room and no place.
+        self.record_of(id, Some(identity));
         self.start_stage(id, index, again);
         true
     }

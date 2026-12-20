@@ -101,7 +101,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_settles_at_once,
         },
         Scenario {
-            name: "let go: a research talk's agent kept open for its answer, brought back bare in its pane after a restart, reads let go agent_ended at the next settle, the bare agent left in its pane, sent nothing and not ended, and talk waits on its answer",
+            name: "let go: a research talk's agent kept open for its answer, brought back bare in its pane after a restart, reads let go agent_ended at the next settle, the bare agent left in its pane, sent nothing and not ended, its start observed exited, and talk waits on its answer",
             cites: &["77", "45", "42", "130", "198"],
             run: brought_back_bare_in_a_conversations_pane,
         },
@@ -1037,7 +1037,7 @@ fn brought_back_bare_in_a_conversations_pane(_: &()) -> Outcome {
             live(&world, &id, &talk(1))?,
             world.stage_state(&id, "talk")
         ),
-        (vec![], sent, true, Some(StageState::EndedShort)),
+        (vec![], sent, false, Some(StageState::EndedShort)),
         "the agents closed, what talk's agent was sent, whether talk's start is live, and talk"
     );
     waits_on_answer(&world, &id, "talk", at)

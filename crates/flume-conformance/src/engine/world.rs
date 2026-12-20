@@ -753,6 +753,16 @@ impl World {
         }
     }
 
+    /// The host's agents running, as status counts them against its room:
+    /// each start whose observation is not exited
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub fn queue_running(&self) -> u32 {
+        match self.engine().status(None) {
+            flume_core::Answer::Status { host, .. } => host.running,
+            _ => u32::MAX,
+        }
+    }
+
     pub fn stage_state(&self, place: &PlaceId, stage: &str) -> Option<StageState> {
         self.held(place)?
             .stages

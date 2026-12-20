@@ -95,7 +95,6 @@ impl Engine {
         } else {
             (Some(StartReason::Unsettled.after(&held, start)), None)
         };
-        self.record_of(id, Some(identity));
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
@@ -118,6 +117,9 @@ impl Engine {
                 Step::Write(())
             });
         }
+        // The ended agent's exit its watch heard is written once its stage
+        // no longer runs it, so it holds no room and no place.
+        self.record_of(id, Some(identity));
         self.start_stage(id, index, words);
         true
     }

@@ -221,9 +221,6 @@ impl Engine {
                 return false;
             }
         }
-        // The ended agent's exit its watch heard is written before its
-        // stage starts afresh, so it holds no room and no place.
-        self.record_of(id, Some(identity));
         let words = self.store.read(id).map_or_else(
             || StartReason::Spent.words(),
             |read| StartReason::Spent.after(&read.state, start),
@@ -257,6 +254,9 @@ impl Engine {
                 Step::Write(())
             });
         }
+        // The ended agent's exit its watch heard is written once its stage
+        // no longer runs it, so it holds no room and no place.
+        self.record_of(id, Some(identity));
         self.start_stage(id, index, Some(words));
         true
     }

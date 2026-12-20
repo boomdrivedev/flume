@@ -278,7 +278,7 @@ fn lost_with_its_screen(_: &()) -> Outcome {
     world
         .terminal
         .set_screen(&code, Some("amp: out of credits\n\n"));
-    world.terminal.set_state(&code, AgentState::Stopped);
+    world.terminal.send_exit(&code, Exit::Code { code: 1 });
     world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "code"),

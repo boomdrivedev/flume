@@ -36,12 +36,13 @@ pub enum Look {
     Whole,
 }
 
-/// The watches the engine armed, each by its start's identity, the wake
-/// each calls, and how many settles began: flume host's one memory, which
-/// it gives every engine it builds, or an engine's own.
+/// The watches the engine armed, each by its start's identity and secret,
+/// so a place made again under a name gone never reads an earlier start's
+/// watch, the wake each calls, and how many settles began: flume host's one
+/// memory, which it gives every engine it builds, or an engine's own.
 #[derive(Default)]
 pub struct Watches {
-    held: Mutex<BTreeMap<Identity, Kept>>,
+    held: Mutex<BTreeMap<(Identity, String), Kept>>,
     wake: Arc<Mutex<Option<Wake>>>,
     settles: AtomicU64,
 }
@@ -69,14 +70,32 @@ impl Watches {
     /// Whether a watch is held for `identity`.
     #[cfg(test)]
     pub(crate) fn holds(&self, identity: &Identity) -> bool {
-        lock(&self.held).contains_key(identity)
+        lock(&self.held).keys().any(|(held, _)| held == identity)
     }
 
-    /// Drops the watch of `identity`, ending whatever it holds.
+    /// Drops each watch of `identity`, ending whatever it holds.
     pub(crate) fn forget(&self, identity: &Identity) {
-        let dropped = lock(&self.held).remove(identity);
+        let dropped: Vec<Kept> = {
+            let mut held = lock(&self.held);
+            let keys: Vec<(Identity, String)> = held
+                .keys()
+                .filter(|(held, _)| held == identity)
+                .cloned()
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| held.remove(&key))
+                .collect()
+        };
         drop(dropped);
     }
+}
+
+/// Whether a step of a settle still reads the exit of `stage`'s start to
+/// take the close it implies, so the record does not hold it yet: while the
+/// stage runs, read lost, delivered or never begun by the step that reads
+/// its exit.
+fn awaits_close(stage: &StageHeld) -> bool {
+    stage.state.running()
 }
 
 /// The watch of an agent whose terminal no profile answers for: its sender
@@ -153,13 +172,14 @@ impl Engine {
     /// again, the one read that may hear the exit at once.
     fn heard(&self, start: &StartHeld) -> Heard {
         let settle = self.watches.settles.load(Ordering::SeqCst);
+        let key = (start.identity.clone(), start.secret.0.clone());
         {
             let mut held = lock(&self.watches.held);
-            if let Some(kept) = held.get_mut(&start.identity) {
+            if let Some(kept) = held.get_mut(&key) {
                 let heard = kept.watch.heard();
                 match (&heard, kept.lost_at) {
                     (Heard::Lost { .. }, Some(at)) if at < settle => {
-                        held.remove(&start.identity);
+                        held.remove(&key);
                     }
                     (Heard::Lost { .. }, None) => {
                         kept.lost_at = Some(settle);
@@ -175,11 +195,11 @@ impl Engine {
         let watch = self.agent_on(start).watch(self.watches.waker());
         let heard = watch.heard();
         let mut held = lock(&self.watches.held);
-        if let Some(kept) = held.get(&start.identity) {
+        if let Some(kept) = held.get(&key) {
             return kept.watch.heard();
         }
         let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
-        held.insert(start.identity.clone(), Kept { watch, lost_at });
+        held.insert(key, Kept { watch, lost_at });
         heard
     }
 
@@ -197,6 +217,32 @@ impl Engine {
         }
     }
 
+    /// The observation read whole from `reading`, the agent as a step or
+    /// status read it, so its terminal is read once for both.
+    pub(crate) fn whole_of(
+        &self,
+        id: &PlaceId,
+        start: &StartHeld,
+        reading: &crate::reading::AgentReading,
+    ) -> Observation {
+        match self.life(id, start) {
+            Observation::Lives { .. } => Observation::Lives {
+                doing: Some(match reading.state {
+                    AgentState::Working => Doing::Working,
+                    AgentState::Waiting => Doing::Waiting,
+                    AgentState::Asking => Doing::Asking,
+                    AgentState::Stopped | AgentState::Unknown => Doing::Unknown,
+                }),
+                said: Some(Said {
+                    started: reading.started,
+                    received: self.received_of(id, start),
+                    asking: reading.asking,
+                }),
+            },
+            life => life,
+        }
+    }
+
     /// What a living agent said, from its own record: its word that it
     /// started, its prompt's receipt and its asking, each as the settles
     /// read them; each unknown where no profile answers for its program.
@@ -209,7 +255,21 @@ impl Engine {
             };
         };
         let folder = self.store.folder(id);
-        let received = if start.prompt.received_at.is_some() {
+        Said {
+            started: self.started(agent.as_ref(), id, start),
+            received: self.received_of(id, start),
+            asking: self.read_asking(agent.as_ref(), &folder, start),
+        }
+    }
+
+    /// Whether the start's prompt was received: read where a settle read
+    /// it, else from its profile where it builds received, else not yet.
+    fn received_of(&self, id: &PlaceId, start: &StartHeld) -> Reading {
+        let Some(agent) = self.agent(&start.program) else {
+            return Reading::Unknown;
+        };
+        let folder = self.store.folder(id);
+        if start.prompt.received_at.is_some() {
             Reading::Yes
         } else if agent.parts().builds(Part::Received) {
             match agent.received(&folder, &start.identity, &start.prompt.text) {
@@ -219,12 +279,20 @@ impl Engine {
             }
         } else {
             Reading::No
-        };
-        Said {
-            started: self.started(agent.as_ref(), id, start),
-            received,
-            asking: self.read_asking(agent.as_ref(), &folder, start),
         }
+    }
+
+    /// The start of a conversation's lost stage, the place's current, whose
+    /// pane holds an agent the terminal brought back, which flume left
+    /// there for a person: its caller's stop ends it, and status gives it
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn left_agent<'a>(&self, held: &'a HeldState) -> Option<(usize, &'a StartHeld)> {
+        let index = held.current?;
+        let stage = &held.stages[index];
+        let left = stage.state == StageState::Lost
+            && stage.end.as_ref().is_some_and(|end| end.left_in_pane);
+        let start = stage.start.as_ref().filter(|_| left)?;
+        (self.agent_on(start).state() != AgentState::Stopped).then_some((index, start))
     }
 
     /// The wake every watch calls when it hears an exit or loses its
@@ -290,9 +358,17 @@ impl Engine {
             .update(id, |held| {
                 let mut written = vec![];
                 for (identity, observation) in &seen {
-                    let Some(start) = held
-                        .index_of(identity)
-                        .and_then(|index| held.stages[index].start.as_mut())
+                    let Some(index) = held.index_of(identity) else {
+                        continue;
+                    };
+                    // An exit a step still reads to take its close is that
+                    // step's to write: the record holds it once no step does.
+                    if observation.exited() && awaits_close(&held.stages[index]) {
+                        continue;
+                    }
+                    let Some(start) = held.stages[index]
+                        .start
+                        .as_mut()
                         .filter(|start| !start.exited())
                     else {
                         continue;

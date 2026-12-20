@@ -552,16 +552,21 @@ impl Engine {
         let now = self.host.now();
         let recorded = self
             .update(id, |held| {
+                if !hibernation_ending(&held.stages[due.index]) {
+                    return Step::Keep(false);
+                }
                 let Some(start) = current_start(held, due.index, identity) else {
                     return Step::Keep(false);
                 };
-                if start.exited() || start.hibernated.is_none() {
+                if start.hibernated.is_none() {
                     return Step::Keep(false);
                 }
-                start.observed = Some(Observed {
-                    observation: observation.clone(),
-                    at: now,
-                });
+                if !start.exited() {
+                    start.observed = Some(Observed {
+                        observation: observation.clone(),
+                        at: now,
+                    });
+                }
                 start.first_quiet = None;
                 start.past_limit = false;
                 start.handing = None;
@@ -593,11 +598,10 @@ impl Engine {
         let Some(index) = read.state.current else {
             return false;
         };
-        let Some(start) = read.state.stages[index]
-            .start
-            .clone()
-            .filter(|start| !start.exited() && start.hibernated.is_some())
-        else {
+        if !hibernation_claimed(&read.state) {
+            return false;
+        }
+        let Some(start) = read.state.stages[index].start.clone() else {
             return false;
         };
         let reading = self.read_agent(id, &start);
@@ -630,11 +634,30 @@ pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
 }
 
 /// Whether the place's current start's hibernation is claimed and its
-/// agent's exit not yet recorded, which a settle carries on.
+/// end not yet recorded, which a settle carries on: its stage not yet
+/// hibernating, or, kept open for its answer, its close not yet ended.
 pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
-    held.current
-        .and_then(|index| held.stages[index].start.as_ref())
-        .is_some_and(|start| !start.exited() && start.hibernated.is_some())
+    held.current.is_some_and(|index| {
+        let stage = &held.stages[index];
+        stage
+            .start
+            .as_ref()
+            .is_some_and(|start| start.hibernated.is_some())
+            && hibernation_ending(stage)
+    })
+}
+
+/// Whether the stage's hibernation, claimed, is still to be recorded
+/// ended: the stage still runs, or, kept open for its answer, its close
+/// records no end yet.
+fn hibernation_ending(stage: &StageHeld) -> bool {
+    stage.state.running()
+        || (stage.state == StageState::EndedShort
+            && stage
+                .end
+                .as_ref()
+                .and_then(|end| end.closed)
+                .is_some_and(|closed| closed.ended_at.is_none()))
 }
 
 /// The current stage at `index` and its live start under `identity`, as a

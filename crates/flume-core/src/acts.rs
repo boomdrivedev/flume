@@ -200,6 +200,29 @@ impl Engine {
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
+        // An agent kept open for its answer is let go by its caller's
+        // stop, recorded as its close in the write that ends it, so its
+        // exit reads as the stop's and never as its own end
+        // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+        let now = self.host.now();
+        self.update(id, |held| {
+            let Some(at) = held.index_of(&identity) else {
+                return Step::Keep(());
+            };
+            let stage = &mut held.stages[at];
+            match stage.end.as_mut() {
+                Some(end) if stage.state == StageState::EndedShort && end.closed.is_none() => {
+                    end.closed = Some(SessionClosed {
+                        at: now,
+                        by: ClosedBy::Stopped,
+                        ended_at: Some(now),
+                        left_in_pane: false,
+                    });
+                    Step::Write(())
+                }
+                _ => Step::Keep(()),
+            }
+        });
         self.end_start(
             id,
             &identity,
@@ -212,6 +235,31 @@ impl Engine {
             },
             starting,
         );
+        Ok(())
+    }
+
+    /// Ends the agent flume left in the pane of `start`, a lost
+    /// conversation's, as a stop ends the place's agent: one that is not
+    /// quiet only when forced.
+    fn end_left_in_pane(&self, id: &PlaceId, start: &StartHeld, force: bool) -> Result<(), String> {
+        let reading = self.read_agent(id, start);
+        let stands = self.agent_on(start).state();
+        if stands == AgentState::Stopped {
+            return Ok(());
+        }
+        if !reading.quiet_as(stands) && !force {
+            return Err(format!(
+                "the agent {} is not quiet; ask again forced to end it",
+                start.identity
+            ));
+        }
+        if let Closed::Refused { reason } = self.agent_on(start).close() {
+            self.failed_end(id, &start.identity, &reason);
+            return Err(format!(
+                "the agent {} did not end: {reason}",
+                start.identity
+            ));
+        }
         Ok(())
     }
 
@@ -842,6 +890,15 @@ impl Engine {
             };
         }
         if read.state.live_start().is_none() {
+            // The agent flume left in a lost conversation's pane is its
+            // caller's to end (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+            if let Some((_, left)) = self.left_agent(&read.state) {
+                let left = left.clone();
+                return match self.end_left_in_pane(place, &left, force) {
+                    Ok(()) => self.acted(Act::Stop, place),
+                    Err(reason) => Answer::refused(reason),
+                };
+            }
             return Answer::refused(format!("the place {place} has no live agent"));
         }
         match self.end_agent(place, force) {

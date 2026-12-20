@@ -168,13 +168,13 @@ impl Engine {
     /// one wrote it.
     fn let_go(&self, id: &PlaceId, held: &HeldState, kept: &Kept) -> bool {
         let start = &kept.start;
-        let reading = (!start.exited()).then(|| self.read_agent(id, start));
+        let reading = self.read_agent(id, start);
         let hibernates = held.declared(kept.index).hibernates;
-        let Some(by) = self.let_go_by(id, kept, reading.as_ref(), hibernates) else {
+        let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
         let conversation = held.declared(kept.index).conversation;
-        let left = conversation && reading.as_ref().is_some_and(brought_back_bare);
+        let left = conversation && self.bare(start, &reading).is_some();
         let now = self.host.now();
         self.update(id, |held| {
             let Some(end) = kept.end_in(held) else {
@@ -186,7 +186,7 @@ impl Engine {
             end.closed = Some(SessionClosed {
                 at: now,
                 by,
-                ended_at: start.exited().then_some(now),
+                ended_at: None,
                 left_in_pane: left,
             });
             Step::Write(true)
@@ -195,9 +195,9 @@ impl Engine {
     }
 
     /// Why the agent `kept` holds open is let go now, as `reading` reads
-    /// it where its start's record holds no exit: its caller's stop, whose
-    /// close the record holds; its agent ended, read exited, or not the start's,
-    /// one the terminal brought back bare; its account spent, by its own
+    /// it, a caller's stop recording its own close: its agent ended, read
+    /// exited, or not the start's, one the terminal brought back bare; its
+    /// account spent, by its own
     /// record or the host's documents, an account past its pool's
     /// threshold not among them; or its time passed, which hibernates it
     /// where its stage's kind `hibernates` it. None while it is still
@@ -206,13 +206,10 @@ impl Engine {
         &self,
         id: &PlaceId,
         kept: &Kept,
-        reading: Option<&AgentReading>,
+        reading: &AgentReading,
         hibernates: bool,
     ) -> Option<ClosedBy> {
-        let Some(reading) = reading else {
-            return Some(ClosedBy::Stopped);
-        };
-        if reading.state == AgentState::Stopped || brought_back_bare(reading) {
+        if reading.state == AgentState::Stopped || self.bare(&kept.start, reading).is_some() {
             return Some(ClosedBy::AgentEnded);
         }
         if self.account_spent(id, &kept.start) {
@@ -263,19 +260,32 @@ impl Engine {
             return false;
         };
         let start = &kept.start;
-        if start.exited() {
-            return closed.ended_at.is_none() && self.ended_let_go(id, &kept, false);
+        if closed.ended_at.is_some() {
+            return false;
         }
         let reading = self.read_agent(id, start);
-        if reading.state == AgentState::Stopped {
-            return self.ended_let_go(id, &kept, true);
+        if let Some(stands) = self.bare(start, &reading) {
+            if held.declared(kept.index).conversation {
+                // An agent the terminal brought back in a conversation's
+                // pane is left there, sent nothing and never ended by a
+                // settle: a person may be at it
+                // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+                return !closed.left_in_pane && self.left_in_pane(id, &kept);
+            }
+            if !reading.quiet_as(stands) {
+                return false;
+            }
+            if let Closed::Refused { reason } = self.agent_on(start).close() {
+                self.failed_end(id, &start.identity, &reason);
+                return false;
+            }
+            return self.ended_let_go(id, &kept);
         }
-        if brought_back_bare(&reading) && held.declared(kept.index).conversation {
-            // An agent the terminal brought back in a conversation's pane
-            // is left there, sent nothing and never ended by a settle: a
-            // person may be at it
-            // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            return !closed.left_in_pane && self.left_in_pane(id, &kept);
+        if closed.left_in_pane {
+            return false;
+        }
+        if reading.state == AgentState::Stopped {
+            return self.ended_let_go(id, &kept);
         }
         if !reading.quiet() {
             return false;
@@ -284,27 +294,34 @@ impl Engine {
             self.failed_end(id, &start.identity, &reason);
             return false;
         }
-        self.ended_let_go(id, &kept, true)
+        self.ended_let_go(id, &kept)
     }
 
-    /// The agent `kept` holds let go, ended now, where its start's record
-    /// holds no exit as `live` says, its close recording when; one whose
-    /// close reads hibernated records, in the same write, its start's
-    /// hibernation since now, why `kept_open`, where none is recorded;
-    /// true when this write took it.
-    fn ended_let_go(&self, id: &PlaceId, kept: &Kept, live: bool) -> bool {
+    /// What its terminal reads standing under the identity of `start`
+    /// where that is not the start's agent: one a terminal brought back
+    /// bare once the start's agent exited, or one with no word that it
+    /// started under the start's identity or with another record than its
+    /// start's; none where nothing stands or it is the start's
+    /// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
+    /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn bare(&self, start: &StartHeld, reading: &AgentReading) -> Option<AgentState> {
+        let stands = self.agent_on(start).state();
+        let other = reading.state == AgentState::Stopped
+            || reading.started == Reading::No
+            || reading.own_record == Reading::No;
+        (stands != AgentState::Stopped && other).then_some(stands)
+    }
+
+    /// The agent `kept` holds let go, ended now, its close recording when;
+    /// one whose close reads hibernated records, in the same write, its
+    /// start's hibernation since now, why `kept_open`, where none is
+    /// recorded; true when this write took it.
+    fn ended_let_go(&self, id: &PlaceId, kept: &Kept) -> bool {
         let now = self.host.now();
         self.update(id, |held| {
             let Some(index) = held.index_of(&kept.start.identity) else {
                 return Step::Keep(false);
             };
-            if held.stages[index]
-                .start
-                .as_ref()
-                .is_none_or(|start| start.exited() == live)
-            {
-                return Step::Keep(false);
-            }
             let Some(closed) = kept
                 .end_in(held)
                 .and_then(|end| end.closed.as_mut())
@@ -345,15 +362,6 @@ impl Engine {
         })
         .unwrap_or(false)
     }
-}
-
-/// Whether the agent `reading` reads in its start's pane is not the
-/// start's, one a terminal brought back bare with no word that it started
-/// under the start's identity, or with another record than its start's
-/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
-fn brought_back_bare(reading: &AgentReading) -> bool {
-    reading.state != AgentState::Stopped
-        && (reading.started == Reading::No || reading.own_record == Reading::No)
 }
 
 /// The name of the place's current stage where it ended short waiting on

@@ -13,23 +13,23 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "restart: while code works, the held state is whole and the stage reads lost",
+            name: "restart: while code works, the held state is whole, the start's watch armed anew hears its agent gone, and the stage reads lost with its room free",
             cites: &["S12", "77", "45", "48", "73", "I8"],
             run: s12_the_host_restarts,
         },
         Scenario {
-            name: "restart: an agent resumed under the stage's identity with another record reads lost",
+            name: "restart: an agent its terminal kept running under the stage's identity is the stage's with its own record and reads lost with another, and one the terminal brought back after it lost every agent reads lost, its start's watch hearing it gone",
             cites: &["77", "35"],
             run: a_resumed_agent_with_another_record,
         },
         Scenario {
-            name: "restart: an agent resumed under the stage's identity whose record cannot be read is neither taken nor lost",
+            name: "restart: an agent its terminal kept running under the stage's identity whose record cannot be read is neither taken nor lost",
             cites: &["77", "93", "31"],
             run: a_resumed_agent_whose_record_cannot_be_read,
         },
         Scenario {
-            name: "restart: an agent the terminal brings back bare and quiet in a talk's pane is left there, closed and sent nothing over three settles, its start live until the terminal reads it stopped",
-            cites: &["S113", "31", "77"],
+            name: "restart: an agent the terminal brings back bare and quiet in a talk's pane is left there, closed and sent nothing over three settles, its start observed exited from the first settle on and its room free",
+            cites: &["S113", "31", "77", "70"],
             run: a_bare_agent_in_a_conversations_pane,
         },
         Scenario {
@@ -70,6 +70,16 @@ fn s12_the_host_restarts(_: &()) -> Outcome {
         Some(StageState::Lost),
         "the code stage"
     );
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("code holds no start")?;
+    ensure_eq!(
+        start.observed.map(|observed| observed.observation),
+        Some(Observation::Exited { exit: Exit::Gone }),
+        "code's start, its watch armed after the restart"
+    );
+    ensure_eq!(world.queue_running(), 0, "the agents running");
     world.engine().settle(None);
     ensure_eq!(
         world.terminal.log.count("open"),
@@ -100,24 +110,36 @@ fn a_resumed_agent_with_another_record(_: &()) -> Outcome {
         Some(StageState::Begun),
         "the code stage"
     );
+    // The host restarted while its terminal kept the agent running: its
+    // start's watch, armed anew, hears it living.
     world.restart();
-    world.terminal.forget_all();
-    world.terminal.resume(&code);
     world.engine().settle(None);
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
-        "a resumed agent with its own record"
+        "an agent its terminal kept, with its own record"
     );
     world.restart();
-    world.terminal.forget_all();
-    world.terminal.resume(&code);
     world.agent.set_record(&code, "a session begun afresh");
     world.engine().settle(None);
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Lost),
-        "a resumed agent with another record"
+        "an agent its terminal kept, with another record"
+    );
+    // An agent the terminal brought back once it lost every agent is
+    // another run: the start's watch hears its own gone.
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&id);
+    world.restart();
+    world.terminal.forget_all();
+    world.terminal.resume(&code);
+    world.engine().settle(None);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "an agent the terminal brought back, its own record kept"
     );
     Ok(())
 }
@@ -134,8 +156,6 @@ fn a_resumed_agent_whose_record_cannot_be_read(_: &()) -> Outcome {
         "the code stage"
     );
     world.restart();
-    world.terminal.forget_all();
-    world.terminal.resume(&code);
     world.agent.received_unknown(&code);
     world.commit("fix/one", &["fix.rs"]);
     world.engine().settle(None);
@@ -189,6 +209,10 @@ fn talk_live(world: &World, id: &PlaceId) -> Result<bool, String> {
 fn a_bare_agent_in_a_conversations_pane(_: &()) -> Outcome {
     let world = World::new();
     let id = brought_back_bare(&world)?;
+    ensure!(
+        !talk_live(&world, &id)?,
+        "talk's start is live after the first settle"
+    );
     let sent = world.terminal.sent_to(&talk(1)).len();
     world.settle(&id);
     world.settle(&id);
@@ -196,17 +220,11 @@ fn a_bare_agent_in_a_conversations_pane(_: &()) -> Outcome {
         (
             world.terminal.log.of("close"),
             world.terminal.sent_to(&talk(1)).len(),
-            talk_live(&world, &id)?
+            talk_live(&world, &id)?,
+            world.queue_running()
         ),
-        (vec![], sent, true),
-        "the agents closed, what talk's agent was sent and whether its start is live"
-    );
-    world.terminal.kill(&talk(1));
-    world.settle(&id);
-    ensure_eq!(
-        (talk_live(&world, &id)?, world.terminal.log.count("close")),
-        (false, 0),
-        "talk's start once the terminal read its agent stopped, and the agents closed"
+        (vec![], sent, false, 0),
+        "the agents closed, what talk's agent was sent, whether its start is live and the agents running"
     );
     Ok(())
 }

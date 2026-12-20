@@ -284,6 +284,10 @@ impl Engine {
         // A statechart place's statechart ticks at most once a settle.
         let mut ticked = false;
         self.hand_batches(Some(id));
+        // The record follows what each live start's watch heard, each exit
+        // no step still reads among it, before any step reads the record
+        // (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+        self.record(id);
         // Where a live start's profile does not build own work, when this
         // settle read its agent waiting, before any step reads its own
         // work.
@@ -300,13 +304,12 @@ impl Engine {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
             }
+            // Each step's closes are recorded with the exits they read,
+            // and the hold of each start whose exit is written ends at once
+            // (every-process-of-a-stages-agent-ends-with-the-agent).
+            self.record(id);
             self.end_live_holds(id);
         }
-        // The record follows what the steps observed of each live start,
-        // the exits they closed starts on among them, and the hold of each
-        // start whose exit it wrote ends at once
-        // (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now,
-        // every-process-of-a-stages-agent-ends-with-the-agent).
         self.record(id);
         self.end_live_holds(id);
         self.collect_take(id);
@@ -763,8 +766,14 @@ mod tests {
             .terminal
             .send_exit(&start.identity, Exit::Code { code: 0 });
         world.engine().settle(Some(&id));
-        let (_, held) = start_of(&world, &id);
-        assert!(held.exited(), "{:?}", held.observed);
+        // Its exit recorded, the place lands and goes with nothing live.
+        assert!(
+            world
+                .store
+                .held(&id)
+                .is_none_or(|held| held.stages[0].start.as_ref().is_some_and(StartHeld::exited)),
+            "its exit recorded"
+        );
         assert_eq!(running(&world), 0, "its room free at its exit");
     }
 
