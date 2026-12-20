@@ -772,33 +772,56 @@ fn the_modules_files_read_whole() {
         ]
     );
 
+    // Each selector keyed by its match as read, a repository's `~` the
+    // home, with its match as written, its stream and its label
+    // (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
     let fork = format!("{}/Code/upstream-fork", home());
     let acme = "acme/acme".to_string();
+    let selector = |repository: Option<&str>,
+                    written: Option<&str>,
+                    kind: Option<&str>,
+                    stream: Option<&str>,
+                    label: Option<&str>| {
+        let matching = |repository: Option<&str>| SelectorMatch {
+            repository: repository.map(str::to_string),
+            kind: kind.map(str::to_string),
+        };
+        (
+            matching(repository),
+            config::Selector {
+                written: matching(written.or(repository)),
+                stream: stream.map(str::to_string),
+                label: label.map(str::to_string),
+            },
+        )
+    };
     assert_eq!(
-        config.streams_named.kind,
-        BTreeMap::from([("change".to_string(), "work".to_string())])
-    );
-    assert_eq!(
-        config.streams_named.repository,
+        config.selectors,
         BTreeMap::from([
-            (acme.clone(), "work".to_string()),
-            (fork.clone(), "personal".to_string()),
+            selector(
+                None,
+                None,
+                Some("change"),
+                Some("work"),
+                Some("construction")
+            ),
+            selector(None, None, Some("research"), None, Some("inception")),
+            selector(Some("acme/acme"), None, None, Some("work"), None),
+            selector(
+                Some("acme/acme"),
+                None,
+                Some("fix"),
+                Some("personal"),
+                Some("operation")
+            ),
+            selector(
+                Some(&fork),
+                Some("~/Code/upstream-fork"),
+                None,
+                Some("personal"),
+                None
+            ),
         ])
-    );
-    assert_eq!(
-        config.streams_named.repository_kind,
-        BTreeMap::from([((acme.clone(), "fix".to_string()), "personal".to_string())])
-    );
-    assert_eq!(
-        config.labels_named.kind,
-        BTreeMap::from([
-            ("change".to_string(), "construction".to_string()),
-            ("research".to_string(), "inception".to_string()),
-        ])
-    );
-    assert_eq!(
-        config.labels_named.repository_kind,
-        BTreeMap::from([((acme.clone(), "fix".to_string()), "operation".to_string())])
     );
 
     let change = &config.kinds["change"];

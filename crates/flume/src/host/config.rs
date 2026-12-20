@@ -84,10 +84,21 @@
 //! `[streams.<stream>.labels.<label>]`, and the session it names for a
 //! kind in `[streams.<stream>.kinds.<kind>]` and for one stage of a kind
 //! in that table's `.stages.<stage>`. `default` stands whether or not a
-//! table declares it. `stream` in `[repos."<repository>"]`,
-//! `[repos."<repository>".kinds.<kind>]` and `[kinds.<kind>]` names a
-//! place's stream, and `label` in the last two its label
-//! (each-place-runs-in-one-stream-that-the-host-declares). Its
+//! table declares it (each-place-runs-in-one-stream-that-the-host-declares).
+//!
+//! Its one table of selectors, `[[selectors]]`, gives each place its
+//! stream and its label: each selector a `match` on `repository`, on
+//! `kind` or on both, and a `stream`, a `label` or both, read in one
+//! order, the selector for the repository and kind, then for the kind,
+//! then for the repository, whatever their order in the file. A
+//! selector's `repository` is an address, matched where any selector
+//! names the place's address, else a folder, a leading `~` read as the
+//! home, each matched exactly. Two selectors of one match, a selector
+//! out of its form, and a `stream` or a `label` in `[kinds.<kind>]`,
+//! `[repos."<repository>"]` or `[repos."<repository>".kinds.<kind>]`,
+//! which keep the agents' settings alone, are refused, the words naming
+//! the selector by its match as TOML writes it
+//! (the-hosts-selectors-give-a-places-stream-and-label-in-one-order). Its
 //! `[pools.<pool>]` tables declare its pools, each with `strategy` and
 //! `accounts`, each account a `name`, a `program`, an `env` kept as
 //! written and an optional `agents`, and `[host] pool` is the host's own
@@ -96,7 +107,9 @@
 //! The configuration has two layers: `config.toml` is the
 //! managed one, and `config.local.toml` beside it the local one, read
 //! over it key by key, each key of [`LOCAL_KEYS`] it sets replacing the
-//! managed one's whole. A local file setting any other key, or at fault,
+//! managed one's whole, and each `stream` and `label` of its
+//! `[[selectors]]` the managed selector's of the same match, a selector of
+//! a match the managed layer has none of added. A local file setting any other key, or at fault,
 //! is not taken at all, the managed layer read alone; a key `[host] pin`
 //! holds is passed over. The reading keeps each value with its layer, an
 //! `env` table's and an own setting's shaped as a credential as `<set>`.
@@ -125,9 +138,9 @@ use crate::profiles::kinds::weir::source_fault;
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, HostConfiguration, HostSource, HostSourceRead,
     KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PinnedKey, Pool,
-    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, Settings, Share, StageSession,
-    Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld,
-    DEFAULT_STREAM, ENDS_EXPIRE, SET,
+    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SelectorMatch, Settings, Share,
+    StageSession, Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View,
+    ViewHeld, DEFAULT_STREAM, ENDS_EXPIRE, SET,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -141,15 +154,15 @@ const PRINTED: &str = "printed";
 /// The keys the local layer may set, each a path of segments, `*` any one
 /// name: a stream's `agents`, `priority`, `points`, `pace`, `session` and
 /// `multiplexer`, the `session` it names for a kind and for a kind's
-/// stage, a label's `owed` and `reserved`, the `stream` a
-/// repository, a repository's kind or a kind is given, the `label` a
-/// repository's kind or a kind is given, and every agents table, a kind's
+/// stage, a label's `owed` and `reserved`, and every agents table, a kind's
 /// every stage's and one stage's, a repository's for every kind, a
 /// stream's and every agent's, each of its settings and in its `programs`
 /// each program's `file` and each of its own settings a key of its own
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 /// Each is one unit, its value taken whole. A change that gives the local
-/// layer another key adds it here.
+/// layer another key adds it here. The local layer's `[[selectors]]` are
+/// read beside these, each selector's `stream` and `label` by its match,
+/// and `[host] pin = ["selectors"]` passes all of them over.
 pub const LOCAL_KEYS: &[&[&str]] = &[
     &["streams", "*", "agents"],
     &["streams", "*", "priority"],
@@ -161,11 +174,6 @@ pub const LOCAL_KEYS: &[&[&str]] = &[
     &["streams", "*", "kinds", "*", "stages", "*", "session"],
     &["streams", "*", "labels", "*", "owed"],
     &["streams", "*", "labels", "*", "reserved"],
-    &["repos", "*", "stream"],
-    &["repos", "*", "kinds", "*", "stream"],
-    &["kinds", "*", "stream"],
-    &["repos", "*", "kinds", "*", "label"],
-    &["kinds", "*", "label"],
     &["kinds", "*", "agents", "*"],
     &["kinds", "*", "agents", "programs", "*", "file"],
     &["kinds", "*", "agents", "programs", "*", "settings", "*"],
@@ -278,12 +286,10 @@ pub struct HostConfig {
     /// The streams declared, by name, `default` among them always
     /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub streams: BTreeMap<String, Stream>,
-    /// The streams named for places, by repository and kind, by
-    /// repository and by kind.
-    pub streams_named: StreamsNamed,
-    /// The labels given places, by repository and kind and by kind
-    /// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
-    pub labels_named: LabelsNamed,
+    /// The selectors, `[[selectors]]`, each keyed by its match as read, a
+    /// repository's leading `~` the home
+    /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+    pub selectors: BTreeMap<SelectorMatch, Selector>,
     /// The host's own pool, none where it names none
     /// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     pub pool: Option<String>,
@@ -303,28 +309,41 @@ pub struct HostConfig {
     pub dir: Option<PathBuf>,
 }
 
-/// The streams the configuration names for places: `stream` in
-/// `[repos."<repository>".kinds.<kind>]`, in `[repos."<repository>"]` and
-/// in `[kinds.<kind>]` (each-place-runs-in-one-stream-that-the-host-declares).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StreamsNamed {
-    /// By the repository's key and the kind's name.
-    pub repository_kind: BTreeMap<(String, String), String>,
-    /// By the repository's key.
-    pub repository: BTreeMap<String, String>,
-    /// By the kind's name.
-    pub kind: BTreeMap<String, String>,
+/// One selector of the host's `[[selectors]]`: its match as written, a
+/// repository's leading `~` kept, and the stream and the label it gives,
+/// at least one of the two (`selector`,
+/// the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selector {
+    pub written: SelectorMatch,
+    pub stream: Option<String>,
+    pub label: Option<String>,
 }
 
-/// The labels the configuration gives places: `label` in
-/// `[repos."<repository>".kinds.<kind>]` and in `[kinds.<kind>]`
-/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LabelsNamed {
-    /// By the repository's key and the kind's name.
-    pub repository_kind: BTreeMap<(String, String), String>,
-    /// By the kind's name.
-    pub kind: BTreeMap<String, String>,
+/// What a lookup of the selectors asks for: a place's stream or its
+/// label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asked {
+    Stream,
+    Label,
+}
+
+/// The step of the selectors' one order a selector was found at: the
+/// repository and kind, the kind, or the repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    RepositoryKind,
+    Kind,
+    Repository,
+}
+
+/// What a lookup of the selectors gives: the value asked, the step it was
+/// found at, and the selector's match as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Selected {
+    value: String,
+    step: Step,
+    selector: SelectorMatch,
 }
 
 impl Default for HostConfig {
@@ -348,8 +367,7 @@ impl Default for HostConfig {
             streams_agents: BTreeMap::new(),
             every_agent: Settings::default(),
             streams: BTreeMap::from([(DEFAULT_STREAM.to_string(), Stream::default())]),
-            streams_named: StreamsNamed::default(),
-            labels_named: LabelsNamed::default(),
+            selectors: BTreeMap::new(),
             pool: None,
             pools: BTreeMap::new(),
             configuration: HostConfiguration::default(),
@@ -406,9 +424,14 @@ impl HostConfig {
     /// The local layer's units are each key of [`LOCAL_KEYS`]
     /// it sets; one that `[host] pin` holds is passed over, and the rest
     /// replace the managed layer's whole, a repository's table found by
-    /// its location as a key with `~` reads it. A local layer that sets
-    /// any other key, is no TOML, or whose units the reader refuses where
-    /// the managed layer alone reads, is not taken at all. A fault of the
+    /// its location as a key with `~` reads it. Its `[[selectors]]` are
+    /// read as the managed layer's are, each `stream` and `label` replacing
+    /// the managed selector's of the same match, a new match added, and all
+    /// of them passed over where `[host] pin` holds `selectors`. A local
+    /// layer that sets any other key, an old table's `stream` or `label`
+    /// among them, is no TOML, whose selectors are out of their form, or
+    /// whose units the reader refuses where the managed layer alone reads,
+    /// is not taken at all. A fault of the
     /// managed layer, a pin of nothing the local layer may set among it,
     /// refuses the configuration. A settings file is read relative to the
     /// host's configuration directory.
@@ -429,19 +452,29 @@ impl HostConfig {
             &managed,
             LocalLayer::NoFile,
             &[],
+            &[],
             vec![],
         );
         let Some(local) = local else {
             return Ok(alone);
         };
-        let local_table: Table = match local.parse() {
+        let mut local_table: Table = match local.parse() {
             Ok(table) => table,
             Err(error) => return Ok(alone.local_not_taken(vec![], Some(toml_fault(local, &error)))),
         };
+        let local_selectors = local_table
+            .remove("selectors")
+            .map(|given| selectors_of(&given))
+            .transpose();
         let found = LocalUnits::of(&local_table);
-        if !found.keys.is_empty() || found.fault.is_some() {
-            return Ok(alone.local_not_taken(found.keys, found.fault));
+        if !found.keys.is_empty() || found.fault.is_some() || local_selectors.is_err() {
+            let fault = found
+                .fault
+                .or_else(|| old_keys_refused(&local_table).err())
+                .or_else(|| local_selectors.as_ref().err().cloned());
+            return Ok(alone.local_not_taken(found.keys, fault));
         }
+        let local_selectors = local_selectors.unwrap_or_default().unwrap_or_default();
         let pins = pins_of(&managed)?;
         let mut merged = managed.clone();
         let mut taken = vec![];
@@ -459,8 +492,46 @@ impl HostConfig {
                 }
             }
         }
+        let selectors_pin = pins
+            .iter()
+            .find(|(_, pin)| pin.as_slice() == [SELECTORS])
+            .map(|(pin, _)| pin.clone());
         match HostConfig::from_table(&merged, directory) {
-            Ok(config) => Ok(config.with_layers(&merged, LocalLayer::Taken, &taken, passed_over)),
+            Ok(mut config) => {
+                let mut taken_selectors = vec![];
+                for (read, local) in local_selectors {
+                    if let Some(pin) = &selectors_pin {
+                        passed_over.push(PinnedKey {
+                            key: format!("{SELECTORS}[{}]", local.written),
+                            pin: pin.clone(),
+                        });
+                        continue;
+                    }
+                    let held = config
+                        .selectors
+                        .entry(read.clone())
+                        .or_insert_with(|| Selector {
+                            written: local.written.clone(),
+                            stream: None,
+                            label: None,
+                        });
+                    if let Some(stream) = local.stream {
+                        held.stream = Some(stream);
+                        taken_selectors.push((read.clone(), "stream"));
+                    }
+                    if let Some(label) = local.label {
+                        held.label = Some(label);
+                        taken_selectors.push((read, "label"));
+                    }
+                }
+                Ok(config.with_layers(
+                    &merged,
+                    LocalLayer::Taken,
+                    &taken,
+                    &taken_selectors,
+                    passed_over,
+                ))
+            }
             Err(fault) => Ok(alone.local_not_taken(vec![], Some(fault))),
         }
     }
@@ -474,16 +545,27 @@ impl HostConfig {
 
     /// This configuration with every value of `table`, the one it was
     /// read from, each local where it lies at or under a unit of `taken`,
-    /// the local layer's state and the keys passed over.
+    /// each selector's `stream` and `label` local where `taken_selectors`
+    /// names its match and key, the local layer's state and the keys
+    /// passed over.
     fn with_layers(
         self,
         table: &Table,
         local: LocalLayer,
         taken: &[Vec<String>],
+        taken_selectors: &[(SelectorMatch, &str)],
         passed_over: Vec<PinnedKey>,
     ) -> HostConfig {
         let mut values = vec![];
+        let mut selectors_given = false;
         for (name, value) in table {
+            if !selectors_given && name.as_str() >= SELECTORS {
+                self.selector_values(taken_selectors, &mut values);
+                selectors_given = true;
+            }
+            if name == SELECTORS {
+                continue;
+            }
             let at = Leaf {
                 path: vec![name.clone()],
                 key: quoted(name),
@@ -491,6 +573,9 @@ impl HostConfig {
                 secret: false,
             };
             values_of(value, at, taken, &mut values);
+        }
+        if !selectors_given {
+            self.selector_values(taken_selectors, &mut values);
         }
         HostConfig {
             configuration: HostConfiguration {
@@ -516,15 +601,48 @@ impl HostConfig {
         HostConfig::from_table(&table, directory)
     }
 
+    /// Each selector's `stream` and `label`, pushed onto `values` as
+    /// `selectors[<match>].<key>`, the match as TOML writes an inline
+    /// table and the value as TOML writes it, each local where
+    /// `taken_selectors` names its match and key, else managed
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    fn selector_values(
+        &self,
+        taken_selectors: &[(SelectorMatch, &str)],
+        values: &mut Vec<ConfigValue>,
+    ) {
+        for (read, selector) in &self.selectors {
+            for (key, given) in [("stream", &selector.stream), ("label", &selector.label)] {
+                let Some(given) = given else {
+                    continue;
+                };
+                let local = taken_selectors
+                    .iter()
+                    .any(|(at, taken)| at == read && *taken == key);
+                values.push(ConfigValue {
+                    key: format!("{SELECTORS}[{}].{key}", selector.written),
+                    value: Value::String(given.clone()).to_string(),
+                    layer: if local {
+                        ConfigLayer::Local
+                    } else {
+                        ConfigLayer::Managed
+                    },
+                });
+            }
+        }
+    }
+
     /// The configuration `table` states, its pins checked and no layer
     /// kept, a settings file read relative to `directory`.
     fn from_table(table: &Table, directory: &Path) -> Result<HostConfig, String> {
         pins_of(table)?;
+        old_keys_refused(table)?;
         let mut config = HostConfig::default();
         if let Some(kinds) = table.get("kinds") {
             config.kinds = kinds_settings(kinds, "kinds", directory)?;
-            config.streams_named.kind = kinds_streams(kinds, "kinds")?;
-            config.labels_named.kind = kinds_labels(kinds, "kinds")?;
+        }
+        if let Some(selectors) = table.get(SELECTORS) {
+            config.selectors = selectors_of(selectors)?;
         }
         if let Some(given) = table.get("repos") {
             let given = given
@@ -538,29 +656,11 @@ impl HostConfig {
                     let settings = every_kind(agents, &format!("{at}.agents"), directory)?;
                     config.repos_agents.insert(location.clone(), settings);
                 }
-                if let Some(stream) = text_of(table, "stream", &at)? {
-                    config
-                        .streams_named
-                        .repository
-                        .insert(location.clone(), stream);
-                }
                 let Some(kinds) = table.get("kinds") else {
                     config.repos.insert(location, BTreeMap::new());
                     continue;
                 };
                 let at = format!("{at}.kinds");
-                for (kind, stream) in kinds_streams(kinds, &at)? {
-                    config
-                        .streams_named
-                        .repository_kind
-                        .insert((location.clone(), kind), stream);
-                }
-                for (kind, label) in kinds_labels(kinds, &at)? {
-                    config
-                        .labels_named
-                        .repository_kind
-                        .insert((location.clone(), kind), label);
-                }
                 config
                     .repos
                     .insert(location, kinds_settings(kinds, &at, directory)?);
@@ -637,56 +737,85 @@ impl HostConfig {
             .unwrap_or(&repository.folder)
     }
 
-    /// The stream the configuration names for `kind` in `repository`:
-    /// for the repository and kind, else the repository, else the kind,
-    /// the repository's words read from its one table
+    /// The name the selectors know `repository` by: its address where any
+    /// selector's `repository` is that address, exactly, else its folder,
+    /// so a file written by folder reads as it did and one repository has
+    /// one name in the selectors
+    /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+    fn selector_name_for<'a>(&self, repository: &'a RepositoryName) -> &'a str {
+        repository
+            .address
+            .as_deref()
+            .filter(|address| {
+                self.selectors
+                    .keys()
+                    .any(|named| named.repository.as_deref() == Some(*address))
+            })
+            .unwrap_or(&repository.folder)
+    }
+
+    /// The first selector, in the one order, that gives what is `asked`
+    /// for `kind` in `repository`: the selector for the repository and
+    /// kind, then for the kind, then for the repository, with the step it
+    /// was found at and its match as written; none where no selector gives
+    /// it (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
+    /// flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
+    fn selected(&self, repository: &RepositoryName, kind: &str, asked: Asked) -> Option<Selected> {
+        let repository = self.selector_name_for(repository);
+        let matching = |repository: Option<&str>, kind: Option<&str>| SelectorMatch {
+            repository: repository.map(str::to_string),
+            kind: kind.map(str::to_string),
+        };
+        [
+            (matching(Some(repository), Some(kind)), Step::RepositoryKind),
+            (matching(None, Some(kind)), Step::Kind),
+            (matching(Some(repository), None), Step::Repository),
+        ]
+        .into_iter()
+        .find_map(|(at, step)| {
+            let selector = self.selectors.get(&at)?;
+            let value = match asked {
+                Asked::Stream => selector.stream.as_ref(),
+                Asked::Label => selector.label.as_ref(),
+            }?;
+            Some(Selected {
+                value: value.clone(),
+                step,
+                selector: selector.written.clone(),
+            })
+        })
+    }
+
+    /// The stream the selectors give `kind` in `repository`, in the one
+    /// order, with where it came from and the selector that gave it
     /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub fn stream_for(&self, repository: &RepositoryName, kind: &str) -> Option<StreamHeld> {
-        let repository = self.table_for(repository);
-        let named = &self.streams_named;
-        let held = |name: &String, from| StreamHeld {
-            name: name.clone(),
-            from,
-            selector: None,
-        };
-        named
-            .repository_kind
-            .get(&(repository.to_string(), kind.to_string()))
-            .map(|name| held(name, StreamFrom::HostRepositoryKind))
-            .or_else(|| {
-                named
-                    .repository
-                    .get(repository)
-                    .map(|name| held(name, StreamFrom::HostRepository))
-            })
-            .or_else(|| {
-                named
-                    .kind
-                    .get(kind)
-                    .map(|name| held(name, StreamFrom::HostKind))
+        self.selected(repository, kind, Asked::Stream)
+            .map(|selected| StreamHeld {
+                name: selected.value,
+                from: match selected.step {
+                    Step::RepositoryKind => StreamFrom::HostRepositoryKind,
+                    Step::Kind => StreamFrom::HostKind,
+                    Step::Repository => StreamFrom::HostRepository,
+                },
+                selector: Some(selected.selector),
             })
     }
 
-    /// The label the configuration gives `kind` in `repository`: for the
-    /// repository and kind, else the kind, the repository's word read from
-    /// its one table (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+    /// The label the selectors give `kind` in `repository`, in the order
+    /// that gives its stream, a repository's selector among it, with where
+    /// it came from and the selector that gave it
+    /// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     pub fn label_for(&self, repository: &RepositoryName, kind: &str) -> Option<LabelHeld> {
-        let repository = self.table_for(repository);
-        let named = &self.labels_named;
-        let held = |name: &String, from| LabelHeld {
-            name: name.clone(),
-            from,
-            selector: None,
-        };
-        named
-            .repository_kind
-            .get(&(repository.to_string(), kind.to_string()))
-            .map(|name| held(name, LabelFrom::HostRepositoryKind))
-            .or_else(|| {
-                named
-                    .kind
-                    .get(kind)
-                    .map(|name| held(name, LabelFrom::HostKind))
+        self.selected(repository, kind, Asked::Label)
+            .map(|selected| LabelHeld {
+                name: selected.value,
+                from: match selected.step {
+                    Step::RepositoryKind => LabelFrom::HostRepositoryKind,
+                    Step::Kind => LabelFrom::HostKind,
+                    Step::Repository => LabelFrom::HostRepository,
+                },
+                selector: Some(selected.selector),
             })
     }
 
@@ -893,7 +1022,8 @@ fn named_by(path: &[String]) -> &[String] {
 /// The managed layer's pins, `[host] pin`, each by its words as written
 /// and its path as read, a repository's `~` the home: each a dotted key
 /// in TOML's spelling, read by parsing `<pin> = 0` as a document, naming
-/// a key of [`LOCAL_KEYS`] or a table holding some; any other refused
+/// a key of [`LOCAL_KEYS`], a table holding some, or `selectors`, which
+/// passes over every local selector; any other refused
 /// naming it (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 fn pins_of(table: &Table) -> Result<Vec<(String, Vec<String>)>, String> {
     let Some(given) = table
@@ -914,7 +1044,7 @@ fn pins_of(table: &Table) -> Result<Vec<(String, Vec<String>)>, String> {
         let path = key_path(pin).ok_or(format!(
             "[host] pin holds {pin:?}, which is not a dotted key"
         ))?;
-        if !is_local_key(&path) && !leads_to_local_key(&path) {
+        if path.as_slice() != [SELECTORS] && !is_local_key(&path) && !leads_to_local_key(&path) {
             return Err(format!(
                 "[host] pin holds {pin:?}, which names nothing the local layer may set"
             ));
@@ -1297,46 +1427,226 @@ fn only(table: &Table, words: &[&str], at: &str, what: &str) -> Result<(), Strin
     }
 }
 
-/// The `stream` each kind's table of a `kinds` table names, by the
-/// kind's name.
-fn kinds_streams(kinds: &Value, at: &str) -> Result<BTreeMap<String, String>, String> {
-    let kinds = kinds
-        .as_table()
-        .ok_or(format!("[{at}] is not a table of kinds"))?;
-    let mut streams = BTreeMap::new();
-    for (kind, table) in kinds {
-        let at = format!("{at}.{}", quoted(kind));
-        let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
-        if let Some(stream) = text_of(table, "stream", &at)? {
-            streams.insert(kind.clone(), stream);
+/// The key of the host's one table of selectors
+/// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+const SELECTORS: &str = "selectors";
+
+/// The words a selector holds: its match, and the stream and the label it
+/// gives.
+const SELECTOR_WORDS: [&str; 3] = ["match", "stream", "label"];
+
+/// The words a selector's match holds.
+const MATCH_WORDS: [&str; 2] = ["repository", "kind"];
+
+/// What a selector's match is, for the words of a refusal.
+const A_MATCH: &str = "a selector matches a repository, a kind or both, as match = { repository = \"acme/acme\", kind = \"fix\" }";
+
+/// The host's `selectors`: a list of tables, each a selector
+/// [`selector_of`] reads, keyed by its match as read, a repository's
+/// leading `~` the home; any other value refused naming `selectors`, and
+/// two selectors of one match refused naming the first's
+/// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+fn selectors_of(given: &Value) -> Result<BTreeMap<SelectorMatch, Selector>, String> {
+    let items = given
+        .as_array()
+        .filter(|items| items.iter().all(Value::is_table))
+        .ok_or(format!(
+            "{SELECTORS} is {given}, where the selectors are a list of tables, each a [[{SELECTORS}]] section"
+        ))?;
+    let mut selectors = BTreeMap::new();
+    for item in items {
+        let selector = selector_of(item.as_table().expect("each item is a table"))?;
+        let read = SelectorMatch {
+            repository: selector.written.repository.as_deref().map(home),
+            kind: selector.written.kind.clone(),
+        };
+        if let Some(held) = selectors.get(&read) {
+            let held: &Selector = held;
+            let other = match held.written == selector.written {
+                true => String::new(),
+                false => format!(", the other written {}", selector.written),
+            };
+            return Err(format!(
+                "the selector {}: two selectors have its match{other}",
+                held.written
+            ));
         }
+        selectors.insert(read, selector);
     }
-    Ok(streams)
+    Ok(selectors)
 }
 
-/// The `label` each kind's table of a `kinds` table gives, by the kind's
-/// name: one word of letters, digits, `-` and `_`, any other value
-/// refused naming its key.
-fn kinds_labels(kinds: &Value, at: &str) -> Result<BTreeMap<String, String>, String> {
-    let kinds = kinds
-        .as_table()
-        .ok_or(format!("[{at}] is not a table of kinds"))?;
-    let mut labels = BTreeMap::new();
-    for (kind, table) in kinds {
-        let at = format!("{at}.{}", quoted(kind));
-        let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
-        let Some(value) = table.get("label") else {
-            continue;
-        };
-        let label = value
-            .as_str()
-            .filter(|label| is_label(label))
-            .ok_or(format!(
-                "{at}.label is {value}, where a label is one word of letters, digits, - and _"
-            ))?;
-        labels.insert(kind.clone(), label.to_string());
+/// A selector's match as TOML writes an inline table, its repository and
+/// kind first and any other key it holds after them, for the words of a
+/// refusal.
+fn match_written(given: &Table) -> String {
+    let mut keys: Vec<&String> = MATCH_WORDS
+        .iter()
+        .filter_map(|word| given.get_key_value(*word).map(|(key, _)| key))
+        .collect();
+    keys.extend(
+        given
+            .keys()
+            .filter(|key| !MATCH_WORDS.contains(&key.as_str())),
+    );
+    let written: Vec<String> = keys
+        .into_iter()
+        .map(|key| format!("{} = {}", quoted(key), given[key.as_str()]))
+        .collect();
+    format!("{{ {} }}", written.join(", "))
+}
+
+/// One selector's table: a `match` on `repository`, on `kind` or on both,
+/// each a name, and a `stream`, a `label` or both, a stream a name and a
+/// label one word of letters, digits, `-` and `_`. No match, an empty one,
+/// a key of the selector's or of its match's it does not read, a value out
+/// of its form, and a selector that gives neither are refused, the words
+/// naming the selector by its match as TOML writes it
+/// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+fn selector_of(table: &Table) -> Result<Selector, String> {
+    let given = match table.get("match") {
+        None => {
+            return Err(format!(
+                "{SELECTORS}: a selector gives no match, where {A_MATCH}"
+            ))
+        }
+        Some(Value::Table(given)) if given.is_empty() => {
+            return Err(format!(
+                "{SELECTORS}: a selector's match is {{}}, where {A_MATCH}"
+            ))
+        }
+        Some(Value::Table(given)) => given,
+        Some(other) => {
+            return Err(format!(
+                "{SELECTORS}: a selector's match is {other}, where {A_MATCH}"
+            ))
+        }
+    };
+    let named = match_written(given);
+    if let Some(key) = given
+        .keys()
+        .find(|key| !MATCH_WORDS.contains(&key.as_str()))
+    {
+        return Err(format!(
+            "the selector {named}: its match holds {key}, where {A_MATCH}"
+        ));
     }
-    Ok(labels)
+    let word = |key: &str| {
+        match given.get(key) {
+        None => Ok(None),
+        Some(Value::String(word)) if !word.is_empty() => Ok(Some(word.clone())),
+        Some(other) => Err(format!(
+            "the selector {named}: its match's {key} is {other}, where a match's {key} is a {key}'s name"
+        )),
+    }
+    };
+    let written = SelectorMatch {
+        repository: word("repository")?,
+        kind: word("kind")?,
+    };
+    if let Some(key) = table
+        .keys()
+        .find(|key| !SELECTOR_WORDS.contains(&key.as_str()))
+    {
+        return Err(format!(
+            "the selector {named} holds {key}, which a selector does not read: a selector holds match, stream and label"
+        ));
+    }
+    let stream = match table.get("stream") {
+        None => None,
+        Some(Value::String(stream)) if !stream.is_empty() => Some(stream.clone()),
+        Some(other) => {
+            return Err(format!(
+                "the selector {named}: its stream is {other}, where a stream is a stream's name"
+            ))
+        }
+    };
+    let label = match table.get("label") {
+        None => None,
+        Some(Value::String(label)) if is_label(label) => Some(label.clone()),
+        Some(other) => {
+            return Err(format!(
+                "the selector {named}: its label is {other}, where a label is one word of letters, digits, - and _"
+            ))
+        }
+    };
+    if stream.is_none() && label.is_none() {
+        return Err(format!(
+            "the selector {named} gives no stream and no label, where a selector gives a stream, a label or both"
+        ));
+    }
+    Ok(Selector {
+        written,
+        stream,
+        label,
+    })
+}
+
+/// Refuses a `stream` or a `label` in `[kinds.<kind>]`,
+/// `[repos."<repository>"]` or `[repos."<repository>".kinds.<kind>]`,
+/// which the host's selectors give, naming the dotted key and the selector
+/// that gives it, its match and its value as TOML writes them; those
+/// tables keep the agents' settings alone
+/// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+fn old_keys_refused(table: &Table) -> Result<(), String> {
+    let refused = |key: String, given: &str, value: &Value, at: SelectorMatch| {
+        Err(format!(
+            "{key}: a place's {given} is given by the host's selectors, as [[{SELECTORS}]] match = {at} {given} = {value}"
+        ))
+    };
+    let under = |table: &Value| table.as_table().cloned().unwrap_or_default();
+    let kinds_of = |table: &Table| under(table.get("kinds").unwrap_or(&Value::Table(Table::new())));
+    for (kind, own) in kinds_of(table) {
+        for given in ["stream", "label"] {
+            if let Some(value) = under(&own).get(given) {
+                return refused(
+                    format!("kinds.{}.{given}", quoted(&kind)),
+                    given,
+                    value,
+                    SelectorMatch {
+                        repository: None,
+                        kind: Some(kind.clone()),
+                    },
+                );
+            }
+        }
+    }
+    for (repository, own) in under(table.get("repos").unwrap_or(&Value::Table(Table::new()))) {
+        let own = under(&own);
+        for given in ["stream", "label"] {
+            if let Some(value) = own.get(given) {
+                return refused(
+                    format!("repos.{}.{given}", quoted(&repository)),
+                    given,
+                    value,
+                    SelectorMatch {
+                        repository: Some(repository.clone()),
+                        kind: None,
+                    },
+                );
+            }
+        }
+        for (kind, own) in kinds_of(&own) {
+            for given in ["stream", "label"] {
+                if let Some(value) = under(&own).get(given) {
+                    return refused(
+                        format!(
+                            "repos.{}.kinds.{}.{given}",
+                            quoted(&repository),
+                            quoted(&kind)
+                        ),
+                        given,
+                        value,
+                        SelectorMatch {
+                            repository: Some(repository.clone()),
+                            kind: Some(kind.clone()),
+                        },
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether `word` is a label: one word of letters, digits, `-` and `_`.
@@ -3580,24 +3890,171 @@ label = "inception"
         );
     }
 
+    /// A selector's match on `repository`, on `kind` or on both.
+    fn matching(repository: Option<&str>, kind: Option<&str>) -> SelectorMatch {
+        SelectorMatch {
+            repository: repository.map(str::to_string),
+            kind: kind.map(str::to_string),
+        }
+    }
+
+    /// One `[[selectors]]` section holding `body`.
+    fn selector(body: &str) -> String {
+        format!("[[selectors]]\n{body}\n")
+    }
+
     #[test]
-    fn a_label_that_is_no_word_is_refused_naming_its_key() {
-        // One word of letters, digits, `-` and `_`.
-        for (text, named) in [
-            ("[kinds.fix]\nlabel = \"two words\"\n", "kinds.fix.label"),
-            ("[kinds.fix]\nlabel = \"\"\n", "kinds.fix.label"),
-            ("[kinds.fix]\nlabel = \"a.b\"\n", "kinds.fix.label"),
-            ("[kinds.fix]\nlabel = 3\n", "kinds.fix.label"),
+    fn selectors_three_read() {
+        // Each selector with its match and what it gives, keyed by its
+        // match, and none where the file gives none
+        // (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+        let config = HostConfig::parse(
+            &[
+                selector(
+                    "match = { repository = \"boomdrivedev/blueprints\", kind = \"research\" }\n\
+                     stream = \"boomdrive-talks\"",
+                ),
+                selector("match = { kind = \"fix\" }\nlabel = \"operation\""),
+                selector(
+                    "match = { repository = \"boomdrivedev/blueprints\" }\nstream = \"boomdrive\"",
+                ),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let held = |at: SelectorMatch, stream: Option<&str>, label: Option<&str>| {
             (
-                "[repos.\"/r\".kinds.fix]\nlabel = \"two words\"\n",
-                "repos.\"/r\".kinds.fix.label",
+                at.clone(),
+                Selector {
+                    written: at,
+                    stream: stream.map(str::to_string),
+                    label: label.map(str::to_string),
+                },
+            )
+        };
+        assert_eq!(
+            config.selectors,
+            BTreeMap::from([
+                held(
+                    matching(Some("boomdrivedev/blueprints"), Some("research")),
+                    Some("boomdrive-talks"),
+                    None,
+                ),
+                held(matching(None, Some("fix")), None, Some("operation")),
+                held(
+                    matching(Some("boomdrivedev/blueprints"), None),
+                    Some("boomdrive"),
+                    None,
+                ),
+            ])
+        );
+        let blueprints = RepositoryName {
+            address: Some("boomdrivedev/blueprints".into()),
+            folder: "/b".into(),
+        };
+        assert_eq!(
+            config.stream_for(&blueprints, "research"),
+            Some(StreamHeld {
+                name: "boomdrive-talks".into(),
+                from: StreamFrom::HostRepositoryKind,
+                selector: Some(matching(Some("boomdrivedev/blueprints"), Some("research"))),
+            })
+        );
+        let none = HostConfig::parse("[streams.work]\nagents = 2\n").unwrap();
+        assert_eq!(none.selectors, BTreeMap::new());
+        assert_eq!(none.stream_for(&blueprints, "research"), None);
+        assert_eq!(none.label_for(&blueprints, "fix"), None);
+    }
+
+    #[test]
+    fn selectors_out_of_their_form_are_refused() {
+        // Each refusal names the selector by its match as TOML writes it
+        // (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+        let home = std::env::var("HOME").expect("the home");
+        let fix = "{ kind = \"fix\" }";
+        let a_match = "a selector matches a repository, a kind or both";
+        let a_label = "a label is one word of letters, digits, - and _";
+        for (text, named) in [
+            (
+                selector("match = { kind = \"fix\" }\nstream = \"work\"")
+                    + &selector("match = { kind = \"fix\" }\nlabel = \"operation\""),
+                vec![fix, "two selectors have its match"],
+            ),
+            (
+                selector("match = { repository = \"~/Code/acme\" }\nstream = \"work\"")
+                    + &selector(&format!(
+                        "match = {{ repository = \"{home}/Code/acme\" }}\nstream = \"personal\""
+                    )),
+                vec![
+                    "{ repository = \"~/Code/acme\" }",
+                    "two selectors have its match",
+                ],
+            ),
+            (
+                selector("match = {}\nstream = \"work\""),
+                vec!["selectors", a_match],
+            ),
+            (selector("stream = \"work\""), vec!["selectors", a_match]),
+            (
+                selector("match = \"fix\"\nstream = \"work\""),
+                vec!["selectors", a_match],
+            ),
+            (
+                selector("match = { kind = \"fix\" }"),
+                vec![fix, "gives no stream and no label"],
+            ),
+            (
+                selector("match = { kind = \"fix\" }\nstream = \"work\"\npriority = 3"),
+                vec![fix, "priority"],
+            ),
+            (
+                selector("match = { kind = \"fix\", stage = \"code\" }\nstream = \"work\""),
+                vec!["{ kind = \"fix\", stage = \"code\" }", "stage"],
+            ),
+            (
+                "selectors = \"work\"\n".to_string(),
+                vec!["selectors", "a list of tables"],
+            ),
+            (
+                "[selectors]\nmatch = { kind = \"fix\" }\n".to_string(),
+                vec!["selectors", "a list of tables"],
+            ),
+            (
+                selector("match = { kind = 3 }\nstream = \"work\""),
+                vec!["{ kind = 3 }", "match's kind"],
+            ),
+            (
+                selector("match = { repository = \"\" }\nstream = \"work\""),
+                vec!["match's repository"],
+            ),
+            (
+                selector("match = { kind = \"fix\" }\nstream = 3"),
+                vec![fix, "its stream is 3"],
+            ),
+            (
+                selector("match = { kind = \"fix\" }\nlabel = \"two words\""),
+                vec![fix, "its label", a_label],
+            ),
+            (
+                selector("match = { kind = \"fix\" }\nlabel = \"\""),
+                vec![fix, "its label", a_label],
+            ),
+            (
+                selector("match = { kind = \"fix\" }\nlabel = \"a.b\""),
+                vec![fix, "its label", a_label],
+            ),
+            (
+                selector("match = { kind = \"fix\" }\nlabel = 3"),
+                vec![fix, "its label", a_label],
             ),
         ] {
-            let refused = HostConfig::parse(text).unwrap_err();
-            assert!(refused.contains(named), "{text}: {refused}");
+            let refused = HostConfig::parse(&text).unwrap_err();
+            for words in named {
+                assert!(refused.contains(words), "{text}: {refused}");
+            }
         }
         for word in ["operation", "night-ops", "ops_2", "A1"] {
-            let text = format!("[kinds.fix]\nlabel = \"{word}\"\n");
+            let text = selector(&format!("match = {{ kind = \"fix\" }}\nlabel = \"{word}\""));
             assert_eq!(
                 HostConfig::parse(&text)
                     .unwrap()
