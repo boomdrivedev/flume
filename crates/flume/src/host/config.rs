@@ -3685,8 +3685,8 @@ collector = \"http://localhost:4318\"
     }
 
     /// A whole host's configuration: the host's bound, two streams, one
-    /// with labels and a session for a kind, two pools, a repository's
-    /// stream and a kind's label. Its program is `agent`, since code
+    /// with labels and a session for a kind, two pools, and two selectors,
+    /// one giving a repository's stream and one a kind's label. Its program is `agent`, since code
     /// outside a profile names no program (code-outside-a-profile-names-no-tool).
     /// `personal` gives no `points` or `pace`, which this reader refuses.
     const C7: &str = r#"
@@ -3723,10 +3723,12 @@ accounts = [
 strategy = "least-busy"
 accounts = [{ name = "personal", program = "agent", env = { AGENT_HOME = "~/.agent-personal" } }]
 
-[repos."~/Code/acme"]
+[[selectors]]
+match = { repository = "~/Code/acme" }
 stream = "work"
 
-[kinds.research]
+[[selectors]]
+match = { kind = "research" }
 label = "inception"
 "#;
 
@@ -3745,7 +3747,7 @@ label = "inception"
             StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
-                selector: None,
+                selector: Some(matching(Some("~/Code/acme"), None)),
             }
         );
         let pool = config.pool_for(&stream.name).unwrap();
@@ -3815,7 +3817,7 @@ label = "inception"
             Some(LabelHeld {
                 name: "inception".into(),
                 from: LabelFrom::HostKind,
-                selector: None,
+                selector: Some(matching(None, Some("research"))),
             })
         );
         assert_eq!(config.label_for(&folder(acme), "fix"), None);
@@ -4333,12 +4335,15 @@ label = "inception"
         // Each a key the local layer may set, and
         // a label's pool one it may not.
         let config = HostConfig::layers(
-            &format!("{WORK}[streams.work.labels.operation]\nowed = 1\n[kinds.research]\nlabel = \"inception\"\n"),
-            Some(
-                "[streams.work]\nsession = \"office\"\n\
-                 [streams.work.labels.operation]\nowed = 3\n\
-                 [kinds.research]\nlabel = \"operation\"\n",
+            &format!(
+                "{WORK}[streams.work.labels.operation]\nowed = 1\n{}",
+                selector("match = { kind = \"research\" }\nlabel = \"inception\"")
             ),
+            Some(&format!(
+                "[streams.work]\nsession = \"office\"\n\
+                 [streams.work.labels.operation]\nowed = 3\n{}",
+                selector("match = { kind = \"research\" }\nlabel = \"operation\"")
+            )),
         )
         .unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
@@ -4357,7 +4362,7 @@ label = "inception"
             Some(("3".into(), ConfigLayer::Local))
         );
         assert_eq!(
-            value_at(&config, "kinds.research.label"),
+            value_at(&config, "selectors[{ kind = \"research\" }].label"),
             Some(("\"operation\"".into(), ConfigLayer::Local))
         );
         let config = HostConfig::layers(
@@ -4372,16 +4377,21 @@ label = "inception"
                 fault: None,
             }
         );
-        let config =
-            HostConfig::layers(WORK, Some("[kinds.fix]\nlabel = \"two words\"\n")).unwrap();
+        let config = HostConfig::layers(
+            WORK,
+            Some(&selector(
+                "match = { kind = \"fix\" }\nlabel = \"two words\"",
+            )),
+        )
+        .unwrap();
         let LocalLayer::NotTaken { keys, fault } = &config.configuration.local else {
             panic!("a label that is no word taken");
         };
         assert!(keys.is_empty());
         assert!(
-            fault
-                .as_deref()
-                .is_some_and(|fault| fault.contains("kinds.fix.label")),
+            fault.as_deref().is_some_and(
+                |fault| fault.contains("{ kind = \"fix\" }") && fault.contains("label")
+            ),
             "{fault:?}"
         );
     }
@@ -5423,7 +5433,10 @@ label = "inception"
         let config = HostConfig::layers(
             "[host]\npool = \"personal\"\n\
              [pools.personal]\nstrategy = \"least-busy\"\naccounts = [{ name = \"p\", program = \"agent\" }]\n",
-            Some("[streams.nightly]\nagents = 1\n[kinds.chore]\nstream = \"nightly\"\n"),
+            Some(&format!(
+                "[streams.nightly]\nagents = 1\n{}",
+                selector("match = { kind = \"chore\" }\nstream = \"nightly\"")
+            )),
         )
         .unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
@@ -5433,7 +5446,7 @@ label = "inception"
             Some(StreamHeld {
                 name: "nightly".into(),
                 from: StreamFrom::HostKind,
-                selector: None,
+                selector: Some(matching(None, Some("chore"))),
             })
         );
         assert_eq!(
@@ -5487,7 +5500,10 @@ label = "inception"
         // Both of work's keys passed over, the fix's stream taken.
         let config = HostConfig::layers(
             &format!("[host]\npin = [\"streams.work\"]\n{WORK}"),
-            Some("[streams.work]\nagents = 3\nsession = \"office\"\n[kinds.fix]\nstream = \"work\"\n"),
+            Some(&format!(
+                "[streams.work]\nagents = 3\nsession = \"office\"\n{}",
+                selector("match = { kind = \"fix\" }\nstream = \"work\"")
+            )),
         )
         .unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
@@ -5598,6 +5614,8 @@ label = "inception"
             "\"host.agents\"",
             "\"streams.work.pool\"",
             "\"streams.work.agents.more\"",
+            "\"kinds.fix.stream\"",
+            "\"selectors.stream\"",
             "\"no key\"",
             "3",
         ] {
@@ -5613,7 +5631,8 @@ label = "inception"
         for pin in [
             "\"streams\"",
             "\"kinds.fix.agents\"",
-            "'repos.\"/r\".stream'",
+            "'repos.\"/r\".agents'",
+            "\"selectors\"",
         ] {
             let managed = format!("[host]\npin = [{pin}]\n");
             assert!(HostConfig::layers(&managed, None).is_ok(), "{pin}");
@@ -5632,41 +5651,39 @@ label = "inception"
         ] {
             let config = HostConfig::layers(
                 &format!(
-                    "[host]\npin = ['repos.\"{pinned}\".stream']\n\
-                     [repos.\"~/Code/acme\"]\nstream = \"work\"\n"
+                    "[host]\npin = ['repos.\"{pinned}\".agents.keep_open']\n\
+                     [repos.\"~/Code/acme\".agents]\nkeep_open = \"2h\"\n"
                 ),
                 Some(&format!(
-                    "[repos.\"{local}\"]\nstream = \"personal\"\n\
-                     [repos.\"{local}\".kinds.fix]\nstream = \"nightly\"\n"
+                    "[repos.\"{local}\".agents]\nkeep_open = \"30m\"\n\
+                     [repos.\"{local}\".kinds.fix.agents]\nmodel = \"haiku\"\n"
                 )),
             )
             .unwrap();
             assert_eq!(
                 config.configuration.passed_over,
                 vec![PinnedKey {
-                    key: format!("repos.\"{local}\".stream"),
-                    pin: format!("repos.\"{pinned}\".stream"),
+                    key: format!("repos.\"{local}\".agents.keep_open"),
+                    pin: format!("repos.\"{pinned}\".agents.keep_open"),
                 }],
                 "{pinned} pinning {local}"
             );
             assert_eq!(
-                config
-                    .stream_for(&folder(&at_home), "chore")
-                    .map(|held| held.name),
-                Some("work".into())
+                config.repos_agents[&at_home].keep_open.as_deref(),
+                Some("2h")
             );
             assert_eq!(
-                config.stream_for(&folder(&at_home), "fix"),
-                Some(StreamHeld {
-                    name: "nightly".into(),
-                    from: StreamFrom::HostRepositoryKind,
-                    selector: None,
-                }),
-                "the local kind's stream set into the managed repository's table"
+                config.repos[&at_home]["fix"]
+                    .every_stage
+                    .model
+                    .as_ref()
+                    .and_then(flume_seams::PerProgram::one),
+                Some("haiku"),
+                "the local kind's setting set into the managed repository's table"
             );
             assert_eq!(
-                value_at(&config, "repos.\"~/Code/acme\".kinds.fix.stream"),
-                Some(("\"nightly\"".into(), ConfigLayer::Local))
+                value_at(&config, "repos.\"~/Code/acme\".kinds.fix.agents.model"),
+                Some(("\"haiku\"".into(), ConfigLayer::Local))
             );
         }
     }
@@ -6088,35 +6105,17 @@ label = "inception"
     }
 
     #[test]
-    fn by_address_the_address_table_gives_stream_label_and_settings() {
+    fn by_address_the_address_table_gives_its_settings() {
         // Every table under the address's key read for the repository its
         // clone's origin names so
         // (each-place-runs-in-one-stream-that-the-host-declares).
         let config = HostConfig::parse(
-            "[repos.\"acme/acme\"]\nstream = \"work\"\n\
-             [repos.\"acme/acme\".kinds.fix]\nlabel = \"operation\"\n\
-             [repos.\"acme/acme\".kinds.fix.agents]\nmodel = \"haiku\"\n\
+            "[repos.\"acme/acme\".kinds.fix.agents]\nmodel = \"haiku\"\n\
              [repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         let acme = acme_at_r();
         assert_eq!(config.table_for(&acme), "acme/acme");
-        assert_eq!(
-            config.stream_for(&acme, "fix"),
-            Some(StreamHeld {
-                name: "work".into(),
-                from: StreamFrom::HostRepository,
-                selector: None,
-            })
-        );
-        assert_eq!(
-            config.label_for(&acme, "fix"),
-            Some(LabelHeld {
-                name: "operation".into(),
-                from: LabelFrom::HostRepositoryKind,
-                selector: None,
-            })
-        );
         let scratch = Scratch::new("by-address");
         let host = super::super::RealHost::new(scratch.0.join("state"), config, None);
         let settings = flume_seams::Host::settings(&host, &acme, "fix", "default");
@@ -6138,22 +6137,26 @@ label = "inception"
         );
     }
 
+    /// The settings of a fix in `repository` that `config` gives.
+    fn fix_settings(config: HostConfig, repository: &RepositoryName) -> flume_seams::HostSettings {
+        let scratch = Scratch::new("by-address");
+        let host = super::super::RealHost::new(scratch.0.join("state"), config, None);
+        flume_seams::Host::settings(&host, repository, "fix", "default")
+    }
+
     #[test]
     fn by_address_a_folder_table_reads_where_no_table_names_the_address() {
         // A file written by folder reads as it did.
         let home = std::env::var("HOME").expect("the home");
-        let config = HostConfig::parse("[repos.\"~/Code/acme\"]\nstream = \"work\"\n").unwrap();
+        let config =
+            HostConfig::parse("[repos.\"~/Code/acme\".agents]\nkeep_open = \"1h\"\n").unwrap();
         let acme = RepositoryName {
             address: Some("acme/acme".into()),
             folder: format!("{home}/Code/acme"),
         };
         assert_eq!(
-            config.stream_for(&acme, "fix"),
-            Some(StreamHeld {
-                name: "work".into(),
-                from: StreamFrom::HostRepository,
-                selector: None,
-            })
+            fix_settings(config, &acme).every_kind.keep_open.as_deref(),
+            Some("1h")
         );
     }
 
@@ -6162,37 +6165,29 @@ label = "inception"
         // One table per repository, the folder's not read once the
         // address has one.
         let config = HostConfig::parse(
-            "[repos.\"acme/acme\"]\nstream = \"work\"\n\
-             [repos.\"/r\".kinds.fix]\nstream = \"personal\"\nlabel = \"operation\"\n",
+            "[repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n\
+             [repos.\"/r\".kinds.fix.agents]\nmodel = \"haiku\"\n",
         )
         .unwrap();
-        let acme = acme_at_r();
-        assert_eq!(
-            config.stream_for(&acme, "fix"),
-            Some(StreamHeld {
-                name: "work".into(),
-                from: StreamFrom::HostRepository,
-                selector: None,
-            })
-        );
-        assert_eq!(config.label_for(&acme, "fix"), None);
+        let settings = fix_settings(config, &acme_at_r());
+        assert_eq!(settings.every_kind.keep_open.as_deref(), Some("2h"));
+        assert_eq!(settings.repository.every_stage.model, None);
     }
 
     #[test]
     fn by_address_a_repository_with_no_address_takes_its_folders_table() {
         // A clone with no forge origin named by its folder.
         let config = HostConfig::parse(
-            "[repos.\"/r\"]\nstream = \"work\"\n\
-             [repos.\"acme/acme\"]\nstream = \"personal\"\n",
+            "[repos.\"/r\".agents]\nkeep_open = \"1h\"\n\
+             [repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         assert_eq!(
-            config.stream_for(&folder("/r"), "fix"),
-            Some(StreamHeld {
-                name: "work".into(),
-                from: StreamFrom::HostRepository,
-                selector: None,
-            })
+            fix_settings(config, &folder("/r"))
+                .every_kind
+                .keep_open
+                .as_deref(),
+            Some("1h")
         );
     }
 
@@ -6200,13 +6195,151 @@ label = "inception"
     fn by_address_a_key_is_matched_exactly() {
         // No case folded and no star.
         let config = HostConfig::parse(
-            "[repos.\"Acme/acme\"]\nstream = \"work\"\n\
-             [repos.\"acme/*\"]\nstream = \"personal\"\n",
+            "[repos.\"Acme/acme\".agents]\nkeep_open = \"1h\"\n\
+             [repos.\"acme/*\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         let acme = acme_at_r();
         assert_eq!(config.table_for(&acme), "/r");
-        assert_eq!(config.stream_for(&acme, "fix"), None);
+        assert_eq!(fix_settings(config, &acme).every_kind.keep_open, None);
+    }
+
+    #[test]
+    fn by_address_a_setting_is_set_locally_and_pinned() {
+        // The local layer sets an address's key under the same key, and a
+        // pin names it as any other (C.7; core.45).
+        let managed = "[repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n";
+        let local = "[repos.\"acme/acme\".agents]\nkeep_open = \"30m\"\n";
+        let config = HostConfig::layers(managed, Some(local)).unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        assert_eq!(
+            fix_settings(config, &acme_at_r())
+                .every_kind
+                .keep_open
+                .as_deref(),
+            Some("30m")
+        );
+        let key = "repos.\"acme/acme\".agents.keep_open";
+        let pinned = format!("[host]\npin = ['{key}']\n{managed}");
+        let config = HostConfig::layers(&pinned, Some(local)).unwrap();
+        assert_eq!(
+            config.configuration.passed_over,
+            vec![PinnedKey {
+                key: key.into(),
+                pin: key.into(),
+            }]
+        );
+        assert_eq!(
+            fix_settings(config, &acme_at_r())
+                .every_kind
+                .keep_open
+                .as_deref(),
+            Some("2h")
+        );
+    }
+
+    #[test]
+    fn selectors_an_old_tables_stream_or_label_is_refused() {
+        // A kind's and a repository's tables keep the agents' settings
+        // alone, the words naming the selector to write
+        // (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+        for (text, named) in [
+            (
+                "[kinds.fix]\nlabel = \"operation\"\n",
+                vec![
+                    "kinds.fix.label",
+                    "[[selectors]]",
+                    "match = { kind = \"fix\" }",
+                    "label = \"operation\"",
+                ],
+            ),
+            (
+                "[kinds.fix]\nstream = \"work\"\n",
+                vec![
+                    "kinds.fix.stream",
+                    "match = { kind = \"fix\" }",
+                    "stream = \"work\"",
+                ],
+            ),
+            (
+                "[repos.\"acme/acme\"]\nstream = \"work\"\n",
+                vec![
+                    "repos.\"acme/acme\".stream",
+                    "[[selectors]]",
+                    "match = { repository = \"acme/acme\" }",
+                    "stream = \"work\"",
+                ],
+            ),
+            (
+                "[repos.\"acme/acme\"]\nlabel = \"planning\"\n",
+                vec![
+                    "repos.\"acme/acme\".label",
+                    "match = { repository = \"acme/acme\" }",
+                    "label = \"planning\"",
+                ],
+            ),
+            (
+                "[repos.\"acme/acme\".kinds.fix]\nstream = \"personal\"\n",
+                vec![
+                    "repos.\"acme/acme\".kinds.fix.stream",
+                    "match = { repository = \"acme/acme\", kind = \"fix\" }",
+                    "stream = \"personal\"",
+                ],
+            ),
+            (
+                "[repos.\"~/Code/acme\".kinds.fix]\nlabel = \"operation\"\n",
+                vec![
+                    "repos.\"~/Code/acme\".kinds.fix.label",
+                    "match = { repository = \"~/Code/acme\", kind = \"fix\" }",
+                    "label = \"operation\"",
+                ],
+            ),
+        ] {
+            let refused = HostConfig::parse(text).unwrap_err();
+            for words in named {
+                assert!(refused.contains(words), "{text}: {refused}");
+            }
+        }
+        let config = HostConfig::parse(
+            "[kinds.fix.agents]\nmodel = \"haiku\"\n\
+             [repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.kinds["fix"]
+                .every_stage
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("haiku")
+        );
+        assert_eq!(
+            config.repos_agents["acme/acme"].keep_open.as_deref(),
+            Some("2h")
+        );
+    }
+
+    #[test]
+    fn selectors_an_old_key_in_the_local_layer_is_not_taken() {
+        // A key the local layer may not set, its fault naming the selector
+        // to write (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+        let config =
+            HostConfig::layers(WORK, Some("[kinds.chore]\nstream = \"nightly\"\n")).unwrap();
+        let LocalLayer::NotTaken { keys, fault } = &config.configuration.local else {
+            panic!("an old key taken");
+        };
+        assert_eq!(keys, &vec!["kinds.chore.stream".to_string()]);
+        let fault = fault.as_deref().unwrap_or_default();
+        for words in [
+            "kinds.chore.stream",
+            "[[selectors]]",
+            "match = { kind = \"chore\" }",
+            "stream = \"nightly\"",
+        ] {
+            assert!(fault.contains(words), "{fault}");
+        }
+        assert_eq!(config.streams["work"].agents, Some(6));
+        assert_eq!(config.stream_for(&folder("/r"), "chore"), None);
     }
 
     #[test]
