@@ -317,8 +317,12 @@ impl Engine {
             })
             .unwrap_or_default();
         for (identity, observation) in written {
-            if observation.exited() {
-                self.forget_watch(&identity);
+            match &observation {
+                Observation::Exited { .. } => self.forget_watch(&identity),
+                Observation::Unknown { why } => self.log(&format!(
+                    "the watch on the agent {identity}'s exit is out of reach: {why}"
+                )),
+                Observation::ComingUp | Observation::Lives { .. } => {}
             }
         }
     }

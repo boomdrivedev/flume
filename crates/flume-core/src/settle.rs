@@ -659,3 +659,138 @@ impl Engine {
         self.remove_held(&place.id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::telemetry::tests::{World, REPOSITORY};
+    use crate::Step;
+    use flume_seams::*;
+
+    /// The place `fix--<name>` launched and settled until its stage began,
+    /// its id and its start as held.
+    fn begun(world: &World, name: &str) -> (PlaceId, StartHeld) {
+        let id = world.launch(name);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Begun, "{held:?}");
+        (id, held.stages[0].start.clone().expect("its start"))
+    }
+
+    fn start_of(world: &World, id: &PlaceId) -> (StageState, StartHeld) {
+        let held = world.store.held(id).expect("the place");
+        (
+            held.stages[0].state,
+            held.stages[0].start.clone().expect("its start"),
+        )
+    }
+
+    fn running(world: &World) -> u32 {
+        world.engine().queue().running
+    }
+
+    #[test]
+    fn settle_writes_a_living_agents_observation_once() {
+        let world = World::new();
+        let (id, _) = begun(&world, "one");
+        let (_, start) = start_of(&world, &id);
+        let written = start.observed.clone().expect("an observation written");
+        assert_eq!(written.observation, Observation::lives());
+        world.host.advance(60);
+        world.engine().settle(Some(&id));
+        assert_eq!(
+            start_of(&world, &id).1.observed,
+            Some(written),
+            "no write where only its time would differ"
+        );
+    }
+
+    #[test]
+    fn settle_reads_a_begun_start_lost_at_its_exit_and_frees_its_room() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        assert_eq!(running(&world), 1);
+        world.terminal.kill(&start.identity);
+        world.engine().settle(Some(&id));
+        let (state, start) = start_of(&world, &id);
+        assert_eq!(state, StageState::Lost);
+        assert!(start.exited(), "{:?}", start.observed);
+        assert_eq!(running(&world), 0, "its room free");
+    }
+
+    #[test]
+    fn settle_closes_a_coming_up_start_whose_opening_ended_never_begun() {
+        let world = World::new();
+        let (id, begun_start) = begun(&world, "one");
+        world.agent.set_started(&begun_start.identity, Reading::No);
+        world.engine().update(&id, |held| {
+            held.stages[0].state = StageState::Starting;
+            if let Some(start) = held.stages[0].start.as_mut() {
+                start.named = false;
+                start.observed = None;
+                start.opening = Some("a command that ended".into());
+                start.prompt = Prompt {
+                    text: start.prompt.text.clone(),
+                    ..Prompt::default()
+                };
+                start.begun_at = None;
+            }
+            Step::Write(())
+        });
+        world.engine().settle(Some(&id));
+        let (state, start) = start_of(&world, &id);
+        assert_eq!(state, StageState::NeverBegun);
+        assert_eq!(
+            start.observed.map(|observed| observed.observation),
+            Some(Observation::Exited {
+                exit: Exit::NeverOpened
+            })
+        );
+        assert_eq!(running(&world), 0);
+    }
+
+    #[test]
+    fn settle_frees_a_delivered_starts_room_once_its_exit_is_heard() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        world.terminal.hold_exit(&start.identity);
+        world.git.commit(REPOSITORY, "fix/one", &["fix.rs"]);
+        world.engine().settle(Some(&id));
+        let (state, held) = start_of(&world, &id);
+        assert_eq!(state, StageState::Delivered);
+        assert!(!held.exited(), "closed while its agent's exit is held back");
+        assert_eq!(running(&world), 1, "it holds room until its exit");
+        world
+            .terminal
+            .send_exit(&start.identity, Exit::Code { code: 0 });
+        world.engine().settle(Some(&id));
+        let (_, held) = start_of(&world, &id);
+        assert!(held.exited(), "{:?}", held.observed);
+        assert_eq!(running(&world), 0, "its room free at its exit");
+    }
+
+    #[test]
+    fn settle_lets_a_kept_open_agent_go_at_its_exit() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        let answer = world.engine().needs(
+            &start.identity.to_string(),
+            &start.secret.0,
+            "which way?",
+            StopKind::NeedsAnswer,
+        );
+        assert!(answer.refusal().is_none(), "{answer:?}");
+        world.engine().settle(Some(&id));
+        assert_eq!(start_of(&world, &id).0, StageState::EndedShort);
+        world.terminal.kill(&start.identity);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        let closed = held.stages[0]
+            .end
+            .as_ref()
+            .and_then(|end| end.closed)
+            .expect("let go");
+        assert_eq!(closed.by, ClosedBy::AgentEnded);
+        assert!(held.stages[0].start.as_ref().is_some_and(StartHeld::exited));
+        assert_eq!(running(&world), 0);
+    }
+}
