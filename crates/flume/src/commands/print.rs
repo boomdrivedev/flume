@@ -1590,9 +1590,10 @@ fn own_lines(own: &OwnStatus) -> Vec<String> {
 
 /// The current agent's line: its identity, program, said to come from its
 /// account where its account named it, account and state,
-/// the account from the intent's affinity for the agent's program, the
-/// strategy, or the account a lost conversation's start ran under, its
-/// conversation's, its mode as written with its layer, the entry it took of
+/// the account from the strategy, or the account a lost or hibernated
+/// conversation's start ran under, its conversation's, or, as an earlier
+/// version wrote it, from the intent's affinity for the agent's program
+/// (an-upgrade-of-flume-or-sluice-starts-with-no-state), its mode as written with its layer, the entry it took of
 /// a table and the value passed, where a layer gave one, its model as
 /// written with its layer, and for a table the entry it took and the name
 /// passed, where a layer gave one, and its effort as written with its
@@ -2906,6 +2907,8 @@ mod tests {
         );
     }
 
+    /// An agent's account from the strategy, and one from the affinity as
+    /// only an earlier version wrote it, read as written.
     #[test]
     fn an_agents_account() {
         let agent = AgentStatus {
@@ -4197,6 +4200,8 @@ mod tests {
         );
     }
 
+    /// An intent's move for its program and one with no program, each as
+    /// only an earlier version wrote it, read as written.
     #[test]
     fn an_intents_move_for_its_program_and_one_recorded_before() {
         let moved = |program: Option<&str>| {
@@ -5309,8 +5314,8 @@ mod tests {
     #[test]
     fn a_move_off_an_account_past_its_threshold() {
         let moved = MoveStatus::of(&AccountMove {
-            on: MoveOn::Intent {
-                program: Some("agent".into()),
+            on: MoveOn::Stage {
+                stage: "code".into(),
             },
             from: "work-1".into(),
             to: "work-2".into(),
@@ -5322,11 +5327,11 @@ mod tests {
         });
         assert_eq!(
             moved.words(),
-            "the intent moved for agent from work-1 to work-2 at 54000, work-1 past its threshold in 5-hour until 61200, its agents after starting without work-1's cache"
+            "code moved from work-1 to work-2 at 54000, work-1 past its threshold in 5-hour until 61200, its agents after starting without work-1's cache"
         );
         assert_eq!(
             serde_json::to_value(&moved).unwrap(),
-            json!({"on": "intent", "program": "agent", "from": "work-1", "to": "work-2", "why": "threshold", "at": 54000, "window": "5-hour", "until": 61200, "cache": "lost"})
+            json!({"on": "stage", "stage": "code", "from": "work-1", "to": "work-2", "why": "threshold", "at": 54000, "window": "5-hour", "until": 61200, "cache": "lost"})
         );
     }
 

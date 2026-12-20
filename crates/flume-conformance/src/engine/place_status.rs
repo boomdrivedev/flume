@@ -7,8 +7,8 @@
 
 use super::account_pools::{
     account, account_at_home, account_of, begun_fix, code_delivered, fill_first_at_homes, fix_in,
-    fix_of, home, host, of_the_surfaces, on, pool, pool_at, reads, spent, stops_at_limit,
-    two_programs, window, READER, READER_SESSION, UNREACHED,
+    home, host, of_the_surfaces, on, pool, pool_at, reads, spent, stops_at_limit, two_programs,
+    window, READER, READER_SESSION, UNREACHED,
 };
 use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
@@ -171,7 +171,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_that_moved,
         },
         Scenario {
-            name: "status: a place whose code started after the intent moved for one program, and whose review started on another program's account from the affinity, gives the intent's move with its program and the review's account from the affinity for its program",
+            name: "status: a place whose code started on agent-2 from the strategy while agent-1 was spent, and whose review started on other-1 from the strategy, gives no move and the review's account from the strategy",
+            cites: &["56", "147", "S80"],
+            run: two_programs_of_one_place,
+        },
+        Scenario {
+            name: "status: a place whose held state an earlier version wrote, its stream from intent, the intent's move for agent and its review's start from affinity, gives each as written, in the JSON form and the person's",
             cites: &["56", "147", "S80"],
             run: an_intent_that_moved_for_one_program,
         },
@@ -206,7 +211,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_account_past_its_threshold,
         },
         Scenario {
-            name: "status: an intent whose affinity for agent moved off work-1, past its threshold in 5-hour until 17:00, to work-2 gives the move with why threshold, the window and its end, in the JSON form and the person's",
+            name: "status: a code started again on work-2 once work-1 is past its threshold in 5-hour until 17:00 gives code's move with why threshold, the window and its end, in the JSON form and the person's",
+            cites: &["56", "147", "185"],
+            run: a_stages_move_past_a_threshold,
+        },
+        Scenario {
+            name: "status: an intent's move for agent off work-1, past its threshold in 5-hour until 17:00, to work-2, as an earlier version wrote it in a held state, is given as written with why threshold, the window and its end, in the JSON form and the person's",
             cites: &["56", "147", "185"],
             run: an_intents_move_past_a_threshold,
         },
@@ -326,7 +336,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_lost_talk_carried,
         },
         Scenario {
-            name: "status: a place whose talk start 2 took work-2, the account its lost start 1 ran under, while the intent keeps work-1 gives its agent's account work-2 from the conversation",
+            name: "status: a place whose talk start 2 took work-2, the account its lost start 1 ran under, while the strategy would choose work-1 gives its agent's account work-2 from the conversation",
             cites: &["S113", "56", "145"],
             run: the_conversations_account,
         },
@@ -2268,40 +2278,109 @@ fn a_stage_that_moved(_: &()) -> Outcome {
     };
     ensure_eq!(
         status.moves,
-        vec![
-            moved(MoveOn::Stage {
-                stage: "code".into()
-            }),
-            moved(MoveOn::Intent {
-                program: Some("agent".into())
-            })
-        ],
+        vec![moved(MoveOn::Stage {
+            stage: "code".into()
+        })],
         "the place's moves"
     );
+    Ok(())
+}
+
+fn two_programs_of_one_place(_: &()) -> Outcome {
+    let world = World::new();
+    two_programs(&world, None);
+    spent(&world, "work", "agent-1", world.host.now() + 3600);
+    let id = of_the_surfaces(&world, "two", "a", None)?;
+    code_delivered(&world, &id, "a")?;
+    let code = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .and_then(|start| start.account);
+    ensure_eq!(
+        code,
+        Some(AccountHeld {
+            pool: "work".into(),
+            name: "agent-2".into(),
+            from: AccountFrom::Strategy
+        }),
+        "code's account"
+    );
+    let json = status_json(&world, &id)?;
+    ensure_eq!(
+        json["moves"],
+        serde_json::json!([]),
+        "the place's moves in the JSON form"
+    );
+    ensure_eq!(
+        (
+            json["agent"]["stage"].as_str(),
+            json["agent"]["program"].as_str(),
+            json["agent"]["account"]["name"].as_str(),
+            json["agent"]["account"]["from"].as_str(),
+        ),
+        (
+            Some("review"),
+            Some("other"),
+            Some("other-1"),
+            Some("strategy")
+        ),
+        "the review's agent and its account in the JSON form"
+    );
+    Ok(())
+}
+
+/// The held state of the place `id` as an earlier version wrote it: its
+/// JSON as `change` makes it of the JSON the store holds now.
+fn as_written_before(
+    world: &World,
+    id: &PlaceId,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Outcome {
+    let held = world.held(id).ok_or("no held state")?;
+    let mut json = serde_json::to_value(&held).map_err(|error| error.to_string())?;
+    change(&mut json);
+    let held: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    world.store.put(id, held);
     Ok(())
 }
 
 fn an_intent_that_moved_for_one_program(_: &()) -> Outcome {
     let world = World::new();
     two_programs(&world, None);
-    let first = of_the_surfaces(&world, "two", "a", None)?;
-    code_delivered(&world, &first, "a")?;
     spent(&world, "work", "agent-1", world.host.now() + 3600);
     let id = of_the_surfaces(&world, "two", "b", None)?;
     code_delivered(&world, &id, "b")?;
+    let at = world.host.now();
+    let moved = serde_json::json!({
+        "on": "intent",
+        "program": "agent",
+        "from": "agent-1",
+        "to": "agent-2",
+        "why": "spent",
+        "at": at,
+    });
+    as_written_before(&world, &id, |json| {
+        json["place"]["stream"]["from"] = "intent".into();
+        json["moves"] = serde_json::json!([moved.clone()]);
+        if let Some(review) = json["stages"]
+            .as_array_mut()
+            .and_then(|stages| stages.iter_mut().find(|stage| stage["name"] == "review"))
+        {
+            review["start"]["account"]["from"] = "affinity".into();
+        }
+    })?;
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     ensure_eq!(
+        json["stream"]["from"].as_str(),
+        Some("intent"),
+        "the place's stream's source in the JSON form"
+    );
+    let mut given = moved;
+    given["cache"] = "lost".into();
+    ensure_eq!(
         json["moves"],
-        serde_json::json!([{
-            "on": "intent",
-            "program": "agent",
-            "from": "agent-1",
-            "to": "agent-2",
-            "why": "spent",
-            "at": world.host.now(),
-            "cache": "lost",
-        }]),
+        serde_json::json!([given]),
         "the place's moves in the JSON form"
     );
     ensure_eq!(
@@ -2319,10 +2398,12 @@ fn an_intent_that_moved_for_one_program(_: &()) -> Outcome {
         ),
         "the review's agent and its account in the JSON form"
     );
-    let words = status.moves[0].words();
+    let words = status.moves.first().map(MoveStatus::words);
     ensure!(
-        words.starts_with("the intent moved for agent from agent-1 to agent-2"),
-        "the move's words: {words}"
+        words.as_deref().is_some_and(
+            |words| words.starts_with("the intent moved for agent from agent-1 to agent-2")
+        ),
+        "the move's words: {words:?}"
     );
     Ok(())
 }
@@ -2693,7 +2774,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
     Ok(())
 }
 
-fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
+fn a_stages_move_past_a_threshold(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
     let seventeen = now + 2 * 3600;
@@ -2704,11 +2785,11 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         Some(90),
         vec![account("work-1", None), account("work-2", None)],
     );
-    let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
+    let id = fix_in(&world, None, "one")?;
     ensure_eq!(
-        account_of(&world, &first, "code"),
+        account_of(&world, &id, "code"),
         on("work", "work-1"),
-        "the intent's first place's account"
+        "code's first account"
     );
     reads(
         &world,
@@ -2716,14 +2797,26 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         now,
         vec![window("5-hour", 9_200, Some(seventeen))],
     );
-    let id = fix_of(&world, None, "b", Some("the-surfaces"))?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code once its agent ended"
+    );
+    let answer = world
+        .engine()
+        .retry(&id, Retry::Stage("code".into()), None, false);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     ensure_eq!(
         json["moves"],
         serde_json::json!([{
-            "on": "intent",
-            "program": "agent",
+            "on": "stage",
+            "stage": "code",
             "from": "work-1",
             "to": "work-2",
             "why": "threshold",
@@ -2734,12 +2827,49 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         }]),
         "the place's moves in the JSON form"
     );
-    let words = status.moves[0].words();
+    let words = status.moves.first().map(MoveStatus::words);
     ensure!(
-        words.starts_with(&format!(
+        words.as_deref().is_some_and(|words| words.starts_with(&format!(
+            "code moved from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
+        ))),
+        "the move in the person's form: {words:?}"
+    );
+    Ok(())
+}
+
+fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    let id = fix_in(&world, None, "one")?;
+    let moved = serde_json::json!({
+        "on": "intent",
+        "program": "agent",
+        "from": "work-1",
+        "to": "work-2",
+        "why": "threshold",
+        "at": now,
+        "window": "5-hour",
+        "until": seventeen,
+    });
+    as_written_before(&world, &id, |json| {
+        json["moves"] = serde_json::json!([moved.clone()]);
+    })?;
+    let status = world.status(&id)?;
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    let mut given = moved;
+    given["cache"] = "lost".into();
+    ensure_eq!(
+        json["moves"],
+        serde_json::json!([given]),
+        "the place's moves in the JSON form"
+    );
+    let words = status.moves.first().map(MoveStatus::words);
+    ensure!(
+        words.as_deref().is_some_and(|words| words.starts_with(&format!(
             "the intent moved for agent from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
-        )),
-        "the move in the person's form: {words}"
+        ))),
+        "the move in the person's form: {words:?}"
     );
     Ok(())
 }
@@ -3181,21 +3311,14 @@ fn the_conversations_account(_: &()) -> Outcome {
     world.host.set_host_pool(Some("work"));
     carries_lost_to(&world, "work-2");
     let id = talking(&world)?;
-    let intent = world.held(&id).ok_or("no held state")?.place.intent;
-    let key = HostKey::Intent {
-        digest: intent.digest().to_string(),
-    };
-    let Some(HostDocument::Intent(mut affinity)) = world.store.host_document(&key) else {
-        return Err("the intent keeps no affinity".into());
-    };
-    affinity.accounts.insert(
-        "agent".into(),
-        AffinityAccount {
-            pool: "work".into(),
-            account: "work-1".into(),
-        },
+    // The strategy now takes work-1 first, so the retry's account is the
+    // conversation's.
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account_at_home("work-1"), account_at_home("work-2")],
     );
-    world.store.put_host(&key, HostDocument::Intent(affinity));
     lost_with_host(&world, &id)?;
     retry_talk(&world, &id, None, false)?;
     let json = status_json(&world, &id)?;

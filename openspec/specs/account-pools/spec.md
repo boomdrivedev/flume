@@ -2,9 +2,9 @@
 
 ## Purpose
 The pools of accounts a host's work runs under: a stage's pool from its
-stream or the host, the account chosen by the pool's strategy among those
-usable for the stage's program, an intent kept to its account while it is
-usable, and a spent account set aside until its reset.
+stream or the host, the account of the conversation a start carries,
+else the one chosen by the pool's strategy among those usable for the
+stage's program, and a spent account set aside until its reset.
 
 ## Requirements
 
@@ -36,13 +36,12 @@ C.7; `an-agents-settings-give-it-its-places-drive`).
 ### Requirement: An account is chosen under the room lock
 
 At each start of an agent with a pool flume SHALL choose, under the
-room lock, the intent's account for the stage's program while usable,
-else the strategy's: fill-first's first usable one, least-busy's
-usable one running fewest of flume's agents, or most-left's, equals
-in order. Usable SHALL mean not spent, not past its threshold,
-under its own bound and of the stage's program. With none usable the
-stage SHALL wait for room while its pool holds an account of its
-program (145, 147, 184, 185).
+room lock, the account of the conversation it carries, else the
+strategy's: fill-first's first usable one, least-busy's usable one running fewest of flume's agents,
+or most-left's, equals in order. Usable SHALL mean
+not spent, not past its threshold, under its own bound and of the
+stage's program. With none usable the stage SHALL wait for room while
+its pool holds an account of its program (145, 147, 184, 185).
 
 #### Scenario: Fill-first and least-busy
 
@@ -124,70 +123,6 @@ agents still running on that account SHALL not be ended for it (31,
 - **WHEN** an agent with no account stops at a usage limit
 - **THEN** its stage is read as before, stuck and so ended short with the agent's last words, and no account is recorded spent (43, 44, 146)
 
-### Requirement: An intent keeps an account per program
-
-flume SHALL keep each intent's stream and, for each program its agents
-run, the account the first of them on that program started on, in the
-host's own documents. A start of an agent serving the intent SHALL take
-the account for the stage's program while usable, and otherwise go where
-the strategy chooses, the affinity moving with it and never back. An
-affinity SHALL go an hour after its intent's last place is gone, and
-status SHALL say each move and the cache lost (147, 153).
-
-#### Scenario: Three units of one intent
-
-- **WHEN** a caller launches three places of one intent on a least-busy pool, and the first unit's account is spent after all three have started
-- **THEN** all three start under the first unit's account while it has room, though another account runs fewer, and the next start goes to another account, the affinity moving and status saying so (S56)
-
-#### Scenario: Never back
-
-- **WHEN** an intent's affinity moved from work-1 to work-2 and work-1's reset passes
-- **THEN** the intent's next start stays on work-2 while it is usable (147)
-
-#### Scenario: Dropped an hour after the last place
-
-- **WHEN** an intent's last place is tidied, and a place of the intent is launched 61 minutes later
-- **THEN** the affinity is gone and the new place's first start is placed by the strategy, its stream chosen without the intent (147)
-
-#### Scenario: No intent named
-
-- **WHEN** two places on one repository and base are launched naming no intent
-- **THEN** they share the intent of that repository and base, and its affinity (147)
-
-### Requirement: An intent moves for one program alone
-
-Where a start of an agent serving an intent goes where the strategy
-chooses, the affinity for the stage's program alone SHALL move with it,
-and status SHALL say for which program. A start on one program SHALL
-leave the intent's account for every other program as it was and SHALL
-be no move of the intent (147).
-
-#### Scenario: Two programs of one intent
-
-- **WHEN** a fill-first pool holds agent-1, agent-2, other-1 and other-2, and three places of one intent each run code on `agent` and then review on `other`; then agent-1 is spent
-- **THEN** every code starts on agent-1 and every review on other-1, the later ones from the affinity and no move recorded; then the next code starts on agent-2, the intent moving for `agent` alone, and the next review still starts on other-1 (S80)
-
-#### Scenario: A start on another program
-
-- **WHEN** an intent's account for `agent` is agent-1, at its bound, and a review on `other` starts
-- **THEN** the review starts on other-1, no move is recorded, and the intent's account for `agent` is still agent-1 (147)
-
-### Requirement: An intent's document written before reads as its account's program's
-
-An intent's document written before, holding one account, SHALL read as
-the affinity for that account's program, and with its stream alone where
-its pool no longer declares that account (147, 153).
-
-#### Scenario: A document written before
-
-- **WHEN** an intent's document holds one account, agent-2 of the pool `work`, and a move from agent-1 with no program, and a place of the intent starts code on `agent` and then review on `other`
-- **THEN** code starts on agent-2 from the affinity, review on the strategy's choice with no move, and the document then holds an account for `agent` and one for `other`, its move naming `agent`, and no lone account (147, 153)
-
-#### Scenario: A document written before whose account is gone
-
-- **WHEN** an intent's document holds one account that its pool no longer declares
-- **THEN** it reads with its stream and no account, and the intent's next start takes the strategy's choice (147)
-
 ### Requirement: A pool that holds no account of a stage's program refuses it
 
 A launch SHALL be refused, naming the stage, the pool and the program,
@@ -213,28 +148,6 @@ room (4, 32, 145).
 - **WHEN** review waits for room on a pool whose only account of `other` is spent, the host is at its bound, and the host's configuration drops that account
 - **THEN** the next settle refuses review naming the pool and `other`, and opens no agent (32, 145)
 
-### Requirement: A most-left pool chooses the account with the most left
-
-Under most-left flume SHALL choose the usable account with the most
-left, the least that any window of its fresh reading leaves, then each
-usable account with no fresh reading, equals in either by fewest of
-flume's agents running and then in the pool's order (145, 184).
-
-#### Scenario: Four places of four intents
-
-- **WHEN** a most-left pool holds work-1, reading 40% and 80% used two minutes ago, work-2, reading 60% and 30%, and work-3, with no reading, no session of flume's having reported for it, and four places of four intents start in turn: the second while work-2's reading is unchanged, the third once it is twenty minutes old, the fourth once work-1 is spent
-- **THEN** the first and second start on work-2, the third on work-1, and the fourth on work-3, which runs fewer of flume's agents than work-2 (S86)
-
-#### Scenario: No reading anywhere
-
-- **WHEN** a most-left pool's two accounts give no reading, and three stages of three intents start
-- **THEN** they alternate first, second, first, as least-busy's do (145, S54)
-
-#### Scenario: The affinity first
-
-- **WHEN** an intent's affinity for `agent` is work-1, usable, and work-2's reading leaves more
-- **THEN** the intent's next start on `agent` stays on work-1, from the affinity (147)
-
 ### Requirement: An account past its threshold takes no new start
 
 An account whose reading gives a window used to its pool's threshold
@@ -242,13 +155,18 @@ or past it SHALL take no new start under any strategy until that window
 resets, however old the reading, or, where the window names no reset,
 while the reading is fresh. flume SHALL start no agent on it to read it
 again. Its running agents SHALL go on, neither ended nor moved for it,
-and an intent's affinity SHALL move off it, saying which window and
-until when (31, 147, 185).
+and a stage that starts again off it SHALL move, saying which window
+and until when (31, 147, 185).
 
 #### Scenario: Past ninety percent
 
-- **WHEN** a fill-first pool's work-1 runs two of flume's agents and its reading gives its `5-hour` window 92% used, resetting at 17:00, its pool stating a threshold of 90, and an intent whose affinity is work-1 starts its next stage
-- **THEN** the two agents work on and neither is ended or moved, the stage starts on work-2, and status says the intent moved because work-1 was past its threshold in `5-hour` until 17:00; after 17:00, no newer reading written, a place of another intent starts on work-1, and the intent that moved stays on work-2 (S87)
+- **WHEN** a fill-first pool's work-1 runs two of flume's agents and its reading gives its `5-hour` window 92% used, resetting at 17:00, its pool stating a threshold of 90, and a place whose code ran on work-1 starts its review
+- **THEN** the two agents work on and neither is ended or moved, review starts on work-2 from the strategy, and no move is recorded; after 17:00, no newer reading written, the place's next stage starts on work-1 (S87)
+
+#### Scenario: A stage started again past its threshold
+
+- **WHEN** a place's code ran on work-1, work-1's reading then gives its `5-hour` window 92% used, resetting at 17:00, its pool stating a threshold of 90, and code starts again
+- **THEN** code starts on work-2, and the place's moves give code from work-1 to work-2 with `why` `threshold`, the window `5-hour` and 17:00 (56, 147, 185)
 
 #### Scenario: An old reading holds
 
@@ -291,36 +209,6 @@ threshold (145, 185).
 
 - **WHEN** a most-left pool stating a threshold of 90 holds work-1, past its threshold in `7-day` until Monday at 08:00 by a reading taken at 13:00, and work-2, spent at 13:00 until 13:45 though its reading gives it 50% used
 - **THEN** the stage waits for room on the host and not on its caller, status gives 13:45 as the pool's soonest time, a reading of 10% for work-2 at 13:30, its `5-hour` window resetting at 17:00, leaves its pause, and the first settle after 13:45 starts the stage on work-2 (S88)
-
-### Requirement: A lost conversation's start takes the account that holds it first
-
-A start that carries a conversation lost with its terminal or its host
-SHALL take the account its lost start ran under, while that account is
-declared in the pool its stream takes, is of the stage's program and is
-usable, before the intent's affinity and the strategy, and SHALL move no
-intent's affinity by it. Otherwise it SHALL take the account 145
-chooses, waiting for one as 145 says, and a move of the stage from the
-lost start's account SHALL be recorded as any stage's is (49, 145, 147).
-
-#### Scenario: The lost start's account while the intent keeps another
-
-- **WHEN** a lost talk's start ran under work-2, the intent's affinity for its program is work-1, both usable, and the caller retries talk
-- **THEN** talk starts under work-2 from its conversation, the intent's affinity stays work-1, and no move is recorded (145, 147, S113)
-
-#### Scenario: The lost start's account spent
-
-- **WHEN** a lost talk's start ran under work-1, work-1 is spent until 15:00 when the caller retries talk, and work-2 is usable
-- **THEN** talk starts under work-2 by the strategy, and the place's moves give talk from work-1 to work-2, spent, with whether its conversation went with it (145, 146, S114)
-
-#### Scenario: The lost start's account gone from the pool
-
-- **WHEN** a lost talk's start ran under work-1, and the host's configuration no longer declares work-1 in the stream's pool when the caller retries talk
-- **THEN** talk starts on the account 145 chooses, and the carry is asked of that account (145, 179)
-
-#### Scenario: Every account spent
-
-- **WHEN** a lost talk is retried while every account of its pool is spent, the soonest until 15:00
-- **THEN** talk waits for room, and the start that takes work-1 once its reset passes carries the conversation from work-1 (145, 179)
 
 ### Requirement: A live start's report is taken as its account's reading
 
@@ -411,25 +299,6 @@ A launch SHALL be refused, with nothing made, where a stage whose layers name no
 - **WHEN** a place's review names no program and gives `mode = { agent = "edits" }`, its pool holds agent-1 and other-1 at its launch, and the host's configuration drops agent-1 from the pool while code works
 - **THEN** once code delivers, review is refused naming the pool and `other` with why, no agent is opened, and status has the place waiting on its caller's retry; a retry once the pool holds agent-1 again starts review on it
 
-### Requirement: An intent keeps the program its last agent ran
-
-flume SHALL keep, in each intent's affinity, the program its last agent ran. A start of a stage whose layers name no program SHALL take the affinity's account for that program while it is usable and can run the stage. Otherwise it SHALL go where the strategy chooses among the accounts that can run it, and the affinity for the chosen account's program SHALL be written or moved as for a stage that names it (`an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable`).
-
-#### Scenario: A stage that names no program keeps to the last program
-
-- **WHEN** a fill-first pool holds agent-1 of `agent` and then other-1 of `other`, and a place's code names `other` and its review names no program
-- **THEN** code starts on other-1, and review starts on other-1 from the affinity, though fill-first's first account is agent-1, and no move is recorded
-
-#### Scenario: The last program cannot run the stage
-
-- **WHEN** as above, but review gives `mode = { agent = "edits" }`
-- **THEN** review starts on agent-1 from the strategy, no move is recorded, and the affinity keeps other-1 for `other` and agent-1 for `agent`, its last program `agent`
-
-#### Scenario: The last program's account is spent
-
-- **WHEN** a stage names no program, the intent's last program is `other` with other-1, and other-1 is spent while other-2 of `other` and agent-1 of `agent` are usable in a fill-first pool ordered agent-1, other-1, other-2
-- **THEN** the stage starts on agent-1 from the strategy; the affinity keeps other-1 for `other`, records no move for `other`, and writes agent-1 for `agent`, its last program `agent`
-
 ### Requirement: A conversation stays with its program
 
 A start of a stage whose layers name no program that carries a lost or hibernated conversation SHALL take the account its earlier start ran under first, while that account is usable and can run the stage. A spent agent's stage that moves to an account of another program SHALL start afresh, and status SHALL say its conversation stayed and why (`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
@@ -442,16 +311,7 @@ A start of a stage whose layers name no program that carries a lost or hibernate
 #### Scenario: A lost conversation's retry
 
 - **WHEN** a stage names no program, its agent on other-1 of `other` is reported lost, and its caller retries it while other-1 is usable
-- **THEN** the start takes other-1 for its conversation, its program `other` from `account`, and no affinity moves
-
-### Requirement: A stage's prompt is previewed on the account a start would choose
-
-`flume prompt` of a stage whose layers name no program and whose agent has a pool SHALL fill the prompt with the profile of the program of the account a start would choose now, else of the first account in the pool's order that can run the stage. It SHALL write nothing (`a-prompt-is-filled-whole-and-never-sent-with-a-blank`, `status-reads-each-fact-where-it-lives-and-changes-nothing`).
-
-#### Scenario: The preview of a stage on the last program
-
-- **WHEN** a stage names no program, its intent's last program is `other` with other-1 usable, `other`'s fake profile gives its own way to stop short, and `flume prompt` renders the stage
-- **THEN** the prompt holds `other`'s way to stop short, and no held state, affinity or account document is written
+- **THEN** the start takes other-1 for its conversation, its program `other` from `account`, and no move is recorded
 
 ### Requirement: Status gives a window past its reset as reset
 
@@ -465,36 +325,6 @@ window whose reset has not passed SHALL read as its reading gives it
 
 - **WHEN** work-1's reading, taken three hours ago, gives its `five_hour` window 42% used, resetting in an hour, and its `seven_day` window 91% used, resetting an hour ago
 - **THEN** work-1 is not past its threshold and takes the start, status gives `seven_day reset at <its reset>, no reading since` and `five_hour 42% (resets <its reset>)`, and its JSON form gives the `seven_day` window with `used` 0, its `resets_at` and `reset` true, and the `five_hour` window with `used` 42 and no `reset` (184, 185)
-
-### Requirement: An account past its stream's threshold takes no new start of the stream's agents
-
-Where a stage's stream states a threshold, an account of its pool whose
-reading holds it past that threshold, as a reading holds an account past
-its pool's threshold, SHALL take no new start of the stream's agents,
-under any strategy, from an intent's affinity or for a lost
-conversation, until that hold ends. The pool's threshold SHALL still
-hold each stream's starts, and no running agent SHALL be ended or moved
-for the stream's threshold (`a-stream-may-hold-its-own-threshold-below-its-pools`).
-
-#### Scenario: Past the stream's threshold
-
-- **WHEN** a fill-first pool `willdan` stating a threshold of 90 holds work-1 and work-2, the stream `vpp` takes it stating `threshold = 60` and the stream `willdan` takes it stating none, and work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00; then a place in `vpp` and a place in `willdan` each start a stage
-- **THEN** the stage in `vpp` starts on work-2, and the stage in `willdan` starts on work-1
-
-#### Scenario: Under the stream's threshold
-
-- **WHEN** as above, but work-1's reading gives its `five_hour` window 59% used
-- **THEN** the stage in `vpp` starts on work-1
-
-#### Scenario: The pool's threshold still holds
-
-- **WHEN** `vpp` states `threshold = 95` on the pool `willdan`, stating 90, and work-1's fresh reading gives a window 92% used
-- **THEN** a stage in `vpp` starts on work-2, and status gives `vpp`'s threshold as 95 with no account past it
-
-#### Scenario: Its agents run on and its intent moves
-
-- **WHEN** two agents of places in `vpp` run on work-1, work-1's reading then gives its `five_hour` window 62% used, resetting at 17:00, and an intent in `vpp` whose affinity is work-1 starts its next stage
-- **THEN** the two agents work on and neither is ended or moved, the stage starts on work-2, and status says the intent moved because work-1 was past its threshold in `five_hour` until 17:00; after 17:00, no newer reading written, a place of another intent in `vpp` starts on work-1
 
 ### Requirement: A stage held by its stream's threshold waits on the host
 
@@ -618,14 +448,14 @@ time a start is due before then (146, 184, 185).
 Of an account's two readings, its sessions' and the host's, the older
 SHALL hold it past its threshold, as 185 holds it, until the newer gives
 a window resetting within an hour of that hold's end, under the
-threshold. No start SHALL take an account so held, by affinity or by
-strategy (`a-held-seat-takes-no-start-before-the-reset-its-reading-names`;
+threshold. No start SHALL take an account so held, for its conversation
+or by strategy (`a-held-seat-takes-no-start-before-the-reset-its-reading-names`;
 147, 184, 185).
 
 #### Scenario: A full week the host reads
 
-- **WHEN** a fill-first pool stating no threshold holds work-1 and then work-2, work-1's `usage` names the host's reading, which, read five minutes ago, gives its `7-day` window 100% used resetting days away, a session's report on work-1 taken a minute ago gives only `five_hour` 10% used, and a place of an intent whose affinity is work-1 and a place of a new intent each start a stage
-- **THEN** both stages start on work-2, the intent moving because work-1 is past its threshold in `7-day` until that reset, and status gives work-1's reading as the session's and work-1 past its threshold in `7-day` until that reset (147, 185)
+- **WHEN** a fill-first pool stating no threshold holds work-1 and then work-2, work-1's `usage` names the host's reading, which, read five minutes ago, gives its `7-day` window 100% used resetting days away, a session's report on work-1 taken a minute ago gives only `five_hour` 10% used, and a place whose code ran on work-1 and a place of a new intent each start a stage
+- **THEN** both stages start on work-2, and status gives work-1's reading as the session's and work-1 past its threshold in `7-day` until that reset (147, 185)
 
 #### Scenario: A newer reading of that window
 
@@ -670,3 +500,118 @@ or asking SHALL hold it (146;
 
 - **WHEN** a code agent's record names a usage limit, and the terminal reads it working
 - **THEN** the account is recorded spent, and the agent is neither ended nor moved while it works (31, 146)
+
+### Requirement: flume keeps no affinity
+
+flume SHALL keep no record of an earlier agent that picks a later
+agent's account: none keyed by a place's intent, its repository and
+base, or a program. Each start of an intent's agents SHALL take the
+account that its carried conversation or its pool's strategy gives, so
+the agents of one intent can run on several accounts
+(`flume-chooses-an-account-at-each-start-under-the-room-lock`,
+`affinity`; 147).
+
+#### Scenario: Three places of one intent
+
+- **WHEN** a caller launches three places of one intent on a least-busy pool of work-1 and work-2, each starting code in turn; then work-1 is spent and a fourth place of the intent starts code
+- **THEN** the three codes start on work-1, work-2 and work-1, each from the strategy, the fourth on work-2 from the strategy, and no move is recorded (S56, 145, 147)
+
+#### Scenario: Two programs of one intent
+
+- **WHEN** a fill-first pool holds agent-1, agent-2, other-1 and other-2, and three places of one intent each run code on `agent` and then review on `other`; then agent-1 is spent and a fourth place of the intent starts code
+- **THEN** every code starts on agent-1 and every review on other-1, each from the strategy; the fourth code starts on agent-2 from the strategy, and no move is recorded (S80, 145, 147)
+
+#### Scenario: An account an earlier agent left
+
+- **WHEN** a fill-first pool holds work-1 and work-2, a place's code started on work-2 while work-1 was spent, and work-1's reset passes before the place's review starts
+- **THEN** review starts on work-1 from the strategy (145, 147)
+
+### Requirement: A most-left pool chooses the usable account with the most left
+
+Under most-left flume SHALL choose the usable account with the most
+left, the least that any window of its fresh reading leaves, then each
+usable account with no fresh reading, equals in either by fewest of
+flume's agents running and then in the pool's order (145, 184).
+
+#### Scenario: Four places of four intents
+
+- **WHEN** a most-left pool holds work-1, reading 40% and 80% used two minutes ago, work-2, reading 60% and 30%, and work-3, with no reading, no session of flume's having reported for it, and four places of four intents start in turn: the second while work-2's reading is unchanged, the third once it is twenty minutes old, the fourth once work-1 is spent
+- **THEN** the first and second start on work-2, the third on work-1, and the fourth on work-3, which runs fewer of flume's agents than work-2 (S86)
+
+#### Scenario: No reading anywhere
+
+- **WHEN** a most-left pool's two accounts give no reading, and three stages of three intents start
+- **THEN** they alternate first, second, first, as least-busy's do (145, S54)
+
+#### Scenario: A later stage of one place
+
+- **WHEN** a place's code started on work-1 of a most-left pool, work-1 is still usable, and work-2's reading leaves more when the place's review starts
+- **THEN** review starts on work-2 from the strategy, and no move is recorded (145, 147)
+
+### Requirement: A lost conversation's start takes the account that holds it before the strategy's
+
+A start that carries a conversation lost with its terminal or its host
+SHALL take the account its lost start ran under, while that account is
+declared in the pool its stream takes, is of the stage's program and is
+usable, before the strategy. Otherwise it SHALL take the account 145
+chooses, waiting for one as 145 says, and a move of the stage from the
+lost start's account SHALL be recorded as any stage's is (49, 145, 147).
+
+#### Scenario: The lost start's account over the strategy's pick
+
+- **WHEN** a lost talk's start ran under work-2 of a fill-first pool that holds work-1 and then work-2, both usable, and the caller retries talk
+- **THEN** talk starts under work-2 from its conversation, though the strategy would choose work-1, and no move is recorded (145, 147, S113)
+
+#### Scenario: The lost start's account spent
+
+- **WHEN** a lost talk's start ran under work-1, work-1 is spent until 15:00 when the caller retries talk, and work-2 is usable
+- **THEN** talk starts under work-2 by the strategy, and the place's moves give talk from work-1 to work-2, spent, with whether its conversation went with it (145, 146, S114)
+
+#### Scenario: The lost start's account gone from the pool
+
+- **WHEN** a lost talk's start ran under work-1, and the host's configuration no longer declares work-1 in the stream's pool when the caller retries talk
+- **THEN** talk starts on the account 145 chooses, and the carry is asked of that account (145, 179)
+
+#### Scenario: Every account spent
+
+- **WHEN** a lost talk is retried while every account of its pool is spent, the soonest until 15:00
+- **THEN** talk waits for room, and the start that takes work-1 once its reset passes carries the conversation from work-1 (145, 179)
+
+### Requirement: A stage's prompt is previewed on the account the strategy would choose
+
+`flume prompt` of a stage whose layers name no program and whose agent has a pool SHALL fill the prompt with the profile of the program of the account a start would choose now, else of the first account in the pool's order that can run the stage. It SHALL write nothing (`a-prompt-is-filled-whole-and-never-sent-with-a-blank`, `status-reads-each-fact-where-it-lives-and-changes-nothing`).
+
+#### Scenario: The preview of a stage on the strategy's pick
+
+- **WHEN** a stage names no program, its fill-first pool holds other-1 of `other` and then agent-1 of `agent`, both usable, `other`'s fake profile gives its own way to stop short, and `flume prompt` renders the stage
+- **THEN** the prompt holds `other`'s way to stop short, and no held state or account document is written
+
+### Requirement: A stream's threshold holds an account from each new start of the stream's agents
+
+Where a stage's stream states a threshold, an account of its pool whose
+reading holds it past that threshold, as a reading holds an account past
+its pool's threshold, SHALL take no new start of the stream's agents,
+under any strategy or for a lost conversation, until that hold ends.
+The pool's threshold SHALL still hold each stream's starts, and no
+running agent SHALL be ended or moved for the stream's threshold
+(`a-stream-may-hold-its-own-threshold-below-its-pools`).
+
+#### Scenario: Past the stream's threshold
+
+- **WHEN** a fill-first pool `willdan` stating a threshold of 90 holds work-1 and work-2, the stream `vpp` takes it stating `threshold = 60` and the stream `willdan` takes it stating none, and work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00; then a place in `vpp` and a place in `willdan` each start a stage
+- **THEN** the stage in `vpp` starts on work-2, and the stage in `willdan` starts on work-1
+
+#### Scenario: Under the stream's threshold
+
+- **WHEN** as above, but work-1's reading gives its `five_hour` window 59% used
+- **THEN** the stage in `vpp` starts on work-1
+
+#### Scenario: The pool's threshold still holds
+
+- **WHEN** `vpp` states `threshold = 95` on the pool `willdan`, stating 90, and work-1's fresh reading gives a window 92% used
+- **THEN** a stage in `vpp` starts on work-2, and status gives `vpp`'s threshold as 95 with no account past it
+
+#### Scenario: Its agents run on
+
+- **WHEN** two agents of places in `vpp` run on work-1, work-1's reading then gives its `five_hour` window 62% used, resetting at 17:00, and a place in `vpp` whose code ran on work-1 starts its review
+- **THEN** the two agents work on and neither is ended or moved, review starts on work-2 from the strategy, and no move is recorded; after 17:00, no newer reading written, a stage of a place in `vpp` starts on work-1
