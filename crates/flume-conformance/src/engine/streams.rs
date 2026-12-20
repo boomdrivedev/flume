@@ -58,6 +58,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: status_gives_the_stream_and_the_intent,
         },
         Scenario {
+            name: "streams: status gives a place's stream with its launch's selector and its label with the selector it reads now, each match in the JSON form, and no selector where none gave one",
+            cites: &["56", "143"],
+            run: status_names_each_selector,
+        },
+        Scenario {
             name: "streams: the host's part of status gives each stream's agents running, bound, room and stages waiting, and the place's own status its stream",
             cites: &["56", "143", "70"],
             run: a_streams_part_of_status,
@@ -354,6 +359,86 @@ fn status_gives_the_stream_and_the_intent(_: &()) -> Outcome {
         three.intent.digest(),
         base_digest.as_str(),
         "a third place on the same repository and base"
+    );
+    Ok(())
+}
+
+/// host-selectors' "A place's stream and label in status", "A selector
+/// edited after the launch" and "A stream or a label no selector gave",
+/// in the JSON form.
+fn status_names_each_selector(_: &()) -> Outcome {
+    use serde_json::json;
+    let world = World::new();
+    let one_stage = |name: &str| {
+        kind(
+            name,
+            false,
+            vec![stage("work", Some(Deliverable::Commits), "{{brief}}")],
+        )
+    };
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![one_stage("research"), one_stage("deploy")]);
+    world.kinds.set_label("deploy", Some("operation"));
+    for name in ["talks", "work"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    world
+        .host
+        .name_stream(Some(REPOSITORY), Some("research"), Some("talks"));
+    world
+        .host
+        .name_label(None, Some("research"), Some("inception"));
+    launched(&world.engine.launch(&launch("research", "one", Some("x"))))?;
+    let research = World::id("research", "one");
+    let json_of = |id: &PlaceId| -> Result<serde_json::Value, String> {
+        serde_json::to_value(world.status(id)?).map_err(|error| error.to_string())
+    };
+    let talks = json!({
+        "name": "talks",
+        "from": "host-repository-kind",
+        "selector": {"repository": REPOSITORY, "kind": "research"},
+    });
+    let status = json_of(&research)?;
+    ensure_eq!(
+        (status["stream"].clone(), status["label"].clone()),
+        (
+            talks.clone(),
+            json!({"name": "inception", "from": "host-kind", "selector": {"kind": "research"}})
+        ),
+        "the research place's stream and label in the JSON form"
+    );
+    world
+        .host
+        .name_stream(Some(REPOSITORY), Some("research"), None);
+    world.host.name_label(None, Some("research"), None);
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
+    world
+        .host
+        .name_label(Some(REPOSITORY), None, Some("planning"));
+    let status = json_of(&research)?;
+    ensure_eq!(
+        (status["stream"].clone(), status["label"].clone()),
+        (
+            talks,
+            json!({"name": "planning", "from": "host-repository", "selector": {"repository": REPOSITORY}})
+        ),
+        "the stream its launch's selector gave, the label the one it reads now"
+    );
+    world.host.name_stream(Some(REPOSITORY), None, None);
+    world.host.name_label(Some(REPOSITORY), None, None);
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        ..launch("deploy", "two", Some("x"))
+    }))?;
+    let status = json_of(&World::id("deploy", "two"))?;
+    ensure_eq!(
+        (status["stream"].clone(), status["label"].clone()),
+        (
+            json!({"name": "work", "from": "launch"}),
+            json!({"name": "operation", "from": "kind"})
+        ),
+        "a stream and a label no selector gave, each with no selector"
     );
     Ok(())
 }
