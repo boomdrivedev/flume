@@ -2871,6 +2871,158 @@ pub struct StartHeld {
     pub own_work_since: Option<Seconds>,
 }
 
+/// How a start's agent exited, as its watch heard it or its record
+/// holds it: its code read; ended with no code read, as an exit notice on
+/// a process that is not flume's child gives it; gone, the process,
+/// block or lease absent when its watch was armed; a lease lapsed with no
+/// renewal; never opened, no agent named once flume's opening command no
+/// longer ran; never renewed, a watch with no sender by its stage's
+/// limit; or read from a record written with `live: false` before
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Exit {
+    Code { code: i32 },
+    Ended,
+    Gone,
+    Lapsed,
+    NeverOpened,
+    NeverRenewed,
+    RecordedBefore,
+}
+
+impl Exit {
+    /// The exit in a person's words, as status gives it.
+    pub fn words(&self) -> String {
+        match self {
+            Exit::Code { code } => format!("exited with code {code}"),
+            Exit::Ended => "exited".into(),
+            Exit::Gone => "exited, gone".into(),
+            Exit::Lapsed => "exited, its lease lapsed".into(),
+            Exit::NeverOpened => "exited, never opened".into(),
+            Exit::NeverRenewed => "exited, never renewed".into(),
+            Exit::RecordedBefore => "exited, read from a record written before".into(),
+        }
+    }
+}
+
+/// What a living agent does, as its terminal reads it: working, waiting,
+/// asking a person, or unknown, a reading of it stopped while its watch
+/// heard no exit among them, so it is never quiet by that reading
+/// (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Working,
+    Waiting,
+    Asking,
+    Unknown,
+}
+
+impl Doing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Doing::Working => "working",
+            Doing::Waiting => "waiting",
+            Doing::Asking => "asking",
+            Doing::Unknown => "unknown",
+        }
+    }
+}
+
+/// What a living agent said, from its own record: whether it started
+/// under its start's identity, received its prompt, and asks a person
+/// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub started: crate::Reading,
+    pub received: crate::Reading,
+    pub asking: crate::Reading,
+}
+
+/// The one observation of a start's agent: coming up, while flume's
+/// opening command runs before the terminal names it or its watch has no
+/// sender yet; living until its watch hears its exit, with what it does
+/// and what it said where the observation read them whole; unknown, with
+/// why, while its watch's sender is out of reach; or exited, with how
+/// (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Observation {
+    ComingUp,
+    Lives {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doing: Option<Doing>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<Said>,
+    },
+    Unknown {
+        why: String,
+    },
+    Exited {
+        exit: Exit,
+    },
+}
+
+impl Observation {
+    /// A living agent, its doing and words unread.
+    pub fn lives() -> Observation {
+        Observation::Lives {
+            doing: None,
+            said: None,
+        }
+    }
+
+    /// The exit, where it exited.
+    pub fn exit(&self) -> Option<&Exit> {
+        match self {
+            Observation::Exited { exit } => Some(exit),
+            _ => None,
+        }
+    }
+
+    /// Whether it exited.
+    pub fn exited(&self) -> bool {
+        self.exit().is_some()
+    }
+
+    /// Whether it differs from `other` by its kind or why, never by what
+    /// a living agent does or said, so a record is written only where
+    /// it would say another thing
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    pub fn differs(&self, other: &Observation) -> bool {
+        match (self, other) {
+            (Observation::ComingUp, Observation::ComingUp)
+            | (Observation::Lives { .. }, Observation::Lives { .. }) => false,
+            (Observation::Unknown { why }, Observation::Unknown { why: other }) => why != other,
+            (Observation::Exited { exit }, Observation::Exited { exit: other }) => exit != other,
+            _ => true,
+        }
+    }
+
+    /// The observation in a person's words: `coming up`, `lives` and
+    /// what it does, `unknown` and why, or its exit.
+    pub fn words(&self) -> String {
+        match self {
+            Observation::ComingUp => "coming up".into(),
+            Observation::Lives { doing: None, .. } => "lives".into(),
+            Observation::Lives {
+                doing: Some(doing), ..
+            } => format!("lives, {}", doing.name()),
+            Observation::Unknown { why } => format!("unknown: {why}"),
+            Observation::Exited { exit } => exit.words(),
+        }
+    }
+}
+
+/// An observation a settle wrote, and when
+/// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Observed {
+    pub observation: Observation,
+    pub at: Seconds,
+}
+
 /// When settles read a start's agent waiting: `since`, the first that did
 /// in a row, and `at`, the last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1295,7 +1295,7 @@ pub struct HostStatus {
     /// The watch a caller keeps over the host, with the bound it stated,
     /// or none while none is kept.
     #[serde(default = "no_watch")]
-    pub watch: Watch,
+    pub watch: HostWatch,
     /// When the newest settle a caller asked as its watch began, by the
     /// host's clock; none where the host holds no watch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1413,8 +1413,8 @@ pub struct SourceStatus {
     pub roles_cannot_read: Option<String>,
 }
 
-fn no_watch() -> Watch {
-    Watch::None
+fn no_watch() -> HostWatch {
+    HostWatch::None
 }
 
 impl Default for HostStatus {
@@ -1428,7 +1428,7 @@ impl Default for HostStatus {
             pools: vec![],
             terminal_kept: vec![],
             addresses: vec![],
-            watch: Watch::None,
+            watch: HostWatch::None,
             watch_settled: None,
             watch_ended: None,
             watch_lapsed: None,
@@ -1804,7 +1804,7 @@ pub enum TitleFrom {
 pub struct TerminalStatus {
     pub profile: Option<String>,
     pub kept: Vec<String>,
-    pub watch: Watch,
+    pub watch: HostWatch,
 }
 
 /// A label of a stream: the stream's agents it is owed, those of them it

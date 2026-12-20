@@ -316,7 +316,7 @@ impl Engine {
             .map(|bound| crate::TerminalStatus {
                 profile: bound.profile.or_else(|| self.profile_of(&bound.terminal)),
                 kept: bound.terminal.kept(),
-                watch: Watch::None,
+                watch: HostWatch::None,
             })
             .collect()
     }

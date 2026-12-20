@@ -122,12 +122,14 @@ pub enum Closed {
     Refused { reason: String },
 }
 
-/// A watch as status gives it: a caller settling every place on a bound
-/// it states, or none. No terminal keeps one or settles, so a terminal's
-/// answer in status gives its watch none (no-terminal-settles-a-place).
+/// The host's watch as status gives it: a caller settling every place on
+/// a bound it states, or none. No terminal settles, so a terminal's
+/// answer in status gives its watch none (no-terminal-settles-a-place);
+/// the watch a terminal arms on one agent's exit is a [`Watch`], which
+/// wakes flume host and settles nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Watch {
+pub enum HostWatch {
     Bound { seconds: Seconds },
     None,
 }
@@ -310,6 +312,51 @@ pub enum ProgramProcess {
 /// What the seam's default `program_process` answers: the terminal reads
 /// no process.
 pub const NO_PROCESS: &str = "the terminal reads no process";
+
+/// What a start's watch heard: nothing, its agent living; no sender yet,
+/// as a printed start before its first renewal; the agent's exit, with
+/// how; or its sender out of reach, with why
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "heard", rename_all = "snake_case")]
+pub enum Heard {
+    Nothing,
+    NotYet,
+    Exited { exit: crate::Exit },
+    Lost { why: String },
+}
+
+/// What a watch calls once it hears its agent's exit or loses its
+/// sender: flume host's wake, which settles
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
+
+/// One watch on one agent's exit, armed by its terminal's profile: it
+/// hears the exit when it happens, by what the terminal's own machine
+/// sends, and calls its wake once then, or once its sender is lost; it
+/// wakes flume host and settles nothing, and keeps no watch over the
+/// host (an-agent-lives-until-its-machine-sends-its-exit,
+/// no-terminal-settles-a-place). Dropping it ends whatever thread or child
+/// it holds.
+pub trait Watch: Send + Sync {
+    /// What it heard, read now, which asks the agent nothing.
+    fn heard(&self) -> Heard;
+}
+
+/// What the seam's default `watch` answers: the terminal keeps no watch.
+pub const NO_WATCH: &str = "the terminal keeps no watch";
+
+/// The seam's default watch, its sender always out of reach, whose wake
+/// is never called.
+struct NoWatch;
+
+impl Watch for NoWatch {
+    fn heard(&self) -> Heard {
+        Heard::Lost {
+            why: NO_WATCH.into(),
+        }
+    }
+}
 
 /// A key flume names, as a person's input gives it to a relay: a key by
 /// flume's own name, never a terminal's, so no caller names a
@@ -740,6 +787,19 @@ pub trait Terminal: Send + Sync {
     fn starts(&self, _kind: &str, _env: &BTreeMap<String, String>) -> Result<(), String> {
         Ok(())
     }
+
+    /// One watch on the exit of the agent or run under `agent`, armed by
+    /// one read within the terminal's bound, so an agent already gone, or
+    /// one the terminal never opened, is heard exited at its first answer;
+    /// it calls `wake` once, when it hears the exit or loses its sender,
+    /// and settles nothing (an-agent-lives-until-its-machine-sends-its-exit,
+    /// no-terminal-settles-a-place). The default keeps none: its sender is
+    /// out of reach, saying [`NO_WATCH`], and it never calls its wake, so
+    /// a start under it is observed unknown and holds room
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    fn watch(&self, _agent: &crate::Identity, _wake: Wake) -> Box<dyn Watch> {
+        Box::new(NoWatch)
+    }
 }
 
 #[cfg(test)]
@@ -898,6 +958,42 @@ mod tests {
             Ok(_) => panic!("a terminal that builds no relay relayed"),
         }
         assert_eq!(NO_RELAY, "the terminal offers no relay");
+    }
+
+    /// A terminal that keeps the seam's default `watch` answers each
+    /// watch's sender out of reach, saying it keeps no watch, and never
+    /// calls its wake (one-observation-says-whether-a-starts-agent-lives).
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_keeps_no_watch() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let terminal = NoRelay::default();
+        let agent = crate::Identity {
+            repository: "r1".into(),
+            place: "fix--one".into(),
+            stage: "code#1".into(),
+            start: 1,
+            resume: 0,
+        };
+        let woken = Arc::new(AtomicUsize::new(0));
+        let wake: Wake = {
+            let woken = woken.clone();
+            Arc::new(move || {
+                woken.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        let watch = terminal.watch(&agent, wake);
+        for _ in 0..2 {
+            assert_eq!(
+                watch.heard(),
+                Heard::Lost {
+                    why: "the terminal keeps no watch".into()
+                }
+            );
+        }
+        drop(watch);
+        assert_eq!(woken.load(Ordering::SeqCst), 0, "its wake is never called");
+        assert_eq!(NO_WATCH, "the terminal keeps no watch");
     }
 
     /// A terminal that keeps the seam's default `run` refuses a command

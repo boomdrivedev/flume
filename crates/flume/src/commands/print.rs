@@ -14,10 +14,10 @@ use flume_core::{
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
-    HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
-    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
-    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
+    HeldFrom, Hold, HoldOn, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld,
+    Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld,
+    Readiness, Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind,
+    StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits,
     LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
@@ -2475,16 +2475,16 @@ fn confirm_words(end: &flume_core::EndStatus, recipient: &str) -> String {
 /// (a-settle-reads-only-the-places-where-something-is-pending).
 fn watch_line(host: &HostStatus) -> String {
     match (host.watch, host.watch_lapsed) {
-        (Watch::Bound { seconds }, _) => format!(
+        (HostWatch::Bound { seconds }, _) => format!(
             "  a caller keeps watch: the places where something is pending settle every {}, last at {}",
             duration(seconds),
             host.watch_settled
                 .map_or_else(|| "an unknown time".to_string(), |at| at.to_string())
         ),
-        (Watch::None, Some(lapsed)) => format!(
+        (HostWatch::None, Some(lapsed)) => format!(
             "  no caller keeps watch since {lapsed}: the places where something is pending settle at each command of flume's that acts"
         ),
-        (Watch::None, None) => {
+        (HostWatch::None, None) => {
             "  no caller keeps watch: the places where something is pending settle at each command of flume's that acts"
                 .into()
         }
@@ -5608,7 +5608,7 @@ mod tests {
         // began, the places where something is pending settling
         // (a-settle-reads-only-the-places-where-something-is-pending).
         let host = HostStatus {
-            watch: Watch::Bound { seconds: 120 },
+            watch: HostWatch::Bound { seconds: 120 },
             watch_settled: Some(47_400),
             watch_ended: Some(47_460),
             ..HostStatus::default()
@@ -5649,7 +5649,7 @@ mod tests {
         // What the terminal lacks, under the line naming the watch.
         let key = "the terminal's /t/config.toml binds no key to flume's places".to_string();
         let host = HostStatus {
-            watch: Watch::Bound { seconds: 30 },
+            watch: HostWatch::Bound { seconds: 30 },
             watch_settled: Some(100),
             terminal_setup: vec![key.clone()],
             ..HostStatus::default()

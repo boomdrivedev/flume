@@ -3900,7 +3900,7 @@ fn lease_renewed(plugin: &Path, ago: u64) {
 }
 
 /// The host's watch and when it lapsed, as status gives them.
-fn watch_and_lapse(engine: &Engine) -> (Watch, Option<Seconds>) {
+fn watch_and_lapse(engine: &Engine) -> (HostWatch, Option<Seconds>) {
     match engine.status(None) {
         Answer::Status { host, .. } => (host.watch, host.watch_lapsed),
         other => panic!("status answered {other:?}"),
@@ -3949,7 +3949,7 @@ fn unattended_by_the_hosts_watch_alone() {
     .with_fetcher(world.fetcher.clone());
     assert_eq!(
         watch_and_lapse(&engine),
-        (Watch::None, None),
+        (HostWatch::None, None),
         "no caller keeping watch beside a fresh lease: flume runs attended"
     );
     let settled = engine.settle_every(60);
@@ -3957,13 +3957,13 @@ fn unattended_by_the_hosts_watch_alone() {
     let began = world.host.now();
     assert_eq!(
         watch_and_lapse(&engine),
-        (Watch::Bound { seconds: 60 }, None),
+        (HostWatch::Bound { seconds: 60 }, None),
         "a caller keeping watch: flume runs unattended"
     );
     world.host.advance(180);
     assert_eq!(
         watch_and_lapse(&engine),
-        (Watch::None, Some(began + 120)),
+        (HostWatch::None, Some(began + 120)),
         "three minutes with no settle of the watch's: flume runs attended"
     );
     assert_eq!(

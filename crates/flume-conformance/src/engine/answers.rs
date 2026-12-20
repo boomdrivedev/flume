@@ -1092,14 +1092,14 @@ fn host_status() -> HostStatus {
             }),
             standing_role: None,
         }],
-        watch: Watch::Bound { seconds: 30 },
+        watch: HostWatch::Bound { seconds: 30 },
         watch_settled: Some(47_400),
         watch_ended: Some(47_410),
         watch_lapsed: Some(47_460),
         terminals: vec![TerminalStatus {
             profile: Some("fake".into()),
             kept: vec!["the workspace r main, held by the pane w1:p3".into()],
-            watch: Watch::None,
+            watch: HostWatch::None,
         }],
         bases: vec![BaseClues {
             repository: "/r".into(),
@@ -3584,7 +3584,7 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
             before.watch_ended,
             before.watch_lapsed
         ),
-        (Watch::None, None, None, None),
+        (HostWatch::None, None, None, None),
         "the watch on a host where none was kept"
     );
     let began = world.host.now();
@@ -3602,7 +3602,7 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
             watched.watch_lapsed
         ),
         (
-            Watch::Bound { seconds: 120 },
+            HostWatch::Bound { seconds: 120 },
             Some(began),
             Some(ended),
             None
@@ -3629,7 +3629,12 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
             lapsed.watch_ended,
             lapsed.watch_lapsed
         ),
-        (Watch::None, Some(began), Some(ended), Some(ended + 4 * 60)),
+        (
+            HostWatch::None,
+            Some(began),
+            Some(ended),
+            Some(ended + 4 * 60)
+        ),
         "the watch five minutes on, lapsed four minutes after its settle ended"
     );
     Ok(())
@@ -3651,14 +3656,14 @@ fn the_terminals_answers_in_status(_: &()) -> Outcome {
             .map(|terminal| (terminal.profile.clone(), terminal.watch))
             .collect::<Vec<_>>(),
         vec![
-            (Some("fake".to_string()), Watch::None),
-            (Some("other".to_string()), Watch::None),
+            (Some("fake".to_string()), HostWatch::None),
+            (Some("other".to_string()), HostWatch::None),
         ],
         "each terminal's answer"
     );
     ensure_eq!(
         host.watch,
-        Watch::Bound { seconds: 120 },
+        HostWatch::Bound { seconds: 120 },
         "the host's watch beside the terminals"
     );
     let json = serde_json::to_value(&host).map_err(|error| error.to_string())?;

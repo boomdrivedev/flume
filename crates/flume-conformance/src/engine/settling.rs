@@ -1943,7 +1943,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let host = host_status(&world)?;
     ensure_eq!(
         (host.watch, host.watch_settled, host.watch_lapsed),
-        (Watch::None, None, None),
+        (HostWatch::None, None, None),
         "status before any caller keeps watch"
     );
     launched(&world.engine.launch(&launch("fix", "other", Some("x"))))?;
@@ -1992,7 +1992,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let host = host_status(&world)?;
     ensure_eq!(
         (host.watch, host.watch_settled, host.watch_lapsed),
-        (Watch::Bound { seconds: 120 }, Some(first), None),
+        (HostWatch::Bound { seconds: 120 }, Some(first), None),
         "status under the runner's watch"
     );
     world.queue.decide(REPOSITORY, "chore/one", Plan::Land);
@@ -2021,7 +2021,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let host = host_status(&world)?;
     ensure_eq!(
         (host.watch, host.watch_settled, host.watch_lapsed),
-        (Watch::None, Some(last), Some(last + 4 * 60)),
+        (HostWatch::None, Some(last), Some(last + 4 * 60)),
         "status four minutes after the last pass ended"
     );
     ensure_eq!(

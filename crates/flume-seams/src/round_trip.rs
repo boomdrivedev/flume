@@ -6772,8 +6772,8 @@ fn the_terminal_seams_answers() {
     round_trips(Closed::Refused {
         reason: "still running".into(),
     });
-    round_trips(Watch::Bound { seconds: 30 });
-    round_trips(Watch::None);
+    round_trips(HostWatch::Bound { seconds: 30 });
+    round_trips(HostWatch::None);
     round_trips(Some("pane-3".to_string()));
     round_trips(Some("Do you trust the files in this folder?".to_string()));
 }
@@ -8032,5 +8032,81 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
     assert_eq!(
         serde_json::from_value::<DriveNotes>(serde_json::json!({})).unwrap(),
         DriveNotes::default()
+    );
+}
+
+/// Each exit, each answer of a watch, and each observation, a living one
+/// working with its start's word, its receipt and its asking read, reads
+/// back unchanged (one-observation-says-whether-a-starts-agent-lives).
+#[test]
+fn an_observation_round_trips() {
+    let exits = [
+        Exit::Code { code: 3 },
+        Exit::Ended,
+        Exit::Gone,
+        Exit::Lapsed,
+        Exit::NeverOpened,
+        Exit::NeverRenewed,
+        Exit::RecordedBefore,
+    ];
+    for exit in &exits {
+        round_trips(exit.clone());
+        round_trips(Heard::Exited { exit: exit.clone() });
+        round_trips(Observation::Exited { exit: exit.clone() });
+    }
+    assert_eq!(
+        serde_json::to_value(Exit::Code { code: 3 }).unwrap(),
+        serde_json::json!({"why": "code", "code": 3})
+    );
+    assert_eq!(
+        serde_json::to_value(Exit::NeverRenewed).unwrap(),
+        serde_json::json!({"why": "never_renewed"})
+    );
+    for heard in [
+        Heard::Nothing,
+        Heard::NotYet,
+        Heard::Lost {
+            why: NO_WATCH.into(),
+        },
+    ] {
+        round_trips(heard);
+    }
+    assert_eq!(
+        serde_json::to_value(Heard::NotYet).unwrap(),
+        serde_json::json!({"heard": "not_yet"})
+    );
+    let working = Observation::Lives {
+        doing: Some(Doing::Working),
+        said: Some(Said {
+            started: Reading::Yes,
+            received: Reading::Yes,
+            asking: Reading::No,
+        }),
+    };
+    for observation in [
+        Observation::ComingUp,
+        Observation::lives(),
+        working.clone(),
+        Observation::Unknown {
+            why: "the server does not answer".into(),
+        },
+    ] {
+        round_trips(observation.clone());
+        round_trips(Observed {
+            observation,
+            at: 1_000,
+        });
+    }
+    assert_eq!(
+        serde_json::to_value(&working).unwrap(),
+        serde_json::json!({
+            "is": "lives",
+            "doing": "working",
+            "said": {"started": "yes", "received": "yes", "asking": "no"},
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(Observation::ComingUp).unwrap(),
+        serde_json::json!({"is": "coming_up"})
     );
 }

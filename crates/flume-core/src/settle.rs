@@ -183,19 +183,19 @@ impl Engine {
     /// whether the command running its settle lives.
     pub(crate) fn watch_status(
         &self,
-    ) -> (Watch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
+    ) -> (HostWatch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
         let Some(watched) = self.watched() else {
-            return (Watch::None, None, None, None);
+            return (HostWatch::None, None, None, None);
         };
         let alive = |by: &str| self.host.alive(by);
         if watched.kept(self.host.now(), alive) {
-            let watch = Watch::Bound {
+            let watch = HostWatch::Bound {
                 seconds: watched.bound,
             };
             (watch, Some(watched.began), watched.ended, None)
         } else {
             let lapsed = watched.lapses(alive);
-            (Watch::None, Some(watched.began), watched.ended, lapsed)
+            (HostWatch::None, Some(watched.began), watched.ended, lapsed)
         }
     }
 
