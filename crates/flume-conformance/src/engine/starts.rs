@@ -102,7 +102,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: opened_by_another_command,
         },
         Scenario {
-            name: "state: an agent the terminal cannot read reads stopped once its record says its session ended",
+            name: "state: an agent the terminal cannot read reads lost once its program ends",
             cites: &["134", "96", "45"],
             run: ended_where_the_terminal_reads_nothing,
         },
@@ -672,12 +672,12 @@ fn ended_where_the_terminal_reads_nothing(_: &()) -> Outcome {
         Some(StageState::Begun),
         "a stage whose agent the terminal cannot read"
     );
-    world.agent.set_ended(&code, Reading::Yes);
+    world.terminal.kill(&code);
     world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Lost),
-        "a stage whose agent's record says its session ended"
+        "a stage whose agent's program ended"
     );
     match world.engine.status(Some(&id)) {
         Answer::Status { places, .. } => ensure!(

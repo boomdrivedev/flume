@@ -3066,10 +3066,6 @@ impl Agent for StandIn {
         Reading::No
     }
 
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::No
-    }
-
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -3082,7 +3078,7 @@ impl Agent for StandIn {
         "name it by flume needs --to".into()
     }
 
-    /// Started, received, asking, own work, ended and last words, read
+    /// Started, received, asking, own work and last words, read
     /// from its own marks, as the commands' stand-in reads them, so the
     /// core reads none of them from its terminal; and none of the rest.
     fn parts(&self) -> Parts {
@@ -3091,7 +3087,6 @@ impl Agent for StandIn {
             Part::Received,
             Part::Asking,
             Part::OwnWork,
-            Part::Ended,
             Part::LastWords,
         ])
     }

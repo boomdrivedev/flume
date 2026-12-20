@@ -229,9 +229,6 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
         2,
         "each reading logged"
     );
-    assert_eq!(agent.ended(folder, &who), Reading::No);
-    agent.set_ended(&who, Reading::Yes);
-    assert_eq!(agent.ended(folder, &who), Reading::Yes);
     agent.no_send_back();
     agent.no_on_quiet();
     agent.no_guard();
@@ -256,7 +253,6 @@ fn a_new_fake_agent_builds_its_default_parts() {
         Part::Received,
         Part::Asking,
         Part::OwnWork,
-        Part::Ended,
         Part::LastWords,
         Part::SendBack,
         Part::Guard,
@@ -297,7 +293,6 @@ fn the_agents_record_is_read_in_its_folder_alone() {
     assert_eq!(agent.asking("/state/fix--one", &who), Reading::No);
     assert_eq!(agent.asking("/state/fix--two", &who), Reading::Unknown);
     assert_eq!(agent.own_work("/state/fix--two", &who), Reading::Unknown);
-    assert_eq!(agent.ended("/state/fix--two", &who), Reading::Unknown);
     assert_eq!(
         agent.received("/state/fix--two", &who, "go"),
         Received::Unknown
@@ -866,12 +861,10 @@ fn a_carried_start_scripted_to_end_before_its_word() {
     assert_ne!(terminal.state(&carried), AgentState::Stopped);
     assert_eq!(agent.started(folder, &carried), Reading::No);
     assert_eq!(terminal.state(&carried), AgentState::Stopped);
-    assert_eq!(agent.ended(folder, &carried), Reading::Yes);
 
     let fresh = identity("code", 3);
     opened(&fresh, None);
     assert_eq!(agent.started(folder, &fresh), Reading::Yes);
-    assert_eq!(agent.ended(folder, &fresh), Reading::No);
     assert_ne!(terminal.state(&fresh), AgentState::Stopped);
 }
 
@@ -3687,14 +3680,11 @@ fn a_fake_agents_session_ended_after_its_stop_short() {
     }
     agent.ends_after_stop_short(&asking);
     assert_eq!(terminal.state(&asking), AgentState::Waiting, "before");
-    assert_eq!(agent.ended(folder, &asking), Reading::No, "before");
     agent.stopped_short(&asking);
     agent.stopped_short(&other);
     host.advance(3600);
     assert_eq!(terminal.state(&asking), AgentState::Stopped);
-    assert_eq!(agent.ended(folder, &asking), Reading::Yes);
     assert_eq!(terminal.state(&other), AgentState::Waiting);
-    assert_eq!(agent.ended(folder, &other), Reading::No);
     let ended: Vec<String> = agent
         .log
         .calls()

@@ -1182,7 +1182,6 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         agent.receives_at(&taker, Some(1));
         git.commit(REPOSITORY, "fix/one", &["fix.rs"]);
         terminal.kill(&taker);
-        agent.set_ended(&taker, Reading::Yes);
         settler.settle(Some(&place));
         let held = store.held(&place);
         let stage = held.as_ref().map(|held| &held.stages[0]);

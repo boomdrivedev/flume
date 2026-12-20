@@ -3036,10 +3036,6 @@ impl Agent for Bare {
         Reading::Unknown
     }
 
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::Unknown
-    }
-
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -3066,7 +3062,6 @@ fn each_part_reads_back_from_its_word() {
         "received",
         "asking",
         "own_work",
-        "ended",
         "last_words",
         "spent",
         "windows",
@@ -3088,10 +3083,12 @@ fn each_part_reads_back_from_its_word() {
         );
         round_trips(part);
     }
-    let words = serde_json::from_value::<Part>(serde_json::json!("colour"))
-        .expect_err("`colour` was read as a part")
-        .to_string();
-    assert!(words.contains("`colour`"), "{words}");
+    for word in ["colour", "ended"] {
+        let words = serde_json::from_value::<Part>(serde_json::json!(word))
+            .expect_err(&format!("`{word}` was read as a part"))
+            .to_string();
+        assert!(words.contains(&format!("`{word}`")), "{words}");
+    }
 
     assert_eq!(Part::SendBack.name(), "send-back");
     assert_eq!(Part::OwnWork.name(), "own work");
@@ -3122,7 +3119,6 @@ fn each_part_reads_back_from_its_word() {
             "received",
             "asking",
             "own work",
-            "ended",
             "last words",
             "spent",
             "windows",
@@ -3156,7 +3152,6 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
             "read from the terminal, received once it sees the turn the sending began, the agent working or asking, within 60 seconds",
             "read from the terminal, asking while it reads the agent waiting on a question",
             "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then",
-            "read from the terminal, ended once it reads the agent stopped",
             "read from the terminal, what it shows of the agent",
             "unknown, so the account it runs under is never recorded spent",
             "unknown, so the account it runs under has no reading",
@@ -3193,7 +3188,7 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
     assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
     assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
-    assert_eq!(parts.degraded().len(), 14);
+    assert_eq!(parts.degraded().len(), 13);
     assert!(!parts.degraded().contains(&Part::SendBack));
     assert_eq!(Parts::all().degraded(), vec![]);
     assert_eq!(

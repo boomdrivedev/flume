@@ -139,13 +139,6 @@ impl Agent for StandInAgent {
     fn own_work(&self, _folder: &str, _agent: &Identity) -> Reading {
         Reading::No
     }
-    fn ended(&self, folder: &str, agent: &Identity) -> Reading {
-        if ended_mark(folder, agent).exists() {
-            Reading::Yes
-        } else {
-            Reading::No
-        }
-    }
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -166,7 +159,7 @@ impl Agent for StandInAgent {
     fn effort(&self, _word: &str) -> Result<(), String> {
         Ok(())
     }
-    /// Started, received, asking, own work, ended and last words, read
+    /// Started, received, asking, own work and last words, read
     /// from its own marks, so the core reads none of them from its
     /// terminal; the instructions it passes and the own settings it takes;
     /// and none of the rest.
@@ -176,7 +169,6 @@ impl Agent for StandInAgent {
             Part::Received,
             Part::Asking,
             Part::OwnWork,
-            Part::Ended,
             Part::LastWords,
             Part::Instructions,
             Part::OwnSettings,

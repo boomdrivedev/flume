@@ -774,34 +774,6 @@ fn a_message_under_the_printed_command_is_refused_with_nothing_typed() {
 }
 
 #[test]
-fn an_agent_whose_record_says_its_session_ended_reads_stopped() {
-    let scratch = Scratch::new("printed-ended");
-    let world = World::new();
-    let id = World::id("fix", "one");
-    let code = World::identity("fix", "one", "code", 1);
-    world.agent.set_started(&code, Reading::No);
-    launched(&printed(&world, &scratch).launch(&launch("fix", "one", Some("x"))))
-        .expect("the launch");
-    printed(&world, &scratch).settle(Some(&id));
-    let state = |engine: Engine| match engine.status(Some(&id)) {
-        Answer::Status { places, .. } => places[0].stages[0].state,
-        other => panic!("status answered {other:?}"),
-    };
-    assert_eq!(
-        state(printed(&world, &scratch)),
-        StageState::Starting,
-        "a start whose agent the terminal cannot read"
-    );
-    world.agent.set_ended(&code, Reading::Yes);
-    printed(&world, &scratch).settle(Some(&id));
-    assert_eq!(
-        state(printed(&world, &scratch)),
-        StageState::NeverBegun,
-        "a start whose agent's record says its session ended with no word that it started"
-    );
-}
-
-#[test]
 fn an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it() {
     // A token the agent's account gives it is in no word of the printed
     // command, which names the environment's file, and that file, which

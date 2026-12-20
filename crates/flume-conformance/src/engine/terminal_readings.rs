@@ -1,5 +1,5 @@
 //! An agent read from its terminal: where an agent's profile does not
-//! build received, asking, own work, ended or last words, the core reads
+//! build received, asking, own work or last words, the core reads
 //! that part from the terminal its start recorded and asks the profile
 //! nothing of it; where the profile builds it, the core reads it from the
 //! profile alone
@@ -27,7 +27,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: asking_as_the_terminal_shows_it,
         },
         Scenario {
-            name: "terminal readings: a begun fix's agent that reads ended and last words from its terminal, the terminal showing `amp: out of credits` and then reading it stopped with nothing delivered, is reported lost with those last words",
+            name: "terminal readings: a begun fix's agent that reads last words from its terminal, the terminal showing `amp: out of credits` and then sending its program's exit with nothing delivered, is reported lost with those last words",
             cites: &["43", "45", "134", "136", "171"],
             run: lost_with_its_screen,
         },
@@ -42,12 +42,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: status_counts_no_settle,
         },
         Scenario {
-            name: "terminal readings: a begun fix's agent that reads the five from its terminal, its deliverable committed and the terminal reading it waiting, settled now and 30 seconds later reads its own work running, and is quiet and delivers at the settle 60 seconds later",
+            name: "terminal readings: a begun fix's agent that reads the four from its terminal, its deliverable committed and the terminal reading it waiting, settled now and 30 seconds later reads its own work running, and is quiet and delivers at the settle 60 seconds later",
             cites: &["31", "91", "171"],
             run: quiet_after_a_minutes_waiting,
         },
         Scenario {
-            name: "terminal readings: a wait on a fix's code, its agent reading the five from its terminal and read waiting with its deliverable committed, writes nothing while a caller keeps watch, and while none does its settles record the reading and code delivers at the one a minute after the first, which the wait answers",
+            name: "terminal readings: a wait on a fix's code, its agent reading the four from its terminal and read waiting with its deliverable committed, writes nothing while a caller keeps watch, and while none does its settles record the reading and code delivers at the one a minute after the first, which the wait answers",
             cites: &["31", "171", "225"],
             run: a_wait_records_only_by_its_settles,
         },
@@ -57,7 +57,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_reading_between_starts_the_minute_again,
         },
         Scenario {
-            name: "terminal readings: a fix's agent read begun in another process than its launcher became, reading the five from its terminal, is read quiet once the terminal reads it stopped, and code is started afresh with no minute's wait",
+            name: "terminal readings: a fix's agent read begun in another process than its launcher became, reading the four from its terminal, is read quiet once the terminal reads it stopped, and code is started afresh with no minute's wait",
             cites: &["31", "161", "171"],
             run: a_stopped_agent_runs_no_own_work,
         },
@@ -87,12 +87,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_turn_never_seen,
         },
         Scenario {
-            name: "terminal readings: a fix over an agent that reads the five from its terminal, its prompt's turn seen, then read asking, then waiting at two settles a minute apart with its deliverable committed, status asked at each settle, delivers with none of the five read of its start from its profile",
+            name: "terminal readings: a fix over an agent that reads the four from its terminal, its prompt's turn seen, then read asking, then waiting at two settles a minute apart with its deliverable committed, status asked at each settle, delivers with none of the five read of its start from its profile",
             cites: &["93", "171"],
             run: nothing_of_the_five_asked,
         },
         Scenario {
-            name: "S73: a fix over an agent that starts through the launcher, reads the five from its terminal and offers no hooks, its program read in the launcher's process 41 and its prompt's turn seen, starts and begins, status naming the nine parts degraded with how each is read, a settle while it works with its commit made leaving code begun and its agent open, and once it is read waiting at two settles a minute apart code delivers and the place is submitted",
+            name: "S73: a fix over an agent that starts through the launcher, reads the four from its terminal and offers no hooks, its program read in the launcher's process 41 and its prompt's turn seen, starts and begins, status naming the eight parts degraded with how each is read, a settle while it works with its commit made leaving code begun and its agent open, and once it is read waiting at two settles a minute apart code delivers and the place is submitted",
             cites: &["35", "38", "171", "S73"],
             run: s73_over_the_fakes,
         },
@@ -125,7 +125,7 @@ fn code_start(world: &World, id: &PlaceId) -> Result<StartHeld, String> {
         .ok_or("no start of code".into())
 }
 
-/// The fix `name` begun, its code agent then reading the five from its
+/// The fix `name` begun, its code agent then reading the four from its
 /// terminal and read working at a settle since, so no settle has read it
 /// waiting: its place and its code start's identity.
 fn begun_working(world: &World, name: &str) -> Result<(PlaceId, Identity), String> {
@@ -268,7 +268,7 @@ fn asking_as_the_terminal_shows_it(_: &()) -> Outcome {
 /// The terminal-readings spec's scenario "Lost with its screen".
 fn lost_with_its_screen(_: &()) -> Outcome {
     let world = World::new();
-    let (id, code) = fix_reading(&world, "one", &[Part::Ended, Part::LastWords])?;
+    let (id, code) = fix_reading(&world, "one", &[Part::LastWords])?;
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -291,19 +291,17 @@ fn lost_with_its_screen(_: &()) -> Outcome {
         Some("amp: out of credits"),
         "the last words the end carries"
     );
-    for operation in ["ended", "last_words"] {
-        ensure!(
-            reads_of(&world, operation, &code).is_empty(),
-            "the profile was asked {operation}"
-        );
-    }
+    ensure!(
+        reads_of(&world, "last_words", &code).is_empty(),
+        "the profile was asked last_words"
+    );
     Ok(())
 }
 
 /// The terminal-readings spec's scenario "Stuck with its screen".
 fn stuck_with_its_screen(_: &()) -> Outcome {
     let world = World::new();
-    let (id, code) = fix_reading(&world, "one", &[Part::Ended, Part::LastWords])?;
+    let (id, code) = fix_reading(&world, "one", &[Part::LastWords])?;
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -360,7 +358,7 @@ fn status_counts_no_settle(_: &()) -> Outcome {
 }
 
 /// The fix `name` launched for the recipient `ops`, begun, its code agent
-/// then reading the five from its terminal, its deliverable committed and
+/// then reading the four from its terminal, its deliverable committed and
 /// the terminal reading it waiting, no settle having read it so: its
 /// place and its code start's identity.
 fn waiting_for_ops(world: &World, name: &str) -> Result<(PlaceId, Identity), String> {
@@ -760,12 +758,11 @@ fn s73_over_the_fakes(_: &()) -> Outcome {
         "watched sends"
     );
     let agent = agent_status(&world, &id)?;
-    let nine = [
+    let eight = [
         Part::Started,
         Part::Received,
         Part::Asking,
         Part::OwnWork,
-        Part::Ended,
         Part::LastWords,
         Part::SendBack,
         Part::Guard,
@@ -773,11 +770,12 @@ fn s73_over_the_fakes(_: &()) -> Outcome {
     ];
     ensure_eq!(
         agent.degraded,
-        nine.map(|part| DegradedPart {
-            part,
-            read: part.read().into(),
-        })
-        .to_vec(),
+        eight
+            .map(|part| DegradedPart {
+                part,
+                read: part.read().into(),
+            })
+            .to_vec(),
         "the agent's degraded parts"
     );
     world.commit("fix/one", &["fix.rs"]);

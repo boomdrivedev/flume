@@ -2,9 +2,9 @@
 //! (a-deliverable-counts-only-when-made-since-its-stage-started), an
 //! agent's state from the terminal and the agent seam, and what an end
 //! that read no deliverable carries. A part of the agent seam its profile
-//! does not build, of started, received, asking, own work, ended and last
-//! words, is read from flume's launcher and the terminal its start
-//! recorded, and the profile is asked nothing of it; one its profile
+//! does not build, of started, received, asking, own work and last words,
+//! is read from flume's launcher and the terminal its start recorded, and
+//! the profile is asked nothing of it; one its profile
 //! builds is read from the profile alone, never from the terminal
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
@@ -448,10 +448,9 @@ impl Engine {
     /// in, but asking only where the agent profile's mark says it asks, or
     /// where its profile does not build asking, so the terminal's reading
     /// is its asking, and unknown otherwise, never waiting, so nothing is
-    /// typed into a dialog flume cannot name; and stopped where the
-    /// terminal cannot read the agent and its own record says its session
-    /// ended, read only where its profile builds ended, so an agent whose
-    /// profile does not is read stopped by its terminal alone.
+    /// typed into a dialog flume cannot name. Nothing of the agent's own
+    /// record says whether it ended: its exit is its terminal's watch's
+    /// (one-observation-says-whether-a-starts-agent-lives).
     pub(crate) fn state_of(
         &self,
         agent: Option<&dyn Agent>,
@@ -467,12 +466,6 @@ impl Engine {
                 AgentState::Asking
             }
             (AgentState::Asking, _) => AgentState::Unknown,
-            (AgentState::Unknown, Some(agent))
-                if agent.parts().builds(Part::Ended)
-                    && agent.ended(folder, identity) == Reading::Yes =>
-            {
-                AgentState::Stopped
-            }
             (state, _) => state,
         }
     }
