@@ -1614,23 +1614,30 @@ fn a_document_written_before(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The later place's stream comes from the host's selectors, never from
+/// the intent's document
+/// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
 fn a_document_written_before_whose_account_is_gone(_: &()) -> Outcome {
     let world = World::new();
     two_programs(&world, None);
     stream_on(&world, "work", Some("work"), 0);
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
     let id = of_the_surfaces(&world, "two", "a", Some("code"))?;
     let intent = intent_of(&world, &id)?;
-    written_before(&world, &intent, "work", "agent-9", vec![]);
+    written_before(&world, &intent, "personal", "agent-9", vec![]);
     let later = of_the_surfaces(&world, "two", "b", None)?;
     let place = world.held(&later).ok_or("no held state")?;
     ensure_eq!(
         place.place.stream,
         StreamHeld {
             name: "work".into(),
-            from: StreamFrom::Intent,
-            selector: None,
+            from: StreamFrom::HostRepository,
+            selector: Some(SelectorMatch {
+                repository: Some(REPOSITORY.into()),
+                kind: None,
+            }),
         },
-        "the later place's stream, from the affinity"
+        "the later place's stream, from the host's selector and not the document's"
     );
     ensure_eq!(
         (chosen(&world, &later, "code"), place.moves),

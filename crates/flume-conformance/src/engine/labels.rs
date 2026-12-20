@@ -1,7 +1,9 @@
-//! A place's label: the one the host's configuration gives its
-//! repository's kind, else its kind, else its kind's own, else none, read
-//! at each start and held on it, so an agent counts toward the label it
-//! started under until it ends. Status gives each place's label as it
+//! A place's label: the first the host's selectors give, for its
+//! repository and kind, its kind, then its repository, else its kind's
+//! own, else none, read at each start and held on it with the selector
+//! that gave it
+//! (the-hosts-selectors-give-a-places-stream-and-label-in-one-order), so
+//! an agent counts toward the label it started under until it ends. Status gives each place's label as it
 //! would resolve now, with where it came from. Within a stream that
 //! states a bound, a stage of a label running fewer agents than it is owed
 //! starts first, whatever the priorities, and a stage starts only while
@@ -23,12 +25,12 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "labels: a place's label is the host's for its repository's kind, else for its kind, else its kind's own, each with where it came from",
+            name: "labels: a place's label is the host's selector's for its repository and kind, else for its kind, else for its repository, else its kind's own, each with where it came from and its selector",
             cites: &["S85", "180", "56"],
             run: s85_each_source_of_a_label,
         },
         Scenario {
-            name: "labels: a label changed between starts leaves the start that ran under the label it started with and the next start under the new one",
+            name: "labels: a selector's label changed between starts leaves the start that ran under the label it started with and the next start under the new one",
             cites: &["32", "180"],
             run: a_label_changed_between_starts,
         },
@@ -112,8 +114,12 @@ pub fn labelled_kinds(world: &World) {
             work_kind("research"),
         ],
     );
-    world.host.name_label(None, "build", Some("construction"));
-    world.host.name_label(None, "deploy", Some("operation"));
+    world
+        .host
+        .name_label(None, Some("build"), Some("construction"));
+    world
+        .host
+        .name_label(None, Some("deploy"), Some("operation"));
 }
 
 /// The host declares `stream` with `agents`, and each label's share of
@@ -213,6 +219,9 @@ fn refused_for(world: &World, id: &PlaceId) -> Result<String, String> {
 /// The second repository, which declares `deploy` as the first does.
 const SECOND: &str = "/s";
 
+/// The third repository, which declares `deploy` as the first does.
+const THIRD: &str = "/t";
+
 /// A one-stage kind `name` that does not land, so it needs no merge queue.
 fn work_kind(name: &str) -> Kind {
     kind(
@@ -227,6 +236,20 @@ fn held(name: &str, from: LabelFrom) -> Option<LabelHeld> {
         name: name.into(),
         from,
         selector: None,
+    })
+}
+
+/// The label `name` the host's selector of `repository` and `kind` gave,
+/// from the step that match names.
+fn selected(name: &str, repository: Option<&str>, kind: Option<&str>) -> Option<LabelHeld> {
+    Some(LabelHeld {
+        name: name.into(),
+        from: match (repository, kind) {
+            (Some(_), Some(_)) => LabelFrom::HostRepositoryKind,
+            (None, _) => LabelFrom::HostKind,
+            (Some(_), None) => LabelFrom::HostRepository,
+        },
+        selector: Some(super::streams::matching(repository, kind)),
     })
 }
 
@@ -246,38 +269,55 @@ fn held_label(
     Ok(start.label.clone())
 }
 
+/// stream-labels' "Each source of a label": research's label by the
+/// kind's selector, deploy's in the repository by the selector for both,
+/// in `/s` by `/s`'s selector, and in `/t` the kind's own.
 fn s85_each_source_of_a_label(_: &()) -> Outcome {
     let world = World::new();
     world.git.init(SECOND, "main");
+    world.git.init(THIRD, "main");
     world
         .kinds
         .set_kinds(REPOSITORY, vec![work_kind("research"), work_kind("deploy")]);
     world.kinds.set_kinds(SECOND, vec![work_kind("deploy")]);
+    world.kinds.set_kinds(THIRD, vec![work_kind("deploy")]);
     world.kinds.set_label("deploy", Some("operation"));
-    world.host.name_label(None, "research", Some("inception"));
     world
         .host
-        .name_label(Some(REPOSITORY), "deploy", Some("construction"));
-    let mut in_second = launch("deploy", "two", Some("x"));
-    in_second.repository = SECOND.into();
+        .name_label(None, Some("research"), Some("inception"));
+    world
+        .host
+        .name_label(Some(REPOSITORY), Some("deploy"), Some("construction"));
+    world.host.name_label(Some(SECOND), None, Some("planning"));
+    let in_another = |repository: &str| {
+        let mut launch = launch("deploy", "two", Some("x"));
+        launch.repository = repository.into();
+        launch
+    };
     let cases = [
         (
             launch("research", "one", Some("x")),
             World::id("research", "one"),
-            held("inception", LabelFrom::HostKind),
+            selected("inception", None, Some("research")),
             "a research place",
         ),
         (
             launch("deploy", "one", Some("x")),
             World::id("deploy", "one"),
-            held("construction", LabelFrom::HostRepositoryKind),
+            selected("construction", Some(REPOSITORY), Some("deploy")),
             "a deploy place in the repository",
         ),
         (
-            in_second,
+            in_another(SECOND),
             PlaceId::new(place_location(SECOND, "deploy--two")),
-            held("operation", LabelFrom::Kind),
+            selected("planning", Some(SECOND), None),
             "a deploy place in /s",
+        ),
+        (
+            in_another(THIRD),
+            PlaceId::new(place_location(THIRD, "deploy--two")),
+            held("operation", LabelFrom::Kind),
+            "a deploy place in /t",
         ),
     ];
     for (launch, id, label, what) in cases {
@@ -303,19 +343,23 @@ fn s85_each_source_of_a_label(_: &()) -> Outcome {
 
 fn a_label_changed_between_starts(_: &()) -> Outcome {
     let world = World::new();
-    world.host.name_label(None, "change", Some("construction"));
+    world
+        .host
+        .name_label(None, Some("change"), Some("construction"));
     let id = construct_begun(&world, "one")?;
     let construct = World::identity("change", "one", "construct", 1);
-    world.host.name_label(None, "change", Some("operation"));
+    world
+        .host
+        .name_label(None, Some("change"), Some("operation"));
     world.settle(&id);
     ensure_eq!(
         held_label(&world, &id, &construct)?,
-        held("construction", LabelFrom::HostKind),
-        "the construct start's label once the kind is operation's"
+        selected("construction", None, Some("change")),
+        "the construct start's label once the kind's selector gives operation"
     );
     ensure_eq!(
         world.status(&id)?.label,
-        held("operation", LabelFrom::HostKind),
+        selected("operation", None, Some("change")),
         "the place's label as it would resolve now"
     );
     write_change(&world, "one");
@@ -324,7 +368,7 @@ fn a_label_changed_between_starts(_: &()) -> Outcome {
     let code = World::identity("change", "one", "code", 1);
     ensure_eq!(
         held_label(&world, &id, &code)?,
-        held("operation", LabelFrom::HostKind),
+        selected("operation", None, Some("change")),
         "the code start's label"
     );
     Ok(())
@@ -693,10 +737,12 @@ fn the_configuration_mended(_: &()) -> Outcome {
 fn the_labels_in_status(_: &()) -> Outcome {
     let world = World::new();
     labelled_kinds(&world);
-    world.host.name_label(None, "research", Some("inception"));
     world
         .host
-        .name_label(Some(REPOSITORY), "deploy", Some("construction"));
+        .name_label(None, Some("research"), Some("inception"));
+    world
+        .host
+        .name_label(Some(REPOSITORY), Some("deploy"), Some("construction"));
     shared(
         &world,
         "work",
@@ -707,12 +753,12 @@ fn the_labels_in_status(_: &()) -> Outcome {
     let deploy = placed(&world, "work", "deploy", "d1", 0)?;
     ensure_eq!(
         world.status(&research)?.label,
-        held("inception", LabelFrom::HostKind),
+        selected("inception", None, Some("research")),
         "the research place's label"
     );
     ensure_eq!(
         world.status(&deploy)?.label,
-        held("construction", LabelFrom::HostRepositoryKind),
+        selected("construction", Some(REPOSITORY), Some("deploy")),
         "the deploy place's label"
     );
     let host = host(&world)?;

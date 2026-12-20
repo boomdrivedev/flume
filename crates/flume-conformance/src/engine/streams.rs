@@ -1,9 +1,10 @@
 //! A place's stream (each-place-runs-in-one-stream-that-the-host-declares):
-//! chosen once, at its launch, the launch's, else its intent's affinity's,
-//! else the one the host's configuration names for its repository and
-//! kind, for its repository, for its kind, else its drive's own where an
-//! attachment of the host names its drive, else `default`; kept with where
-//! it came from, and given by status. Each attached drive's stream stands
+//! chosen once, at its launch, the launch's, else the first the host's
+//! selectors give, for its repository and kind, its kind, then its
+//! repository (the-hosts-selectors-give-a-places-stream-and-label-in-one-order),
+//! else its drive's own where an attachment of the host names its drive,
+//! else `default`, no affinity read; kept with where it came from and the
+//! selector that gave it, and given by status. Each attached drive's stream stands
 //! among the host's streams, named by the drive's name, else by its id
 //! where it has none or another attached drive has the same, and takes the
 //! host's settings unless the host declares it
@@ -27,12 +28,12 @@ use std::sync::Arc;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "streams: a place's stream is the host's for its repository and kind, else for its repository, else for its kind, else default, each with where it came from",
+            name: "streams: a place's stream is the host's selector's for its repository and kind, else for its kind, else for its repository, else default, each with where it came from and its selector",
             cites: &["143", "56"],
             run: each_source_in_its_order,
         },
         Scenario {
-            name: "streams: a launch naming a stream runs its place in it, from the launch, over the host's word for the repository",
+            name: "streams: a launch naming a stream runs its place in it, from the launch, over the host's selector for the repository",
             cites: &["143", "7"],
             run: the_launchs_stream,
         },
@@ -42,12 +43,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_undeclared_stream,
         },
         Scenario {
-            name: "streams: a stream the host's configuration names for a repository and does not declare refuses the launch naming it, and nothing is made",
+            name: "streams: a stream the host's selector for a kind gives and the host does not declare refuses the launch naming it and the selector, and nothing is made",
             cites: &["143", "4"],
-            run: an_undeclared_stream_the_host_names,
+            run: a_selectors_undeclared_stream,
         },
         Scenario {
-            name: "streams: the host's configuration moving a repository to another stream leaves a running place's later stages in its own, and a place launched after runs in the new one",
+            name: "streams: the host's selectors moving a repository to another stream leave a running place's later stages in its own, and a place launched after runs in the new one",
             cites: &["143", "8"],
             run: the_stream_fixed_at_the_launch,
         },
@@ -67,7 +68,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_streams_status_lines,
         },
         Scenario {
-            name: "streams: a later place of an intent naming no stream runs in its affinity's stream, from the intent, over the host's word for its repository",
+            name: "streams: a later place of an intent naming no stream runs in the stream the host's selector for its repository gives, and no affinity is read for its stream",
             cites: &["143", "147"],
             run: a_later_place_of_an_intent,
         },
@@ -77,7 +78,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_of_an_attached_drive,
         },
         Scenario {
-            name: "streams: the host's word for a repository comes before the stream of the drive a place's launch names",
+            name: "streams: the host's selector for a repository comes before the stream of the drive a place's launch names",
             cites: &["143"],
             run: the_hosts_word_over_the_drives,
         },
@@ -97,7 +98,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_declared_drives_stream_keeps_its_settings,
         },
         Scenario {
-            name: "streams: the host's facts give a stream's session and its labels' shares, a kind's label in any repository with where it came from, and each value of the configuration with its layer, as the core reads them",
+            name: "streams: the host's facts give a stream's session and its labels' shares, a kind's selector's label in any repository with where it came from, and each value of the configuration with its layer, as the core reads them",
             cites: &["143", "180", "181"],
             run: the_hosts_sessions_labels_and_layers,
         },
@@ -134,6 +135,28 @@ fn stream(name: &str, from: StreamFrom) -> StreamHeld {
     }
 }
 
+/// A selector's match on `repository`, `kind` or both.
+pub(super) fn matching(repository: Option<&str>, kind: Option<&str>) -> SelectorMatch {
+    SelectorMatch {
+        repository: repository.map(str::to_string),
+        kind: kind.map(str::to_string),
+    }
+}
+
+/// The stream `name` the host's selector of `repository` and `kind` gave,
+/// from the step that match names.
+fn selected(name: &str, repository: Option<&str>, kind: Option<&str>) -> StreamHeld {
+    StreamHeld {
+        name: name.into(),
+        from: match (repository, kind) {
+            (Some(_), Some(_)) => StreamFrom::HostRepositoryKind,
+            (None, _) => StreamFrom::HostKind,
+            (Some(_), None) => StreamFrom::HostRepository,
+        },
+        selector: Some(matching(repository, kind)),
+    }
+}
+
 /// The stream the held state of the place `id` keeps.
 fn held_stream(world: &World, id: &PlaceId) -> Result<StreamHeld, String> {
     Ok(world.held(id).ok_or("no held state")?.place.stream)
@@ -151,33 +174,32 @@ fn each_source_in_its_order(_: &()) -> Outcome {
         stream(DEFAULT_STREAM, StreamFrom::Default),
         "a place nothing names a stream for"
     );
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
+    ensure_eq!(
+        launch_one("fix", "two")?,
+        selected("work", Some(REPOSITORY), None),
+        "a fix with the repository's selector alone"
+    );
     world
         .host
         .name_stream(None, Some("chore"), Some("personal"));
-    world.host.name_stream(None, Some("fix"), Some("personal"));
-    ensure_eq!(
-        launch_one("fix", "two")?,
-        stream("personal", StreamFrom::HostKind),
-        "a fix with the kind's word alone"
-    );
-    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
     ensure_eq!(
         launch_one("chore", "three")?,
-        stream("work", StreamFrom::HostRepository),
-        "a chore in the repository, its word before the kind's"
+        selected("personal", None, Some("chore")),
+        "a chore in the repository, the kind's selector before the repository's"
     );
     world
         .host
-        .name_stream(Some(REPOSITORY), Some("fix"), Some("nightly"));
+        .name_stream(Some(REPOSITORY), Some("chore"), Some("nightly"));
     ensure_eq!(
-        launch_one("fix", "four")?,
-        stream("nightly", StreamFrom::HostRepositoryKind),
-        "a fix in the repository, the word for both before the repository's"
+        launch_one("chore", "four")?,
+        selected("nightly", Some(REPOSITORY), Some("chore")),
+        "a chore in the repository, the selector for both before the kind's"
     );
     ensure_eq!(
-        held_stream(&world, &World::id("fix", "four"))?,
-        stream("nightly", StreamFrom::HostRepositoryKind),
-        "the held state's stream"
+        held_stream(&world, &World::id("chore", "four"))?,
+        selected("nightly", Some(REPOSITORY), Some("chore")),
+        "the held state's stream and its selector"
     );
     Ok(())
 }
@@ -228,17 +250,17 @@ fn an_undeclared_stream(_: &()) -> Outcome {
     nothing_made(&world, "fix", "one")
 }
 
-fn an_undeclared_stream_the_host_names(_: &()) -> Outcome {
+/// streams' "A selector's undeclared stream": the selector of
+/// `{ kind = "chore" }` gives `nightly`, which the host does not declare.
+fn a_selectors_undeclared_stream(_: &()) -> Outcome {
     let world = World::new();
-    world
-        .host
-        .name_stream(Some(REPOSITORY), None, Some("nightly"));
-    let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.host.name_stream(None, Some("chore"), Some("nightly"));
+    let reason = refused(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     ensure!(
-        reason.contains("nightly") && reason.contains(REPOSITORY),
-        "the refusal does not name the stream and where it is named: {reason}"
+        reason.contains("nightly") && reason.contains("{ kind = \"chore\" }"),
+        "the refusal does not name the stream and its selector: {reason}"
     );
-    nothing_made(&world, "fix", "one")
+    nothing_made(&world, "chore", "one")
 }
 
 fn the_stream_fixed_at_the_launch(_: &()) -> Outcome {
@@ -259,13 +281,13 @@ fn the_stream_fixed_at_the_launch(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.status(&id)?.stream,
-        stream("work", StreamFrom::HostRepository),
+        selected("work", Some(REPOSITORY), None),
         "the running place's stream once its later stage started"
     );
     let after = launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
     ensure_eq!(
         after.stream,
-        stream("personal", StreamFrom::HostRepository),
+        selected("personal", Some(REPOSITORY), None),
         "a place launched after the move"
     );
     Ok(())
@@ -442,6 +464,9 @@ fn two_streams_status_lines(_: &()) -> Outcome {
     Ok(())
 }
 
+/// streams' "A later place of an intent": an earlier place of the intent
+/// launched with `--stream personal` and started, so its affinity stands,
+/// and a later launch of the intent naming no stream.
 fn a_later_place_of_an_intent(_: &()) -> Outcome {
     let world = World::new();
     two_streams(&world);
@@ -460,8 +485,8 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
     }))?;
     ensure_eq!(
         later.stream,
-        stream("personal", StreamFrom::Intent),
-        "the later place's stream"
+        selected("work", Some(REPOSITORY), None),
+        "the later place's stream, no affinity read for it"
     );
     let other = launched(&world.engine.launch(&Launch {
         intent: Some("another".into()),
@@ -469,7 +494,7 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
     }))?;
     ensure_eq!(
         other.stream,
-        stream("work", StreamFrom::HostRepository),
+        selected("work", Some(REPOSITORY), None),
         "another intent's place's stream"
     );
     Ok(())
@@ -536,7 +561,7 @@ fn the_hosts_word_over_the_drives(_: &()) -> Outcome {
     let place = launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     ensure_eq!(
         place.stream,
-        stream("work", StreamFrom::HostRepository),
+        selected("work", Some(REPOSITORY), None),
         "the fix of drv-a"
     );
     Ok(())
@@ -713,7 +738,9 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
     world
         .host
         .set_share("work", "operation", Some(operation.clone()));
-    world.host.name_label(None, "research", Some("inception"));
+    world
+        .host
+        .name_label(None, Some("research"), Some("inception"));
     world
         .host
         .set_value("streams.work.agents", "3", ConfigLayer::Local);
@@ -734,7 +761,7 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
             Some(LabelHeld {
                 name: "inception".into(),
                 from: LabelFrom::HostKind,
-                selector: None,
+                selector: Some(matching(None, Some("research"))),
             }),
             "research's label in {repository}"
         );

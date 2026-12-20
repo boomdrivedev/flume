@@ -996,10 +996,12 @@ impl Queue {
 }
 
 impl Engine {
-    /// A place's label as it resolves now: the one the host's
-    /// configuration gives its repository's kind, else its kind, else
-    /// the label its kind declares, as the launch read the kind, else
-    /// none.
+    /// A place's label as it resolves now: the first the host's selectors
+    /// give, for its repository and kind, its kind, then its repository,
+    /// with the selector that gave it, else the label its kind declares,
+    /// as the launch read the kind, else none
+    /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
+    /// a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     pub(crate) fn label_of(&self, place: &PlaceRecord) -> Option<LabelHeld> {
         self.host
             .label_for(&place.repository_name(), &place.kind.name)
