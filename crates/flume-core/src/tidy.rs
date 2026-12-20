@@ -237,6 +237,11 @@ impl Engine {
                 Step::Write(())
             });
         }
+        // The place tidied, no watch of its starts is kept
+        // (an-agent-lives-until-its-machine-sends-its-exit).
+        for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
+            self.forget_watch(&start.identity);
+        }
         // A standing role's place has no branch: none is removed or kept
         // for it.
         let removed = match (base, &bound.merge_queue) {

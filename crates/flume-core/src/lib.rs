@@ -43,6 +43,7 @@ mod live;
 mod live_controls;
 pub mod message;
 mod notes;
+mod observe;
 mod offers;
 mod open;
 mod open_sessions;
@@ -88,6 +89,7 @@ pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
+pub use observe::{Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
@@ -215,6 +217,11 @@ pub struct Engine {
     /// one memory, which it gives every engine it builds, or the engine's
     /// own.
     lapses: Arc<LeaseLapses>,
+    /// The watch armed on each start's agent's exit, and the wake each
+    /// calls: flume host's one memory, which it gives every engine it
+    /// builds, or the engine's own
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    watches: Arc<Watches>,
 }
 
 /// A repository's id from its common git directory's path: the first
@@ -322,6 +329,7 @@ impl Engine {
             submitter: None,
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
+            watches: Arc::default(),
         }
     }
 
@@ -379,6 +387,13 @@ impl Engine {
     /// `lapses`, flume host's one memory, shared by every engine it builds.
     pub fn with_lease_lapses(self, lapses: Arc<LeaseLapses>) -> Engine {
         Engine { lapses, ..self }
+    }
+
+    /// The engine keeping each start's watch in `watches`, flume host's
+    /// one memory, shared by every engine it builds, so a watch armed by
+    /// one settle is read by the next.
+    pub fn with_watches(self, watches: Arc<Watches>) -> Engine {
+        Engine { watches, ..self }
     }
 
     /// The engine reaching the claims of the hand-overs in flight through

@@ -860,6 +860,8 @@ pub(crate) mod tests {
             waiting_read: None,
             unread_since: None,
             own_work_since: None,
+            named: false,
+            observed: None,
         }
     }
 

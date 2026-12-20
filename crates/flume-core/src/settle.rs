@@ -37,6 +37,7 @@ impl Engine {
     /// waits only on its caller, is read here and never by a watch. It
     /// hands on no reading of the host: only a settle of the watch's does.
     pub fn settle(&self, place: Option<&PlaceId>) -> Answer {
+        self.settle_begins();
         let places: Vec<PlaceId> = match place {
             Some(id) => vec![id.clone()],
             None => self
@@ -77,6 +78,7 @@ impl Engine {
                 "a watch's bound is a positive duration, and 0 seconds is none",
             );
         }
+        self.settle_begins();
         let watched = Watched {
             began: self.host.now(),
             bound,

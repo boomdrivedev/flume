@@ -1323,6 +1323,8 @@ impl Engine {
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                observed: None,
             });
             if !held
                 .terminals
@@ -1524,6 +1526,8 @@ impl Engine {
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                observed: None,
             });
             if !held
                 .terminals
@@ -1671,6 +1675,10 @@ impl Engine {
         );
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
+            // The terminal names the agent where it opened it or holds it
+            // at its program's question; from now on its watch says
+            // whether it lives (one-observation-says-whether-a-starts-agent-lives).
+            start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
             if let Some(own) = start.own.as_mut() {
                 own.passed.clone_from(&passed);
             }
@@ -1770,6 +1778,7 @@ impl Engine {
         let opened = terminal.run(&place, &folder, &command, &identity, &at, None);
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
+            start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
             if let Opened::Opened { printed, .. } = &opened {
                 start.printed.clone_from(printed);
             }

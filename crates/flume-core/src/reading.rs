@@ -457,6 +457,18 @@ impl Engine {
         folder: &str,
         start: &StartHeld,
     ) -> AgentState {
+        self.terminal_state(agent, folder, start)
+    }
+
+    /// The agent's state as its terminal reads it, asking taken only where
+    /// the agent profile's mark says it asks or its profile does not build
+    /// asking, and unknown otherwise.
+    pub(crate) fn terminal_state(
+        &self,
+        agent: Option<&dyn Agent>,
+        folder: &str,
+        start: &StartHeld,
+    ) -> AgentState {
         let identity = &start.identity;
         match (self.agent_on(start).state(), agent) {
             (AgentState::Asking, Some(agent))

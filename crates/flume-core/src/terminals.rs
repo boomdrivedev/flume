@@ -168,6 +168,16 @@ impl AgentOn<'_> {
         closed
     }
 
+    /// One watch on the agent's exit, armed by its terminal; its sender
+    /// out of reach, naming why, where no profile answers for its terminal
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn watch(&self, wake: Wake) -> Box<dyn Watch> {
+        match &self.terminal {
+            Ok(terminal) => terminal.watch(self.identity, wake),
+            Err(reason) => Box::new(crate::observe::Unreached(reason.clone())),
+        }
+    }
+
     /// The process the terminal reads running the agent's program, unknown
     /// where no profile answers for its terminal.
     pub fn program_process(&self) -> ProgramProcess {

@@ -20,7 +20,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 3. The observation in the core
 
-- [ ] 3.1 `StartHeld` gains `named`, written where `open` in `start.rs` clears `opening` on an opened answer, and `observed`, each left out of the JSON while unset. `crates/flume-core/src/observe.rs` gives `Engine::observe(place, start, look)` with `Look::Life` and `Look::Whole`, as decision 1 gives:
+- [x] 3.1 `StartHeld` gains `named`, written where `open` in `start.rs` clears `opening` on an opened answer, and `observed`, each left out of the JSON while unset. `crates/flume-core/src/observe.rs` gives `Engine::observe(place, start, look)` with `Look::Life` and `Look::Whole`, as decision 1 gives:
   - the opening, `named`, a recorded exit, then the watch;
   - a watch with no sender coming up until the stage's limit;
   - a living agent's doing from the terminal, with stopped read as unknown, and what it said from the agent seam.

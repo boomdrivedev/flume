@@ -2869,6 +2869,18 @@ pub struct StartHeld {
     /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_work_since: Option<Seconds>,
+    /// Whether the terminal's open named its agent, answering opened or
+    /// holding it at its program's question: written once, where the open
+    /// answers; false while flume's opening command runs, and for a start
+    /// the terminal never opened
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named: bool,
+    /// The last observation of its agent a settle wrote, with when: a cache
+    /// that the observation overrides, none until a settle wrote one
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<Observed>,
 }
 
 /// How a start's agent exited, as its watch heard it or its record
@@ -3032,6 +3044,16 @@ pub struct WaitingRead {
 }
 
 impl StartHeld {
+    /// Whether its record holds its agent's exit, which is final: no
+    /// watch is armed for it again, and only a start whose record holds
+    /// none may still be live
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub fn exited(&self) -> bool {
+        self.observed
+            .as_ref()
+            .is_some_and(|observed| observed.observation.exited())
+    }
+
     /// The start its deliverable counts from: its `counts`, or else its
     /// own number, time, head and lines of `made.jsonl`.
     pub fn counted(&self) -> Counted {

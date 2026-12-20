@@ -515,6 +515,8 @@ fn held() -> HeldState {
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                observed: None,
             }),
             since: Some(120),
             session: None,
