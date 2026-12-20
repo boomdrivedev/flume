@@ -22,7 +22,6 @@ use crate::room::Queue;
 use crate::settings::{self, cannot_run, refused, RunsOn};
 use crate::{Engine, Past, ReadingStatus, SpentWindow, WindowStatus};
 use flume_seams::*;
-use std::collections::BTreeMap;
 
 /// The whole percentage of a window past which an account takes no new
 /// start, where its pool states none: the whole window, so an account is
@@ -652,75 +651,46 @@ pub(crate) fn no_account(stage: &str, pool: &str, program: &str) -> String {
 
 impl Engine {
     /// The account a start of `place`'s stage `stage` takes, among the
-    /// accounts whose program is one of `programs`, those that can run it:
-    /// the intent's affinity's for its program while it is usable, else
-    /// the strategy's choice over its pool's usable accounts of any of
-    /// them, in order; and, where the strategy chose an account of that
-    /// program because the affinity's was spent, past its threshold or
-    /// full, the intent's move to it for that program, off a threshold
-    /// with the window and its end, unless it is an account the affinity
-    /// for that program once left. The program is the one a layer names,
-    /// or, where no layer above flume's default names one, the program the
-    /// intent's last agent ran while it can run the stage. A program the
-    /// affinity keeps no account for moves nothing, a start on another
-    /// program moves nothing, and a pool that holds no account of any of
-    /// `programs` refuses the stage, in [`no_account`]'s words for a named
-    /// program and [`cannot_run`]'s for none
-    /// (flume-chooses-an-account-at-each-start-under-the-room-lock). A start that carries a conversation lost with its
-    /// terminal or its host takes `conversation`, the account its lost
-    /// start ran under, first, where the pool declares it under the same
-    /// pool, of one of `programs` and usable, moving no intent's affinity
-    /// by it.
-    #[allow(clippy::too_many_arguments)]
+    /// accounts whose program is one of `programs`, those that can run it
+    /// (flume-chooses-an-account-at-each-start-under-the-room-lock): the
+    /// account of the conversation the start carries, `conversation`, the
+    /// account its lost or hibernated start ran under, where the pool
+    /// declares it, it is of one of `programs` and it is usable; else the
+    /// strategy's choice over the pool's usable accounts of any of
+    /// `programs`, in the pool's order; else a wait for room. A pool that
+    /// is not declared refuses the stage, and so does one that holds no
+    /// account of any of `programs`, in [`no_account`]'s words for a named
+    /// program and [`cannot_run`]'s for none. No record of an earlier
+    /// start but the conversation's chooses the account.
     pub(crate) fn choose_account(
         &self,
         place: &PlaceRecord,
         stage: &str,
         programs: &Programs,
-        affinity: Option<&Affinity>,
         conversation: Option<&AccountHeld>,
         queue: &Queue,
-        now: Seconds,
-    ) -> (Choice, Option<AccountMove>) {
+    ) -> Choice {
         let stream = &place.stream.name;
         let Some((pool, room)) = queue.stream_pool(stream) else {
-            return (Choice::NoPool, None);
+            return Choice::NoPool;
         };
         let Some(room) = room else {
-            return (
-                Choice::Undeclared(format!(
-                    "the pool {pool} the stream {stream} takes its accounts from is not declared by the host's configuration"
-                )),
-                None,
-            );
+            return Choice::Undeclared(format!(
+                "the pool {pool} the stream {stream} takes its accounts from is not declared by the host's configuration"
+            ));
         };
         let able = &programs.able;
-        let last = if programs.named {
+        if programs.named {
             let Some(program) = able.first() else {
-                return (Choice::Wait, None);
+                return Choice::Wait;
             };
             if !room.runs(able) {
-                return (Choice::NoAccount(no_account(stage, pool, program)), None);
+                return Choice::NoAccount(no_account(stage, pool, program));
             }
-            Some(program.clone())
-        } else {
-            if !room.runs(able) {
-                return (
-                    Choice::NoAccount(cannot_run(stage, pool, &programs.refused)),
-                    None,
-                );
-            }
-            affinity
-                .and_then(|affinity| affinity.last.clone())
-                .filter(|last| able.contains(last))
-        };
+        } else if !room.runs(able) {
+            return Choice::NoAccount(cannot_run(stage, pool, &programs.refused));
+        }
         let room = room.as_ref();
-        let kept = last
-            .as_ref()
-            .zip(affinity)
-            .and_then(|(last, affinity)| affinity.accounts.get(last))
-            .filter(|kept| kept.pool == pool)
-            .and_then(|kept| room.account(&kept.account));
         let chose = |chosen: &AccountRoom, from| Choice::Chose {
             held: AccountHeld {
                 pool: pool.to_string(),
@@ -734,80 +704,12 @@ impl Engine {
             .and_then(|held| room.account(&held.name))
             .filter(|holds| holds.usable(able));
         if let Some(holds) = holds {
-            return (chose(holds, AccountFrom::Conversation), None);
+            return chose(holds, AccountFrom::Conversation);
         }
-        let of_last = |room: &AccountRoom| last.as_ref() == Some(&room.account.program);
-        if let Some(kept) = kept.filter(|kept| of_last(kept) && kept.usable(able)) {
-            return (chose(kept, AccountFrom::Affinity), None);
+        match room.strategy(able) {
+            Some(chosen) => chose(chosen, AccountFrom::Strategy),
+            None => Choice::Wait,
         }
-        let Some(chosen) = room.strategy(able) else {
-            return (Choice::Wait, None);
-        };
-        let moved = kept
-            .zip(affinity)
-            .zip(last.as_ref())
-            .filter(|_| of_last(chosen))
-            .and_then(|((kept, affinity), last)| {
-                if affinity.left(last, &chosen.account.name) {
-                    return None;
-                }
-                kept.move_off(
-                    MoveOn::Intent {
-                        program: Some(last.clone()),
-                    },
-                    &chosen.account.name,
-                    now,
-                    None,
-                )
-            });
-        (chose(chosen, AccountFrom::Strategy), moved)
-    }
-
-    /// The intent's affinity after a start of `place` whose agent runs
-    /// `program` under `account`: written at the intent's first start
-    /// with a pool, its account for `program` kept at the first start on
-    /// `program` and moved by `moved`, every other program's as it stands,
-    /// its last program `program`, and no longer gone.
-    pub(crate) fn affinity_after(
-        &self,
-        place: &PlaceRecord,
-        program: &str,
-        account: &AccountHeld,
-        moved: Option<&AccountMove>,
-    ) {
-        let kept = AffinityAccount {
-            pool: account.pool.clone(),
-            account: account.name.clone(),
-        };
-        self.write_affinity(&place.intent, |standing| {
-            let mut affinity = standing.unwrap_or_else(|| Affinity {
-                stream: place.stream.name.clone(),
-                accounts: BTreeMap::new(),
-                moves: vec![],
-                gone: None,
-                pool: None,
-                account: None,
-                last: None,
-            });
-            if let Some(moved) = moved {
-                affinity.stream = place.stream.name.clone();
-                affinity.accounts.insert(
-                    program.to_string(),
-                    AffinityAccount {
-                        account: moved.to.clone(),
-                        ..kept.clone()
-                    },
-                );
-                affinity.moves.push(moved.clone());
-            }
-            affinity
-                .accounts
-                .entry(program.to_string())
-                .or_insert_with(|| kept.clone());
-            affinity.last = Some(program.to_string());
-            affinity.gone = None;
-            Some(affinity)
-        });
     }
 }
 
@@ -947,146 +849,10 @@ impl Engine {
     }
 }
 
-/// How long an intent's affinity outlives its last place.
-pub const AFFINITY_KEPT: Seconds = 60 * 60;
-
-/// How often a write of an intent's affinity reads it again when its
-/// version moved under it.
-const TRIES: usize = 8;
-
-impl Engine {
-    fn intent_key(intent: &IntentKey) -> HostKey {
-        HostKey::Intent {
-            digest: intent.digest().to_string(),
-        }
-    }
-
-    /// The intent's affinity and the version it was read at, none where
-    /// it has none; one whose last place went an hour ago or more is
-    /// removed by compare-and-set and read as none. A document written
-    /// before an intent kept an account per program reads as the affinity
-    /// for its account's program, as the host's configuration declares
-    /// that account now, and with its stream alone where it declares it
-    /// no more; it is written in the new shape at its next change.
-    pub(crate) fn affinity(&self, intent: &IntentKey) -> Option<(u64, Affinity)> {
-        let key = Self::intent_key(intent);
-        let read = self.store.read_host(&key)?;
-        let HostDocument::Intent(affinity) = read.document else {
-            return None;
-        };
-        if let Some(gone) = affinity.gone {
-            if self.host.now() >= gone.saturating_add(AFFINITY_KEPT) {
-                self.store.write_host(&key, Some(read.version), None);
-                return None;
-            }
-        }
-        Some((read.version, self.folded(affinity)))
-    }
-
-    /// The intent's affinity as [`Engine::affinity`] reads it, one whose
-    /// last place went an hour ago or more read as none and left as it
-    /// stands, for a reader that writes nothing.
-    pub(crate) fn affinity_unwritten(&self, intent: &IntentKey) -> Option<Affinity> {
-        let read = self.store.read_host(&Self::intent_key(intent))?;
-        let HostDocument::Intent(affinity) = read.document else {
-            return None;
-        };
-        let expired = affinity
-            .gone
-            .is_some_and(|gone| self.host.now() >= gone.saturating_add(AFFINITY_KEPT));
-        (!expired).then(|| self.folded(affinity))
-    }
-
-    /// A document written before an intent kept an account per program,
-    /// its one account given its program, as the host's configuration
-    /// declares the account in its pool now: the account kept for that
-    /// program unless one is kept for it already, and every intent move
-    /// with no program given it; the account dropped where the pool no
-    /// longer declares it.
-    fn folded(&self, mut affinity: Affinity) -> Affinity {
-        let (Some(pool), Some(account)) = (affinity.pool.take(), affinity.account.take()) else {
-            return affinity;
-        };
-        let program = self.host.pool(&pool).and_then(|declared| {
-            declared
-                .accounts
-                .into_iter()
-                .find(|declared| declared.name == account)
-                .map(|declared| declared.program)
-        });
-        let Some(program) = program else {
-            return affinity;
-        };
-        for moved in &mut affinity.moves {
-            if let MoveOn::Intent {
-                program: none @ None,
-            } = &mut moved.on
-            {
-                *none = Some(program.clone());
-            }
-        }
-        affinity
-            .accounts
-            .entry(program)
-            .or_insert(AffinityAccount { pool, account });
-        affinity
-    }
-
-    /// Writes the intent's affinity as `change` makes it of what stands,
-    /// none where none stands, by compare-and-set, reading it again where
-    /// its version moved; `change` keeping it as it is writes nothing.
-    pub(crate) fn write_affinity(
-        &self,
-        intent: &IntentKey,
-        change: impl Fn(Option<Affinity>) -> Option<Affinity>,
-    ) {
-        let key = Self::intent_key(intent);
-        for _ in 0..TRIES {
-            let (at, standing) = match self.affinity(intent) {
-                Some((version, affinity)) => (Some(version), Some(affinity)),
-                None => (None, None),
-            };
-            let Some(next) = change(standing.clone()) else {
-                return;
-            };
-            if standing.as_ref() == Some(&next) {
-                return;
-            }
-            let at = at.or_else(|| self.store.read_host(&key).map(|read| read.version));
-            if let Written::Written { .. } =
-                self.store
-                    .write_host(&key, at, Some(&HostDocument::Intent(next)))
-            {
-                return;
-            }
-        }
-    }
-
-    /// Marks the intent's affinity gone at the host's clock where no
-    /// place of the intent but `leaving` still stands.
-    pub(crate) fn intent_left(&self, intent: &IntentKey, leaving: &PlaceId) {
-        let stands = self.store.read_every().iter().any(|read| {
-            let held = &read.state;
-            &held.place.id != leaving
-                && held.place.intent.digest() == intent.digest()
-                && !matches!(held.phase, Phase::Gone { .. } | Phase::Tidied { .. })
-        });
-        if stands {
-            return;
-        }
-        let now = self.host.now();
-        self.write_affinity(intent, |standing| {
-            standing.map(|affinity| Affinity {
-                gone: affinity.gone.or(Some(now)),
-                ..affinity
-            })
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     const NOW: Seconds = 1_000_000;
 

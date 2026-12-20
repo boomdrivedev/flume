@@ -704,10 +704,6 @@ impl Engine {
             }),
         };
         let now = self.host.now();
-        let affinity = queue
-            .pool_of(&place.stream.name)
-            .and_then(|_| self.affinity(&place.intent))
-            .map(|(_, affinity)| affinity);
         let programs = match &reading {
             Ok((Resolving::Pool(runs), _, _)) => Programs::of_pool(runs),
             Ok((Resolving::Named(resolution), _, _)) => {
@@ -744,17 +740,15 @@ impl Engine {
                         .is_some_and(|after| after.start == start.identity)
             })
             .cloned();
-        let (chosen, intent_moved) = match &reading {
+        let chosen = match &reading {
             Ok(_) => self.choose_account(
                 place,
                 stage_name,
                 &programs,
-                affinity.as_ref(),
                 lost_start.as_ref().and_then(|start| start.account.as_ref()),
                 queue,
-                now,
             ),
-            Err(_) => (Choice::NoPool, None),
+            Err(_) => Choice::NoPool,
         };
         // The resolution of the program the account chosen runs, or, while
         // the stage waits for an account, of the first program of its
@@ -1171,9 +1165,6 @@ impl Engine {
             {
                 held.moves.push(moved);
             }
-            if let Some(moved) = &intent_moved {
-                held.moves.push(moved.clone());
-            }
             let mut from = resolution.resolved.from.clone();
             if let Choice::Chose { account, .. } = &chosen {
                 for (name, value) in &account.env {
@@ -1360,11 +1351,6 @@ impl Engine {
         if let Some(batched) = &batched {
             if !matches!(&claimed, Ok(Claim::Agent(claim)) if claim.identity == batched.identity) {
                 self.release_start(&batched.identity);
-            }
-        }
-        if let (Ok(claim), Some(place), Some(program)) = (&claimed, self.store.read(id), &program) {
-            if let Some(account) = claim.account() {
-                self.affinity_after(&place.state.place, program, account, intent_moved.as_ref());
             }
         }
         claimed
