@@ -3849,45 +3849,160 @@ label = "inception"
         );
     }
 
+    /// The three selectors of the one order's first scenario: `/r`'s
+    /// stream and label, the chore's, and `/r`'s fix's label.
+    fn in_one_order() -> [String; 3] {
+        [
+            selector("match = { repository = \"/r\" }\nstream = \"work\"\nlabel = \"planning\""),
+            selector("match = { kind = \"chore\" }\nstream = \"personal\"\nlabel = \"operation\""),
+            selector("match = { repository = \"/r\", kind = \"fix\" }\nlabel = \"construction\""),
+        ]
+    }
+
     #[test]
-    fn a_label_by_repository_and_kind_then_kind() {
-        // The repository's kind's label before the kind's.
+    fn selectors_in_one_order() {
+        // The repository and kind, then the kind, then the repository, for
+        // the stream and the label alike, whatever the file's order
+        // (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+        let r = Some("/r");
+        let stream = |name: &str, from, at| {
+            Some(StreamHeld {
+                name: name.into(),
+                from,
+                selector: Some(at),
+            })
+        };
+        let label = |name: &str, from, at| {
+            Some(LabelHeld {
+                name: name.into(),
+                from,
+                selector: Some(at),
+            })
+        };
+        let written = in_one_order();
+        let mut reversed = written.clone();
+        reversed.reverse();
+        for text in [written.concat(), reversed.concat()] {
+            let config = HostConfig::parse(&text).unwrap();
+            let chore = matching(None, Some("chore"));
+            assert_eq!(
+                config.stream_for(&folder("/r"), "chore"),
+                stream("personal", StreamFrom::HostKind, chore.clone()),
+                "the kind's selector before the repository's"
+            );
+            assert_eq!(
+                config.label_for(&folder("/r"), "chore"),
+                label("operation", LabelFrom::HostKind, chore)
+            );
+            assert_eq!(
+                config.stream_for(&folder("/r"), "fix"),
+                stream("work", StreamFrom::HostRepository, matching(r, None)),
+                "the repository and kind's selector gives no stream"
+            );
+            assert_eq!(
+                config.label_for(&folder("/r"), "fix"),
+                label(
+                    "construction",
+                    LabelFrom::HostRepositoryKind,
+                    matching(r, Some("fix"))
+                )
+            );
+            assert_eq!(
+                config.stream_for(&folder("/r"), "deploy"),
+                stream("work", StreamFrom::HostRepository, matching(r, None))
+            );
+            assert_eq!(
+                config.label_for(&folder("/r"), "deploy"),
+                label("planning", LabelFrom::HostRepository, matching(r, None)),
+                "a repository's selector gives a label too"
+            );
+        }
+        let alone = HostConfig::parse(&in_one_order()[2]).unwrap();
+        assert_eq!(
+            alone.label_for(&folder("/r"), "fix"),
+            label(
+                "construction",
+                LabelFrom::HostRepositoryKind,
+                matching(r, Some("fix"))
+            )
+        );
+        assert_eq!(
+            alone.stream_for(&folder("/r"), "fix"),
+            None,
+            "a selector that gives a label alone gives no stream"
+        );
+    }
+
+    #[test]
+    fn selectors_by_address_else_by_folder() {
+        // The address where any selector names it, else the folder, a
+        // leading `~` the home
+        // (each-place-runs-in-one-stream-that-the-host-declares).
+        let acme = RepositoryName {
+            address: Some("acme/acme".into()),
+            folder: "/r".into(),
+        };
+        let given = |text: &str, repository: &RepositoryName| {
+            HostConfig::parse(text)
+                .unwrap()
+                .stream_for(repository, "fix")
+                .map(|held| (held.name, held.from))
+        };
+        assert_eq!(
+            given(
+                &selector("match = { repository = \"acme/acme\" }\nstream = \"work\""),
+                &acme
+            ),
+            Some(("work".into(), StreamFrom::HostRepository))
+        );
+        assert_eq!(
+            given(
+                &(selector("match = { repository = \"/r\" }\nstream = \"work\"")
+                    + &selector("match = { repository = \"acme/acme\" }\nstream = \"personal\"")),
+                &folder("/r")
+            ),
+            Some(("work".into(), StreamFrom::HostRepository)),
+            "a repository with no address by its folder"
+        );
+        let home = std::env::var("HOME").expect("the home");
+        let in_code = RepositoryName {
+            address: Some("acme/acme".into()),
+            folder: format!("{home}/Code/acme"),
+        };
+        assert_eq!(
+            given(
+                &selector("match = { repository = \"~/Code/acme\" }\nstream = \"work\""),
+                &in_code
+            ),
+            Some(("work".into(), StreamFrom::HostRepository)),
+            "a file written by folder reads as it did"
+        );
+        assert_eq!(
+            given(
+                &(selector("match = { repository = \"acme/acme\" }\nstream = \"work\"")
+                    + &selector(
+                        "match = { repository = \"/r\", kind = \"fix\" }\nstream = \"personal\""
+                    )),
+                &acme
+            ),
+            Some(("work".into(), StreamFrom::HostRepository)),
+            "the folder's selector not read where one names the address"
+        );
+    }
+
+    #[test]
+    fn selectors_matched_exactly() {
+        // No case folded and no star.
         let config = HostConfig::parse(
-            "[kinds.research]\nlabel = \"inception\"\n\
-             [kinds.deploy]\nlabel = \"operation\"\n\
-             [repos.\"/r\".kinds.deploy]\nlabel = \"construction\"\nstream = \"work\"\n",
+            &(selector("match = { repository = \"Acme/acme\" }\nstream = \"work\"")
+                + &selector("match = { repository = \"acme/*\" }\nstream = \"personal\"")),
         )
         .unwrap();
-        assert_eq!(
-            config.label_for(&folder("/r"), "deploy"),
-            Some(LabelHeld {
-                name: "construction".into(),
-                from: LabelFrom::HostRepositoryKind,
-                selector: None,
-            })
-        );
-        assert_eq!(
-            config.label_for(&folder("/s"), "deploy"),
-            Some(LabelHeld {
-                name: "operation".into(),
-                from: LabelFrom::HostKind,
-                selector: None,
-            })
-        );
-        assert_eq!(
-            config
-                .label_for(&folder("/r"), "research")
-                .map(|held| held.from),
-            Some(LabelFrom::HostKind)
-        );
-        assert_eq!(config.label_for(&folder("/r"), "fix"), None);
-        assert_eq!(
-            config
-                .stream_for(&folder("/r"), "deploy")
-                .map(|held| held.name),
-            Some("work".into()),
-            "a kind's table holds its label beside its stream"
-        );
+        let acme = RepositoryName {
+            address: Some("acme/acme".into()),
+            folder: "/r".into(),
+        };
+        assert_eq!(config.stream_for(&acme, "fix"), None);
     }
 
     /// A selector's match on `repository`, on `kind` or on both.
@@ -4451,53 +4566,6 @@ label = "inception"
                     ..Stream::default()
                 }
             )])
-        );
-    }
-
-    #[test]
-    fn a_stream_named_by_repository_and_kind_then_repository_then_kind() {
-        let config = HostConfig::parse(
-            "[streams.work]\n[streams.personal]\n[streams.nightly]\n\
-             [kinds.chore]\nstream = \"personal\"\n\
-             [repos.\"/r\"]\nstream = \"work\"\n\
-             [repos.\"/r\".kinds.fix]\nstream = \"nightly\"\n\
-             [repos.\"/r\".kinds.fix.agents]\nmodel = \"sonnet\"\n",
-        )
-        .unwrap();
-        let named = |repository, kind| config.stream_for(&folder(repository), kind).unwrap();
-        assert_eq!(
-            named("/r", "fix"),
-            StreamHeld {
-                name: "nightly".into(),
-                from: StreamFrom::HostRepositoryKind,
-                selector: None,
-            }
-        );
-        assert_eq!(
-            named("/r", "chore"),
-            StreamHeld {
-                name: "work".into(),
-                from: StreamFrom::HostRepository,
-                selector: None,
-            },
-            "the repository's word before the kind's"
-        );
-        assert_eq!(
-            named("/s", "chore"),
-            StreamHeld {
-                name: "personal".into(),
-                from: StreamFrom::HostKind,
-                selector: None,
-            }
-        );
-        assert_eq!(
-            config.repos["/r"]["fix"]
-                .every_stage
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("sonnet"),
-            "a kind's table holds its stream beside its agents"
         );
     }
 
