@@ -227,8 +227,9 @@ The local layer sets only what runs the host's work from hour to hour:
 - a stream's `agents`, `priority`, `session` and `multiplexer`, the
   `session` it names for a kind or a kind's stage, and its labels'
   `owed` and `reserved`;
-- the `stream` and the `label` a repository's kind, a repository or a
-  kind is given;
+- each selector's `stream` and `label`, a local selector's replacing
+  those of the managed selector of the same match and one of a new match
+  added ([the local layer's selectors](/reference/configuration/#the-local-layers-selectors));
 - every agents table of the host's, `[agents]`,
   `[agents.streams.<stream>]`, `[kinds.<kind>.agents]`,
   `[repos."<repository>".agents]` and
@@ -267,8 +268,9 @@ priority = 30
 
 The local priority is taken, and `work` ranks at 30. Its agents are
 passed over, so `work` keeps six, and status names the key with its
-pin. A pin names a key or a table of keys, as `"streams.work"` does.
-A pin that names neither makes the managed file refuse. Status gives
+pin. A pin names a key or a table of keys, as `"streams.work"` does,
+or `"selectors"`, which passes over every local selector. A pin that
+names none of them makes the managed file refuse. Status gives
 every value of the configuration with the layer it came from, and an
 account's variables by name and `<set>`.
 
@@ -1064,7 +1066,8 @@ accounts = [
 strategy = "least-busy"
 accounts = [{ name = "personal", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-personal" } }]
 
-[repos."acme/acme"]
+[[selectors]]
+match = { repository = "acme/acme" }
 stream = "work"
 ```
 
@@ -1080,12 +1083,37 @@ A place's stream is fixed at its launch, from the first of:
 | Source | Status names it |
 |---|---|
 | `flume launch --stream <stream>` | `launch` |
-| the stream of the intent's affinity ([affinity](#an-intent-keeps-an-account-per-program)) | `intent` |
-| `stream` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
-| `stream` in the host's `[repos."<repository>"]` | `host-repository` |
-| `stream` in the host's `[kinds.<kind>]` | `host-kind` |
+| the host's selector for its repository and kind, `match = { repository = "<repository>", kind = "<kind>" }` | `host-repository-kind` |
+| the host's selector for its kind, `match = { kind = "<kind>" }` | `host-kind` |
+| the host's selector for its repository, `match = { repository = "<repository>" }` | `host-repository` |
 | the place's drive's own stream, where an attachment of the host names the drive | `drive` |
 | `default` | `default` |
+
+The host's selectors are one table, `[[selectors]]`, each a `match` on a
+repository, a kind or both that gives a `stream`, a `label` or both
+([`[[selectors]]`](/reference/configuration/#selectors)). The first that
+gives a stream in the order above is the place's, wherever it stands in
+the file, so a kind's selector comes before its repository's. No record
+of another place chooses it: a later place of an intent runs where the
+launch and the selectors say, whatever stream an earlier one ran in.
+
+Status names a stream or a label a selector gave by the selector, its
+match as TOML writes it:
+
+```text
+  stream work (from the selector { repository = "acme/acme" }), label operation (from the selector { repository = "acme/acme", kind = "deploy" }), intent of /home/you/Code/acme on main
+```
+
+and any other by where it came from, `stream personal (from launch)`.
+Its JSON form gives each with `from`, the step of the order, and
+`selector`, the match, which it leaves out where no selector gave it:
+
+```json
+{ "name": "work", "from": "host-repository", "selector": { "repository": "acme/acme" } }
+```
+
+The stream keeps the selector of its launch, since the launch fixed it;
+the label gives the one it reads now.
 
 Each drive that an attachment of the host names has a stream of its own,
 named by the drive's name, else by its id where the drive has no name or
@@ -1240,10 +1268,12 @@ reserved = 1
 [streams.work.labels.construction]
 owed = 2
 
-[kinds.fix]
+[[selectors]]
+match = { kind = "fix" }
 label = "construction"
 
-[repos."acme/acme".kinds.deploy]
+[[selectors]]
+match = { repository = "acme/acme", kind = "deploy" }
 label = "operation"
 ```
 
@@ -1265,12 +1295,15 @@ next agent ends, then starts before the research place and every
 construction place waiting, whatever their priorities, and no agent
 running is ended for it.
 
-A place's label is read at each start, from the first of:
+A place's label is read at each start, from the first of, in the order
+that gives its stream:
 
 | Source | Status names it |
 |---|---|
-| `label` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
-| `label` in the host's `[kinds.<kind>]` | `host-kind` |
+| the host's selector for its repository and kind | `host-repository-kind` |
+| the host's selector for its kind | `host-kind` |
+| the host's selector for its repository | `host-repository` |
+| the label its kind declares | `kind` |
 
 An agent counts toward the label it started under until it ends, so a
 label changed while it runs takes the place's next start. A label is
