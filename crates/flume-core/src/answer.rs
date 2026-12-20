@@ -2211,6 +2211,21 @@ pub struct AgentStatus {
     /// makes none (a-memory-kill-ends-only-the-work-it-kills-in).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unscoped: Option<String>,
+    /// The one observation of the agent, read whole as status asks it:
+    /// coming up, living with what it does and said, unknown with why, or
+    /// exited with how (one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default = "Observation::lives")]
+    pub observation: Observation,
+    /// flume's record of the agent where it differs from the observation
+    /// by its kind or why, with when a settle wrote it, which the next
+    /// settle writes again; none where it does not
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded: Option<Observed>,
+    /// Since when the record holds the observation, for an agent observed
+    /// unknown that the record holds so; none otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Seconds>,
 }
 
 /// An agent's model at its start: `name`, as its layer wrote it, a table

@@ -367,6 +367,19 @@ fn place_status() -> PlaceStatus {
                 read: Part::SendBack.read().into(),
             }],
             unscoped: Some("no user manager".into()),
+            observation: Observation::Lives {
+                doing: Some(Doing::Working),
+                said: Some(Said {
+                    started: Reading::Yes,
+                    received: Reading::Yes,
+                    asking: Reading::No,
+                }),
+            },
+            recorded: Some(Observed {
+                observation: Observation::ComingUp,
+                at: 1_000,
+            }),
+            since: None,
         }),
         head: Some(Revision::new("c3")),
         delivered: Some(false),

@@ -339,6 +339,7 @@ impl Engine {
             .take(live)
             .map(|(index, start)| {
                 let reading = self.read_agent(&place.id, start);
+                let observation = self.observe(&place.id, start, crate::Look::Whole);
                 cannot_read.extend(reading.unread());
                 let folder = self.store.folder(&place.id);
                 let mut last_words = None;
@@ -444,6 +445,19 @@ impl Engine {
                         .iter()
                         .find(|hold| hold.identity == start.identity)
                         .and_then(|hold| hold.unscoped.clone()),
+                    recorded: start
+                        .observed
+                        .clone()
+                        .filter(|kept| kept.observation.differs(&observation)),
+                    since: start
+                        .observed
+                        .as_ref()
+                        .filter(|kept| {
+                            matches!(kept.observation, Observation::Unknown { .. })
+                                && !kept.observation.differs(&observation)
+                        })
+                        .map(|kept| kept.at),
+                    observation,
                 }
             })
             .collect();
