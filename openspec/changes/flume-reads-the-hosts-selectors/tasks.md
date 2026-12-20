@@ -35,4 +35,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 6. The deltas
 
-- [ ] 6.1 The deltas `host-selectors`, `streams`, `stream-labels`, `host-configuration`, `launching`, `host-module` and `seam-fakes` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 6.1 The deltas `host-selectors`, `streams`, `stream-labels`, `host-configuration`, `launching`, `host-module` and `seam-fakes` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
