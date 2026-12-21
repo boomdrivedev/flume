@@ -872,6 +872,7 @@ impl Host for FakeHost {
                 name,
                 from,
                 selector: Some(selector),
+                control: None,
             })
     }
 

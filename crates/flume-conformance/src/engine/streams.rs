@@ -168,6 +168,7 @@ fn stream(name: &str, from: StreamFrom) -> StreamHeld {
         name: name.into(),
         from,
         selector: None,
+        control: None,
     }
 }
 
@@ -190,6 +191,7 @@ fn selected(name: &str, repository: Option<&str>, kind: Option<&str>) -> StreamH
             (Some(_), None) => StreamFrom::HostRepository,
         },
         selector: Some(matching(repository, kind)),
+        control: None,
     }
 }
 

@@ -317,6 +317,7 @@ fn held() -> HeldState {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
                 selector: None,
+                control: None,
             },
             intent: IntentKey::Launch {
                 name: "the-surfaces".into(),
@@ -493,6 +494,7 @@ fn held() -> HeldState {
                     profile: "fake".into(),
                     from: NamedBy::Stream,
                 }),
+                stream: None,
                 own: Some(OwnHeld {
                     files: vec![OwnFile {
                         layer: Layer::Host,
@@ -3037,6 +3039,52 @@ fn a_label_and_its_share() {
     assert_eq!(kind.label, None, "a kind read before has no label");
 }
 
+/// A held state moved by a live control: its place's stream `personal`
+/// from `move`, with the control's id, and its start opened in `work`, read
+/// back; in the JSON as `"from": "move"`, `control` and the start's
+/// `stream`; and a document an earlier release wrote, with neither field,
+/// read as none
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+/// a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+#[test]
+fn a_held_state_moved_by_a_live_control() {
+    let mut moved = held();
+    moved.place.stream = StreamHeld {
+        name: "personal".into(),
+        from: StreamFrom::Move,
+        selector: None,
+        control: Some("ctl-0003".into()),
+    };
+    let (index, start) = moved
+        .stages
+        .iter_mut()
+        .enumerate()
+        .find_map(|(index, stage)| stage.start.as_mut().map(|start| (index, start)))
+        .expect("a stage with a start");
+    start.stream = Some("work".into());
+    round_trips(moved.clone());
+    let json = serde_json::to_value(&moved).expect("held state as JSON");
+    assert_eq!(
+        json["place"]["stream"],
+        serde_json::json!({"name": "personal", "from": "move", "control": "ctl-0003"})
+    );
+    assert_eq!(json["stages"][index]["start"]["stream"], "work");
+
+    let mut before = json;
+    before["place"]["stream"] = serde_json::json!({"name": "work", "from": "host-repository"});
+    before["stages"][index]["start"]
+        .as_object_mut()
+        .expect("the start")
+        .remove("stream");
+    let read: HeldState = serde_json::from_value(before).expect("a state written before");
+    assert_eq!(read.place.stream.control, None, "a stream held before");
+    let start = read.stages[index].start.as_ref().expect("the start");
+    assert_eq!(start.stream, None, "a start written before");
+    let written = serde_json::to_value(&read).expect("held state as JSON");
+    assert!(written["place"]["stream"].get("control").is_none());
+    assert!(written["stages"][index]["start"].get("stream").is_none());
+}
+
 /// A held stream's selector, its match in the JSON with its kind alone,
 /// read back; and one an earlier release wrote with no selector read as
 /// none (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
@@ -3050,6 +3098,7 @@ fn a_held_streams_selector_round_trips() {
             repository: None,
             kind: Some("fix".into()),
         }),
+        control: None,
     };
     round_trips(held.clone());
     assert_eq!(
@@ -4711,6 +4760,7 @@ fn streams_and_pools_as_the_configuration_names_them() {
             name: DEFAULT_STREAM.into(),
             from,
             selector: None,
+            control: None,
         });
     }
     assert_eq!(

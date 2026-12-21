@@ -2816,6 +2816,12 @@ pub struct StartHeld {
     /// a start written before, which is the host's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<ProfileHeld>,
+    /// The name of the stream its agent opened in, which a live control's
+    /// move of the place leaves the agent in. None in a start written
+    /// before, which opened in its place's stream
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// Its program's own settings beyond the keys its settings hold: each
     /// file a layer named for its program, and how its command passed the
     /// keys. None when no layer gave its program an entry, and in a start

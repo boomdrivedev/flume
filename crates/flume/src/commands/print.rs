@@ -18,8 +18,9 @@ use flume_seams::{
     HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
     LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, PoolFrom, PriorityFrom,
     PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch,
-    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart,
-    UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld, SubmissionRead,
+    UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE,
+    REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1466,9 +1467,10 @@ fn base_words(base: &str, from: Option<BaseFrom>) -> String {
 
 /// A place's stream, its label where it has one, each with where it came
 /// from, the selector that gave it as TOML writes its match where one did,
-/// and its intent
+/// or the live control whose move gave the stream, and its intent
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from,
-/// the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+/// the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
+/// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKey) -> String {
     let from = |selector: Option<&SelectorMatch>, from: serde_json::Value| match selector {
         Some(selector) => format!("the selector {selector}"),
@@ -1483,10 +1485,13 @@ fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKe
             )
         })
         .unwrap_or_default();
+    let stream_from = match (stream.from, &stream.control) {
+        (StreamFrom::Move, Some(control)) => format!("the move {control}"),
+        _ => from(stream.selector.as_ref(), json!(stream.from)),
+    };
     format!(
-        "  stream {} (from {}){label}, {}",
+        "  stream {} (from {stream_from}){label}, {}",
         stream.name,
-        from(stream.selector.as_ref(), json!(stream.from)),
         intent_words(intent)
     )
 }
@@ -1718,10 +1723,16 @@ fn agent_line(agent: &AgentStatus) -> String {
 
 /// Where the agent of a place of `kind` in `stream` opened: the session
 /// with where it came from, its stream's word for its kind or its stage
-/// naming the stream and the kind or the `<kind>.<stage>`, or the pane it
-/// opened beside; none for a start written before
-/// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+/// naming the stream it opened in, its own, else the place's, and the kind
+/// or the `<kind>.<stage>`, or the pane it opened beside; none for a start
+/// written before. Where the agent opened in a stream other than the
+/// place's, as after a live control's move, the line ends naming the
+/// stream it opened in
+/// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place,
+/// each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 fn where_line(agent: &AgentStatus, stream: &str, kind: &str) -> Option<String> {
+    let place_stream = stream;
+    let stream = agent.stream.as_deref().unwrap_or(place_stream);
     let named_for = |session: &SessionHeld| {
         let name = session.name.as_deref()?;
         let named_for = match session.from {
@@ -1733,13 +1744,17 @@ fn where_line(agent: &AgentStatus, stream: &str, kind: &str) -> Option<String> {
             "    in the session {name} (stream {stream}, {named_for})"
         ))
     };
-    match (&agent.session, &agent.settings.settings.beside) {
+    let line = match (&agent.session, &agent.settings.settings.beside) {
         (Some(session), _) => {
             named_for(session).or_else(|| Some(format!("    in {}", session_words(session))))
         }
         (None, Some(pane)) => Some(format!("    beside the pane {pane}")),
         (None, None) => None,
+    }?;
+    if stream == place_stream {
+        return Some(line);
     }
+    Some(format!("{line}, opened in the stream {stream}"))
 }
 
 /// The terminal the agent opened in, with where it came from; the host's
@@ -3067,6 +3082,7 @@ mod tests {
             conversation: None,
             session: None,
             terminal: None,
+            stream: None,
             own: None,
             effort: None,
             model: None,
@@ -3132,6 +3148,7 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            stream: None,
         };
         assert_eq!(
             agent_line(&agent),
@@ -3205,6 +3222,7 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            stream: None,
         };
         let lines = agent_lines(&agent, "work", "fix");
         assert_eq!(
@@ -3267,6 +3285,7 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            stream: None,
         };
         assert!(
             !agent_lines(&held, "work", "fix")
@@ -3936,6 +3955,7 @@ mod tests {
             conversation: None,
             session: None,
             terminal: None,
+            stream: None,
             own: None,
             effort: None,
             model: None,
@@ -5945,6 +5965,7 @@ mod tests {
                 name: "default".into(),
                 from: StreamFrom::Default,
                 selector: None,
+                control: None,
             },
             label: None,
             intent: IntentKey::Launch {
@@ -7695,6 +7716,7 @@ mod tests {
             name: "work".into(),
             from: StreamFrom::Drive,
             selector: None,
+            control: None,
         };
         let intent = IntentKey::Launch {
             name: "ship".into(),
@@ -7731,6 +7753,7 @@ mod tests {
                 repository: Some("/r".into()),
                 kind: Some("research".into()),
             }),
+            control: None,
         };
         let label = LabelHeld {
             name: "inception".into(),
@@ -7753,6 +7776,7 @@ mod tests {
             name: "work".into(),
             from: StreamFrom::Launch,
             selector: None,
+            control: None,
         };
         let own = LabelHeld {
             name: "operation".into(),
@@ -7767,6 +7791,67 @@ mod tests {
         );
     }
 
+    /// live-controls' "The person's form of a moved agent": a place in
+    /// `personal`, from the move of its control, whose agent opened in the
+    /// session `work` of the stream `work`.
+    #[test]
+    fn a_moved_agents_stream_line() {
+        let stream = StreamHeld {
+            name: "personal".into(),
+            from: StreamFrom::Move,
+            selector: None,
+            control: Some("ctl-0003".into()),
+        };
+        let intent = IntentKey::Base {
+            repository: "/r".into(),
+            base: "main".into(),
+            digest: "d1".into(),
+        };
+        assert_eq!(
+            stream_line(&stream, None, &intent),
+            "  stream personal (from the move ctl-0003), intent of /r on main"
+        );
+        let agent = |opened_in: Option<&str>, from| AgentStatus {
+            session: Some(SessionHeld {
+                name: Some("work".into()),
+                from,
+            }),
+            stream: opened_in.map(str::to_string),
+            ..in_mode(
+                "edits",
+                Layer::Launch,
+                ModeStatus {
+                    passed: "edits".into(),
+                    entry: None,
+                    read_back: true,
+                },
+            )
+        };
+        let moved = agent(Some("work"), SessionFrom::StreamName);
+        assert_eq!(
+            where_line(&moved, "personal", "fix").as_deref(),
+            Some("    in the session work, the stream's name, opened in the stream work")
+        );
+        let named = agent(Some("work"), SessionFrom::StreamKind);
+        assert_eq!(
+            where_line(&named, "personal", "fix").as_deref(),
+            Some("    in the session work (stream work, kind fix), opened in the stream work")
+        );
+        // An agent that opened in its place's stream, or whose start
+        // records none, names no stream of its own.
+        for opened_in in [Some("personal"), None] {
+            assert_eq!(
+                where_line(
+                    &agent(opened_in, SessionFrom::StreamName),
+                    "personal",
+                    "fix"
+                )
+                .as_deref(),
+                Some("    in the session work, the stream's name")
+            );
+        }
+    }
+
     /// streams' "A place of an attached drive", the person's form: the
     /// place's stream from its drive.
     #[test]
@@ -7775,6 +7860,7 @@ mod tests {
             name: "vpp".into(),
             from: StreamFrom::Drive,
             selector: None,
+            control: None,
         };
         let intent = IntentKey::Base {
             repository: "/r".into(),

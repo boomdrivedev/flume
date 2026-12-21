@@ -850,6 +850,7 @@ pub(crate) mod tests {
             session: None,
             label: None,
             terminal: None,
+            stream: None,
             own: None,
             answered: 0,
             hibernated: None,

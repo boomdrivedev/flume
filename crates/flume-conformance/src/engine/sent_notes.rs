@@ -689,6 +689,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
             name: "east".into(),
             from: StreamFrom::Launch,
             selector: None,
+            control: None,
         }),
         "the earlier place's stream"
     );
@@ -721,6 +722,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
                     repository: None,
                     kind: Some("study".into()),
                 }),
+                control: None,
             },
             3,
             vec!["ops".to_string()],

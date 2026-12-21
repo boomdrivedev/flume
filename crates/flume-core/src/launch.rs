@@ -1739,12 +1739,9 @@ impl Engine {
     /// `default`. No affinity is read. A launch flume makes for another
     /// place, a base place's fix or a place for notes, names no stream, so
     /// it comes here by the same order, and no launch copies an origin's
-    /// stream. A stream that is none of the host's
-    /// streams refuses the launch, naming the stream and the selector that
-    /// gave it, or what else named it. A stream that a live control drains
-    /// for the launch's drive refuses it too, naming the stream and the
-    /// control
-    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    /// stream. The stream it takes goes through [`Engine::stream_taken`],
+    /// the one check that a launch and a live control's move share, whose
+    /// refusal refuses the launch.
     fn stream_of(
         &self,
         launch: &Launch,
@@ -1757,6 +1754,7 @@ impl Engine {
                 name: name.clone(),
                 from: StreamFrom::Launch,
                 selector: None,
+                control: None,
             },
             None => self
                 .host
@@ -1769,14 +1767,36 @@ impl Engine {
                             name,
                             from: StreamFrom::Drive,
                             selector: None,
+                            control: None,
                         })
                 })
                 .unwrap_or_else(|| StreamHeld {
                     name: DEFAULT_STREAM.into(),
                     from: StreamFrom::Default,
                     selector: None,
+                    control: None,
                 }),
         };
+        self.stream_taken(stream, drive)
+    }
+
+    /// `stream`, where a place of the drive `drive` can take it: the one
+    /// check of a place's stream, which a launch's stream and a live
+    /// control's move each go through
+    /// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone,
+    /// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    /// A stream that is none of the host's streams, neither one its
+    /// configuration declares, an attached drive's own nor `default`, is
+    /// refused, naming the stream and what asked it: the selector that gave
+    /// it, the launch, the drive or the live control whose move asks it. A
+    /// stream that a live control drains for `drive` is refused too, naming
+    /// the stream and the control
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    pub(crate) fn stream_taken(
+        &self,
+        stream: StreamHeld,
+        drive: &str,
+    ) -> Result<StreamHeld, String> {
         if self.host_streams().contains_key(&stream.name) {
             if let Some(draining) = self.drive_controls(drive).draining(&stream.name) {
                 return Err(format!(
@@ -1786,11 +1806,14 @@ impl Engine {
             }
             return Ok(stream);
         }
-        let named = match (&stream.selector, stream.from) {
-            (Some(selector), _) => format!("the host's selector {selector} gives"),
-            (None, StreamFrom::Launch) => "the launch names".to_string(),
-            (None, StreamFrom::Drive) => "the place's drive names".to_string(),
-            (None, _) => "the place takes".to_string(),
+        let named = match (&stream.selector, stream.from, &stream.control) {
+            (Some(selector), _, _) => format!("the host's selector {selector} gives"),
+            (None, StreamFrom::Launch, _) => "the launch names".to_string(),
+            (None, StreamFrom::Drive, _) => "the place's drive names".to_string(),
+            (None, StreamFrom::Move, Some(control)) => {
+                format!("that the live control {control}'s move asks")
+            }
+            (None, _, _) => "the place takes".to_string(),
         };
         Err(format!(
             "the stream {} {named} is not declared by the host's configuration (143)",

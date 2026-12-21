@@ -1786,6 +1786,7 @@ fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
             name: "build".into(),
             from: StreamFrom::HostKind,
             selector: by_mend.clone(),
+            control: None,
         },
         "the fix's stream"
     );
@@ -1875,6 +1876,7 @@ fn a_fix_of_an_attached_drives_base_place(_: &()) -> Outcome {
                 name: "vpp".into(),
                 from: StreamFrom::Drive,
                 selector: None,
+                control: None,
             }
         ),
         "the fix's drive and stream"
@@ -1945,6 +1947,7 @@ fn s120_a_base_place_forecast_in_conflict_launches_its_fix(_: &()) -> Outcome {
             name: DEFAULT_STREAM.into(),
             from: StreamFrom::Default,
             selector: None,
+            control: None,
         },
         "the fix's stream, which no selector and no drive names"
     );

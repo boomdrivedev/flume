@@ -441,6 +441,7 @@ impl Engine {
                     conversation: start.conversation.clone(),
                     session: start.session.clone(),
                     terminal: start.terminal.clone(),
+                    stream: start.stream.clone(),
                     left_in_pane: held.stages[index]
                         .end
                         .as_ref()

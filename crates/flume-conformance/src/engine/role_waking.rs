@@ -950,6 +950,7 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
             name: "east".into(),
             from: StreamFrom::Launch,
             selector: None,
+            control: None,
         },
         "the run's stream, its address's"
     );
