@@ -655,13 +655,16 @@ the same file for every session.
 flume runs a statechart kind on the family's engine and decides no
 move of its own. Each settle of the place steps its sessions as it
 steps a simple kind's stage, then reads the place's branch's head once
-and ticks the statechart once over what it read there. In each region,
-the first transition out of its state whose guard holds fires, and a
-region reading another's state sees a move made at that tick only at
-the next. A stage's sessions start at the tick after it is entered, so
-going from one stage to the next takes three settles. An agent going
-quiet and the host's watch settle a place, so the watch's bound sets
-the pace.
+and ticks the statechart once over what it read there. Where that tick
+fired a transition, the settle settles the place again: it steps the
+sessions, reads the head anew and ticks once more, until a tick fires
+nothing. In each region, the first transition out of its state whose
+guard holds fires, and a region reading another's state sees a move
+made at that tick only at the next tick. A stage's sessions start at
+the tick after it is entered, so going from one stage to the next takes
+three ticks, and the one settle that reads a stage's end takes them
+all: the settle that an agent going quiet at its stage's end runs
+starts the next stage's sessions, with no wait on the host's watch.
 
 A stage ends when its sessions say so:
 

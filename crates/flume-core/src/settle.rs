@@ -429,7 +429,8 @@ impl Engine {
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
         let _settling = self.settling(id, true);
         let mut tidied = Tidied::default();
-        // A statechart place's statechart ticks at most once a settle.
+        // A statechart place's statechart ticks again after each tick
+        // whose transitions were written, until one fires nothing.
         let mut ticked = false;
         self.hand_batches(Some(id));
         // Where a live start's profile does not build own work, when this
@@ -540,8 +541,8 @@ impl Engine {
 
     /// One step the place allows; true when it changed something. A
     /// statechart place's sessions are stepped by their indices and its
-    /// statechart ticked once, where `ticked` says it has not yet been, in
-    /// place of a current stage's step.
+    /// statechart ticked, where `ticked` says its last tick of this settle
+    /// did not end its ticking, in place of a current stage's step.
     fn step(&self, id: &PlaceId, tidied: &mut Tidied, ticked: &mut bool) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
