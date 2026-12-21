@@ -14,7 +14,9 @@ use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
-use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended, train_on};
+use super::base_places::{
+    forecast_conflict, mend_fix, spring, spring_mended, spring_mended_at, train_on,
+};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
 use super::settling::deliver_fix;
@@ -24,9 +26,11 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
     DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    PoolStatus, ReadingStatus, Retry, RoomWanted, SessionAnswer, StageWait, StandingFound,
+    WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
+use flume_seams::{PoolFrom, PriorityFrom, PriorityHeld};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -499,6 +503,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: A repository that binds no merge queue: a place launched there and the repository give the copy of origin the host's fetcher keeps from the launch, with its age, read with no call",
             cites: &["56", "20", "9"],
             run: a_repository_that_binds_no_merge_queue,
+        },
+        Scenario {
+            name: "status: A stage held at the launch: a fix launched with --hold code and the words read the plan first gives code's waits on hold, with those words and since when code was held, and no other stage a waits",
+            cites: &["56", "130"],
+            run: a_held_stage_waits_on_its_hold,
+        },
+        Scenario {
+            name: "status: A failed readiness: a change whose readiness step toolchain fails with no devenv gives its first stage's waits on readiness, with toolchain: no devenv and since when the stage waited",
+            cites: &["56", "130"],
+            run: a_failed_readiness_waits_on_its_step,
+        },
+        Scenario {
+            name: "status: A stage waiting for room: on a host of one running one, a second fix's code gives its waits on the host, the host's room at its bound of one, equal to its entry's in the host's queue, since its entry's time",
+            cites: &["56", "70"],
+            run: a_waiting_stage_gives_its_queues_want,
+        },
+        Scenario {
+            name: "status: A brief and parameters: a fix launched with a brief of two lines and parameters gives its brief whole and its params as the file in the place's own folder, and a fix launched with neither gives neither",
+            cites: &["56"],
+            run: status_gives_the_input,
+        },
+        Scenario {
+            name: "status: Each source of a priority: a fix launched at 5 gives 5 from launch, a fix a caller changes to 7 gives 7 from caller, a fix a live control reprioritises to 9 gives 9 from control with the control's id, and a base place at 3's fix gives 3 from origin",
+            cites: &["56", "70", "180"],
+            run: a_priority_from_each_source,
         },
     ]
 }
@@ -2260,7 +2289,8 @@ fn a_stage_that_moved(_: &()) -> Outcome {
         Some(AccountHeld {
             pool: "work".into(),
             name: "work-2".into(),
-            from: AccountFrom::Strategy
+            from: AccountFrom::Strategy,
+            pool_from: Some(PoolFrom::Host),
         }),
         "the agent's account"
     );
@@ -2303,7 +2333,8 @@ fn two_programs_of_one_place(_: &()) -> Outcome {
         Some(AccountHeld {
             pool: "work".into(),
             name: "agent-2".into(),
-            from: AccountFrom::Strategy
+            from: AccountFrom::Strategy,
+            pool_from: Some(PoolFrom::Host),
         }),
         "code's account"
     );
@@ -3326,7 +3357,7 @@ fn the_conversations_account(_: &()) -> Outcome {
     let json = status_json(&world, &id)?;
     ensure_eq!(
         json["agent"]["account"],
-        serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation"}),
+        serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation", "pool_from": "host"}),
         "the agent's account in the JSON form"
     );
     Ok(())
@@ -4621,6 +4652,222 @@ fn a_review_on_the_accounts_program(_: &()) -> Outcome {
             Some("strategy")
         ),
         "the review's agent, its program and its account in the JSON form"
+    );
+    Ok(())
+}
+
+/// Each stage of `status` that gives a `waits`, by its name.
+fn stages_waiting(status: &PlaceStatus) -> Vec<(String, StageWait)> {
+    status
+        .stages
+        .iter()
+        .filter_map(|stage| Some((stage.name.clone(), stage.waits.clone()?)))
+        .collect()
+}
+
+fn a_held_stage_waits_on_its_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let since = world.host.now();
+    launched(&world.engine.launch(&Launch {
+        hold: vec!["code".into()],
+        hold_words: std::collections::BTreeMap::from([(
+            "code".to_string(),
+            "read the plan first".to_string(),
+        )]),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::OnHold),
+        "code"
+    );
+    ensure_eq!(
+        stages_waiting(&world.status(&id)?),
+        vec![(
+            "code".to_string(),
+            StageWait::Hold {
+                words: Some("read the plan first".into()),
+                since: Some(since),
+            }
+        )],
+        "each stage's waits"
+    );
+    Ok(())
+}
+
+fn a_failed_readiness_waits_on_its_step(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .place
+        .set_readiness(REPOSITORY, &[("toolchain", false, "no devenv")]);
+    let since = world.host.now();
+    launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    let status = world.status(&id)?;
+    let first = status.stages[0].name.clone();
+    ensure_eq!(
+        status.stages[0].state,
+        StageState::WaitingOnReadiness,
+        "the first stage"
+    );
+    ensure_eq!(
+        stages_waiting(&status),
+        vec![(
+            first,
+            StageWait::Readiness {
+                words: Some("toolchain: no devenv".into()),
+                since: Some(since),
+            }
+        )],
+        "each stage's waits"
+    );
+    Ok(())
+}
+
+fn a_waiting_stage_gives_its_queues_want(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&World::id("fix", "one"));
+    world.host.advance(30);
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let id = World::id("fix", "two");
+    world.settle(&id);
+    world.host.advance(30);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code"
+    );
+    let entry = host(&world)?
+        .queue
+        .into_iter()
+        .find(|queued| queued.place == id)
+        .ok_or("the host's queue holds not the second fix")?;
+    ensure_eq!(
+        entry.wants,
+        RoomWanted::Host { bound: Some(1) },
+        "its entry's want"
+    );
+    ensure_eq!(
+        stages_waiting(&world.status(&id)?),
+        vec![(
+            "code".to_string(),
+            StageWait::Host {
+                wants: entry.wants.clone(),
+                since: entry.since,
+            }
+        )],
+        "each stage's waits"
+    );
+    ensure!(entry.since.is_some(), "its entry gives no since");
+    Ok(())
+}
+
+fn status_gives_the_input(_: &()) -> Outcome {
+    let world = World::new();
+    // The repository's fix, whose stages ask for no brief, so a fix
+    // launched with none is taken.
+    let mut fix = crate::fake_harness::flumes_own()
+        .into_iter()
+        .find(|kind| kind.name == "fix")
+        .ok_or("flume's own kinds hold no fix")?;
+    for stage in &mut fix.stages {
+        stage.prompt = stage.prompt.replace("{{brief}}", "");
+    }
+    world.kinds.set_kinds(REPOSITORY, vec![fix]);
+    let brief = "Mend the parser.\nIt drops the last field.";
+    launched(&world.engine.launch(&Launch {
+        params: Some("{\"ticket\": 7}".into()),
+        ..launch("fix", "given", Some(brief))
+    }))?;
+    launched(&world.engine.launch(&launch("fix", "bare", None)))?;
+    let given = World::id("fix", "given");
+    let bare = World::id("fix", "bare");
+    let status = world.status(&given)?;
+    ensure_eq!(
+        (status.brief, status.params),
+        (
+            Some(brief.to_string()),
+            Some(format!(
+                "{}/{}",
+                world.store.folder(&given),
+                flume_core::PARAMS_FILE
+            ))
+        ),
+        "the first fix's brief and parameters"
+    );
+    let status = world.status(&bare)?;
+    ensure_eq!(
+        (status.brief, status.params),
+        (None, None),
+        "the second fix's brief and parameters"
+    );
+    Ok(())
+}
+
+/// The priority status gives the place `id`, with its source.
+fn priority_of(world: &World, id: &PlaceId) -> Result<(i64, PriorityHeld), String> {
+    let status = world.status(id)?;
+    Ok((status.priority, status.priority_from))
+}
+
+fn a_priority_from_each_source(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    let at = |name: &str, priority| -> Result<PlaceId, String> {
+        launched(&world.engine.launch(&Launch {
+            priority,
+            ..launch("fix", name, Some("x"))
+        }))?;
+        let id = World::id("fix", name);
+        world.settle(&id);
+        Ok(id)
+    };
+    let launched_at = at("launched", 5)?;
+    let changed = at("changed", 0)?;
+    let controlled = at("controlled", 0)?;
+    match world.engine.priority(&changed, 7) {
+        Answer::Acted { .. } => {}
+        other => return Err(format!("the caller's priority answered {other:?}")),
+    }
+    super::live_controls::reprioritised(&world, "ctl-priority", &controlled, 9)?;
+    let from = |from| PriorityHeld {
+        from,
+        control: None,
+    };
+    ensure_eq!(
+        priority_of(&world, &launched_at)?,
+        (5, from(PriorityFrom::Launch)),
+        "the launch's priority"
+    );
+    ensure_eq!(
+        priority_of(&world, &changed)?,
+        (7, from(PriorityFrom::Caller)),
+        "the caller's priority"
+    );
+    ensure_eq!(
+        priority_of(&world, &controlled)?,
+        (
+            9,
+            PriorityHeld {
+                from: PriorityFrom::Control,
+                control: Some("ctl-priority".into()),
+            }
+        ),
+        "the live control's priority"
+    );
+    spring_mended_at(&world, None, 3)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    ensure_eq!(
+        priority_of(&world, &mend_fix(1))?,
+        (3, from(PriorityFrom::Origin)),
+        "the base place's fix's priority"
     );
     Ok(())
 }

@@ -231,9 +231,14 @@ Under it comes a line for each drive for which a live control paused
 the stream or drains it, each with its control and since when; with
 `--json`, the stream's `controls`, each with its `drive`, its `paused`
 and its `draining`, each a `control` and its `at`, left out where none
-is. A stage that waits on a pause waits for room, short of the stream's
-resume for its drive, `paused` with `--json`, naming the stream, the
-drive and the control.
+is. A stage waiting for room gives the one reason that holds it after
+`waits:`, in place of what it is short of: a process of its
+conversation, a pause, room, an account, else its turn, with how many
+stages ahead of it can start. A stage that waits on a pause gives `a
+pause`, `paused` with `--json`, naming the stream, the drive and the
+control. Each stage of the stream's places that waits on its caller's
+word follows as `waiting on its caller:`, with `waits:` and its hold's
+words or its readiness's failed step.
 Then come each pool's part, each source of kinds the host declares with
 the kinds it holds or why it cannot be read, each base's count and the
 role addresses with ends pending. Every address an agent already holds

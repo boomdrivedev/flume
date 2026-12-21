@@ -486,7 +486,7 @@ fn what_a_label_is_owed_where_the_host_has_no_room(_: &()) -> Outcome {
     ensure!(waiting(&world, &deploy), "the operation place did not wait");
     ensure_eq!(
         wants(&world, &deploy)?,
-        Some(RoomWanted::Host),
+        Some(RoomWanted::Host { bound: Some(2) }),
         "what the operation place waits for"
     );
     Ok(())
@@ -843,7 +843,7 @@ fn waiting_on_an_agent_held_reserved(_: &()) -> Outcome {
     );
     ensure_eq!(
         queued.wants.words(),
-        "the stream work's room, the rest held reserved for operation".to_string(),
+        "room, the stream work's room left, held reserved for operation".to_string(),
         "what it wants in words"
     );
     let status = world.status(&research)?;

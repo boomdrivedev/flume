@@ -27,9 +27,9 @@ use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::start::Starts;
 use crate::{
-    AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
-    Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStart, StreamStatus, TitleFrom,
-    TitleHeld,
+    AccountPast, AccountStatus, Act, Answer, CallerWait, Engine, HostStatus, LabelStatus,
+    PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStart,
+    StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::borrow::Cow;
@@ -61,13 +61,17 @@ pub(crate) struct Queue {
     pub running: u32,
     pub bound: Option<u32>,
     pub streams: BTreeMap<String, StreamRoom>,
-    /// Each stream's pool, the stream's own or the host's, none when
-    /// neither names one.
-    pub stream_pools: BTreeMap<String, Option<String>>,
+    /// Each stream's pool, the stream's own or the host's, with where it
+    /// came from, none when neither names one.
+    pub stream_pools: BTreeMap<String, Option<PoolNamed>>,
     /// Each pool a stream takes its accounts from, by name, when the
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
+    /// Each stage of a live place that waits on its caller's word, on hold
+    /// or on its place's failed readiness, with its stream, from the same
+    /// read of every place, the earliest first.
+    pub on_caller: Vec<(String, CallerWait)>,
     /// Each drive's live controls on this host, by the drive's id: the
     /// drives whose places stand on the host, the host's own and those it
     /// is attached to, each that holds a mark or a record.
@@ -609,8 +613,8 @@ pub struct StreamCapacity {
 
 /// A stage that waits for room in a stream of the host's capacity: its
 /// place, its place's id in flume's store, none where its document names
-/// no trace, its place's drive, its stage, and the room it is short of as
-/// status gives it.
+/// no trace, its place's drive, its stage, and the one reason that holds
+/// it as status gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaitingStage {
     pub place: PlaceId,
@@ -647,6 +651,10 @@ pub(crate) struct Waiting {
     /// carry, or flume could not read whether one does, as the last settle
     /// read it: it starts only once a claim reads none.
     pub session: bool,
+    /// Each process the last settle read running that conversation.
+    pub live: Vec<LiveProcess>,
+    /// What the last settle could not read of whether one runs it.
+    pub live_unread: Option<String>,
     /// Whether its stream's word for where its kind or its stage opens
     /// refuses it.
     pub session_refused: bool,
@@ -670,10 +678,19 @@ impl Waiting {
             && stream.uncarried.is_none()
     }
 
-    /// The room it is short of now, none when it could start: its
-    /// stream's resume first, where a live control paused the stream for
-    /// its place's drive.
+    /// What holds it now short of its turn, none when it could start: a
+    /// process of its conversation first, since nothing of the host's frees
+    /// it while one runs; then its stream's resume, where a live control
+    /// paused the stream for its place's drive; then the room its queue
+    /// reads it short of
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     fn wants(&self, queue: &Queue) -> Option<RoomWanted> {
+        if self.session {
+            return Some(RoomWanted::Conversation {
+                processes: self.live.clone(),
+                unread: self.live_unread.clone(),
+            });
+        }
         queue.paused(&self.stream, &self.drive).or_else(|| {
             queue.wants(
                 &self.stream,
@@ -758,7 +775,20 @@ impl Queue {
     /// The pool a stage of `stream` takes its account from, none when
     /// neither the stream nor the host names one.
     pub fn pool_of(&self, stream: &str) -> Option<&str> {
-        self.stream_pools.get(stream)?.as_deref()
+        self.stream_pools
+            .get(stream)?
+            .as_ref()
+            .map(|named| named.name.as_str())
+    }
+
+    /// Where the pool of `stream` came from, its own `pool` or the host's,
+    /// none when neither names one
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    pub fn pool_from(&self, stream: &str) -> Option<PoolFrom> {
+        self.stream_pools
+            .get(stream)?
+            .as_ref()
+            .map(|named| named.from)
     }
 
     /// The account `name` of the pool `pool`, as the queue reads it.
@@ -869,12 +899,14 @@ impl Queue {
     /// short of now, none where the host and the stream have room and an
     /// account of one of them in its pool is usable for the stream: its
     /// stream's bound first, then its stream's room past what its other
-    /// labels hold reserved, then its pool's accounts as the stream reads
-    /// them, the soonest time one is back counting only accounts of them,
-    /// then the host's
-    /// (a-stream-may-hold-its-own-threshold-below-its-pools). A pool that holds
-    /// no account of any of `programs` gives no want: no room could start
-    /// the stage, and its claim refuses it.
+    /// labels hold reserved, then the host's, at its bound, then its pool's
+    /// accounts as the stream reads them, the soonest time one is back
+    /// counting only accounts of them; room before an account, as each is
+    /// the host's to give
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+    /// a-stream-may-hold-its-own-threshold-below-its-pools). A pool that
+    /// holds no account of any of `programs` gives no want: no room could
+    /// start the stage, and its claim refuses it.
     pub fn wants(
         &self,
         stream: &str,
@@ -896,15 +928,19 @@ impl Queue {
                 });
             }
         }
-        if let (Some((pool, room)), Some(programs)) = (self.stream_pool(stream), programs) {
-            if let Some(Usable::None(until)) = room.map(|room| room.usable(programs)) {
-                return Some(RoomWanted::Pool {
-                    pool: pool.to_string(),
-                    until,
-                });
-            }
+        if self.room() == Some(0) {
+            return Some(RoomWanted::Host { bound: self.bound });
         }
-        (self.room() == Some(0)).then_some(RoomWanted::Host)
+        let (Some((pool, room)), Some(programs)) = (self.stream_pool(stream), programs) else {
+            return None;
+        };
+        match room.map(|room| room.usable(programs)) {
+            Some(Usable::None(until)) => Some(RoomWanted::Pool {
+                pool: pool.to_string(),
+                until,
+            }),
+            _ => None,
+        }
     }
 
     /// Whether a stage of `place` of `drive` in `stream` and `label` that
@@ -913,9 +949,7 @@ impl Queue {
     /// is full, the room its stream's other labels hold reserved is all it has
     /// left, its pool has no usable account of them, or a stage of another
     /// place waits that stands before it in the order stages start and
-    /// could start now, its pool holding an account of a program that can
-    /// run it and no process last read running the conversation it would
-    /// carry.
+    /// could start now, as [`Queue::ahead`] counts them.
     pub fn must_wait(
         &self,
         place: &PlaceId,
@@ -928,6 +962,24 @@ impl Queue {
         if self.paused(stream, drive).is_some() || self.wants(stream, label, programs).is_some() {
             return true;
         }
+        let standing = Standing {
+            stream,
+            rank: (self.stream(stream).priority, priority),
+            order: self.next_order(),
+            since: None,
+            below: self.stream(stream).below_owed(label),
+        };
+        self.ahead(place, standing) > 0
+    }
+
+    /// How many stages of places other than `place` wait before `standing`
+    /// in the order stages start and could start now: each one's pool
+    /// holds an account of a program that can run it, no process last read
+    /// running the conversation it would carry, and it wants no room. The
+    /// start and status read this one count, so the turn status gives is
+    /// the one that held the start
+    /// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
+    fn ahead(&self, place: &PlaceId, standing: Standing<'_>) -> u32 {
         let others: Vec<&Waiting> = self
             .waiting
             .iter()
@@ -937,20 +989,43 @@ impl Queue {
             .iter()
             .map(|waiting| self.standing(waiting))
             .collect();
-        standings.push(Standing {
-            stream,
-            rank: (self.stream(stream).priority, priority),
-            order: self.next_order(),
-            since: None,
-            below: self.stream(stream).below_owed(label),
-        });
-        start_order(&standings)
+        standings.push(standing);
+        let ahead = start_order(&standings)
             .into_iter()
             .take_while(|&index| index < others.len())
-            .any(|index| {
+            .filter(|&index| {
                 let other = others[index];
                 other.runs(self) && !other.session && other.wants(self).is_none()
             })
+            .count();
+        u32::try_from(ahead).unwrap_or(u32::MAX)
+    }
+
+    /// Each stage waiting for room as status gives it, in the order they
+    /// would start, each with the one reason that holds it.
+    pub fn queued(&self) -> Vec<Queued> {
+        self.waiting
+            .iter()
+            .map(|waiting| Queued {
+                place: waiting.place.clone(),
+                stage: waiting.stage.clone(),
+                stream: waiting.stream.clone(),
+                label: waiting.label.clone(),
+                priority: waiting.priority,
+                since: waiting.since,
+                wants: self.want_of(waiting),
+            })
+            .collect()
+    }
+
+    /// The one reason that holds `waiting`, a stage of the queue: what it
+    /// wants, else its turn with how many stages ahead of it can start,
+    /// never the host's room by default
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    pub fn want_of(&self, waiting: &Waiting) -> RoomWanted {
+        waiting.wants(self).unwrap_or_else(|| RoomWanted::Turn {
+            ahead: self.ahead(&waiting.place, self.standing(waiting)),
+        })
     }
 
     /// Where `waiting` stands among the stages waiting.
@@ -1084,16 +1159,13 @@ impl Engine {
                 *count = count.saturating_add(1);
             }
         }
-        let stream_pools: BTreeMap<String, Option<String>> = streams
+        let stream_pools: BTreeMap<String, Option<PoolNamed>> = streams
             .keys()
-            .map(|stream| {
-                let pool = self.host.pool_for(stream).map(|named| named.name);
-                (stream.clone(), pool)
-            })
+            .map(|stream| (stream.clone(), self.host.pool_for(stream)))
             .collect();
         let now = self.host.now();
         let mut pools = BTreeMap::new();
-        for name in stream_pools.values().flatten() {
+        for name in stream_pools.values().flatten().map(|named| &named.name) {
             if pools.contains_key(name) {
                 continue;
             }
@@ -1155,6 +1227,31 @@ impl Engine {
                 },
             );
         }
+        let mut on_caller: Vec<(String, CallerWait)> = every
+            .iter()
+            .map(|read| &read.state)
+            .flat_map(|held| {
+                (0..held.stages.len()).filter_map(move |index| {
+                    // No entry of the queue is read: a stage waiting for
+                    // room gives none here.
+                    let waits = crate::status::stage_wait(held, index, &[])?;
+                    Some((
+                        held.place.stream.name.clone(),
+                        CallerWait {
+                            place: held.place.id.clone(),
+                            stage: held.stages[index].name.clone(),
+                            label: self.label_of(&held.place).map(|label| label.name),
+                            priority: held.priority,
+                            waits,
+                        },
+                    ))
+                })
+            })
+            .collect();
+        on_caller.sort_by_key(|(_, wait)| {
+            let since = wait.waits.since();
+            (since.is_none(), since)
+        });
         let mut queue = Queue {
             running,
             bound: self.host.bound(),
@@ -1162,6 +1259,7 @@ impl Engine {
             stream_pools,
             pools,
             waiting: vec![],
+            on_caller,
             controls: self.controls_on_host(every.iter().map(|read| &read.state)),
         };
         let as_read = &queue;
@@ -1226,6 +1324,8 @@ impl Engine {
                             order: room.order,
                             since: stage.since,
                             session: waits_on_session(&room),
+                            live: room.live,
+                            live_unread: room.live_unread,
                             words: room.words,
                             session_refused,
                         }
@@ -1313,32 +1413,23 @@ impl Engine {
 
     /// The host's part of status: the agents running, the bound, the room
     /// and the queue in the order it would start, each stage waiting with
-    /// the room it is short of, and the same for each stream. Each base's
+    /// the one reason that holds it, and the same for each stream. Each base's
     /// count takes the state of each agent in `agents` as status read it
     /// for its place.
+    /// `queue` and `queued` are the one read of the queue that status
+    /// gives each place's stages from, so a stage's reason and its entry's
+    /// are one (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub(crate) fn host_status(
         &self,
+        queue: &Queue,
+        queued: Vec<Queued>,
         agents: &BTreeMap<PlaceId, AgentState>,
         owing: &Owing,
     ) -> HostStatus {
-        let queue = self.queue();
         let declared = self.host_streams();
         let configuration = self.host.configuration();
         // The sources' roles are read once for the whole status.
         let roles = self.host.roles();
-        let queued: Vec<Queued> = queue
-            .waiting
-            .iter()
-            .map(|waiting| Queued {
-                place: waiting.place.clone(),
-                stage: waiting.stage.clone(),
-                stream: waiting.stream.clone(),
-                label: waiting.label.clone(),
-                priority: waiting.priority,
-                since: waiting.since,
-                wants: waiting.wants(&queue).unwrap_or(RoomWanted::Host),
-            })
-            .collect();
         let mut streams: Vec<StreamStatus> = queue
             .streams
             .iter()
@@ -1405,8 +1496,15 @@ impl Engine {
                     (false, Some(_)) => Reserves::Held,
                 },
                 pool: queue.pool_of(name).map(str::to_string),
+                pool_from: queue.pool_from(name),
                 threshold: stream.threshold,
                 past: queue.past_for(name),
+                waiting_on_caller: queue
+                    .on_caller
+                    .iter()
+                    .filter(|(stream, _)| stream == name)
+                    .map(|(_, wait)| wait.clone())
+                    .collect(),
             })
             .collect();
         streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
@@ -1472,7 +1570,7 @@ impl Engine {
     /// Each stream gives its stages that wait for room, of every drive, in
     /// the order of its queue in status, read from the same queue, each
     /// with its place's id in flume's store, its drive, its stage and the
-    /// room status names it short of; a stage's place in line is its
+    /// one reason status gives it; a stage's place in line is its
     /// position, from 1. It names no account and no version of the socket
     /// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
     /// a-label-is-a-share-of-its-streams-agents-and-nothing-more,
@@ -1498,7 +1596,7 @@ impl Engine {
                         store_id: waiting.store_id.clone(),
                         drive: waiting.drive.clone(),
                         stage: waiting.stage.clone(),
-                        wants: waiting.wants(&queue).unwrap_or(RoomWanted::Host),
+                        wants: queue.want_of(waiting),
                     })
                     .collect(),
             })
@@ -1569,6 +1667,18 @@ impl Engine {
                     return Step::Keep(Err(why));
                 }
                 held.priority = priority;
+                // Its source, in the write that sets it
+                // (status-gives-each-fact-of-each-place-with-where-it-came-from).
+                held.priority_from = match control {
+                    Some(id) => PriorityHeld {
+                        from: PriorityFrom::Control,
+                        control: Some(id.to_string()),
+                    },
+                    None => PriorityHeld {
+                        from: PriorityFrom::Caller,
+                        control: None,
+                    },
+                };
                 format!("the place {name}'s priority is {priority} now")
             };
             if let Some(id) = control {
@@ -1663,8 +1773,20 @@ mod tests {
                 ("willdan".into(), stream(None)),
             ]),
             stream_pools: BTreeMap::from([
-                ("vpp".into(), Some("willdan".into())),
-                ("willdan".into(), Some("willdan".into())),
+                (
+                    "vpp".into(),
+                    Some(PoolNamed {
+                        name: "willdan".into(),
+                        from: PoolFrom::Stream,
+                    }),
+                ),
+                (
+                    "willdan".into(),
+                    Some(PoolNamed {
+                        name: "willdan".into(),
+                        from: PoolFrom::Stream,
+                    }),
+                ),
             ]),
             pools: BTreeMap::from([(
                 "willdan".into(),
@@ -1675,6 +1797,7 @@ mod tests {
                 },
             )]),
             waiting: vec![],
+            on_caller: vec![],
             controls: BTreeMap::new(),
         }
     }
@@ -1715,5 +1838,143 @@ mod tests {
         let (_, room) = queue.stream_pool("vpp").unwrap();
         assert!(matches!(room, Some(Cow::Borrowed(_))), "95 over 90");
         assert!(room.unwrap().account("work-1").unwrap().usable(&agent));
+    }
+
+    /// The room a stage is short of in the claim's order: its stream's
+    /// bound, then the room its other labels hold reserved, then the
+    /// host's bound, naming it, then its pool, room before an account
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[test]
+    fn the_wants_in_the_claims_order() {
+        let agent = vec!["agent".to_string()];
+        let mut queue = queue(60);
+        assert_eq!(
+            queue.wants("vpp", None, Some(&agent)),
+            Some(RoomWanted::Pool {
+                pool: "willdan".into(),
+                until: Some(FIVE),
+            }),
+            "past vpp's 60, the pool alone"
+        );
+        queue.bound = Some(2);
+        queue.running = 2;
+        assert_eq!(
+            queue.wants("vpp", None, Some(&agent)),
+            Some(RoomWanted::Host { bound: Some(2) }),
+            "the host's room before the pool"
+        );
+        let vpp = queue.streams.get_mut("vpp").unwrap();
+        vpp.bound = Some(3);
+        vpp.running = 1;
+        vpp.held = true;
+        vpp.labels = BTreeMap::from([(
+            "operation".to_string(),
+            LabelRoom {
+                owed: 2,
+                reserved: 2,
+                running: 0,
+            },
+        )]);
+        assert_eq!(
+            queue.wants("vpp", None, Some(&agent)),
+            Some(RoomWanted::KeptFree {
+                stream: "vpp".into(),
+                labels: vec!["operation".into()],
+            }),
+            "the room held reserved before the host's"
+        );
+        queue.streams.get_mut("vpp").unwrap().running = 3;
+        assert_eq!(
+            queue.wants("vpp", None, Some(&agent)),
+            Some(RoomWanted::Stream {
+                stream: "vpp".into(),
+                bound: 3,
+            }),
+            "the stream's bound before all"
+        );
+        queue.running = 0;
+        assert_eq!(
+            queue.wants("willdan", None, Some(&agent)),
+            None,
+            "the host's room and a usable account"
+        );
+    }
+
+    /// A stage `name` of the stream `willdan` that `agent` runs, at
+    /// `priority`, come to wait in `order`, and waiting on process 4242 of
+    /// its conversation where `session`.
+    fn waiting(name: &str, priority: i64, order: u64, session: bool) -> Waiting {
+        Waiting {
+            place: PlaceId::new(format!("/r/places/fix--{name}")),
+            store_id: None,
+            drive: "local".into(),
+            index: 0,
+            stage: "code".into(),
+            stream: "willdan".into(),
+            stream_priority: 0,
+            label: None,
+            programs: Some(vec!["agent".into()]),
+            priority,
+            order,
+            since: None,
+            words: None,
+            session,
+            live: if session {
+                vec![LiveProcess {
+                    pid: 4242,
+                    started: NOW,
+                }]
+            } else {
+                vec![]
+            },
+            live_unread: None,
+            session_refused: false,
+        }
+    }
+
+    /// One count of the stages ahead serves the start and status: each
+    /// stage of another place before it in the order stages start that
+    /// could start now, never one that waits on its conversation's
+    /// process; a stage that wants no room waits its turn with that count
+    /// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone,
+    /// status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[test]
+    fn the_stages_ahead_that_can_start() {
+        let agent = vec!["agent".to_string()];
+        let mut queue = queue(95);
+        queue.waiting = queue.ordered(vec![
+            waiting("c", 0, 3, false),
+            waiting("a", 0, 1, false),
+            waiting("b", 0, 2, true),
+        ]);
+        let wants: Vec<RoomWanted> = queue
+            .waiting
+            .iter()
+            .map(|waiting| queue.want_of(waiting))
+            .collect();
+        assert_eq!(
+            wants,
+            vec![
+                RoomWanted::Turn { ahead: 0 },
+                RoomWanted::Conversation {
+                    processes: vec![LiveProcess {
+                        pid: 4242,
+                        started: NOW,
+                    }],
+                    unread: None,
+                },
+                RoomWanted::Turn { ahead: 1 },
+            ],
+            "a, b and c in the order they start"
+        );
+        let place = PlaceId::new("/r/places/fix--d");
+        assert!(
+            queue.must_wait(&place, "local", "willdan", None, Some(&agent), 0),
+            "a and c stand before d"
+        );
+        assert!(
+            !queue.must_wait(&place, "local", "willdan", None, Some(&agent), 5),
+            "d at a higher priority stands before them all"
+        );
     }
 }

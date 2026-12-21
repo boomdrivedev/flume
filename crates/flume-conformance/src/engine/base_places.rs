@@ -381,11 +381,23 @@ fn spring_launch() -> Launch {
 /// kind of its fixes with `limit` its bound, the repository declaring
 /// both; its recipient `ops` a session that asks nothing.
 pub(crate) fn spring_mended(world: &World, limit: Option<u32>) -> Result<PlaceId, String> {
+    spring_mended_at(world, limit, 0)
+}
+
+/// [`spring_mended`], launched at `priority`.
+pub(crate) fn spring_mended_at(
+    world: &World,
+    limit: Option<u32>,
+    priority: i64,
+) -> Result<PlaceId, String> {
     world.terminal.add_session("ops", AgentState::Waiting);
     world
         .kinds
         .set_kinds(REPOSITORY, vec![train_naming("mend", limit), mend()]);
-    launched(&world.engine.launch(&spring_launch()))?;
+    launched(&world.engine.launch(&Launch {
+        priority,
+        ..spring_launch()
+    }))?;
     Ok(World::id("train", "spring"))
 }
 

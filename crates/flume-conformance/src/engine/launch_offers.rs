@@ -139,6 +139,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["102"],
             run: a_replaced_lease_drops_its_place,
         },
+        Scenario {
+            name: "launch offers: An offer's priority and a role's: an offer at priority 4, taken and settled, launches its place at 4, which status gives from an offer",
+            cites: &["56", "70"],
+            run: an_offers_priority_from_the_offer,
+        },
     ]
 }
 
@@ -573,6 +578,30 @@ fn settled_take(world: &World) -> Result<String, String> {
     let takes = world.takes();
     ensure_eq!(takes.len(), 1, format!("the takes: {takes:?}"));
     Ok(takes[0].2.clone())
+}
+
+fn an_offers_priority_from_the_offer(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let store = world.offers_drive();
+    store.hold_settling();
+    world.bring_offer(&offer(&world, "launch-a", |offer| offer.priority = 4));
+    world.decide_offers()?;
+    store.settle();
+    world.decide_offers()?;
+    let status = world.status(&World::id("fix", "store-drives"))?;
+    ensure_eq!(
+        (status.priority, status.priority_from),
+        (
+            4,
+            PriorityHeld {
+                from: PriorityFrom::Offer,
+                control: None,
+            }
+        ),
+        "the offer's place's priority and its source"
+    );
+    Ok(())
 }
 
 /// launch-offers' "The first settled take".

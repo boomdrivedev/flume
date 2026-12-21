@@ -470,10 +470,10 @@ fn without_waiting(args: &Value) -> Value {
 #[test]
 fn a_capacity_of_version_four_names_only_the_accounts_stages() {
     let capacity = waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
-        waiting_stage(2, LOCAL_DRIVE, RoomWanted::Host),
-        waiting_stage(3, "boreas", RoomWanted::Host),
-        waiting_stage(4, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(2, LOCAL_DRIVE, RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(3, "boreas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(4, "atlas", RoomWanted::Host { bound: Some(2) }),
     ]);
     let atlas = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
     let boreas = socket::listed(&capacity, &drives_of(&["boreas"]), "acct-2");
@@ -521,7 +521,7 @@ fn a_capacity_of_version_four_names_only_the_accounts_stages() {
 #[test]
 fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
     let capacity = waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
         waiting_stage(
             2,
             "atlas",
@@ -561,6 +561,42 @@ fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
     );
 }
 
+/// host-socket's "A turn and a conversation": a stage that status gives
+/// waiting its turn, or on a process of its conversation, lacks the
+/// host's room, as does one short of the host's at its bound of 2: version
+/// 4 names no other room for either
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn a_turn_and_a_conversation_lack_the_host() {
+    let capacity = waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Turn { ahead: 1 }),
+        waiting_stage(
+            2,
+            "atlas",
+            RoomWanted::Conversation {
+                processes: vec![flume_seams::LiveProcess {
+                    pid: 4242,
+                    started: 9000,
+                }],
+                unread: None,
+            },
+        ),
+        waiting_stage(3, "atlas", RoomWanted::Host { bound: Some(2) }),
+    ]);
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    let lacks: Vec<String> = lines_of(&args, "work")
+        .into_iter()
+        .map(|(_, _, lacks)| lacks)
+        .collect();
+    assert_eq!(lacks, ["host", "host", "host"]);
+    assert_eq!(
+        flume_host_socket::check("v4.Capacity", &args),
+        Ok(()),
+        "{args}"
+    );
+}
+
 /// host-socket's "Sixty-six stages wait": the account's `v4.Capacity` lists
 /// the first 64 of a stream's stages, its words name the account, the
 /// stream and the 2 left out, and its frame passes version 4's schema.
@@ -568,7 +604,7 @@ fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
 fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
     let capacity = waiting_in_work(
         (1..=66)
-            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host { bound: Some(2) }))
             .collect(),
     );
     let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
@@ -594,7 +630,7 @@ fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
     // Sixty-four stages leave none out, and say nothing.
     let capacity = waiting_in_work(
         (1..=64)
-            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host { bound: Some(2) }))
             .collect(),
     );
     let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
@@ -1505,7 +1541,11 @@ async fn the_capacity_goes_again_once_on_each_change() {
     })
     .await;
     let mut waits = running(4);
-    waits.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    waits.streams[0].waiting = vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host { bound: Some(4) },
+    )];
     assert_eq!(
         capacities.read(waits),
         Some(vec![]),
@@ -3385,7 +3425,11 @@ const ATLAS: [(&str, Option<&str>); 1] = [("atlas", Some("atlas"))];
 /// host's room.
 fn waits_on_atlas(running: u32) -> HostCapacity {
     let mut capacity = self::running(running);
-    capacity.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    capacity.streams[0].waiting = vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host { bound: Some(4) },
+    )];
     capacity
 }
 
@@ -3564,8 +3608,8 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
     cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
     let (mut capacities, follow) = read_once(waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
-        waiting_stage(2, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(2, "atlas", RoomWanted::Host { bound: Some(2) }),
     ]));
     let _held = host.hold("acct-1", follow);
     until_held("the v4.Capacity", || {
@@ -3576,7 +3620,7 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     capacities.read(waiting_in_work(vec![waiting_stage(
         2,
         "atlas",
-        RoomWanted::Host,
+        RoomWanted::Host { bound: Some(2) },
     )]));
     until_held("one more v4.Capacity", || {
         (cloud.texts_of(0).len() >= 3).then_some(())
@@ -3601,7 +3645,7 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
         1,
         "atlas",
-        RoomWanted::Host,
+        RoomWanted::Host { bound: Some(2) },
     )]));
     let _held = host.hold("acct-1", follow);
     until_held("the v4.Capacity", || {
@@ -3610,8 +3654,8 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     .await;
     assert_eq!(
         capacities.read(waiting_in_work(vec![
-            waiting_stage(1, "atlas", RoomWanted::Host),
-            waiting_stage(2, "boreas", RoomWanted::Host),
+            waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+            waiting_stage(2, "boreas", RoomWanted::Host { bound: Some(2) }),
         ])),
         Some(vec![]),
         "the reading goes"
@@ -3628,7 +3672,7 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     // says what it left out.
     capacities.read(waiting_in_work(
         (1..=66)
-            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host { bound: Some(2) }))
             .collect(),
     ));
     until_held("the v4.Capacity of 66 stages", || {
@@ -3664,7 +3708,7 @@ async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whol
     let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
         1,
         "atlas",
-        RoomWanted::Host,
+        RoomWanted::Host { bound: Some(2) },
     )]));
     let _held = host.hold("acct-1", follow);
     let first = until("the v4.Capacity", Duration::from_secs(5), || {
@@ -3696,8 +3740,8 @@ async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whol
     })
     .await;
     capacities.read(waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
-        waiting_stage(2, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(2, "atlas", RoomWanted::Host { bound: Some(2) }),
     ]));
     let changed = until(
         "the v4.Capacity of the third socket",
