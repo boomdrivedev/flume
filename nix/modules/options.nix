@@ -75,6 +75,10 @@ let
   # `localhost`, an address of 127.0.0.0/8 or `[::1]`, a port, and at most
   # a path.
   collector = types.strMatching "http://(localhost|127[.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}|[[]::1[]]):[0-9]{1,5}(/[^?#@ ]*)?";
+  # A version as flume reads one in `[set]`, version 5's form of flume
+  # host's socket: 1 to 64 characters, a digit first, then letters,
+  # digits, `.`, `+`, `_` and `-`.
+  version = types.strMatching "[0-9][0-9A-Za-z.+_-]{0,63}";
 
   stream = {
     agents = unset positive "The stream's agents running at once, within the host's bound, a whole number from 1; the host's bound alone where unset (70, 143).";
@@ -211,6 +215,16 @@ in
               attributes = unset (types.attrsOf types.str) "The attributes flume's resource names beside its own, each a string; none shaped as a credential.";
             })
             "`[telemetry]`, the managed layer's alone: whether flume sends a place's trace, its records and its metrics, and to which collector on the host's loopback (216, C.7).";
+        set =
+          unset
+            (table {
+              version = mkOption {
+                type = version;
+                description = "The set's version, as the set names it: 1 to 64 characters, a digit first, then letters, digits, `.`, `+`, `_` and `-`. A `[set]` that gives none is refused (C.7).";
+              };
+              tools = unset (types.attrsOf version) "Each tool of the set by its name, with its version, each version of the form `version` takes; no tool where unset. flume refuses a name that is not 1 to 64 lowercase letters, digits and `-`, a letter or a digit first, and more than 63 tools other than `flume`; a `flume` named here is passed over, since flume's own version is the one its package names (C.7).";
+            })
+            "`[set]`, the managed layer's alone: the set of tools that the host runs together with flume, as the configurer that installed them writes it, with the set's version and each tool's, which flume host tells the cloud of each account it is attached to. The set's module writes it; a local layer that sets any key of it is not taken (C.7).";
       };
       default = { };
       description = "flume's managed file, `~/.config/flume/config.toml`, each key named as the file names it (C.7), rendered at evaluation. It holds no credential: name a variable of the host user's login environment by `$NAME` in its place.";

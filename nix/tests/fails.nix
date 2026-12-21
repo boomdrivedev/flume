@@ -2,7 +2,8 @@
 # since a failure's message cannot be read by the evaluation it ends: a
 # mistyped declared key, a telemetry collector off the host's loopback, a
 # root of the host's clones under no home, a root of the host's main
-# checkouts under no home, a path where the file takes a
+# checkouts under no home, a set's version and a set's tool's version
+# that flume does not read, a path where the file takes a
 # string, and the package of a system the
 # flake gives none for; and a source with no `kinds_dir`, one whose
 # `kinds_dir` is under no home and one with a path value, each rendering
@@ -54,6 +55,13 @@ in
   collectorOffTheLoopback = text { telemetry.collector = "http://otel.example:4318"; };
   clonesUnderNoHome = text { host.clones = "repositories"; };
   mainCheckoutsUnderNoHome = text { host.main_checkouts = "Code"; };
+  setVersion = text { set.version = "v0.55.4"; };
+  setToolVersion = text {
+    set = {
+      version = "0.55.4";
+      tools.sluice = "latest";
+    };
+  };
   path = text { kinds.change.agents.programs.scribe.file = ./every-key.nix; };
   unknownSystem = (evaluated elsewhere { }).package.outPath;
   noKindsDir = sourceText { roles = "~/roles.toml"; };
