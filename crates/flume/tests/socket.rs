@@ -4562,3 +4562,99 @@ async fn the_hosts_versions_go_only_where_the_cloud_spoke_version_five() {
     );
     host.stop().await;
 }
+
+/// host-socket's "No version and no set": a flume whose package names no
+/// version, on a host whose configuration gives no `[set]`, has no tool to
+/// name, so no `v5.Versions` goes, since version 5 carries at least one;
+/// the first reading that gives a tool to name sends the host's versions
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// each-machine-tells-the-cloud-its-sets-version-and-each-tools).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn no_versions_go_where_flume_host_has_no_tool_to_name() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("no-tool");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5])]);
+    let (_capacities, follow) = read_once(running(1));
+    let (mut versions, versioned) = versions_once(None, None);
+    let _held = host.hold_with("acct-1", follow, versioned);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let texts = cloud.texts_of(0);
+    assert_eq!(names_of(&texts), ["v1.Capacity", "v4.Capacity"]);
+    assert!(!any_of_version_five(&texts), "{texts:?}");
+
+    // The set is written, and the next reading gives a tool to name.
+    assert!(versions.read(Some(&the_set())));
+    let sent = until_held("the v5.Versions", || {
+        versions_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    assert_eq!(sent.1["set"], "0.55.4");
+    assert_eq!(
+        tools_of(&sent.1),
+        owned_tools(&[("boom", "0.38.0"), ("sluice", "0.125.0")])
+    );
+    host.stop().await;
+}
+
+/// host-socket's "The set moves" and "A settle that changes no version":
+/// flume host reads the host's versions with the capacity at each reading,
+/// and sends `v5.Versions` again, once and under a new id, only where they
+/// changed, so the cloud holds the versions the host runs now with no
+/// reconnect
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_hosts_versions_go_again_once_on_each_change() {
+    let world = Arc::new(a_host_and_its_streams());
+    world.host.set_set_versions(Some(the_set()));
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("versions-change");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5])]);
+    let (changed, _carried, _follow) = host.carry_as(&world, Some("0.51.4"));
+    let first = until("the first v5.Versions", Duration::from_secs(5), || {
+        versions_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    assert_eq!(first.1["set"], "0.55.4");
+
+    // The set moves.
+    world.host.set_set_versions(Some(a_set(
+        "0.56.0",
+        &[("sluice", "0.125.0"), ("boom", "0.38.0")],
+    )));
+    settle(&changed);
+    let moved = until("the moved v5.Versions", Duration::from_secs(5), || {
+        versions_of(&cloud.texts_of(0)).get(1).cloned()
+    })
+    .await;
+    assert_ne!(moved.0, first.0, "a new id");
+    assert_eq!(moved.1["set"], "0.56.0");
+    host.read_all(&cloud).await;
+    assert_eq!(versions_of(&cloud.texts_of(0)).len(), 2, "one more alone");
+
+    // A settle that changes no version: an agent starts.
+    let listed = listed_of(&cloud.texts_of(0)).len();
+    let launched_world = world.clone();
+    tokio::task::spawn_blocking(move || fixes_in(&launched_world, DEFAULT_STREAM, &["four"]))
+        .await
+        .expect("the launch");
+    settle(&changed);
+    until("the start's v4.Capacity", Duration::from_secs(5), || {
+        (listed_of(&cloud.texts_of(0)).len() > listed).then_some(())
+    })
+    .await;
+    pass(Duration::from_secs(5)).await;
+    host.read_all(&cloud).await;
+    assert_eq!(
+        versions_of(&cloud.texts_of(0)).len(),
+        2,
+        "a v5.Versions for a settle that changes no version"
+    );
+    host.stop().await;
+}
