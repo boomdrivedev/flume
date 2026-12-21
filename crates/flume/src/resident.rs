@@ -274,6 +274,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
                 }
             }
             _ = settles.moved() => {
+                // So does an exit heard while a moved follow gathers.
                 tokio::select! {
                     _ = stop.cancelled() => break,
                     _ = sleep(GATHER) => {}
@@ -2199,11 +2200,14 @@ mod tests {
     use std::sync::Mutex;
 
     /// Settles that count themselves and answer `followed`, keeping the
-    /// wake the resident gives its watches on agents' exits.
+    /// wake the resident gives its watches on agents' exits, and moving
+    /// what the resident follows at the test's word, as a place's settle
+    /// beside the watch moves it.
     struct Counted {
         at: Mutex<Vec<Instant>>,
         followed: Mutex<BTreeSet<String>>,
         wake: Mutex<Option<flume_seams::Wake>>,
+        moved: Notify,
     }
 
     impl Counted {
@@ -2212,6 +2216,7 @@ mod tests {
                 at: Mutex::new(vec![]),
                 followed: Mutex::new(followed.iter().map(|r| r.to_string()).collect()),
                 wake: Mutex::new(None),
+                moved: Notify::new(),
             })
         }
 
@@ -2224,6 +2229,12 @@ mod tests {
             let wake = self.wake.lock().unwrap().clone().expect("a wake given");
             wake();
         }
+
+        /// A place's settle beside the watch moved what the resident
+        /// follows.
+        fn move_follow(&self) {
+            self.moved.notify_one();
+        }
     }
 
     impl Settles for Arc<Counted> {
@@ -2234,6 +2245,10 @@ mod tests {
         async fn settle(&self) -> Result<BTreeSet<String>, String> {
             self.at.lock().unwrap().push(Instant::now());
             Ok(self.followed.lock().unwrap().clone())
+        }
+
+        async fn moved(&self) {
+            self.moved.notified().await;
         }
     }
 
@@ -2584,6 +2599,35 @@ mod tests {
             settles.count(),
             2,
             "no settle for the change the exit's settle read"
+        );
+        stop.cancel();
+        handle.await.unwrap();
+    }
+
+    /// The settling spec's scenario "An exit heard while a moved follow
+    /// gathers": an exit heard while the gather after a place's settle
+    /// that moved what the resident follows runs settles within a second
+    /// of its wake, and that settle is the move's too.
+    #[tokio::test(start_paused = true)]
+    async fn an_exit_heard_while_a_moved_follow_gathers_settles_within_a_second() {
+        let settles = Counted::new(&["/repository"]);
+        let (stop, handle) = started(settles.clone(), Driven::default());
+        sleep(Duration::from_secs(30)).await;
+        assert_eq!(settles.count(), 1, "the settle at once");
+        settles.move_follow();
+        sleep(Duration::from_millis(100)).await;
+        settles.exit();
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            settles.count(),
+            2,
+            "a settle within a second of the exit, not at the gather's end"
+        );
+        sleep(GATHER * 2).await;
+        assert_eq!(
+            settles.count(),
+            2,
+            "no settle for the move the exit's settle read"
         );
         stop.cancel();
         handle.await.unwrap();

@@ -183,7 +183,7 @@ A timer thread calls the wake at `until` and re-reads the file then, sleeping ag
 
 ### 7. flume host
 
-`resident.rs` calls `core.on_exit(wake)` before its first settle. The wake notifies a second `Notify`, `exits`, beside `heard`. In `run()`'s `select!`, `exits` settles at once, with no `GATHER`, and an exit heard while a merge-queue change gathers ends the gather. Exits heard together, or heard while a settle runs, make one settle after it, as `Notify`'s single permit gives. Before its first settle, `run()` calls `core.arm_live()`, which arms the watch of every start, in every place, whose record holds no exit. The minute settle stays. It reads watches through `observe`, and asks no process and no agent. The `Driven` test fake gains `exit()`, which calls the wake that `on_exit` was given.
+`resident.rs` calls `core.on_exit(wake)` before its first settle. The wake notifies a second `Notify`, `exits`, beside `heard`. In `run()`'s `select!`, `exits` settles at once, with no `GATHER`, and an exit heard while a merge-queue change gathers, or while the gather after a place's settle beside the watch that moved what the resident follows runs, ends the gather. Exits heard together, or heard while a settle runs, make one settle after it, as `Notify`'s single permit gives. Before its first settle, `run()` calls `core.arm_live()`, which arms the watch of every start, in every place, whose record holds no exit. The minute settle stays. It reads watches through `observe`, and asks no process and no agent. The `Driven` test fake gains `exit()`, which calls the wake that `on_exit` was given.
 
 ### 8. The agent seam loses `ended`
 
