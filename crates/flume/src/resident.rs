@@ -5,7 +5,13 @@
 //! flume host keeps watch over the host. Each settle it runs is a watch's
 //! settle of the places where something is pending. That settle writes the
 //! host's watch, so flume runs unattended while flume host runs
-//! (a-settle-reads-only-the-places-where-something-is-pending).
+//! (a-settle-reads-only-the-places-where-something-is-pending). It begins
+//! the settle of each such place in the place's own task, passes over a
+//! place whose settle still runs, lets no more run at once than `[host]
+//! max_settles` gives, and writes its end once each is begun or passed
+//! over. So one place's wait on another tool holds that place alone
+//! (places-are-independent, flume-host-decides-each-places-events-in-turn,
+//! workers-within-their-tools-limit).
 //! flume host holds one subscription to the merge queue's own resident.
 //! The subscription follows the repositories of the places that a change
 //! in the merge queue can move. flume host settles at each change it
@@ -64,7 +70,6 @@
 //! checkout is no place (one-live-place-for-each-repository-kind-and-name).
 
 use crate::commands::{Build, BuildOver};
-use flume_core::Answer;
 use flume_seams::{DriveStore, DriveStores, Seconds, HOST_STORE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -121,6 +126,14 @@ pub trait Settles: Send + Sync {
     /// after it. Otherwise it answers the words that kept the settle from
     /// being asked.
     fn settle(&self) -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
+
+    /// Ends once a place's settle that runs beside the watch moved the
+    /// repositories to follow since the watch's settle last answered them,
+    /// so the resident settles again and follows the newest; never, by
+    /// default, for settles that answer each place in the watch's settle.
+    fn moved(&self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
 }
 
 /// The one subscription that the resident holds to a merge queue's
@@ -216,22 +229,42 @@ pub async fn run<S: Settles, Q: Subscribes>(
                     _ = sleep(GATHER) => {}
                 }
             }
+            _ = settles.moved() => {
+                tokio::select! {
+                    _ = stop.cancelled() => break,
+                    _ = sleep(GATHER) => {}
+                }
+            }
         }
     }
     subscription.stop().await;
 }
 
-/// The settles of the host's own core. Each settle builds the core again,
+/// The settles of the host's own core. Each call builds the core again,
 /// so it reads the host's configuration as it stands now
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
-/// It runs a watch's settle with `bound` on tokio's blocking pool, then
-/// reads the repositories to follow. Each call goes through
+/// A watch's settle with `bound` reads the places where something is
+/// pending, then begins the settle of each in its own task, passing over a
+/// place whose settle a watch's settle began and that has not ended, no
+/// more running at once than `[host] max_settles` gives. Then it takes the
+/// host's own steps once and writes the watch's end, waiting for none of
+/// those settles, and reads the repositories to follow. So a place whose
+/// settle waits on another tool holds no other place and not the watch
+/// (places-are-independent, flume-host-decides-each-places-events-in-turn,
+/// workers-within-their-tools-limit). Each call goes through
 /// [`Tasks::core`] (a-settle-reads-only-the-places-where-something-is-pending).
 pub struct Watch {
     build: Build,
     bound: Seconds,
     say: Say,
     tasks: Tasks,
+    settlings: Arc<Settlings>,
+    /// The repositories to follow as the watch's settle last answered
+    /// them.
+    followed: Arc<std::sync::Mutex<BTreeSet<String>>>,
+    /// Notified when a place's settle that ended moved the repositories to
+    /// follow away from those.
+    moved: Arc<Notify>,
 }
 
 impl Watch {
@@ -241,35 +274,210 @@ impl Watch {
             bound,
             say,
             tasks,
+            settlings: Arc::default(),
+            followed: Arc::default(),
+            moved: Arc::default(),
         }
+    }
+
+    /// Begins the settle of `id` in its own task, which waits for its turn
+    /// among the settles the host lets run at once, then settles the place
+    /// on the blocking pool with a core that drives a round of each base
+    /// once with the rest of the watch's settle, `stepped`; passed over,
+    /// once its turn comes, where a settle of the place in another command
+    /// runs. A stop ends a settle still waiting for its turn.
+    fn begin(&self, id: flume_seams::PlaceId, began: Began, stepped: flume_core::Stepped) {
+        let (settlings, build, tasks, say) = (
+            self.settlings.clone(),
+            self.build.clone(),
+            self.tasks.clone(),
+            self.say.clone(),
+        );
+        let (followed, moved) = (self.followed.clone(), self.moved.clone());
+        self.tasks.spawn(move |stop| async move {
+            let _began = began;
+            let _turn = tokio::select! {
+                _ = stop.cancelled() => return,
+                turn = settlings.turn() => turn,
+            };
+            let place = id.clone();
+            let settled = core(&tasks, move || {
+                let core = build()?.with_stepped(stepped);
+                core.settle_beside(&place);
+                Ok::<_, String>(core.followed())
+            })
+            .await;
+            match settled {
+                Ok(Ok(follows)) => {
+                    let differs =
+                        *followed.lock().unwrap_or_else(|held| held.into_inner()) != follows;
+                    if differs {
+                        moved.notify_one();
+                    }
+                }
+                Err(words) | Ok(Err(words)) => {
+                    say(&format!("the settle of {id} was not asked: {words}"));
+                }
+            }
+        });
     }
 }
 
 impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
-        let build = self.build.clone();
-        let bound = self.bound;
-        let say = self.say.clone();
-        let (answer, followed) = core(&self.tasks, move || {
+        let (build, bound) = (self.build.clone(), self.bound);
+        let begun = core(&self.tasks, move || {
+            build().map(|core| core.begin_watch(bound))
+        })
+        .await??;
+        let begun = match begun {
+            Ok(begun) => Some(begun),
+            Err(words) => {
+                (self.say)(&format!("the watch's settle was refused: {words}"));
+                None
+            }
+        };
+        let (mut began, mut passed) = (0, 0);
+        if let Some(begun) = &begun {
+            self.settlings.at_once(begun.at_once);
+            let stepped = flume_core::Stepped::default();
+            for id in &begun.places {
+                match self.settlings.begin(id) {
+                    Some(entered) => {
+                        self.begin(id.clone(), entered, stepped.clone());
+                        began += 1;
+                    }
+                    None => passed += 1,
+                }
+            }
+        }
+        let (build, say) = (self.build.clone(), self.say.clone());
+        let followed = core(&self.tasks, move || {
             let core = build()?;
-            let answer = core.settle_every(bound);
+            if let Some(begun) = &begun {
+                core.end_watch_settle(begun);
+            }
             // A worktree's claim the merge queue refused is asked again
             // after each settle, and each refusal said once
             // (a-worktree-names-its-one-submitter).
             core.claim_refused_worktrees();
             say_refusals(&core, &say);
-            Ok::<_, String>((answer, core.followed()))
+            Ok::<_, String>(core.followed())
         })
         .await??;
-        match answer {
-            Answer::Settled { places, .. } if !places.is_empty() => (self.say)(&format!(
-                "settled {} place(s) where something was pending",
-                places.len()
-            )),
-            Answer::Settled { .. } => {}
-            other => (self.say)(&format!("the watch's settle answered {}", other.to_json())),
+        *self
+            .followed
+            .lock()
+            .unwrap_or_else(|held| held.into_inner()) = followed.clone();
+        if began + passed > 0 {
+            (self.say)(&format!(
+                "began the settles of {began} place(s) where something was pending, each in its own task, and passed over {passed} whose settle still runs"
+            ));
         }
         Ok(followed)
+    }
+
+    async fn moved(&self) {
+        self.moved.notified().await;
+    }
+}
+
+/// The cores of `cores` as flume host's settles build them: each runs a
+/// launch's readiness beside the task of its place, on `tasks`, in a core
+/// of `cores` of its own, and that readiness's conclusion starts the stage
+/// that follows it. So a settle that launches a place, a role's run among
+/// them, waits on none of its readiness
+/// (a-readiness-runs-beside-its-places-task). A conclusion that could not
+/// be run is said.
+pub fn besides(cores: Build, tasks: &Tasks, say: Say) -> Build {
+    let (inner, spawning) = (cores.clone(), tasks.clone());
+    let runs: flume_core::Beside = Arc::new(move |work| {
+        let (cores, ran, say) = (inner.clone(), spawning.clone(), say.clone());
+        spawning.spawn(move |_| async move {
+            let concluded = core(&ran, move || cores().map(|core| work(&core))).await;
+            if let Err(words) | Ok(Err(words)) = concluded {
+                say(&format!(
+                    "a readiness beside its place's task was not run: {words}"
+                ));
+            }
+        });
+    });
+    Arc::new(move || cores().map(|core| core.with_beside(runs.clone())))
+}
+
+/// The places whose settle a watch's settle of flume host began, each in
+/// its own task, and that have not ended: each waiting for its turn or
+/// running, and how many run, no more at once than the host's settings
+/// gave the newest watch's settle (workers-within-their-tools-limit).
+#[derive(Default)]
+struct Settlings {
+    held: std::sync::Mutex<Running>,
+    freed: Notify,
+}
+
+#[derive(Default)]
+struct Running {
+    places: BTreeSet<flume_seams::PlaceId>,
+    running: usize,
+    at_once: usize,
+}
+
+/// A place's settle begun and not yet ended, let go of once dropped.
+struct Began(Arc<Settlings>, flume_seams::PlaceId);
+
+impl Drop for Began {
+    fn drop(&mut self) {
+        self.0.held().places.remove(&self.1);
+    }
+}
+
+/// A settle's turn among those the host lets run at once, given back once
+/// dropped.
+struct Turn(Arc<Settlings>);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.held().running -= 1;
+        self.0.freed.notify_waiters();
+    }
+}
+
+impl Settlings {
+    fn held(&self) -> std::sync::MutexGuard<'_, Running> {
+        self.held.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// The most settles that run at once from now on, at least one.
+    fn at_once(&self, at_once: usize) {
+        self.held().at_once = at_once.max(1);
+        self.freed.notify_waiters();
+    }
+
+    /// Begins the settle of `place`; none where a settle of it begun
+    /// before has not ended, which the watch's settle passes over.
+    fn begin(self: &Arc<Self>, place: &flume_seams::PlaceId) -> Option<Began> {
+        self.held()
+            .places
+            .insert(place.clone())
+            .then(|| Began(self.clone(), place.clone()))
+    }
+
+    /// Waits until fewer settles run than the host lets run at once, and
+    /// takes a turn.
+    async fn turn(self: &Arc<Self>) -> Turn {
+        loop {
+            let freed = self.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            {
+                let mut held = self.held();
+                if held.running < held.at_once.max(1) {
+                    held.running += 1;
+                    return Turn(self.clone());
+                }
+            }
+            freed.await;
+        }
     }
 }
 
@@ -1741,7 +1949,7 @@ pub async fn serves<Q: Subscribes>(
     {
         let reads = Arc::new(
             crate::served::CoreReads::with_store(
-                opened.cores(build.clone()),
+                besides(opened.cores(build.clone()), tasks, say.clone()),
                 tasks.clone(),
                 store_asks,
                 opened.clone(),
@@ -1792,7 +2000,8 @@ pub async fn serves<Q: Subscribes>(
         });
     }
     {
-        let watch = Watch::new(opened.cores(build), every, say.clone(), tasks.clone());
+        let cores = besides(opened.cores(build), tasks, say.clone());
+        let watch = Watch::new(cores, every, say.clone(), tasks.clone());
         let ran = tasks.clone();
         tasks.spawn(move |_| async move {
             run(
@@ -4433,6 +4642,364 @@ mod tests {
                     "{line} names not {id} and {words}"
                 );
             }
+        });
+    }
+
+    /// A world whose repository holds `alpha`, a kind that lands with the
+    /// one stage `code`, and `beta`, a kind of the two stages `one` and
+    /// `two` that does not land; each stage delivers commits.
+    fn two_kinds() -> Arc<flume_conformance::engine::world::World> {
+        use flume_conformance::engine::world::{kind, stage, World, REPOSITORY};
+        use flume_seams::Deliverable;
+        let world = World::new();
+        let commits = || Some(Deliverable::Commits);
+        world.kinds.set_kinds(
+            REPOSITORY,
+            vec![
+                kind("alpha", true, vec![stage("code", commits(), "{{brief}}")]),
+                kind(
+                    "beta",
+                    false,
+                    vec![
+                        stage("one", commits(), "{{brief}}"),
+                        stage("two", commits(), "{{brief}}"),
+                    ],
+                ),
+            ],
+        );
+        Arc::new(world)
+    }
+
+    /// The place of `kind` named `name` launched in `world` and settled
+    /// once, as a launch leaves it: its first stage, `first`, begun.
+    fn launched_place(
+        world: &flume_conformance::engine::world::World,
+        kind: &str,
+        name: &str,
+        first: &str,
+    ) -> flume_seams::PlaceId {
+        use flume_conformance::engine::world::{launch, launched, World};
+        launched(&world.engine.launch(&launch(kind, name, Some("do it")))).expect("the launch");
+        let id = World::id(kind, name);
+        world.settle(&id);
+        assert_eq!(
+            world.stage_state(&id, first),
+            Some(flume_seams::StageState::Begun),
+            "{first} of {id}"
+        );
+        id
+    }
+
+    /// The current stage of `kind`'s place `name` delivered, unsettled: a
+    /// commit of `path` on its branch.
+    fn delivers(
+        world: &flume_conformance::engine::world::World,
+        kind: &str,
+        name: &str,
+        path: &str,
+    ) {
+        world.commit(&format!("{kind}/{name}"), &[path]);
+    }
+
+    /// A gate opened when dropped, so a test that fails leaves no core call
+    /// waiting at it, and its runtime's stop ends.
+    struct Opens(flume_fakes::Gate);
+
+    impl Drop for Opens {
+        fn drop(&mut self) {
+            self.0.open();
+        }
+    }
+
+    /// The longest a test waits for what it waits on. A watch's bound is a
+    /// minute, so a settle that ends within this ends within the bound.
+    const WITHIN: Duration = Duration::from_secs(20);
+
+    /// Runs `test` on flume host's own runtime, its clock the system's, so
+    /// a core call that waits at a gate holds no clock still, over tasks
+    /// stopped once the test ends.
+    fn on_host<F: Future<Output = ()>>(test: impl FnOnce(Tasks) -> F) {
+        let runtime = weir_resident::tasks::runtime(BLOCKING).expect("flume host's runtime");
+        runtime.block_on(async {
+            let tasks = Tasks::new();
+            test(tasks.clone()).await;
+            tasks.stop().await;
+        });
+    }
+
+    /// Waits until `holds` holds, at most [`WITHIN`]; whether it held.
+    async fn until(holds: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + WITHIN;
+        while !holds() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        true
+    }
+
+    /// The host's watch as `world` holds it.
+    fn watched(world: &flume_conformance::engine::world::World) -> Option<flume_seams::Watched> {
+        use flume_seams::{HostDocument, HostKey, Store};
+        match world.store.read_host(&HostKey::Watch)?.document {
+            HostDocument::Watch(watched) => Some(watched),
+            _ => None,
+        }
+    }
+
+    /// Whether `world`'s place `id` stands at `stage` in `state`.
+    fn at(
+        world: &flume_conformance::engine::world::World,
+        id: &flume_seams::PlaceId,
+        stage: &str,
+        state: flume_seams::StageState,
+    ) -> bool {
+        world.stage_state(id, stage) == Some(state)
+    }
+
+    /// One watch's settle over `world`, at most [`WITHIN`]; whether it
+    /// ended within it.
+    async fn watch_once(watch: &Watch) -> bool {
+        tokio::time::timeout(WITHIN, watch.settle()).await.is_ok()
+    }
+
+    /// settling's "Each pending place settles in its own task": A's submit
+    /// is held at its merge queue, and B's first stage delivered; one
+    /// watch's settle starts B's next stage and writes its end within its
+    /// bound while A's submit still waits.
+    #[test]
+    fn a_place_held_at_its_merge_queue_holds_no_other_place() {
+        use flume_seams::StageState;
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        let b = launched_place(&world, "beta", "b", "one");
+        let gate = Opens(world.queue.hold_submits());
+        delivers(&world, "alpha", "a", "a.rs");
+        delivers(&world, "beta", "b", "b.rs");
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            assert!(
+                watch_once(&watch).await,
+                "the watch's settle waited on A's submit"
+            );
+            assert!(
+                watched(&world).is_some_and(|watched| watched.ended.is_some()),
+                "the watch's end: {:?}",
+                watched(&world)
+            );
+            assert!(
+                until(|| at(&world, &b, "two", StageState::Begun)).await,
+                "B's next stage did not start: {:?}",
+                world.stage_state(&b, "two")
+            );
+            assert_eq!(gate.0.waiting(), 1, "A's submit waits");
+            gate.0.open();
+            assert!(until(|| world.queue.log.count("submit") == 1).await);
+            let _ = a;
+        });
+    }
+
+    /// The same, A's confirm of its landing held in place of its submit.
+    #[test]
+    fn a_place_held_at_its_confirm_holds_no_other_place() {
+        use flume_conformance::engine::world::REPOSITORY;
+        use flume_fakes::Plan;
+        use flume_seams::StageState;
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        let b = launched_place(&world, "beta", "b", "one");
+        world.queue.plan_submits(vec![Plan::Hold]);
+        delivers(&world, "alpha", "a", "a.rs");
+        world.settle(&a);
+        assert_eq!(world.queue.log.count("submit"), 1, "A is submitted");
+        world.queue.decide(REPOSITORY, "alpha/a", Plan::Land);
+        let gate = Opens(world.queue.hold_confirms());
+        delivers(&world, "beta", "b", "b.rs");
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            assert!(
+                watch_once(&watch).await,
+                "the watch's settle waited on A's confirm"
+            );
+            assert!(
+                watched(&world).is_some_and(|watched| watched.ended.is_some()),
+                "the watch's end: {:?}",
+                watched(&world)
+            );
+            assert!(
+                until(|| at(&world, &b, "two", StageState::Begun)).await,
+                "B's next stage did not start: {:?}",
+                world.stage_state(&b, "two")
+            );
+            assert_eq!(gate.0.waiting(), 1, "A's confirm waits");
+        });
+    }
+
+    /// While A's settle still runs, the next watch's settle passes A over
+    /// and settles B again, and A's settle never runs twice at once.
+    #[test]
+    fn a_place_whose_settle_runs_is_passed_over() {
+        use flume_seams::StageState;
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        let b = launched_place(&world, "beta", "b", "one");
+        let gate = Opens(world.queue.hold_submits());
+        delivers(&world, "alpha", "a", "a.rs");
+        delivers(&world, "beta", "b", "b.rs");
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            assert!(watch_once(&watch).await, "the first watch's settle");
+            assert!(until(|| at(&world, &b, "two", StageState::Begun)).await);
+            assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
+            assert!(
+                until(|| !watch.settlings.held().places.contains(&b)).await,
+                "B's first settle did not end"
+            );
+            delivers(&world, "beta", "b", "b2.rs");
+            assert!(watch_once(&watch).await, "the second watch's settle");
+            assert!(
+                until(|| matches!(
+                    world.stage_state(&b, "two"),
+                    Some(StageState::Delivered | StageState::Finished)
+                ))
+                .await,
+                "B's last stage was not read delivered: {:?}",
+                world.stage_state(&b, "two")
+            );
+            assert_eq!(gate.0.waiting(), 1, "A's settle ran twice at once");
+            gate.0.open();
+            assert!(until(|| gate.0.passed() == 1).await);
+            tasks.stop().await;
+            assert_eq!(world.queue.log.count("submit"), 1, "A is submitted once");
+            let _ = a;
+        });
+    }
+
+    /// With the host's limit at one, B waits for A's settle, which holds
+    /// the one place a settle may run.
+    #[test]
+    fn the_hosts_limit_holds_the_places_settled_at_once() {
+        use flume_seams::StageState;
+        let world = two_kinds();
+        world.host.set_max_settles(1);
+        let _a = launched_place(&world, "alpha", "a", "code");
+        let gate = Opens(world.queue.hold_submits());
+        delivers(&world, "alpha", "a", "a.rs");
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            assert!(watch_once(&watch).await, "the first watch's settle");
+            assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
+            let b = {
+                let world = world.clone();
+                tasks
+                    .core(move || launched_place(&world, "beta", "b", "one"))
+                    .await
+            };
+            delivers(&world, "beta", "b", "b.rs");
+            assert!(watch_once(&watch).await, "the second watch's settle");
+            sleep(Duration::from_millis(500)).await;
+            assert_eq!(
+                world.stage_state(&b, "two"),
+                Some(StageState::NotReached),
+                "B settled while A held the host's one settle"
+            );
+            gate.0.open();
+            assert!(
+                until(|| at(&world, &b, "two", StageState::Begun)).await,
+                "B's next stage did not start once A's settle ended: {:?}",
+                world.stage_state(&b, "two")
+            );
+        });
+    }
+
+    /// While A's settle runs, a caller's retry of B settles B at once.
+    #[test]
+    fn an_act_on_a_place_settles_it_while_another_places_settle_runs() {
+        use flume_seams::StageState;
+        let world = two_kinds();
+        let _a = launched_place(&world, "alpha", "a", "code");
+        let gate = Opens(world.queue.hold_submits());
+        delivers(&world, "alpha", "a", "a.rs");
+        on_host(|tasks| async move {
+            let watch = Arc::new(Watch::new(world_cores(&world), 60, quiet(), tasks.clone()));
+            {
+                let watch = watch.clone();
+                tasks.spawn(move |_| async move {
+                    let _ = watch.settle().await;
+                });
+            }
+            assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
+            let b = {
+                let world = world.clone();
+                tasks
+                    .core(move || launched_place(&world, "beta", "b", "one"))
+                    .await
+            };
+            delivers(&world, "beta", "b", "b.rs");
+            let retried = {
+                let (world, b) = (world.clone(), b.clone());
+                tokio::time::timeout(
+                    WITHIN,
+                    tasks.core(move || {
+                        world
+                            .engine()
+                            .retry(&b, flume_core::Retry::Current, None, false)
+                    }),
+                )
+                .await
+            };
+            assert!(retried.is_ok(), "the retry waited on A's settle");
+            assert!(
+                at(&world, &b, "one", StageState::Delivered)
+                    || at(&world, &b, "one", StageState::Finished),
+                "the retry did not settle B first: {:?}",
+                world.held(&b).map(|held| held.stages)
+            );
+            assert_eq!(gate.0.waiting(), 1, "A's submit waits");
+        });
+    }
+
+    /// Under flume host, a launch's readiness runs beside the task of its
+    /// place: the launch answers while its readiness waits, the place
+    /// still being made, and that readiness's end starts its first stage
+    /// (a-readiness-runs-beside-its-places-task).
+    #[test]
+    fn a_launchs_readiness_runs_beside_its_places_task() {
+        use flume_conformance::engine::world::{launch, World};
+        use flume_seams::{Phase, StageState};
+        let world = two_kinds();
+        let gate = Opens(world.place.hold_readiness());
+        on_host(|tasks| async move {
+            let cores = besides(world_cores(&world), &tasks, quiet());
+            let launched = tokio::time::timeout(
+                WITHIN,
+                tasks.core(move || {
+                    cores().map(|core| core.launch(&launch("beta", "b", Some("do it"))))
+                }),
+            )
+            .await;
+            assert!(
+                matches!(launched, Ok(Ok(flume_core::Answer::Launched { .. }))),
+                "the launch waited on its readiness: {launched:?}"
+            );
+            let b = World::id("beta", "b");
+            assert!(until(|| gate.0.waiting() == 1).await, "the readiness waits");
+            assert!(
+                matches!(
+                    world.held(&b).map(|held| held.phase),
+                    Some(Phase::Making { .. })
+                ),
+                "{:?}",
+                world.held(&b).map(|held| held.phase)
+            );
+            gate.0.open();
+            assert!(
+                until(|| at(&world, &b, "one", StageState::Begun)).await,
+                "the readiness's end started no stage: {:?}",
+                world.stage_state(&b, "one")
+            );
+            assert_eq!(world.held(&b).map(|held| held.phase), Some(Phase::Live));
         });
     }
 }

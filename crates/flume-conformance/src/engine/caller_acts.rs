@@ -777,12 +777,15 @@ fn two_starts_at_once(_: &()) -> Outcome {
     let host = world.host.clone();
     let retry = Arc::new(Mutex::new(None));
     let handle = retry.clone();
+    // The retry, mid-settle, either reaches the room or, settling its
+    // place first under the watch, waits for the settle that runs, and
+    // for that settle alone (flume-host-decides-each-places-events-in-turn).
     world.store.before_next_write(move || {
         let rooms = host.log.count("room");
         let thread = std::thread::spawn(move || {
             let _ = other.retry(&retried, Retry::Stage("code".into()), None, false);
         });
-        while host.log.count("room") == rooms {
+        while host.log.count("room") == rooms && host.settles_waiting() == 0 {
             std::thread::yield_now();
         }
         *handle

@@ -144,6 +144,20 @@ reading the place's stage (40, 46, 111, 124, 125, 133).
 - **WHEN** a change's submission fails, the merge queue hands that failure again at every inbox after, and code, sent back, ticks every task and goes quiet
 - **THEN** the settle that sent code back reads its prompt received, the next settle ends code and starts verify, and the failure is acted on once: one submission and one going-back (40, 46, 74, 133)
 
+### Requirement: One settle of a place at a time
+
+No two settles of one place SHALL run at once, in any command: a second
+SHALL wait for the one that runs, and for no other place's, while the
+settles of two places run side by side. While a caller keeps watch, a
+caller's retry or message of a place, an answer by either among them,
+SHALL first settle that place alone where a stage of it runs
+(flume-host-decides-each-places-events-in-turn, places-are-independent).
+
+#### Scenario: A retry while another place's settle waits
+
+- **WHEN** flume host keeps watch, one place's settle waits at the fake merge queue's submit, and a caller retries another place whose first stage delivered
+- **THEN** the retry settles that place first, reading its first stage delivered, while the first place's submit still waits (places-are-independent)
+
 ### Requirement: A caller keeps watch over the host
 
 A settle a caller asks with a bound SHALL record in the host's state, by
@@ -396,6 +410,45 @@ runs, SHALL make one settle after it (208, 225; record 0082; core.13).
 
 - **WHEN** the resident is stopped
 - **THEN** it ends within a second, its subscription with it
+
+### Requirement: flume host settles each pending place in its own task
+
+Each settle of flume host's watch SHALL begin the settle of each place
+where something is pending in that place's own task, passing over a
+place whose settle still runs, no more running at once than `[host]
+max_settles` gives; it SHALL take the host's own steps once and write
+its end once each such place is begun or passed over, waiting on none.
+A place's settle that moves what the resident follows SHALL make one
+settle after it (places-are-independent,
+workers-within-their-tools-limit).
+
+#### Scenario: One place held at its merge queue
+
+- **WHEN** one place's submit waits at the fake merge queue, another place's first stage delivered, and flume host settles once
+- **THEN** the other place's next stage starts and the watch's end is written within its bound while the submit still waits; the same holds where the first place's confirm of its landing waits in place of its submit
+
+#### Scenario: A place whose settle still runs
+
+- **WHEN** a place's settle still waits at its submit when flume host settles again, and another place's last stage delivered meanwhile
+- **THEN** the second settle passes the first place over and settles the other, and the first place is submitted once
+
+#### Scenario: One settle at once
+
+- **WHEN** `[host] max_settles` is 1, one place's settle waits at its submit, and flume host settles again with another place's first stage delivered
+- **THEN** the other place's next stage starts only once the first place's settle ends
+
+### Requirement: A launch's readiness runs beside its place's task
+
+Under flume host, the readiness of a launch that a settle or an ask of
+its socket makes SHALL run beside the task of its place, the place
+being made meanwhile, and its conclusion SHALL start the stage that
+follows it, so the settle or the ask waits on none of that readiness
+(a-readiness-runs-beside-its-places-task).
+
+#### Scenario: A readiness that runs long
+
+- **WHEN** flume host's cores launch a place whose fake readiness waits until it is let go
+- **THEN** the launch answers while the readiness waits, the place being made; once the readiness ends, the place is live and its first stage begun
 
 ### Requirement: The resident follows the repositories its merge queue can move
 
