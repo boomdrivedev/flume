@@ -70,7 +70,7 @@ impl SluiceFetcher {
             .and_then(|socket| ask::Host::hello(&socket))
             .map_err(|reason| format!("sluice refresh: {reason}"))?;
         answers_refresh(host.version())?;
-        host.refreshed(ask)
+        host.changed(ask)
             .map_err(|reason| format!("sluice refresh: {reason}"))
     }
 }

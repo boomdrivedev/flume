@@ -327,6 +327,19 @@ impl Walk {
         pid
     }
 
+    /// The pinned sluice's host process started again once it ended, as a
+    /// host's service manager starts it; its pid. flume starts none
+    /// (the-service-manager-starts-each-resident).
+    pub fn sluice_daemon_started_again(&self) -> i32 {
+        self.sluice.borrow_mut().take();
+        self.sluice_daemon();
+        let daemon = self.sluice.borrow();
+        daemon
+            .as_ref()
+            .expect("the walkthrough's sluice daemon")
+            .pid() as i32
+    }
+
     /// The pinned sluice's host process for the walkthrough's home, as a
     /// host's service manager keeps it, shared with each walkthrough of
     /// the same home and repository.
