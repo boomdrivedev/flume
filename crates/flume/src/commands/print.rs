@@ -2988,6 +2988,7 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            stream: None,
         };
         assert_eq!(
             agent_line(&agent),
@@ -3060,6 +3061,7 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            stream: None,
         };
         let lines = agent_lines(&agent, "work", "fix");
         assert_eq!(
@@ -3122,6 +3124,7 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            stream: None,
         };
         assert!(
             !agent_lines(&held, "work", "fix")
@@ -3786,6 +3789,7 @@ mod tests {
             conversation: None,
             session: None,
             terminal: None,
+            stream: None,
             own: None,
             effort: None,
             model: None,

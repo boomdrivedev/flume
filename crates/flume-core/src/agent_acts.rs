@@ -60,8 +60,11 @@ impl Engine {
 
     /// An agent's stop-short as [`Engine::needs`] takes it, naming by
     /// `to` the role its words are for, where it names one: a role alone
-    /// the place's own stream's, an address any stream's, and either
-    /// taken only among those its start's prompt listed. Its end records
+    /// a role of the stream its agent opened in, its start's, else the
+    /// place's for a start that records none, which a live control's move
+    /// leaves it in; an address any stream's; and either taken only among
+    /// those its start's prompt listed
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents). Its end records
     /// the address whole and goes to it alone, in place of the place's
     /// recipients. A name the prompt did not list is refused, naming
     /// those it did, and the stage goes on.
@@ -97,7 +100,7 @@ impl Engine {
         if self.state_of(agent.as_deref(), &folder, &start) == AgentState::Stopped {
             return Answer::refused(format!("the agent {identity} is not live"));
         }
-        let stream = &held.place.stream.name;
+        let stream = start.stream.as_deref().unwrap_or(&held.place.stream.name);
         let addressee = to.map(|to| addressed(to, stream));
         if let Some(addressee) = &addressee {
             if !start.may_name.contains(addressee) {

@@ -2202,6 +2202,12 @@ pub struct AgentStatus {
     /// for a start written before, whose agent is in the host's.
     #[serde(default)]
     pub terminal: Option<ProfileHeld>,
+    /// The stream the agent opened in, its start's, which a live control's
+    /// move of its place leaves it in; none for a start written before,
+    /// whose agent opened in its place's stream
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// For the agent of a conversation's stage read lost, one the
     /// terminal brought back in its last start's pane, that flume left it
     /// there, sent nothing; written only where it did
