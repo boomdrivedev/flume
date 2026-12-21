@@ -3086,6 +3086,73 @@ boom = \"0.38.0\"
     }
 
     #[test]
+    fn a_set_that_does_not_read_is_refused() {
+        // host-configuration's "A key the set does not read", "A set with
+        // no version", "Versions and names that do not read" and "Too many
+        // tools": each refused naming its key
+        // (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+        let refused = |text: &str| {
+            HostConfig::parse(text).expect_err(&format!("the configuration takes {text}"))
+        };
+        let channel = refused("[set]\nversion = \"0.55.4\"\nchannel = \"beta\"\n");
+        assert!(channel.contains("set.channel"), "{channel}");
+        let unversioned = refused("[set.tools]\nsluice = \"0.125.0\"\n");
+        assert!(unversioned.contains("[set] version"), "{unversioned}");
+
+        let long = format!("0{}", "1".repeat(64));
+        for (written, key) in [
+            ("[set]\nversion = \"v0.55.4\"\n".to_string(), "set.version"),
+            (format!("[set]\nversion = \"{long}\"\n"), "set.version"),
+            ("[set]\nversion = 55\n".to_string(), "set.version"),
+            (
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nSluice = \"0.125.0\"\n".to_string(),
+                "set.tools.Sluice",
+            ),
+            (
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nsluice = \"latest\"\n".to_string(),
+                "set.tools.sluice",
+            ),
+        ] {
+            let why = refused(&written);
+            assert!(why.contains(key), "{written}: {why}");
+        }
+
+        let tools = |count: usize| {
+            let mut text =
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nflume = \"0.51.4\"\n".to_string();
+            for n in 0..count {
+                text.push_str(&format!("tool-{n} = \"1.0.0\"\n"));
+            }
+            text
+        };
+        let most = HostConfig::parse(&tools(63)).unwrap();
+        assert_eq!(most.set.map(|set| set.tools.len()), Some(64));
+        let many = refused(&tools(64));
+        assert!(many.contains("[set.tools]"), "{many}");
+    }
+
+    #[test]
+    fn the_local_layer_sets_no_set() {
+        // host-configuration's "The local layer gives a set's version": no
+        // key of the local layer is taken, status names `set.version`, and
+        // the set is the managed layer's
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+        let config = HostConfig::layers(
+            "[set]\nversion = \"0.55.4\"\n",
+            Some("[set]\nversion = \"0.56.0\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            config.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["set.version".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(config.set.map(|set| set.version).as_deref(), Some("0.55.4"));
+    }
+
+    #[test]
     fn a_keep_open_for_a_kind_and_for_one_stage() {
         // A time for a kind and for one stage, each kept as written, in
         // the managed layer and the local one over it
