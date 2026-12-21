@@ -1047,6 +1047,14 @@ pub struct AnswerClaim {
     /// program to take. None while nothing was sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<Seconds>,
+    /// The ask the answer makes, read before its words are typed, for an
+    /// answer handed to the agent kept open or one that resumes a
+    /// hibernated stage: the write that records the answer moves its
+    /// start's last ask there. None for an answer a fresh agent carries,
+    /// and in a take written before
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Ask>,
 }
 
 /// An answer to a stop-short: the caller's words, the act they came by,
@@ -2531,8 +2539,9 @@ pub struct RoundHeld {
 /// The start a stage's deliverable counts from, the first of the stage's
 /// starts since it last delivered, or for a repetition the first start
 /// given its group: its number, when it began, the branch's head it began
-/// at and how many lines `made.jsonl` held then
-/// (a-deliverable-counts-only-when-made-since-its-stage-started).
+/// at, how many lines `made.jsonl` held then and, for a stage that
+/// proposes, Boom's last log entry then. It is the stage's entry, its
+/// first ask (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counted {
     /// The number of the start that began the count.
@@ -2547,6 +2556,54 @@ pub struct Counted {
     /// How many lines `made.jsonl` held when that start began: the lines
     /// after them count.
     pub made_from: usize,
+    /// Boom's last log entry on the place's drive when that start began,
+    /// for a stage that proposes through a claims profile; none for any
+    /// other stage, and in a count written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boom: Option<BoomEntry>,
+}
+
+impl Counted {
+    /// The ask the count begins at, the stage's entry.
+    pub fn ask(&self) -> Ask {
+        Ask {
+            at: self.at,
+            head: self.head.clone(),
+            made_from: self.made_from,
+            boom: self.boom.clone(),
+        }
+    }
+}
+
+/// An ask of a stage, which its deliverable counts from: its entry, as its
+/// count holds it, or the newest answer its start took. When it was made,
+/// the branch's head then, how many lines `made.jsonl` held then and, for
+/// a stage that proposes through a claims profile, Boom's last log entry
+/// then, none for any other stage
+/// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    /// When it was made, which a report's write time is read against.
+    pub at: Seconds,
+    /// The branch's head then, else the place's base revision, which a
+    /// commit since, the newest commit touching the change and a committed
+    /// report are read against.
+    pub head: Revision,
+    /// How many lines `made.jsonl` held then: the lines after them count.
+    pub made_from: usize,
+    /// Boom's last log entry on the place's drive then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boom: Option<BoomEntry>,
+}
+
+/// Boom's last log entry at an ask, as one read of the claim store's sends
+/// found it: the entry read, or the words of a read that could not run
+/// (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoomEntry {
+    Read { entry: u64 },
+    Unread { reason: String },
 }
 
 /// A stage waiting for room on the host
@@ -2888,6 +2945,19 @@ pub struct StartHeld {
     /// written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counts: Option<Counted>,
+    /// Boom's last log entry on the place's drive when it began, which its
+    /// own count holds, for a stage that proposes through a claims
+    /// profile; a resume's its start's. None for any other stage, and in a
+    /// start written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boom: Option<BoomEntry>,
+    /// The ask of the newest answer it took, handed to its agent kept open
+    /// or resuming it hibernated, which its deliverable counts from; a
+    /// resume's its start's. None while it took none, for a retry's start,
+    /// whose prompt is no ask, and in a start written before
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Ask>,
     /// Its span in its place's trace, 16 hex digits, named as the write
     /// that claims it is made, before its agent's command is built; none
     /// in a start written before, until its next write.
@@ -2938,7 +3008,16 @@ impl StartHeld {
             at: self.started_at,
             head: self.start_head.clone(),
             made_from: self.made_from,
+            boom: self.boom.clone(),
         }
+    }
+
+    /// The stage's last ask, which its deliverable counts from: the ask of
+    /// the newest answer this start took, else the stage's entry, the ask
+    /// its [`StartHeld::counted`] holds
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    pub fn last_ask(&self) -> Ask {
+        self.asked.clone().unwrap_or_else(|| self.counted().ask())
     }
 }
 

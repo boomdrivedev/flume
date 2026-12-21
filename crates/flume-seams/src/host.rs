@@ -4,11 +4,11 @@
 //! labels and displays, its pools of accounts, the labels it gives kinds,
 //! its configuration's values with their layers, the sources of its
 //! kinds and the roles they declare, each address's run, standing agent
-//! or carrying, each stream's answerer and the roles that answer, and a
-//! lock over the room. The host is not one of the seams a repository or
-//! a stream binds to a profile.
+//! or carrying, each stream's answerer and the roles that answer, a lock
+//! over the room, and a lock over each place's settle. The host is not one
+//! of the seams a repository or a stream binds to a profile.
 
-use crate::{KindSettings, Seconds, Secret, Settings};
+use crate::{KindSettings, PlaceId, Seconds, Secret, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -1157,6 +1157,22 @@ pub trait Host: Send + Sync {
     /// (flume-chooses-an-account-at-each-start-under-the-room-lock).
     fn room(&self) -> RoomGuard;
 
+    /// The host-wide lock over the settle of the place `place`, held until
+    /// the guard is dropped, so no two settles of one place run at once,
+    /// whichever process runs them, while the settles of two places run
+    /// side by side (flume-host-decides-each-places-events-in-turn,
+    /// places-are-independent). Where `waits`, it waits for the settle of
+    /// the place that holds it, and for that settle alone; otherwise it
+    /// answers none while another settle holds it.
+    fn settle_lock(&self, place: &PlaceId, waits: bool) -> Option<RoomGuard>;
+
+    /// The most places flume host settles at one time, each in its own
+    /// task, `[host] max_settles` as the host's configuration stands now
+    /// (workers-within-their-tools-limit). `MAX_SETTLES` by default.
+    fn max_settles(&self) -> usize {
+        MAX_SETTLES
+    }
+
     /// The sources the host's configuration declares, by name, as they
     /// stand now, each source's fault its own. None by default, a host
     /// with no sources directory.
@@ -1249,3 +1265,8 @@ pub trait Host: Send + Sync {
 /// flume's own span after which an end pending for a recipient is
 /// expired, when the host's configuration gives none: a week.
 pub const ENDS_EXPIRE: Seconds = 7 * 24 * 60 * 60;
+
+/// flume's own count of the places flume host settles at one time, each
+/// in its own task, when the host's configuration gives none: the count of
+/// places status reads side by side (workers-within-their-tools-limit).
+pub const MAX_SETTLES: usize = 8;

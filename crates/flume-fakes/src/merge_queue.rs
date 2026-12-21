@@ -1,4 +1,4 @@
-use crate::{lock, FakeGit, Log};
+use crate::{lock, FakeGit, Gate, Log};
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, Contester, CopiesRead,
     Forecast, Inbox, LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision,
@@ -174,6 +174,12 @@ pub struct FakeMergeQueue {
     /// What runs once just before the next release of a worktree's claim
     /// is decided, where a test gave it.
     before_release: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// The gate each submit waits at, where a test set one, before it
+    /// logs anything or reads the queue.
+    submit_gate: Mutex<Option<Gate>>,
+    /// The gate each confirm waits at, where a test set one, before it
+    /// logs anything or reads the queue.
+    confirm_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -243,6 +249,8 @@ impl FakeMergeQueue {
             git,
             state: Mutex::default(),
             before_release: Mutex::default(),
+            submit_gate: Mutex::default(),
+            confirm_gate: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -345,6 +353,24 @@ impl FakeMergeQueue {
     /// claim is decided, so a test reads what stands as it is asked.
     pub fn before_next_worktree_release(&self, act: impl FnOnce() + Send + 'static) {
         lock(&self.before_release).push(Box::new(act));
+    }
+
+    /// Each submit from now on waits at a gate until the test opens it, as
+    /// a merge queue that has not yet answered holds its caller; it
+    /// answers the gate.
+    pub fn hold_submits(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.submit_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// Each confirm from now on waits at a gate until the test opens it,
+    /// as [`FakeMergeQueue::hold_submits`] holds each submit; it answers
+    /// the gate.
+    pub fn hold_confirms(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.confirm_gate) = Some(gate.clone());
+        gate
     }
 
     /// It offers no claim from now on, as a merge queue that holds none:
@@ -896,6 +922,10 @@ impl FakeMergeQueue {
 
 impl MergeQueue for FakeMergeQueue {
     fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
+        let gate = lock(&self.submit_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         // A submission by name comes from no worktree, so its outcome is
         // left in no place's inbox.
         let (branch, location) = match head {
@@ -957,6 +987,10 @@ impl MergeQueue for FakeMergeQueue {
     }
 
     fn confirm(&self, place: &PlaceRef, key: &str) -> Confirmed {
+        let gate = lock(&self.confirm_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         self.log.push(format!("confirm {key}"));
         let mut queue = lock(&self.state);
         if let Some(reason) = queue

@@ -14,6 +14,9 @@
 //! recipient is expired, `<n>`, `<n>s`, `<n>m` or `<n>h` as `keep_open`
 //! is, at least a second
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+//! `[host] max_settles`, the managed layer's alone, is the most places
+//! flume host settles at once, each in its own task, a whole number from
+//! 1, eight where it is left out (workers-within-their-tools-limit).
 //! A file or a word left out is no bound, the printed command, a terminal
 //! view, the printed window and a week. Its `[host] readers_with_storage`,
 //! the managed layer's alone, names each recipient that keeps its own
@@ -224,6 +227,10 @@ pub struct HostConfig {
     /// `[host] ends_expire`; flume's own week where it gives none
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub ends_expire: Seconds,
+    /// The most places flume host settles at once, each in its own task,
+    /// `[host] max_settles`, the managed layer's alone; flume's own eight
+    /// where it gives none (workers-within-their-tools-limit).
+    pub max_settles: usize,
     /// Each recipient that keeps its own position in a store of its own,
     /// `[host] readers_with_storage`, the managed layer's alone; none
     /// where it gives none
@@ -335,6 +342,7 @@ impl Default for HostConfig {
             view: None,
             terminal_app: None,
             ends_expire: ENDS_EXPIRE,
+            max_settles: flume_seams::MAX_SETTLES,
             readers_with_storage: vec![],
             clones: None,
             main_checkouts: None,
@@ -591,6 +599,8 @@ impl HostConfig {
                 .map_err(|_| "[host] terminal_app is not a name".to_string())?;
             config.pool = text_of(host, "pool", "host")?;
             config.ends_expire = ends_expire_of(host)?;
+            config.max_settles = bound_of(host, "max_settles", "host")?
+                .map_or(flume_seams::MAX_SETTLES, |settles| settles as usize);
             config.readers_with_storage = readers_with_storage_of(host)?;
             config.clones = clones_of(host)?;
             config.main_checkouts = main_checkouts_of(host)?;
@@ -2469,6 +2479,50 @@ mod tests {
             }
         );
         assert_eq!(config.ends_expire, ENDS_EXPIRE);
+    }
+
+    #[test]
+    fn the_settles_at_once_stated_or_not() {
+        // The managed layer's count read with its layer, and flume's own
+        // eight where neither layer gives one
+        // (workers-within-their-tools-limit).
+        let config = HostConfig::layers("[host]\nmax_settles = 3\n", None).unwrap();
+        assert_eq!(config.max_settles, 3);
+        assert_eq!(
+            value_at(&config, "host.max_settles"),
+            Some(("3".into(), ConfigLayer::Managed))
+        );
+        let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(config.max_settles, flume_seams::MAX_SETTLES);
+        assert_eq!(HostConfig::default().max_settles, 8);
+    }
+
+    #[test]
+    fn the_settles_at_once_refused() {
+        // `0`, a negative count and a count written as a string each refuse
+        // the configuration naming `max_settles`.
+        for written in ["0", "-2", "\"4\""] {
+            let refused =
+                HostConfig::parse(&format!("[host]\nmax_settles = {written}\n")).unwrap_err();
+            assert!(refused.contains("max_settles"), "{written}: {refused}");
+        }
+    }
+
+    #[test]
+    fn the_settles_at_once_in_the_local_layer() {
+        // A count in the local layer: the local layer is not taken, status
+        // naming the key, and the count reads flume's own
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+        let config =
+            HostConfig::layers("[host]\nagents = 3\n", Some("[host]\nmax_settles = 2\n")).unwrap();
+        assert_eq!(
+            config.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.max_settles".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(config.max_settles, flume_seams::MAX_SETTLES);
     }
 
     #[test]

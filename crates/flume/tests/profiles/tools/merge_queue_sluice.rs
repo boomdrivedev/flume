@@ -1612,10 +1612,10 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
     // check held, is read open; once the hold goes, the profile's step,
     // read-submission and inbox, asked as a settle asks them, find it
     // landed by sluice's host process, each step answering that main's
-    // queue moves on its own, and every sluice command the profile ran
-    // after the submit the inbox or a confirm, read-submission asking
-    // sluice host's socket
-    // (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
+    // queue moves on its own, and the profile running no sluice command,
+    // read-submission and the inbox asking sluice host's socket
+    // (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue,
+    // residents-ask-each-other-by-socket).
     let harness = Harness::new();
     let (place, head) = harness.place();
     let (seam, asked) = harness.counting();
@@ -1660,17 +1660,15 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
         "the entry came to {decided:?}"
     );
     // The submit is sluice host's, asked on its socket once its hello
-    // named its release, so the `sluice` program ran no `--version` and no
-    // submit, and every command it ran is a read
+    // named its release, and the inbox is asked there too, so the `sluice`
+    // program ran no `--version`, no submit and no inbox
     // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself,
-    // a-worktree-names-its-one-submitter).
-    let asked = fs::read_to_string(&asked).unwrap_or_default();
-    for line in asked.lines() {
-        assert!(
-            matches!(line.split_whitespace().next(), Some("inbox" | "confirm")),
-            "a sluice command other than a read: {line}"
-        );
-    }
+    // a-worktree-names-its-one-submitter, residents-ask-each-other-by-socket).
+    assert_eq!(
+        fs::read_to_string(&asked).unwrap_or_default(),
+        "",
+        "the sluice commands the profile ran"
+    );
 }
 
 #[test]
@@ -2444,17 +2442,17 @@ fn host_pid(walk: &Walk) -> Option<i32> {
 }
 
 #[test]
-fn s109_a_host_process_ended_with_work_in_play_is_started_again_by_a_settles_inbox() {
+fn s109_a_host_process_ended_with_work_in_play_lands_once_its_service_manager_starts_it_again() {
     // The chore's check is held, and sluice's host process is ended while
     // the check waits, its run outliving it. The hold then goes, and the
-    // watch's first settle collects the inbox, which finds no sluice host
-    // on its socket and runs `sluice inbox`, a sluice command, which
-    // starts a host process again, as sluice's own commands do on a bare
-    // install; flume's other reads ask its socket and start none
-    // (flume-reads-sluices-records-on-sluice-hosts-socket;
-    // the-service-manager-starts-each-resident). That host process lands
-    // the chore, and a settle reads the landing and tidies it, no settle
-    // running a round of the queue.
+    // watch's first settle finds no sluice host on its socket: its inbox
+    // could not be read, the place stays submitted, and flume runs no
+    // sluice command and starts no host process
+    // (residents-ask-each-other-by-socket;
+    // the-service-manager-starts-each-resident). The walk then starts
+    // sluice host again, as the host's service manager does; that host
+    // process lands the chore, and a settle reads the landing and tidies
+    // it, no settle running a round of the queue.
     let walk = Walk::new("watch-restart");
     let log = counting_sluice(&walk);
     walk.hold();
@@ -2493,11 +2491,21 @@ fn s109_a_host_process_ended_with_work_in_play_is_started_again_by_a_settles_inb
 
     let watched = asked(&log).len();
     walk.flume(&["settle", "--every", "1m"]);
-    let started = host_pid(&walk);
+    let unread = walk.status(&place);
     assert!(
-        started.is_some_and(|pid| pid != ended),
-        "the settle's inbox started no host process: {started:?} after {ended}"
+        unread["submission"]["submits"] == 1
+            && unread
+                .to_string()
+                .contains("sluice host answers on no socket"),
+        "the settle read sluice with no sluice host: {unread}"
     );
+    assert_eq!(
+        asked(&log)[watched..].to_vec(),
+        Vec::<(i32, String)>::new(),
+        "the settle with no sluice host ran a sluice command"
+    );
+    let started = walk.sluice_daemon_started_again();
+    assert_ne!(started, ended, "the host process started again");
     loop {
         let status = walk.status(&place);
         if status.is_null() {
@@ -2515,11 +2523,20 @@ fn s109_a_host_process_ended_with_work_in_play_is_started_again_by_a_settles_inb
             .any(|(_, command)| command.split_whitespace().next() == Some("step")),
         "a settle stepped the queue: {asked:?}"
     );
+    // The watch asked sluice host for the inbox and each confirm on its
+    // socket, and submitted nothing; the tidy's teardown is the place's.
+    let asking: Vec<&(i32, String)> = asked[watched..]
+        .iter()
+        .filter(|(_, command)| {
+            matches!(
+                command.split_whitespace().next(),
+                Some("inbox" | "confirm" | "submit")
+            )
+        })
+        .collect();
     assert!(
-        !asked[watched..]
-            .iter()
-            .any(|(_, command)| command.starts_with("submit")),
-        "a submit under the watch: {asked:?}"
+        asking.is_empty(),
+        "a sluice command under the watch: {asking:?}"
     );
     let submissions = walk.submissions();
     assert_eq!(submissions.len(), 1, "{submissions:?}");

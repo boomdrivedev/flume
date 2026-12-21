@@ -178,6 +178,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_whose_command_ended_after_typing,
         },
         Scenario {
+            name: "answer: a commit made once the agent took its answer counts though its take's command ended",
+            cites: &["25", "42", "198"],
+            run: a_commit_once_the_agent_took_its_answer,
+        },
+        Scenario {
             name: "answer: a take whose command ended after the agent's program took its words off its start is recorded at the next settle, and the words leave the start",
             cites: &["42", "53", "75"],
             run: a_take_whose_words_its_agent_took,
@@ -777,12 +782,15 @@ fn two_starts_at_once(_: &()) -> Outcome {
     let host = world.host.clone();
     let retry = Arc::new(Mutex::new(None));
     let handle = retry.clone();
+    // The retry, mid-settle, either reaches the room or, settling its
+    // place first under the watch, waits for the settle that runs, and
+    // for that settle alone (flume-host-decides-each-places-events-in-turn).
     world.store.before_next_write(move || {
         let rooms = host.log.count("room");
         let thread = std::thread::spawn(move || {
             let _ = other.retry(&retried, Retry::Stage("code".into()), None, false);
         });
-        while host.log.count("room") == rooms {
+        while host.log.count("room") == rooms && host.settles_waiting() == 0 {
             std::thread::yield_now();
         }
         *handle
@@ -1275,6 +1283,7 @@ fn take_by_ops(at: Seconds, host: &str, process: &str, sent: Option<Seconds>) ->
         act: Some(Act::Retry),
         handed: true,
         sent,
+        ask: None,
     }
 }
 
@@ -1296,8 +1305,8 @@ fn leave_take(world: &World, id: &PlaceId, take: AnswerClaim) -> Outcome {
 
 /// The take east/ops's answer makes is written before a word is typed:
 /// while its hand waits for the agent kept open to wait, the end holds it
-/// naming the fake host, this command, its words and its act, nothing
-/// sent; status gives it, and the place neither waits on its caller nor
+/// naming the fake host, this command, its words, its act and the ask it
+/// makes, nothing sent; status gives it, and the place neither waits on its caller nor
 /// stalls. Once the agent waits, the answer is typed and recorded, and
 /// the take goes.
 fn a_take_names_its_command_and_words(_: &()) -> Outcome {
@@ -1331,7 +1340,18 @@ fn a_take_names_its_command_and_words(_: &()) -> Outcome {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take()
         .ok_or("no status was read during the hand")?;
-    let take = take_by_ops(at, FAKE_MACHINE, &world.host.command(), None);
+    let take = AnswerClaim {
+        ask: Some(Ask {
+            at,
+            head: world
+                .git
+                .branch_head(REPOSITORY, "change/plan")
+                .ok_or("change/plan stands not")?,
+            made_from: 0,
+            boom: None,
+        }),
+        ..take_by_ops(at, FAKE_MACHINE, &world.host.command(), None)
+    };
     ensure_eq!(
         during
             .answer_take
@@ -1425,6 +1445,70 @@ fn a_take_whose_command_ended_after_typing(_: &()) -> Outcome {
         world.terminal.sent_to(&construct(1)).len(),
         sent,
         "the words sent to construct's agent"
+    );
+    Ok(())
+}
+
+/// A take whose command ended once its words reached the agent kept open,
+/// the agent committing its change, planning complete, before the next
+/// settle: that settle records the answer, the start's last ask the take's,
+/// at the head before the commit, and construct delivers at the commit
+/// once its agent is quiet.
+fn a_commit_once_the_agent_took_its_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(10 * 60);
+    let at = world.host.now();
+    let before = world
+        .git
+        .branch_head(REPOSITORY, "change/plan")
+        .ok_or("change/plan stands not")?;
+    let ask = Ask {
+        at,
+        head: before,
+        made_from: 0,
+        boom: None,
+    };
+    leave_take(
+        &world,
+        &id,
+        AnswerClaim {
+            ask: Some(ask.clone()),
+            ..take_by_ops(at, FAKE_MACHINE, ENDED, Some(at))
+        },
+    )?;
+    flume_seams::Terminal::send(world.terminal.as_ref(), &construct(1), &asked(READ));
+    world.terminal.set_state(&construct(1), AgentState::Working);
+    world.host.advance(30);
+    super::settling::write_change(&world, "plan");
+    let head = world
+        .git
+        .branch_head(REPOSITORY, "change/plan")
+        .ok_or("change/plan stands not")?;
+    world.settle(&id);
+    ensure!(
+        answer_on(&world, &id, &construct_key(0))?.is_some(),
+        "no answer recorded"
+    );
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("construct holds no start")?;
+    ensure_eq!(
+        (start.n, start.last_ask().head),
+        (1, ask.head),
+        "construct's start and the head its last ask holds"
+    );
+    world.terminal.set_state(&construct(1), AgentState::Waiting);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (
+            held.stages[0].state,
+            held.stages[0].end.as_ref().and_then(|end| end.head.clone())
+        ),
+        (StageState::Delivered, Some(head)),
+        "construct once its agent is quiet, and the head it delivered at"
     );
     Ok(())
 }

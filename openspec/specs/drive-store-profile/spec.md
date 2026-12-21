@@ -1,23 +1,23 @@
 # drive-store-profile Specification
 
 ## Purpose
-The drive store seam through LiveStore's Rust client: a drive's store in a folder of the host's state directory, its events kept by LiveStore's leader with no sync backend, its tables built from the events, and one leader at a time.
+The drive store seam through LiveStore's Rust client: a drive's store in a folder of the host's data directory or state directory, its events kept by LiveStore's leader with no sync backend, its tables built from the events, and one leader at a time.
 
 ## Requirements
 
-### Requirement: A drive's store is a folder of the host's state directory
+### Requirement: A drive's store is a folder of the host's data directory or state directory
 
-The profile SHALL take flume's store of a drive as weir-resident opens a tool's store: the store `flume` of the drive it is given, in `$XDG_STATE_HOME/flume/stores/flume_<drive>/`, its events and its tables in LiveStore's files there. It SHALL give the opening the attachment it is given, so weir-resident gives the store its backend, and SHALL choose no backend itself (`a-tool-opens-its-store-for-a-drive-through-weir-resident`, `a-store-syncs-with-its-object-while-host-toml-names-its-drive`).
+The profile SHALL take flume's store of a drive as weir-resident opens it, in `stores/flume_<drive>/` of flume's data folder where only the host holds it, else of its state folder (`a-history-that-only-its-host-holds-lives-in-the-data-folder`). It SHALL give the opening the attachment it is given and choose no backend itself (`a-tool-opens-its-store-for-a-drive-through-weir-resident`, `a-store-syncs-with-its-object-while-host-toml-names-its-drive`).
 
 #### Scenario: The store's folder
 
-- **WHEN** the test `a_drives_store_is_a_folder_with_no_backend` opens flume's store of `local` through `profiles::drive_store` in the kit's state folder with no attachment, commits one event through the profile, and ends the store
-- **THEN** `stores/flume_local/` holds LiveStore's event log and state, and the store has no backend
+- **WHEN** the test `a_drives_store_is_a_folder_with_no_backend` opens flume's store of `local` through `profiles::drive_store` in the kit's folders with no attachment, commits one event through the profile, and ends the store
+- **THEN** `stores/flume_local/` of the data folder holds LiveStore's event log and state, and the store has no backend
 
 #### Scenario: An attached drive's store
 
-- **WHEN** the test `an_attached_drives_store_syncs_at_its_files_origin` opens flume's store of a drive through `profiles::drive_store` in the kit's state folder, with a scratch `host.toml` that names the drive at an origin where nothing answers and a key store in memory that holds no key, and commits one event
-- **THEN** `stores/flume_<drive>/` holds the event, the store's backend is the cloud at the file's origin, and the commit returns with no network
+- **WHEN** the test `an_attached_drives_store_syncs_at_its_files_origin` opens flume's store of a drive through `profiles::drive_store` in the kit's folders, with a scratch `host.toml` that names the drive, with flume's store among its stores, at an origin where nothing answers and a key store in memory that holds no key, and commits one event
+- **THEN** `stores/flume_<drive>/` of the state folder holds the event, the store's backend is the cloud at the file's origin, and the commit returns with no network
 
 ### Requirement: The drive store scenarios pass over the profile
 

@@ -6,7 +6,9 @@
 //! `fixtures/sluice/`, whose `README.md` names the code each follows
 //! (flume-reads-sluices-records-on-sluice-hosts-socket). The stand-in host
 //! says hello as 0.122.0 and answers the reads `overview`, `status` and
-//! `inbox` with their fixture as `output`, and the `submit` ask, which it
+//! `inbox` with their fixture as `output`, the `confirm` ask, a change, with
+//! a line while it waits and then `confirm.json` as `output`
+//! (residents-ask-each-other-by-socket), and the `submit` ask, which it
 //! logs as the line it was asked, with `submit.json` as
 //! `submitted.output` (a-worktree-names-its-one-submitter).
 
@@ -41,7 +43,7 @@ impl StandIn {
     /// each `(answer, fixture)` copies `fixture` as the answer the
     /// stand-in gives under `answer`, `overview.json`, `status-<branch
     /// with / as ->.json`, `inbox.json`, `confirm.json` or `submit.json`,
-    /// the stand-in host answering the reads and the stand-in `sluice` the
+    /// the stand-in host answering the asks and the stand-in `sluice` the
     /// commands, `--version` naming the release the tree pins; any other
     /// command is refused in sluice's error document.
     fn new(answers: &[(&str, &str)]) -> StandIn {
@@ -67,7 +69,6 @@ case "$*" in
   "submit "*" --no-wait --json") file=submit.json ;;
   "overview --json") file=overview.json ;;
   "status "*" --all --json") file="status-$(printf '%s' "$2" | tr / -).json" ;;
-  "confirm "*" --json") file=confirm.json ;;
   *) file= ;;
 esac
 if [ -n "$file" ] && [ -f "$answers/$file" ]; then
@@ -148,8 +149,10 @@ exit 2
 /// the hello, answers with a version, then answers one read, `overview`
 /// from `overview.json`, `status` of a target from `status-<target with /
 /// as ->.json` and `inbox` from `inbox.json` in `answers`, logging it to `log`
-/// as the command it stands for; any other ask is an `error` line. Its
-/// thread ends with the test's process.
+/// as the command it stands for; a `confirm` of its keys, a change, with a
+/// `stderr` line and then `confirm.json`, logged as `sluice confirm <keys>
+/// --json` in the place; any other ask is an `error` line. Its thread ends
+/// with the test's process.
 fn host_of(folder: &std::path::Path, answers: &std::path::Path, log: &std::path::Path) -> PathBuf {
     use std::io::{BufRead, BufReader, Write};
     let state = folder.join("state/sluice");
@@ -186,6 +189,21 @@ fn host_of(folder: &std::path::Path, answers: &std::path::Path, log: &std::path:
                 let submitted =
                     serde_json::json!({"submitted": {"output": {"stdout": stdout, "code": 0}}});
                 writeln!(writer, "{submitted}").ok();
+                continue;
+            }
+            if ask["ask"] == "confirm" {
+                let keys: Vec<&str> = ask["keys"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect();
+                writeln!(logged, "confirm {} --json", keys.join(" ")).ok();
+                let waiting = serde_json::json!({"stderr": "waiting: sluice host is making the confirmation (10s since it was asked)"});
+                writeln!(writer, "{waiting}").ok();
+                let stdout = fs::read_to_string(answers.join("confirm.json")).unwrap_or_default();
+                let output = serde_json::json!({"output": {"stdout": stdout, "code": 0}});
+                writeln!(writer, "{output}").ok();
                 continue;
             }
             let (said, file) = match ask["ask"].as_str() {
@@ -323,7 +341,10 @@ fn a_refused_outcome_is_held_with_its_notice_and_owed_until_confirmed() {
     // (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     // The inbox collects with no --confirm, and each outcome stays owed
     // under its key until flume confirms it once it has acted on it
-    // (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    // (flume-confirms-an-outcome-only-once-it-acted-on-it), by one
+    // `confirm` ask on sluice host's socket: the stand-in `sluice` answers
+    // no confirm, so one run as a command would leave it unconfirmed
+    // (residents-ask-each-other-by-socket).
     let stand_in = StandIn::new(&[
         ("inbox.json", "inbox-refused.json"),
         ("confirm.json", "confirm.json"),

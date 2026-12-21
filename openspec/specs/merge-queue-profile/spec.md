@@ -111,19 +111,20 @@ Against the pinned sluice, a place submitted with no agent in it SHALL
 land by sluice's host process and SHALL be read and tidied by the
 settles of a caller keeping watch, with no other caller's act, no
 `sluice wait` and no sluice command that moves a queue. Where that
-host process ended before the submission was decided, the settle's
-inbox SHALL start it again, and the place SHALL land the same (46, 124,
-125, 208, C.6, S109; sluice 135).
+host process ended first, the place SHALL stay submitted, flume starting
+none, and SHALL land once the service manager starts it again (46, 124,
+125, 208, C.6, S109; sluice 135;
+the-service-manager-starts-each-resident).
 
 #### Scenario: Settled by a watch, no agent
 
 - **WHEN** a chore in a scratch repository delivers, its agent ends and it is submitted to the pinned sluice, whose host process runs as `sluice daemon`, its check held until the watch's first settle has read it open, and the test then runs `flume settle --every 1m` until it lands
 - **THEN** no settle ran a `sluice step`, `run`, `daemon` or `wait`, the chore landed with no agent started after its code stage, and the settle after the landing tidied it (124, 208, S109)
 
-#### Scenario: A host process started again by a settle's read
+#### Scenario: A host process started again by its service manager
 
-- **WHEN** a chore is submitted to the pinned sluice with its check held, sluice's host process is ended while the check waits, and the test then releases the check and runs `flume settle --every 1m` until the chore lands
-- **THEN** the settle's inbox, finding no sluice host on its socket, ran `sluice inbox --json`, which started a host process with another pid where no service manager owns it, the chore landed and was tidied, and no settle ran a `sluice step` (124, 208, S109; sluice 135; the-service-manager-starts-each-resident)
+- **WHEN** a chore is submitted to the pinned sluice with its check held, sluice's host process is ended while the check waits, the test then releases the check and runs `flume settle --every 1m`, then starts sluice's host process again as a service manager does, and runs `flume settle --every 1m` until the chore lands
+- **THEN** the settle with no sluice host on its socket read sluice as could not read, naming the socket, ran no sluice command and left the chore submitted; once the host process ran again, with another pid, the chore landed and was tidied, and no settle ran a `sluice step`, `inbox`, `confirm` or `submit` (124, 208, S109; sluice 135; residents-ask-each-other-by-socket; the-service-manager-starts-each-resident)
 
 ### Requirement: sluice forecasts a base place's branch
 
@@ -197,13 +198,26 @@ read-submission (99, 101, 133, C.6; sluice 51).
 - **WHEN** the merge-queue seam's scenarios run against the profile on scratch repositories landing through the pinned sluice
 - **THEN** each passes: landed is said only of an entry sluice landed, and nothing of the place is removed (101, 113)
 
-### Requirement: An outcome confirmed by sluice confirm
+### Requirement: An outcome confirmed by sluice host
 
-The profile SHALL confirm an outcome by `sluice confirm <key> --json` in
-the place, reading exit 0, confirmed now or before, and exit 1, nothing
-owed under the key, as confirmed, and any other exit as sluice unread in
-its words, the outcome left owed for the next inbox (101, 133, C.6;
-sluice 51).
+The profile SHALL confirm an outcome by one `confirm` ask on sluice
+host's socket, as `sluice confirm <key> --json` in the place asks it,
+starting no sluice process and bounding its wait for each line, never
+the whole answer. Code 0 and code 1, nothing owed, SHALL read as
+confirmed, and any other answer, or none, as unread in its words, left
+owed for the next inbox (101, 133, C.6; sluice 51;
+residents-ask-each-other-by-socket;
+sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+
+#### Scenario: A confirm asked of sluice host
+
+- **WHEN** a stand-in sluice host on the profile's socket answers a confirm of `6:landed` with a line saying it waits, then code 0, and the seam's `sluice` is no program
+- **THEN** the outcome is confirmed, the host was asked `confirm` of `6:landed` with the place's folder as its folder and worktree, the JSON answer and the caller's `SLUICE_AGENT`, and no sluice command ran (133)
+
+#### Scenario: A confirm sluice host refuses, or that no sluice host answers
+
+- **WHEN** the stand-in answers a confirm with code 1, then another with code 2 and sluice's error document, and then no sluice host answers on the profile's socket
+- **THEN** code 1 is confirmed, code 2 is unread in sluice's words, no sluice host is unread naming the socket, and no sluice command ran (133)
 
 #### Scenario: A failed submission's outcome confirmed once flume acted on it
 
@@ -221,7 +235,7 @@ any outcome is (112, 133, C.6 at boomdrivedev/blueprints `8b73d11` and
 #### Scenario: A refused outcome
 
 - **WHEN** a stand-in sluice host answers the inbox with sluice `44e33d4`'s documents, a `refused` outcome of #7 under `7:refused` beside a `landed` one of #6 under `6:landed`, and `7:refused` is then confirmed
-- **THEN** the inbox gives the landing and the outcome held with its `notice` whole, each with its entry's id and key, asks the inbox with no `--confirm` and confirms nothing, and the confirm runs `sluice confirm 7:refused --json` (112, 133, C.6)
+- **THEN** the inbox gives the landing and the outcome held with its `notice` whole, each with its entry's id and key, asks the inbox with no `--confirm` and confirms nothing, and the confirm asks sluice host `confirm` of `7:refused` on its socket (112, 133, C.6)
 
 ### Requirement: An outcome the profile cannot read is left owed
 
@@ -278,10 +292,10 @@ through a wait (99, C.6 at `04e5a1a`; core.6, core.13, core.58).
 The sluice profile's step SHALL run no sluice command and SHALL answer
 that the base's queue moves on its own, whichever of sluice's ways runs
 it. Of an open submission the profile SHALL ask sluice only its reads,
-the inbox and read-submission, on sluice host's socket; only the
-inbox's `sluice inbox --json`, run where no sluice host answers, starts
-sluice's host process (124, 125, C.6; sluice 135; sluice record 0093 as
-amended; core.6).
+the inbox and read-submission, and the confirm of each outcome it acted
+on, each on sluice host's socket, and SHALL start no sluice process (124,
+125, C.6; sluice 135; sluice record 0093 as amended; core.6;
+residents-ask-each-other-by-socket).
 
 #### Scenario: A step over a stand-in sluice
 
@@ -291,7 +305,7 @@ amended; core.6).
 #### Scenario: A queue the settles never step
 
 - **WHEN** a place's entry is submitted to `main` of a scratch repository through the pinned sluice, sluice's host process runs as `sluice daemon` and no `sluice run` is live, and the profile's step, read-submission and inbox are asked as a settle asks them until the entry is decided
-- **THEN** sluice's host process lands the entry, each step answers that the queue moves on its own, and every sluice command the profile ran after the submit was `inbox` or `confirm` (124, 125, C.6; sluice 135)
+- **THEN** sluice's host process lands the entry, each step answers that the queue moves on its own, and the profile ran no sluice command (124, 125, C.6; sluice 135)
 
 ### Requirement: No work is handed to a sluice too old to merge it by itself
 
@@ -340,10 +354,11 @@ for the base under `[branches]`, its words SHALL say so (126, core.15).
 The profile SHALL read a place's inbox by asking sluice host's socket
 the `inbox` read that `sluice inbox --json` in the place asks, its
 folder and worktree the place's and its caller the `SLUICE_AGENT` the
-command would carry, starting no sluice process; and SHALL run `sluice
-inbox --json` in the place only where no sluice host answers the ask
-(133, S109; sluice 135;
-flume-reads-sluices-records-on-sluice-hosts-socket).
+command would carry, starting no sluice process; where sluice host
+gives no answer, the inbox SHALL read as could not read, for the next
+settle to ask again (133, S109; sluice 135;
+flume-reads-sluices-records-on-sluice-hosts-socket;
+residents-ask-each-other-by-socket).
 
 #### Scenario: The inbox asked of sluice host
 
@@ -352,8 +367,8 @@ flume-reads-sluices-records-on-sluice-hosts-socket).
 
 #### Scenario: No sluice host answers
 
-- **WHEN** no sluice host answers on the profile's socket, and the seam's `sluice` is no program
-- **THEN** the inbox is unread in the words of `sluice inbox --json`, which could not be run, and not of the socket: the command is what starts sluice host on a bare install (133, S109; the-service-manager-starts-each-resident)
+- **WHEN** no sluice host answers on the profile's socket, and then a stand-in sluice host takes the inbox ask and closes the connection with no answer, the seam's `sluice` no program and each command it would start logged
+- **THEN** each inbox is unread, the first naming the socket and the second saying sluice host closed the connection before its answer, and no sluice command ran (133, S109; residents-ask-each-other-by-socket; the-service-manager-starts-each-resident)
 
 ### Requirement: sluice takes a base into a base place's branch by name
 

@@ -92,21 +92,29 @@ queues nothing.
 
 Each settle after the submission:
 
-1. runs `sluice inbox --json` in the place, which gives each outcome
-   sluice owes the place's worktree, and acts on each;
-2. once the place's state holds what an outcome decided, confirms it
-   with `sluice confirm <key>`, so no later inbox gives it again.
+1. asks sluice host on its socket for the place's inbox, as `sluice
+   inbox --json` in the place asks it, which gives each outcome sluice
+   owes the place's worktree, and acts on each;
+2. once the place's state holds what an outcome decided, confirms it on
+   sluice host's socket, as `sluice confirm <key>` asks it, so no later
+   inbox gives it again.
 
-An outcome a settle could not act on stays unconfirmed, and the next
-settle is given it again. An outcome of an earlier submission of the
+flume host runs neither command: it asks sluice host on its socket, and
+starts no `sluice` process. A confirm is a change for sluice host, which
+waits for the repository's pass in flight before it makes it, and flume
+waits for it while sluice host says it is still at work. An outcome a
+settle could not act on, or could not confirm, stays unconfirmed, and
+the next settle is given it again. Where no sluice host answers, the
+settle reads the inbox as unread, which `flume status` names, and the
+next settle asks again. An outcome of an earlier submission of the
 place, given again after the place was submitted anew, decides nothing:
 flume confirms it and sends nothing back for it.
 
 sluice's queue moves on its own once submitted, whichever way runs it:
-sluice's own host process, which the submit starts, a daemon on this
-machine or another, or a forge's jobs. flume runs no round of it. Each
-settle only reads the outcome, and that read starts sluice's host
-process again where work waits and none runs. So flume needs sluice
+sluice's own host process, which the host's service manager starts, a
+daemon on this machine or another, or a forge's jobs. flume runs no round
+of it, and starts no sluice host. Each settle only reads the outcome. So
+flume needs sluice
 0.114.0 or later, the first release that takes a submission's drive,
 whose own process moves its queues as every release from 0.97.0 does.
 flume reads sluice's release from sluice host's answer to its hello, on
@@ -121,8 +129,8 @@ sluice can decide a submission as it takes it in, as it can on a base
 that takes pull requests when the work conflicts with the base. Its
 answer to the submit is then the entry's record. flume reads that
 outcome from the answer in the same settle, as it reads one from the
-inbox, and once it has acted on it confirms it with `sluice confirm` by
-the key the answer gives, so no later inbox gives it. A
+inbox, and once it has acted on it confirms it on sluice host's socket
+by the key the answer gives, so no later inbox gives it. A
 conflict there starts the fix round as any other does, never a wait as
 if sluice refused the submission.
 

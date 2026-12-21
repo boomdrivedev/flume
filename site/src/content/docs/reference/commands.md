@@ -817,10 +817,13 @@ time there. Every place then moves on within the bound with no command
 of yours, a place whose submission waits on the merge queue among them.
 While that settle runs, and until twice its bound has passed since it
 ended, a caller keeps watch and flume runs unattended: the commands that
-act settle no place first, and `flume wait` leaves the settling to the
-watch. A settle whose command died before it ended keeps watch until
-twice its bound after it began. Once its runs stop, the watch lapses and
-flume runs attended again. `flume status` gives the watch, its bound,
+act settle no other place first, and `flume wait` leaves the settling to
+the watch. A retry or a message, an answer by either among them, still
+settles the place it names first where a stage of it runs, at once,
+waiting only for a settle of that place that runs. No two settles of one
+place run at once, whichever command runs them. A settle whose command
+died before it ended keeps watch until twice its bound after it began.
+Once its runs stop, the watch lapses and flume runs attended again. `flume status` gives the watch, its bound,
 when its settle began and ended, or since when none is kept.
 `--every` beside a place's name, or with a bound that is no positive
 duration, is refused before anything is read:
@@ -840,6 +843,13 @@ flume's resident, which the host's service manager runs and keeps
 running, one on a host. It keeps watch over the host: it settles the
 places where something is pending at once, at each change it hears in
 the merge queue, and at least every `<bound>`, a minute by default.
+Each of those settles begins the settle of each such place in the
+place's own task and records its end once each is begun, so a place
+whose settle waits on the merge queue or another tool holds no other
+place and not the watch. A place whose settle still runs is passed over
+until it ends, and no more places settle at once than
+[`[host] max_settles`](/reference/configuration/) gives, eight by
+default.
 
 It serves status on a socket of its own, `host-<key>.sock` in
 `/tmp/flume-<uid>`, or in `$FLUME_USER_SCRATCH` where set, the key the

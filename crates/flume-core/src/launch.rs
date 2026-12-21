@@ -1506,8 +1506,64 @@ impl Engine {
         // refuses nothing of the launch
         // (a-worktree-names-its-one-submitter).
         self.claim_worktree(&id);
-        let place_ref = held.place.place_ref();
-        let readiness = place_seam.ready(&place_ref, &base_revision);
+        // Under flume host the readiness runs beside the place's task, and
+        // its conclusion starts the stage that follows it, so the settle or
+        // the act that made the place waits on none of it; the place is
+        // being made meanwhile (a-readiness-runs-beside-its-places-task).
+        if let Some(beside) = &self.beside {
+            let (place, base) = (id.clone(), base_revision.clone());
+            beside(Box::new(move |core: &Engine| {
+                core.ready_beside(&place, &base)
+            }));
+            return self
+                .store
+                .read(&id)
+                .map(|read| read.state)
+                .ok_or_else(|| format!("the place {id} was removed while it was launched"));
+        }
+        let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
+        self.conclude_ready(&id, readiness)
+    }
+
+    /// The readiness of the place `id` that a launch made, run beside its
+    /// place's task at `base`, then concluded as a launch concludes it,
+    /// where the place is still being made; a place whose seams no longer
+    /// bind is refused as a launch is
+    /// (a-readiness-runs-beside-its-places-task).
+    fn ready_beside(&self, id: &PlaceId, base: &Revision) {
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        if !matches!(read.state.phase, Phase::Making { .. }) {
+            return;
+        }
+        let readiness = match self.bound(&read.state.place) {
+            Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
+            Err(reason) => {
+                let reason = self.refuse_launch(id, reason);
+                self.log(&format!("the launch of {id} was refused: {reason}"));
+                return;
+            }
+        };
+        if let Err(reason) = self.conclude_ready(id, readiness) {
+            self.log(&reason);
+        }
+    }
+
+    /// The conclusion of the readiness of the place `id`, made by a
+    /// launch: `readiness` written, then, for a statechart place, the place
+    /// live and settled once, its first tick starting its first stage; for
+    /// any other, its first stage started unless that readiness failed and
+    /// the kind waits on it, or a hold or the stage's own wait holds it,
+    /// and the place live. It gives the place's held state.
+    fn conclude_ready(&self, id: &PlaceId, readiness: Readiness) -> Result<HeldState, String> {
+        let held = self
+            .store
+            .read(id)
+            .map(|read| read.state)
+            .ok_or_else(|| format!("the place {id} was removed while it was launched"))?;
+        let id = id.clone();
+        let kind = held.place.kind.clone();
         let failed = readiness.failed().is_some();
         if kind.is_statechart() {
             // A statechart place's first stage starts at its first tick, in
