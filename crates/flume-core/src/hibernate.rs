@@ -507,8 +507,14 @@ impl Engine {
                 Step::Write(true)
             })
             .unwrap_or(false);
-        if !claimed || !live {
-            return claimed;
+        if !claimed {
+            return false;
+        }
+        // The exit written with the round drops the start's watch, as every
+        // write of an exit does.
+        if !live {
+            self.forget_watch(&identity);
+            return true;
         }
         let due = Due {
             index,

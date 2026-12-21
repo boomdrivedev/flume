@@ -6,26 +6,33 @@
 //! (every-process-of-a-stages-agent-ends-with-the-agent). An end the host
 //! answers ended is recorded and never asked again; one that left a
 //! process is named once among the place's failures and asked again at
-//! each settle and tidy until the host answers it ended. The host's end
-//! runs outside every write of held state, since it may wait on processes
-//! to end, and asking it again finds nothing and returns at once
-//! (every-act-of-flume-is-safe-to-repeat).
+//! each later settle and tidy until the host answers it ended, never twice
+//! in one settle. The host's end runs outside every write of held state,
+//! since it may wait on processes to end, and asking it again finds nothing
+//! and returns at once (every-act-of-flume-is-safe-to-repeat).
 
 use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
+use std::collections::BTreeSet;
 
 impl Engine {
     /// The settle's ends of holds: those of a live place alone, since a
     /// place whose work is over has its holds ended by its tidy, which
-    /// keeps it while an end leaves a process.
-    pub(crate) fn end_live_holds(&self, id: &PlaceId) -> Vec<String> {
-        self.end_holds_of(id, true)
+    /// keeps it while an end leaves a process. `asked` holds each identity
+    /// whose end this settle already asked, so a settle that ends holds
+    /// after each of its steps asks each hold's end once.
+    pub(crate) fn end_live_holds(
+        &self,
+        id: &PlaceId,
+        asked: &mut BTreeSet<Identity>,
+    ) -> Vec<String> {
+        self.end_holds_of(id, true, asked)
     }
 
     /// The tidy's ends of holds, before anything of the place is removed.
     pub(crate) fn end_holds(&self, id: &PlaceId) -> Vec<String> {
-        self.end_holds_of(id, false)
+        self.end_holds_of(id, false, &mut BTreeSet::new())
     }
 
     /// Ends the hold of each start of the place whose record holds its
@@ -36,8 +43,14 @@ impl Engine {
     /// that left a process among the place's failures where the last
     /// failure is not the same. It gives the words of each end that left
     /// one, none where every end ended. Where `live_only` says so, a place
-    /// that is not live is left as it is.
-    fn end_holds_of(&self, id: &PlaceId, live_only: bool) -> Vec<String> {
+    /// that is not live is left as it is. A hold whose identity `asked`
+    /// holds is not asked again, and each hold asked is added to it.
+    fn end_holds_of(
+        &self,
+        id: &PlaceId,
+        live_only: bool,
+        asked: &mut BTreeSet<Identity>,
+    ) -> Vec<String> {
         let due = self
             .update(id, |held| {
                 // A tidied place's tidy ended every hold of it.
@@ -73,7 +86,11 @@ impl Engine {
                 let due: Vec<(Identity, Secret)> = held
                     .start_holds
                     .iter()
-                    .filter(|hold| hold.ended_at.is_none() && !live.contains(&hold.identity))
+                    .filter(|hold| {
+                        hold.ended_at.is_none()
+                            && !live.contains(&hold.identity)
+                            && !asked.contains(&hold.identity)
+                    })
                     .map(|hold| (hold.identity.clone(), hold.secret.clone()))
                     .collect();
                 Step::Write(due)
@@ -82,6 +99,7 @@ impl Engine {
         if due.is_empty() {
             return vec![];
         }
+        asked.extend(due.iter().map(|(identity, _)| identity.clone()));
         let answered: Vec<(Identity, HoldEnded)> = due
             .into_iter()
             .map(|(identity, secret)| {

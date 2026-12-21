@@ -3,8 +3,8 @@
 //! ended short needing an answer, its end giving the time its agent is
 //! kept open until, keeps that agent live, holding its room and its
 //! account. A settle reads the agent let go once its caller stopped it,
-//! once it is read stopped, its own record says its session ended or an
-//! agent the terminal brought back bare stands in its pane, once its
+//! once it is read stopped, its watch having heard its exit, or an agent
+//! the terminal brought back bare stands in its pane, once its
 //! account is spent, or once its time has passed, and records when and
 //! why in one write. It then ends the agent once it is quiet, never
 //! forced, the stage waiting on its answer still

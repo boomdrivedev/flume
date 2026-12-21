@@ -22,6 +22,7 @@ use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
 use crate::{Answer, Engine, Step, Tidied};
 use flume_seams::*;
+use std::collections::BTreeSet;
 
 /// How many steps one settle of a place takes at most.
 const STEPS: usize = 64;
@@ -294,8 +295,10 @@ impl Engine {
         self.read_waiting(id);
         // The hold of each start no longer live ends before any step can
         // start a stage, so a start replaced in this settle was ended
-        // first (every-process-of-a-stages-agent-ends-with-the-agent).
-        self.end_live_holds(id);
+        // first, and each hold's end is asked once in the settle
+        // (every-process-of-a-stages-agent-ends-with-the-agent).
+        let mut asked = BTreeSet::new();
+        self.end_live_holds(id, &mut asked);
         // A take on a stop-short's answer whose command ended on this
         // host, or that lapsed, is settled before any step, so an answer
         // it recorded carries its stage on in this settle.
@@ -308,10 +311,10 @@ impl Engine {
             // and the hold of each start whose exit is written ends at once
             // (every-process-of-a-stages-agent-ends-with-the-agent).
             self.record(id);
-            self.end_live_holds(id);
+            self.end_live_holds(id, &mut asked);
         }
         self.record(id);
-        self.end_live_holds(id);
+        self.end_live_holds(id, &mut asked);
         self.collect_take(id);
         self.forecast_base(id);
         self.stall(id);

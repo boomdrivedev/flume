@@ -1049,8 +1049,8 @@ pub struct SessionClosed {
 }
 
 /// Why an agent kept open for its answer was let go: its time passed, its
-/// caller stopped it, it was read stopped, its session ended by its own
-/// record or an agent the terminal brought back bare stands in its pane,
+/// caller stopped it, it was read stopped, its watch having heard its
+/// exit, or an agent the terminal brought back bare stands in its pane,
 /// or its account was spent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

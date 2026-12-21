@@ -648,6 +648,31 @@ mod tests {
     }
 
     #[test]
+    fn a_rounds_wait_that_writes_an_exit_drops_its_watch() {
+        // A stage that waits on the person's round once its agent exited
+        // writes the exit with the round, and drops the start's watch as
+        // every write of an exit does, rather than keeping it until the
+        // place is tidied.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        assert!(engine.watches.holds(&start.identity));
+        world.terminal.kill(&start.identity);
+        assert!(engine.wait_on_round(&id, 0, &start, false));
+        let held = world.store.held(&id).expect("the place");
+        let recorded = held.stages[0].start.as_ref().expect("its start");
+        assert!(recorded.exited(), "{recorded:?}");
+        assert!(
+            !engine.watches.holds(&start.identity),
+            "its watch dropped with its exit"
+        );
+    }
+
+    #[test]
     fn observe_arm_live_arms_each_start_whose_record_holds_no_exit() {
         let world = World::new();
         let (one, first) = begun(&world, &world.engine(), "one");
