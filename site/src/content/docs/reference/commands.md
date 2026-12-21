@@ -1785,22 +1785,24 @@ recipient reports to the run's address. flume's Claude Code plugin runs
 it as its `flume` server.
 
 At each tool call, before it runs the call, the server reads the host's
-release from flume host's hello, the version flume host names first on
-its socket. A server whose release is older than the host's refuses
-each call, marked an error: the refusal names both releases and says to
+version from flume host's hello, the version flume host names first on
+its socket. Versions compare by SemVer precedence, a prerelease below
+its release, so `0.48.0-pre.2` is older than `0.48.0` and newer than
+`0.48.0-pre.1`. A server whose version is older than the host's refuses
+each call, marked an error: the refusal names both versions and says to
 reconnect the server or start a new session, and the server reads and
 writes nothing of the host's state. A server of no version, a build
 with no `flume.version` beside it such as a build of main or of a
-place, counts older than every release: while the host's hello names a
-release, it refuses each call so, calling itself a flume of no version
+place, counts older than every version: while the host's hello names a
+version, it refuses each call so, calling itself a flume of no version
 and naming its revision. Reconnecting the server, or starting a new
-session, starts the host's release. Starting the session and listing
-the tools read no release, so an older server still lists its tools. A
-server of the host's release or a newer one answers each call as above,
+session, starts the host's version. Starting the session and listing
+the tools read no version, so an older server still lists its tools. A
+server of the host's version or a newer one answers each call as above,
 and so does every server, of a version or none, where the host's hello
-names no release (an empty version, `0.0.0`, or a version that is not
-three parts of digits) or where no flume host answers, each tool then
-refusing as it does.
+names no version (an empty version, or text that is no SemVer version
+with no build metadata, such as `dev` or `0.47.0+build.1`) or where no
+flume host answers, each tool then refusing as it does.
 
 ## Run by agents
 
