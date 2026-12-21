@@ -15,6 +15,7 @@
 
 use super::account_pools::{account, account_of, pool, spent, stream_on};
 use super::labels::{end, labelled_kinds, placed, running, shared, waiting};
+use super::live_controls::{answer, ask, pause};
 use super::settling::{construct_begun, deliver_fix, fix_begun, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -59,7 +60,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: priority_once_over,
         },
         Scenario {
-            name: "host queue: status of a full host gives two running, a bound of two, no room, and the place waiting on the host",
+            name: "host queue: status of a full host gives two running, a bound of two, no room, and the place waiting on the host, short of the host's room at its bound of two",
             cites: &["56", "70", "130"],
             run: status_of_a_full_host,
         },
@@ -112,6 +113,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "host queue: a stage of a label below what it is owed starts before a place of higher priority whose label runs more than it is owed",
             cites: &["70", "181", "46"],
             run: a_label_below_what_it_is_owed_before_a_places_priority,
+        },
+        Scenario {
+            name: "host queue: Its turn: three fixes waiting on a host of one raised to four with no settle between each wait their turn with 0, 1 and 2 stages ahead, none short of the host's room, and the next settle starts all three",
+            cites: &["70"],
+            run: a_stage_waits_its_turn,
+        },
+        Scenario {
+            name: "host queue: A pause before room: a fix of local waiting in work, full at its bound of one and paused for local, gives the pause naming work, local and the control, and not the stream's room",
+            cites: &["70", "180"],
+            run: a_pause_before_room,
         },
     ]
 }
@@ -440,6 +451,11 @@ fn status_of_a_full_host(_: &()) -> Outcome {
     ensure_eq!(queued.stage, "code", "its stage");
     ensure_eq!(queued.priority, 3, "its priority");
     ensure_eq!(queued.since, Some(since), "since when it waits");
+    ensure_eq!(
+        queued.wants,
+        RoomWanted::Host { bound: Some(2) },
+        "what holds it"
+    );
     let status = world.status(&waiting)?;
     ensure_eq!(status.priority, 3, "the place's priority");
     ensure!(
@@ -544,9 +560,9 @@ fn s53_two_streams_under_the_hosts_bound(_: &()) -> Outcome {
                     bound: 4
                 }
             ),
-            (personal[2].clone(), RoomWanted::Host),
+            (personal[2].clone(), RoomWanted::Host { bound: Some(6) }),
         ],
-        "what each waiting place is short of, in the order they would start"
+        "what holds each waiting place, in the order they would start"
     );
     end_code(&world, "w1");
     ensure!(
@@ -654,7 +670,14 @@ fn status_of_a_full_host_with_streams(_: &()) -> Outcome {
             queued.since,
             &queued.wants
         ),
-        (&waiting, "code", "work", 3, Some(since), &RoomWanted::Host),
+        (
+            &waiting,
+            "code",
+            "work",
+            3,
+            Some(since),
+            &RoomWanted::Host { bound: Some(2) }
+        ),
         "the place waiting"
     );
     /// A stream's name, agents running, bound, room and stages waiting.
@@ -857,6 +880,61 @@ fn a_label_below_what_it_is_owed_before_a_places_priority(_: &()) -> Outcome {
     ensure!(
         waiting(&world, &build),
         "the construction place at priority 50 did not wait"
+    );
+    Ok(())
+}
+
+fn a_stage_waits_its_turn(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    world.host.set_bound(Some(1));
+    let places = fixes(&world, &["first", "two", "three", "four"], 0)?;
+    ensure!(runs(&world, &places[0], "code"), "the first does not run");
+    world.host.set_bound(Some(4));
+    let wants: Vec<(PlaceId, RoomWanted)> = host(&world)?
+        .queue
+        .into_iter()
+        .map(|queued| (queued.place, queued.wants))
+        .collect();
+    ensure_eq!(
+        wants,
+        places[1..]
+            .iter()
+            .zip(0..)
+            .map(|(id, ahead)| (id.clone(), RoomWanted::Turn { ahead }))
+            .collect::<Vec<_>>(),
+        "what holds each, in the order they start"
+    );
+    world.engine().settle(None);
+    for id in &places[1..] {
+        ensure!(runs(&world, id, "code"), "{id}'s code did not start");
+    }
+    Ok(())
+}
+
+fn a_pause_before_room(_: &()) -> Outcome {
+    let world = World::new();
+    declare(&world, "work", Some(1), 0);
+    let first = fixes_in(&world, "work", &["first"], 0)?.remove(0);
+    ensure!(runs(&world, &first, "code"), "the first does not run");
+    ask(&world.drive, &[&pause("ctl-pause", "work")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    let ours = fixes_in(&world, "work", &["ours"], 0)?.remove(0);
+    ensure!(waits(&world, &ours, "code"), "local's fix does not wait");
+    let wants = host(&world)?
+        .queue
+        .into_iter()
+        .find(|queued| queued.place == ours)
+        .map(|queued| queued.wants)
+        .ok_or("the host's queue holds not local's fix")?;
+    ensure_eq!(
+        wants,
+        RoomWanted::Paused {
+            stream: "work".into(),
+            drive: LOCAL_DRIVE.into(),
+            control: "ctl-pause".into(),
+        },
+        "what holds local's fix"
     );
     Ok(())
 }

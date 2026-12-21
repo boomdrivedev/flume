@@ -2613,8 +2613,9 @@ fn uncarried_line(uncarried: &UncarriedStart) -> String {
 }
 
 /// A stage waiting for room, with its stream, its label where it has
-/// one, its priority and the room it is short of
-/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+/// one, its priority and the one reason that holds it
+/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
+/// status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn queued_line(queued: &Queued) -> String {
     let label = queued
         .label
@@ -2622,7 +2623,7 @@ fn queued_line(queued: &Queued) -> String {
         .map(|label| format!(" as {label}"))
         .unwrap_or_default();
     format!(
-        "waiting for room: {}'s {} in {}{label}, priority {}, short of {}",
+        "waiting for room: {}'s {} in {}{label}, priority {}, waits: {}",
         queued.place,
         queued.stage,
         queued.stream,
@@ -7339,7 +7340,11 @@ mod tests {
                 bound: 4,
             },
         );
-        let personal = queued("/r/places/fix--p3", "personal", RoomWanted::Host);
+        let personal = queued(
+            "/r/places/fix--p3",
+            "personal",
+            RoomWanted::Host { bound: Some(6) },
+        );
         let host = HostStatus {
             running: 6,
             bound: Some(6),
@@ -7470,9 +7475,9 @@ mod tests {
             ..HostStatus::default()
         };
         let w5 = "waiting for room: /r/places/fix--w5's code in work, priority 0, \
-                  short of the stream work's room, at its bound of 4";
+                  waits: room, the stream work at its bound of 4";
         let p3 = "waiting for room: /r/places/fix--p3's code in personal, priority 0, \
-                  short of the host's room";
+                  waits: room, the host at its bound of 6";
         assert_eq!(
             host_lines(&host),
             vec![
@@ -7617,6 +7622,70 @@ mod tests {
         );
     }
 
+    /// host-queue's "Each reason in the person's form": each entry of the
+    /// queue gives its place, stage, stream, label and priority, then
+    /// `waits:` and the one reason that holds it.
+    #[test]
+    fn each_reason_in_the_persons_form() {
+        let entry = |wants| Queued {
+            place: flume_seams::PlaceId::new("/r/places/fix--one"),
+            stage: "code".into(),
+            stream: "work".into(),
+            label: Some("construction".into()),
+            priority: 3,
+            since: Some(5),
+            wants,
+        };
+        let reasons = [
+            RoomWanted::Conversation {
+                processes: vec![flume_seams::LiveProcess {
+                    pid: 4242,
+                    started: 9000,
+                }],
+                unread: None,
+            },
+            RoomWanted::Paused {
+                stream: "work".into(),
+                drive: "local".into(),
+                control: "ctl-1".into(),
+            },
+            RoomWanted::Stream {
+                stream: "work".into(),
+                bound: 5,
+            },
+            RoomWanted::KeptFree {
+                stream: "work".into(),
+                labels: vec!["operation".into()],
+            },
+            RoomWanted::Host { bound: Some(4) },
+            RoomWanted::Pool {
+                pool: "work".into(),
+                until: Some(7200),
+            },
+            RoomWanted::Turn { ahead: 2 },
+            RoomWanted::Turn { ahead: 0 },
+        ];
+        let lines: Vec<String> = reasons
+            .into_iter()
+            .map(|wants| queued_line(&entry(wants)))
+            .collect();
+        let head = "waiting for room: /r/places/fix--one's code in work as construction, priority 3, waits:";
+        assert_eq!(
+            lines,
+            [
+                "its conversation, which process 4242 still runs",
+                "a pause, the live control ctl-1 paused the stream work for the drive local's places",
+                "room, the stream work at its bound of 5",
+                "room, the stream work's room left, held reserved for operation",
+                "room, the host at its bound of 4",
+                "an account, none of the pool work usable, the soonest free at 7200",
+                "its turn, 2 stages ahead of it can start",
+                "its turn, no stage ahead of it, so the next settle starts it",
+            ]
+            .map(|reason| format!("{head} {reason}"))
+        );
+    }
+
     #[test]
     fn a_streams_labels() {
         let research = Queued {
@@ -7712,8 +7781,8 @@ mod tests {
                 "    its agents open in the session work, the stream's name".to_string(),
                 "    multiplexer printed (the host's), view terminal (the default), terminal app printed (the default), title \"work\" (the stream's name)".to_string(),
                 operation.to_string(),
-                "    waiting for room: /r/places/research--one's work in work, priority 0, short of the stream work's room, the rest held reserved for operation".to_string(),
-                "    waiting for room: /r/places/deploy--two's work in work as operation, priority 0, short of the stream work's room, at its bound of 5".to_string(),
+                "    waiting for room: /r/places/research--one's work in work, priority 0, waits: room, the stream work's room left, held reserved for operation".to_string(),
+                "    waiting for room: /r/places/deploy--two's work in work as operation, priority 0, waits: room, the stream work at its bound of 5".to_string(),
                 "  stream personal, priority 0: 5 agents running, no bound of its own".to_string(),
                 "    its agents open in the session personal, the stream's name".to_string(),
                 "    multiplexer printed (the host's), view terminal (the default), terminal app printed (the default), title \"personal\" (the stream's name)".to_string(),

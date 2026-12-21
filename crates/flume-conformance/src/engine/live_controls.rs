@@ -147,7 +147,7 @@ fn control(id: &str, act: ControlActFacts) -> ControlFacts {
     }
 }
 
-fn pause(id: &str, stream: &str) -> ControlFacts {
+pub(super) fn pause(id: &str, stream: &str) -> ControlFacts {
     control(
         id,
         ControlActFacts::Pause {
@@ -176,7 +176,7 @@ fn resume(id: &str, stream: &str) -> ControlFacts {
 
 /// Commits the asks of `controls` together to `store`, as the store's sync
 /// brings them from the page.
-fn ask(store: &FakeDriveStore, controls: &[&ControlFacts]) -> Outcome {
+pub(super) fn ask(store: &FakeDriveStore, controls: &[&ControlFacts]) -> Outcome {
     let asks: Vec<Event> = controls
         .iter()
         .map(|control| control.asked_event())
@@ -187,7 +187,7 @@ fn ask(store: &FakeDriveStore, controls: &[&ControlFacts]) -> Outcome {
 
 /// flume host doing the controls of `drive`'s store as its lead does, under
 /// the host's id for the drive, nothing refused.
-fn answer(world: &World, drive: &str) -> Result<ControlsDone, String> {
+pub(super) fn answer(world: &World, drive: &str) -> Result<ControlsDone, String> {
     let done = world.engine().answer_controls(drive, host_of(drive))?;
     ensure!(
         done.refused.is_empty(),

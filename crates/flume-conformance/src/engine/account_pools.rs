@@ -87,6 +87,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: nothing_usable,
         },
         Scenario {
+            name: "account pools: Room before an account: a stage waiting on a host of one running one, every account of its pool spent, gives the host's room at its bound of one, and not its pool",
+            cites: &["70", "145"],
+            run: room_before_an_account,
+        },
+        Scenario {
             name: "account pools: a stage waiting for room on a pool whose one account is spent, no place on the host pending, is started on that account by the watch's settle once the account's time has passed",
             cites: &["70", "146", "225"],
             run: room_the_host_now_has,
@@ -888,6 +893,46 @@ fn a_stage_waiting_when_its_account_is_dropped(_: &()) -> Outcome {
         .ok_or("no refusal given")?;
     names_the_pool(&refusal, "review", "other")?;
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    Ok(())
+}
+
+fn room_before_an_account(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    stream_on(&world, "work", Some("work"), 0);
+    let running = fix_in(&world, None, "one")?;
+    ensure!(
+        world
+            .stage_state(&running, "code")
+            .is_some_and(StageState::running),
+        "the first fix does not run"
+    );
+    let now = world.host.now();
+    spent(&world, "work", "work-1", now + 50 * 60);
+    spent(&world, "work", "work-2", now + 40 * 60);
+    let id = fix_in(&world, Some("work"), "two")?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::WaitingForRoom),
+        "the stage on a full host whose pool has nothing usable"
+    );
+    let wants = host(&world)?
+        .queue
+        .into_iter()
+        .find(|queued| queued.place == id)
+        .map(|queued| queued.wants)
+        .ok_or("the stage is not in the queue")?;
+    ensure_eq!(
+        wants,
+        RoomWanted::Host { bound: Some(1) },
+        "what holds the stage"
+    );
     Ok(())
 }
 

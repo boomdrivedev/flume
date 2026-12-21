@@ -1595,7 +1595,7 @@ pub struct PendingEnd {
 }
 
 /// A stage waiting for room on the host: it waits on the host, never on
-/// its caller, in its stream, short of the room it names.
+/// its caller, in its stream, held by the one reason it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Queued {
     pub place: PlaceId,
@@ -1609,21 +1609,31 @@ pub struct Queued {
     pub wants: RoomWanted,
 }
 
-/// The room a stage waiting for room is short of: the host's, its own
-/// full or taken by stages that rank ahead; its stream's, whose bound its
+/// The one reason that holds a stage waiting for room, the first that
+/// holds in the order of
+/// `status-gives-each-fact-of-each-place-with-where-it-came-from`: a
+/// process that runs the conversation its start would carry, or what
+/// flume could not read of whether one does, tagged `conversation`; its
+/// stream's resume, a live control having paused the stream for its
+/// place's drive, tagged `paused`; its stream's room, whose bound its
 /// agents running have reached; its stream's room past what the stream's
 /// other labels hold reserved and do not use, naming those labels, tagged
-/// `kept-free` in the JSON form, which only ever gains fields; or its
-/// pool's, every account that runs its program spent, past its threshold
-/// or at its own bound, with the soonest time one is back, none where
-/// each is only at its bound; or its stream's resume, a live control
-/// having paused the stream for its place's drive, tagged `paused`. A
-/// stage whose pool holds no account of its program waits on no room: it
-/// is refused.
+/// `kept-free`; the host's room, at the bound it names, none in a status
+/// written before; its pool's, every account that runs its program spent,
+/// past its threshold or at its own bound, with the soonest time one is
+/// back, none where each is only at its bound; else its turn, with how
+/// many stages ahead of it can start, tagged `turn`. The tag stays `room`
+/// and every tag stays, as callers match on them
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+/// A stage whose pool holds no account of its program waits on no room:
+/// it is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "room", rename_all = "kebab-case")]
 pub enum RoomWanted {
-    Host,
+    Host {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bound: Option<u32>,
+    },
     Stream {
         stream: String,
         bound: u32,
@@ -1647,6 +1657,22 @@ pub enum RoomWanted {
         drive: String,
         control: String,
     },
+    /// Its conversation: each process that live last read running it, or
+    /// what live could not read, naming a variable and never a path
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    Conversation {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        processes: Vec<LiveProcess>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unread: Option<String>,
+    },
+    /// Its turn: its room and its account are free, and `ahead` stages of
+    /// other places stand before it in the order stages start and can
+    /// start now; at none, the next settle starts it
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    Turn {
+        ahead: u32,
+    },
 }
 
 /// `items` as a person reads a list: `a`, `a and b`, `a, b and c`.
@@ -1659,31 +1685,56 @@ pub(crate) fn and_list(items: &[String]) -> String {
 }
 
 impl RoomWanted {
-    /// The want as a person reads it.
+    /// The reason as a person reads it: what holds the stage, then what
+    /// of it holds it.
     pub fn words(&self) -> String {
         match self {
-            RoomWanted::Host => "the host's room".into(),
-            RoomWanted::Stream { stream, bound } => {
-                format!("the stream {stream}'s room, at its bound of {bound}")
-            }
-            RoomWanted::KeptFree { stream, labels } => format!(
-                "the stream {stream}'s room, the rest held reserved for {}",
-                and_list(labels)
-            ),
-            RoomWanted::Pool {
-                pool,
-                until: Some(until),
-            } => format!("a usable account of the pool {pool}, the soonest back at {until}"),
-            RoomWanted::Pool { pool, until: None } => {
-                format!("a usable account of the pool {pool}, each at its own bound")
-            }
+            RoomWanted::Conversation { processes, unread } => match (processes.as_slice(), unread) {
+                ([one], _) => format!("its conversation, which process {} still runs", one.pid),
+                ([], Some(unread)) => format!(
+                    "its conversation, of which flume cannot read whether a process runs it: {unread}"
+                ),
+                ([], None) => "its conversation, which a process may still run".into(),
+                (several, _) => format!(
+                    "its conversation, which processes {} still run",
+                    and_list(
+                        &several
+                            .iter()
+                            .map(|process| process.pid.to_string())
+                            .collect::<Vec<_>>()
+                    )
+                ),
+            },
             RoomWanted::Paused {
                 stream,
                 drive,
                 control,
             } => format!(
-                "the stream {stream}'s resume for the drive {drive}'s places, which the live control {control} paused"
+                "a pause, the live control {control} paused the stream {stream} for the drive {drive}'s places"
             ),
+            RoomWanted::Stream { stream, bound } => {
+                format!("room, the stream {stream} at its bound of {bound}")
+            }
+            RoomWanted::KeptFree { stream, labels } => format!(
+                "room, the stream {stream}'s room left, held reserved for {}",
+                and_list(labels)
+            ),
+            RoomWanted::Host { bound: Some(bound) } => {
+                format!("room, the host at its bound of {bound}")
+            }
+            RoomWanted::Host { bound: None } => "room, the host at its bound".into(),
+            RoomWanted::Pool {
+                pool,
+                until: Some(until),
+            } => format!("an account, none of the pool {pool} usable, the soonest free at {until}"),
+            RoomWanted::Pool { pool, until: None } => {
+                format!("an account, none of the pool {pool} usable, each at its own bound")
+            }
+            RoomWanted::Turn { ahead: 0 } => {
+                "its turn, no stage ahead of it, so the next settle starts it".into()
+            }
+            RoomWanted::Turn { ahead: 1 } => "its turn, 1 stage ahead of it can start".into(),
+            RoomWanted::Turn { ahead } => format!("its turn, {ahead} stages ahead of it can start"),
         }
     }
 }
