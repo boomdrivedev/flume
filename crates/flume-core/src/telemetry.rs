@@ -855,6 +855,8 @@ pub(crate) mod tests {
             handing: None,
             messages: vec![],
             counts: None,
+            boom: None,
+            asked: None,
             span: None,
             asking_since: None,
             waiting_read: None,

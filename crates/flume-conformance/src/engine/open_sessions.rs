@@ -116,6 +116,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retrys_answer,
         },
         Scenario {
+            name: "answer: an answer taken in its session moves the start's last ask",
+            cites: &["25", "198"],
+            run: an_answer_moves_the_last_ask,
+        },
+        Scenario {
             name: "answer: under a caller's watch, a code agent whose profile offers deliver takes its prompt and stops short needing an answer before any settle read the prompt received; a retry of code with the words notes.md is taken by its deliver part and read received in the same session, the stop-short reading the receipt from the agent",
             cites: &["S4", "38", "42", "53", "198", "215"],
             run: a_stop_short_before_its_prompt_was_read_received,
@@ -1089,6 +1094,53 @@ fn a_retrys_answer(_: &()) -> Outcome {
         false,
     ))?;
     answered_in_session(&world, &id, &code("one", 1), Act::Retry, at)
+}
+
+fn an_answer_moves_the_last_ask(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let who = code("one", 1);
+    world.terminal.set_state(&who, AgentState::Working);
+    world
+        .store
+        .record_made(&id, r#"{"name":"notes","what":"the log's notes"}"#);
+    let head = world.commit("fix/one", &["fix.rs"]);
+    stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(60);
+    let at = world.host.now();
+    world
+        .store
+        .record_made(&id, r#"{"name":"draft","what":"a draft"}"#);
+    taken(&world.engine.retry(
+        &id,
+        Retry::Stage("code".into()),
+        Some("notes.md".into()),
+        false,
+    ))?;
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("code holds no start")?;
+    let ask = Ask {
+        at,
+        head,
+        made_from: 2,
+        boom: None,
+    };
+    ensure_eq!(
+        (
+            start.n,
+            start.answered,
+            start.asked.clone(),
+            start.last_ask()
+        ),
+        (1, 1, Some(ask.clone()), ask),
+        "code's first start, its answers, the ask it took and its last ask"
+    );
+    Ok(())
 }
 
 fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
