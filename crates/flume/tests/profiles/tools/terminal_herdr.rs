@@ -3196,6 +3196,7 @@ fn engine(server: &TestServer, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
+    .with_fetcher(world.fetcher.clone())
 }
 
 fn stage_state(server: &TestServer, world: &World, place: &PlaceId, name: &str) -> StageState {
@@ -3323,6 +3324,7 @@ fn the_row_follows_the_line() {
             )),
             world.defaults.clone(),
         )
+        .with_fetcher(world.fetcher.clone())
         .settle(Some(&id));
         let reports: Vec<String> = fs::read_to_string(&calls)
             .unwrap_or_default()
@@ -3943,7 +3945,8 @@ fn unattended_by_the_hosts_watch_alone() {
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),
-    );
+    )
+    .with_fetcher(world.fetcher.clone());
     assert_eq!(
         watch_and_lapse(&engine),
         (Watch::None, None),

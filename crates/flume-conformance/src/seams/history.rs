@@ -24,11 +24,13 @@ pub trait HistoryHarness {
     fn made_default(&self) -> String;
 
     /// The repository given a remote `origin` holding `branch` two commits
-    /// past the repository's own, which nothing moves: origin's head.
+    /// past the repository's own, which nothing moves and the host's copy
+    /// has not fetched: origin's head.
     fn origin_ahead(&self, repository: &str, branch: &str) -> Revision;
 
-    /// The repository's `origin` out of reach, so a fetch from it fails.
-    fn origin_gone(&self, repository: &str);
+    /// The repository's `origin` fetched into the host's copy, as the
+    /// host's fetcher's fetch for a launch leaves it.
+    fn fetched(&self, repository: &str);
 
     /// The repository's remote `origin` named by `url`, as written, added
     /// or its URL set where one stands.
@@ -36,6 +38,10 @@ pub trait HistoryHarness {
 
     /// The repository's remote `origin` removed.
     fn origin_removed(&self, repository: &str);
+
+    /// The repository's copy made to name no default branch of its
+    /// `origin`, as a repository made by `git init` and a push holds it.
+    fn default_unrecorded(&self, repository: &str);
 }
 
 // ---- git's history: a unit that reads git appends its own scenarios at the list's end ----
@@ -74,11 +80,6 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             run: the_default_branch::<H>,
         },
         Scenario {
-            name: "history: a branch read at origin after a fetch, the host's own lagging it and left; one origin lacks; a repository with no origin; a fetch that fails",
-            cites: &["9", "126"],
-            run: a_branch_at_origin::<H>,
-        },
-        Scenario {
             name: "history: a repository's origin URL as its configuration holds it, a credential in it among it, and none once origin is removed",
             cites: &["143"],
             run: the_origin_url_as_written::<H>,
@@ -88,7 +89,65 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             cites: &["178"],
             run: a_revisions_files::<H>,
         },
+        Scenario {
+            name: "history: a branch the copy names where it names no default branch of origin: the branch its own HEAD names, read with no call",
+            cites: &["20", "126"],
+            run: a_branch_the_copy_names::<H>,
+        },
+        Scenario {
+            name: "history: a branch at origin as the host's copy holds it: none with no origin, the revision the fetch left, and lacking where the copy holds none of it",
+            cites: &["9", "126"],
+            run: a_branch_at_origin_held::<H>,
+        },
     ]
+}
+
+/// A branch the copy names, as an offer's decision reads it where the
+/// copy names no default branch: the one its own `HEAD` names, the
+/// default branch it was made with, with no call
+/// (flumes-reads-start-no-git-process).
+fn a_branch_the_copy_names<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, _) = harness.branch();
+    let made = harness.made_default();
+    harness.origin_ahead(&repository, &branch);
+    harness.default_unrecorded(&repository);
+    ensure_eq!(
+        harness.seam().default_branch(&repository).ok(),
+        None,
+        "the default branch the copy names"
+    );
+    ensure_eq!(
+        harness.seam().named_branch(&repository),
+        Some(made),
+        "the branch the copy names"
+    );
+    Ok(())
+}
+
+/// The branch at origin as the host's copy holds it, as an offer's
+/// decision reads it: none with no origin; once a fetch brought origin's
+/// head, that head; and a branch the copy holds none of lacking
+/// (a-host-fetches-only-for-an-act-even-under-load).
+fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, _) = harness.branch();
+    ensure_eq!(
+        harness.seam().origin_held(&repository, &branch),
+        OriginBranch::NoOrigin,
+        "a repository with no origin"
+    );
+    let ahead = harness.origin_ahead(&repository, &branch);
+    harness.fetched(&repository);
+    ensure_eq!(
+        harness.seam().origin_held(&repository, &branch),
+        OriginBranch::At { revision: ahead },
+        "the branch as the fetch left it"
+    );
+    ensure_eq!(
+        harness.seam().origin_held(&repository, "trial"),
+        OriginBranch::Lacks,
+        "a branch the copy holds none of"
+    );
+    Ok(())
 }
 
 /// The files of two revisions, the second adding one to the first's, read
@@ -149,48 +208,11 @@ fn the_origin_url_as_written<H: HistoryHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-fn a_branch_at_origin<H: HistoryHarness>(harness: &H) -> Outcome {
-    let (repository, branch, start) = harness.branch();
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, &branch),
-        OriginBranch::NoOrigin,
-        "a repository with no origin"
-    );
-    let ahead = harness.origin_ahead(&repository, &branch);
-    ensure!(ahead != start, "origin's head is the repository's own");
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, &branch),
-        OriginBranch::At {
-            revision: ahead.clone()
-        },
-        "the branch at origin"
-    );
-    ensure_eq!(
-        harness.seam().head(&repository, &branch),
-        Some(start),
-        "the repository's own branch, after the fetch"
-    );
-    ensure_eq!(
-        harness.seam().origin_branch(&repository, "trial"),
-        OriginBranch::Lacks,
-        "a branch origin lacks"
-    );
-    harness.origin_gone(&repository);
-    ensure!(
-        matches!(
-            harness.seam().origin_branch(&repository, &branch),
-            OriginBranch::Refused { .. }
-        ),
-        "a fetch from an origin out of reach gave a revision"
-    );
-    Ok(())
-}
-
 fn the_default_branch<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, _, _) = harness.branch();
     ensure_eq!(
         harness.seam().default_branch(&repository),
-        Some(harness.made_default()),
+        Ok(harness.made_default()),
         "the default branch"
     );
     Ok(())

@@ -29,6 +29,31 @@ pub fn drive_of(place: &PlaceRecord) -> &str {
     &place.drive
 }
 
+/// The stream of each drive of `drives`, by the drive's id: the drive's
+/// name, else its id where it has no name or another drive of `drives`
+/// has the same name
+/// (an-attached-drives-places-run-in-a-stream-of-the-drives-own). An empty
+/// name is no name.
+pub fn drive_streams(drives: &[AttachedDrive]) -> BTreeMap<String, String> {
+    fn name_of(drive: &AttachedDrive) -> Option<&str> {
+        drive.name.as_deref().filter(|name| !name.is_empty())
+    }
+    let mut named: BTreeMap<&str, usize> = BTreeMap::new();
+    for name in drives.iter().filter_map(name_of) {
+        *named.entry(name).or_default() += 1;
+    }
+    drives
+        .iter()
+        .map(|drive| {
+            let stream = match name_of(drive) {
+                Some(name) if named.get(name) == Some(&1) => name,
+                _ => drive.id.as_str(),
+            };
+            (drive.id.clone(), stream.to_string())
+        })
+        .collect()
+}
+
 /// The id of flume's store of `drive`: `flume_<drive>`.
 pub fn store_id_of(drive: &str) -> String {
     format!("{STORE}_{drive}")
@@ -516,7 +541,8 @@ pub fn launched_of(held: &HeldState, speaks_waits: bool) -> Option<Event> {
 /// `PlaceEnded` of the place that the joined held state names. It has the
 /// outcome `outcome`: `landed`, `dropped`, `done` or `refused`. It has the
 /// commit that landed, and `at`, when flume read or took the end. Its lease
-/// is none. It is none for a state with no trace.
+/// is none until its commit takes the store's ([`crate::Engine::leased`]).
+/// It is none for a state with no trace.
 pub fn ended_of(
     held: &HeldState,
     outcome: &str,
@@ -560,7 +586,8 @@ fn run_facts(run_id: &str, run: u32, at: Seconds) -> RunFacts {
 /// `StageStarted` of the run `run` of the place's stage `stage`, under the
 /// id `run_id`, taken at `at`
 /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). Its
-/// lease is none. It is none for a state with no trace.
+/// lease is none until its commit takes the store's. It is none for a
+/// state with no trace.
 pub fn started_of(
     held: &HeldState,
     stage: &str,
@@ -574,21 +601,24 @@ pub fn started_of(
 
 /// `PlacePriorityChanged` of the place to `priority`, taken at `at`
 /// (flumes-store-records-each-wait-for-room-and-each-priority). Its lease
-/// is none, as a start's is. It is none for a state with no trace.
+/// is none until its commit takes the store's, as a start's is. It is none
+/// for a state with no trace.
 pub fn priority_changed_of(held: &HeldState, priority: i64, at: Seconds) -> Option<Event> {
     let facts = facts_of_held(held)?;
     Some(facts.priority_changed_event(priority, &rfc3339_of(at)))
 }
 
 /// `RoomWaitBegan` of the place's stage `stage`, whose wait flume first
-/// read at `at`. Its lease is none. It is none for a state with no trace.
+/// read at `at`. Its lease is none until its commit takes the store's. It
+/// is none for a state with no trace.
 pub fn wait_began_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event> {
     let facts = facts_of_held(held)?;
     Some(facts.wait_began_event(stage, &rfc3339_of(at)))
 }
 
 /// `RoomWaitEnded` of the place's stage `stage`, whose wait's end flume
-/// read at `at`. Its lease is none. It is none for a state with no trace.
+/// read at `at`. Its lease is none until its commit takes the store's. It
+/// is none for a state with no trace.
 pub fn wait_ended_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event> {
     let facts = facts_of_held(held)?;
     Some(facts.wait_ended_event(stage, &rfc3339_of(at)))
@@ -596,7 +626,8 @@ pub fn wait_ended_of(held: &HeldState, stage: &str, at: Seconds) -> Option<Event
 
 /// `StageEnded` of the end `end` of the run `run_id`, read at `at`
 /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). Its
-/// outcome is the stage's state `state`, and its lease is none. A failed
+/// outcome is the stage's state `state`, and its lease is none until its
+/// commit takes the store's. A failed
 /// run of a command stage takes `v2.StageEnded`, because only version 2
 /// holds it. Every other end takes `v1.StageEnded`
 /// (a-failed-command-run-ends-in-version-two-of-flumes-store). It is none
@@ -618,6 +649,29 @@ pub fn stage_ended_of(
         ended_at: rfc3339_of(at),
     };
     Some(facts.run_ended_event(&run_facts(run_id, 0, 0), &end))
+}
+
+/// `events` of a place, each naming `lease`, the lease that the store's
+/// `PlaceLaunched` of the place names, where it names one: every event of
+/// a place names the lease its launch names
+/// (each-leased-event-names-its-lease-and-each-act-runs-once). An event
+/// that holds no lease, a delivery's among them, stays as it is, and so
+/// does every event where `lease` is none.
+pub fn under_lease(events: Vec<Event>, lease: Option<&LeaseFacts>) -> Vec<Event> {
+    let Some(lease) = lease else {
+        return events;
+    };
+    events
+        .into_iter()
+        .map(|event| {
+            let mut args = event.args();
+            let Some(held) = args.get_mut("lease") else {
+                return event;
+            };
+            *held = serde_json::json!({ "launch": lease.launch, "number": lease.number });
+            Event::read(event.name(), args).unwrap_or(event)
+        })
+        .collect()
 }
 
 /// Each of `items` once by its key, in order of key. It keeps the first
@@ -780,6 +834,52 @@ pub struct Kept {
 }
 
 impl crate::Engine {
+    /// The stream of the drive `drive`, where an attachment of the host
+    /// names it, as the attachments stand now ([`drive_streams`]); none for
+    /// a drive that no attachment names.
+    pub(crate) fn drive_stream(&self, drive: &str) -> Option<String> {
+        drive_streams(&self.host.attached_drives()).remove(drive)
+    }
+
+    /// The host's streams in one reading: each that its configuration
+    /// declares, `default` among them, and each attached drive's own
+    /// stream that it does not declare, with no settings of its own, so
+    /// that the host's bound, pool, multiplexer, view and terminal app hold
+    /// for it (an-attached-drives-places-run-in-a-stream-of-the-drives-own).
+    /// A stream that the configuration declares under a drive's stream's
+    /// name is that drive's stream, with its settings.
+    pub(crate) fn host_streams(&self) -> BTreeMap<String, Stream> {
+        let mut streams = self.host.streams();
+        for stream in drive_streams(&self.host.attached_drives()).into_values() {
+            streams.entry(stream).or_default();
+        }
+        streams
+    }
+
+    /// `events` of the place `held`, each under the lease that the store's
+    /// `PlaceLaunched` of the place names, in place of none
+    /// (each-leased-event-names-its-lease-and-each-act-runs-once). A place
+    /// of the drive `local` runs under no lease, since planning offers no
+    /// launch there and no host's id holds a take there, so its store is
+    /// not read for one. Where the store holds no launch of the place, or
+    /// cannot be read, the events stay as they are, and the store's own
+    /// guard says why at their commit.
+    pub(crate) fn leased(&self, held: &HeldState, events: Vec<Event>) -> Vec<Event> {
+        if drive_of(&held.place) == LOCAL_DRIVE {
+            return events;
+        }
+        let Some(id) = store_id(held.trace.as_ref()) else {
+            return events;
+        };
+        let lease = self
+            .drive_of(&held.place)
+            .place(&id)
+            .ok()
+            .flatten()
+            .and_then(|place| place.lease);
+        under_lease(events, lease.as_ref())
+    }
+
     /// Each drive that a held place's document names, in order of id. With
     /// the drives of the host's attachments and `local`, these are the
     /// drives that flume host serves

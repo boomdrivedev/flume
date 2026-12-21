@@ -514,6 +514,7 @@ fn held() -> HeldState {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             }),
             since: Some(120),
             session: None,
@@ -612,6 +613,7 @@ fn held() -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
+        done_controls: vec![],
         take: TakeHeld::default(),
         start_holds: vec![],
     }
@@ -803,11 +805,15 @@ fn a_launch() {
         intent: Some("the-surfaces".into()),
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
         drive: Some("drv-a".into()),
+        take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
     });
     // A launch that names no drive writes none, and reads back with none
-    // (a-places-drive-is-the-one-its-launch-names).
+    // (a-places-drive-is-the-one-its-launch-names); and one that names no
+    // head to take up writes none
+    // (one-live-place-for-each-repository-kind-and-name).
     let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
     assert!(json.get("drive").is_none(), "{json}");
+    assert!(json.get("take_up").is_none(), "{json}");
     // A role's run's launch reports to its address, written `role-run`.
     round_trips(RecipientsFrom::RoleRun);
     assert_eq!(
@@ -3645,6 +3651,12 @@ fn an_answer_being_taken() {
         key: Some("stage/code/2/ended-short/1".parse().expect("a key")),
         at: 500,
         until: 1400,
+        host: Some("deneb".into()),
+        process: Some("4242@100.000000".into()),
+        words: Some("Use the second.".into()),
+        act: Some(Act::Retry),
+        handed: true,
+        sent: Some(510),
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3655,7 +3667,32 @@ fn an_answer_being_taken() {
             "key": "stage/code/2/ended-short/1",
             "at": 500,
             "until": 1400,
+            "host": "deneb",
+            "process": "4242@100.000000",
+            "words": "Use the second.",
+            "act": "retry",
+            "handed": true,
+            "sent": 510,
         })
+    );
+    // A take written before names no host, command, words or act, and
+    // reads as handed nothing and sent nothing.
+    let before: AnswerClaim = serde_json::from_value(serde_json::json!({
+        "by": "east/ops",
+        "at": 500,
+        "until": 1400,
+    }))
+    .expect("a take written before");
+    assert_eq!(
+        (
+            before.host,
+            before.process,
+            before.words,
+            before.act,
+            before.handed,
+            before.sent
+        ),
+        (None, None, None, None, false, None)
     );
     let mut written_before = serde_json::to_value(&state.ends[0]).expect("an end as JSON");
     written_before
@@ -3868,6 +3905,15 @@ fn every_ends_key_round_trips() {
             "unread/construct/1",
         ),
         (
+            EndOf::OwnWork {
+                stage: "construct".into(),
+                start: 1,
+                since: 3600,
+                tasks: vec![],
+            },
+            "own-work/construct/1",
+        ),
+        (
             EndOf::Over {
                 over: Over::Dropped,
                 words: None,
@@ -3972,6 +4018,11 @@ fn a_key_in_another_form_is_refused() {
         "unread//1",
         "unread/construct/one",
         "unread/construct/01",
+        "own-work/construct",
+        "own-work//1",
+        "own-work/construct/one",
+        "own-work/construct/01",
+        "own_work/construct/1",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -4453,6 +4504,7 @@ fn streams_and_pools_as_the_configuration_names_them() {
         agents: Some(5),
         priority: 10,
         pool: Some("work".into()),
+        threshold: Some(60),
         session: Some("office".into()),
         labels: BTreeMap::from([
             (
@@ -4484,12 +4536,14 @@ fn streams_and_pools_as_the_configuration_names_them() {
                 program: "agent".into(),
                 env: BTreeMap::from([("AGENT_HOME".into(), "~/.agent-work-1".into())]),
                 agents: Some(4),
+                usage: None,
             },
             Account {
                 name: "work-2".into(),
                 program: "agent".into(),
                 env: BTreeMap::new(),
                 agents: None,
+                usage: None,
             },
         ],
     };
@@ -4514,6 +4568,7 @@ fn streams_and_pools_as_the_configuration_names_them() {
         StreamFrom::HostRepositoryKind,
         StreamFrom::HostRepository,
         StreamFrom::HostKind,
+        StreamFrom::Drive,
         StreamFrom::Default,
     ] {
         round_trips(StreamHeld {
@@ -4524,6 +4579,10 @@ fn streams_and_pools_as_the_configuration_names_them() {
     assert_eq!(
         serde_json::to_string(&StreamFrom::HostRepositoryKind).unwrap(),
         "\"host-repository-kind\""
+    );
+    assert_eq!(
+        serde_json::to_string(&StreamFrom::Drive).unwrap(),
+        "\"drive\""
     );
     for from in [PoolFrom::Stream, PoolFrom::Host] {
         round_trips(PoolNamed {
@@ -4545,6 +4604,7 @@ fn a_pool_and_a_reading() {
             program: "agent".into(),
             env: BTreeMap::new(),
             agents: None,
+            usage: None,
         }],
     };
     round_trips(pool.clone());
@@ -4938,9 +4998,33 @@ fn the_hosts_own_documents_and_their_keys() {
         HostKey::Intent {
             digest: "d1".into(),
         },
+        HostKey::Kept {
+            repository: "/r".into(),
+            branch: "fix/one".into(),
+        },
     ] {
         round_trips(key);
     }
+    // A kept branch's record reads back as written
+    // (one-live-place-for-each-repository-kind-and-name).
+    round_trips(HostVersioned {
+        version: 2,
+        document: HostDocument::Kept(KeptBranch {
+            kind: "fix".into(),
+            name: "one".into(),
+            place: PlaceId::new("/r/places/fix--one"),
+            head: Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e"),
+            kept_at: 47_400,
+        }),
+    });
+    assert_eq!(
+        HostKey::Kept {
+            repository: "/r".into(),
+            branch: "fix/one".into()
+        }
+        .to_string(),
+        "the kept branch `fix/one` of `/r`"
+    );
     round_trips(HostVersioned {
         version: 3,
         document: HostDocument::Account(AccountDocument {
@@ -4949,6 +5033,8 @@ fn the_hosts_own_documents_and_their_keys() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 47_400,
                 unread: false,
+                again: false,
+                window: None,
             }),
             reading: None,
         }),
@@ -4958,6 +5044,8 @@ fn the_hosts_own_documents_and_their_keys() {
         words: Some("You've hit your weekly limit \u{b7} resets soon (UTC)".into()),
         recorded_at: 47_400,
         unread: true,
+        again: false,
+        window: None,
     };
     round_trips(unread.clone());
     // A document written before reads as a reset read.
@@ -4968,11 +5056,35 @@ fn the_hosts_own_documents_and_their_keys() {
     }))
     .expect("a spent document written before");
     assert!(!before.unread);
-    assert!(serde_json::to_value(&before)
-        .expect("json")
-        .get("unread")
-        .is_none());
+    assert!(!before.again, "a document written before is no mark again");
+    let json = serde_json::to_value(&before).expect("json");
+    assert!(json.get("unread").is_none());
+    assert!(json.get("again").is_none());
     assert_eq!(serde_json::to_value(&unread).expect("json")["unread"], true);
+    // A pause an agent marked again while an earlier pause stood, which
+    // no reading ends before its time.
+    let again = AccountSpent {
+        unread: false,
+        again: true,
+        ..unread.clone()
+    };
+    round_trips(again.clone());
+    assert_eq!(serde_json::to_value(&again).expect("json")["again"], true);
+    // A pause held to the reset of its reading's window, its words naming
+    // none (a-held-seat-takes-no-start-before-the-reset-its-reading-names);
+    // a document written before names no window.
+    let window = AccountSpent {
+        unread: false,
+        window: Some("7-day".into()),
+        ..unread.clone()
+    };
+    round_trips(window.clone());
+    assert_eq!(
+        serde_json::to_value(&window).expect("json")["window"],
+        "7-day"
+    );
+    assert_eq!(before.window, None);
+    assert!(json.get("window").is_none());
     round_trips(HostVersioned {
         version: 4,
         document: HostDocument::Intent(two_programs()),
@@ -6216,6 +6328,29 @@ fn where_the_base_lives() {
         reason: "fetch failed".into(),
     });
     round_trips(BaseRevision::Unlanded);
+    round_trips(CopiesRead::Read {
+        copies: vec![
+            RemoteCopy {
+                remote: "origin".into(),
+                began: Some("2026-12-12T10:00:00Z".into()),
+                ended: Some("2026-12-12T10:00:02Z".into()),
+                refused: None,
+            },
+            RemoteCopy {
+                remote: "mirror".into(),
+                began: None,
+                ended: None,
+                refused: Some("could not read from the remote".into()),
+            },
+        ],
+    });
+    round_trips(CopiesRead::CouldNotRead {
+        reason: "the merge queue's host is down".into(),
+    });
+    round_trips(RepositoryRead {
+        submissions: vec![ReadAcross::from(SubmissionRead::None)],
+        copies: CopiesRead::Read { copies: vec![] },
+    });
     for branch in [
         OriginBranch::At {
             revision: Revision::new("c2"),
@@ -6227,6 +6362,42 @@ fn where_the_base_lives() {
         },
     ] {
         round_trips(branch);
+    }
+    for lives in [
+        BaseLives::Remote {
+            remote: "origin".into(),
+        },
+        BaseLives::Local,
+        BaseLives::Unlanded,
+        BaseLives::Refused {
+            reason: "the policy could not be read".into(),
+        },
+    ] {
+        round_trips(lives);
+    }
+    for head in [
+        RemoteHead::At {
+            revision: Revision::new("c3"),
+        },
+        RemoteHead::NoRemote,
+        RemoteHead::Lacks,
+        RemoteHead::Refused {
+            reason: "could not read from remote, as fetched at 2026-12-12T10:00:00Z".into(),
+        },
+    ] {
+        round_trips(head);
+    }
+    for act in [
+        HeadFor::Launch,
+        HeadFor::Move,
+        HeadFor::Submit,
+        HeadFor::Take,
+    ] {
+        round_trips(act);
+        assert_eq!(
+            serde_json::to_value(act).expect("written"),
+            serde_json::json!(act.word())
+        );
     }
     for from in [
         BaseFrom::MergeQueue,
@@ -6298,6 +6469,19 @@ fn the_place_seams_answers() {
         },
     ] {
         round_trips(made);
+    }
+    for taken in [
+        TakenUp::Made,
+        TakenUp::NotAt {
+            head: Some(Revision::new("c3")),
+        },
+        TakenUp::NotAt { head: None },
+        TakenUp::LocationExists,
+        TakenUp::Refused {
+            reason: "disk full".into(),
+        },
+    ] {
+        round_trips(taken);
     }
     round_trips(readiness());
     round_trips(PlaceRead::Live {
@@ -7209,6 +7393,8 @@ fn an_accounts_document() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 1_793_887_000,
                 unread: false,
+                again: false,
+                window: None,
             }),
             reading: Some(reading.clone()),
         }),
@@ -7236,6 +7422,8 @@ fn an_accounts_document() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 47_400,
                 unread: false,
+                again: false,
+                window: None,
             }),
             reading: None,
         })
@@ -7460,6 +7648,124 @@ fn an_unread_report_reads_back() {
     round_trips(held);
 }
 
+/// The seam-contracts spec's scenario "A task of own work".
+#[test]
+fn an_own_task_reads_back() {
+    let described = OwnTask {
+        id: "b1".into(),
+        description: Some("run the suite".into()),
+        since: Some(1_000),
+    };
+    round_trips(described.clone());
+    assert_eq!(
+        serde_json::to_value(&described).expect("as JSON"),
+        serde_json::json!({"id": "b1", "description": "run the suite", "since": 1_000})
+    );
+    assert_eq!(described.words(), "the task b1 (run the suite)");
+    let bare = OwnTask {
+        id: "b2".into(),
+        description: None,
+        since: None,
+    };
+    round_trips(bare.clone());
+    assert_eq!(
+        serde_json::to_value(&bare).expect("as JSON"),
+        serde_json::json!({"id": "b2"})
+    );
+    assert_eq!(bare.words(), "the task b2");
+}
+
+/// The seam-contracts spec's scenario "An own-work report".
+#[test]
+fn an_own_work_report_reads_back() {
+    let end = EndOf::OwnWork {
+        stage: "code".into(),
+        start: 2,
+        since: 1_800,
+        tasks: vec![OwnTask {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(1_700),
+        }],
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "own_work",
+            "stage": "code",
+            "start": 2,
+            "since": 1_800,
+            "tasks": [{"id": "b1", "description": "run the suite", "since": 1_700}]
+        })
+    );
+    assert_eq!(end.key(), "own work code 2");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "own-work/code/2");
+    assert_eq!("own-work/code/2".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    // A statechart session's stage name holds `/`.
+    let session: EndKey = "own-work/talk/east/3"
+        .parse()
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        session,
+        EndKey::OwnWork {
+            stage: "talk/east".into(),
+            start: 3
+        }
+    );
+    let mut held = held();
+    held.ends.push(EndHeld {
+        of: end,
+        read_at: 1_900,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(held.clone());
+    let end = held.ends.last().expect("the report");
+    assert_eq!(
+        end.recipients(&held.place.recipients),
+        held.place.recipients,
+        "the report is owed to the place's recipients"
+    );
+}
+
+/// The seam-contracts spec's scenario "A start whose agent waits on its
+/// own work".
+#[test]
+fn a_start_on_its_own_work_reads_back() {
+    let mut held = held();
+    let start = held.stages[0].start.as_mut().expect("a start");
+    start.own_work_since = Some(100);
+    round_trips(held.clone());
+    let json = serde_json::to_value(&held).expect("as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["own_work_since"],
+        serde_json::json!(100)
+    );
+    let before = serde_json::to_value(self::held()).expect("held state as JSON");
+    assert!(
+        before["stages"][0]["start"].get("own_work_since").is_none(),
+        "own_work_since written"
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(
+        read.stages[0]
+            .start
+            .as_ref()
+            .expect("a start")
+            .own_work_since,
+        None
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "no own_work_since written where none is held"
+    );
+}
+
 #[test]
 fn a_held_state_written_before_its_trace() {
     // A held state written before this change reads with no trace, no
@@ -7486,9 +7792,10 @@ fn a_held_state_written_before_its_trace() {
     );
 }
 
-/// A start's hold with words and a scope and one with neither, and an
-/// end answered ended and one that left a process, each read back
-/// unchanged; the hold with neither writes no words and no scope.
+/// A start's hold with words and a scope, one with neither, and one with
+/// neither and why the host made no scope, and an end answered ended and
+/// one that left a process, each read back unchanged; the hold with
+/// neither writes no words, no scope and no why.
 #[test]
 fn a_hold_round_trips() {
     let held = StartHold {
@@ -7499,6 +7806,7 @@ fn a_hold_round_trips() {
             "--".into(),
         ],
         scope: Some("flume-agent-0123456789abcdef.scope".into()),
+        unscoped: None,
     };
     round_trips(held);
     round_trips(StartHold::default());
@@ -7506,6 +7814,10 @@ fn a_hold_round_trips() {
         serde_json::to_value(StartHold::default()).expect("a hold as JSON"),
         serde_json::json!({})
     );
+    round_trips(StartHold {
+        unscoped: Some("systemd-run is not on the login environment's PATH".into()),
+        ..StartHold::default()
+    });
     round_trips(HoldEnded::Ended);
     round_trips(HoldEnded::Left {
         words: "41 sleep".into(),
@@ -7563,17 +7875,20 @@ fn a_places_holds_round_trip() {
             identity: identity(),
             secret: Secret("s2".into()),
             scope: Some("flume-agent-0123456789abcdef.scope".into()),
+            unscoped: None,
             ended_at: Some(1_900),
         },
         HoldHeld {
             identity: next,
             secret: Secret("s3".into()),
             scope: None,
+            unscoped: Some("systemd-run is not on the login environment's PATH".into()),
             ended_at: None,
         },
     ];
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
+    assert!(json["start_holds"][0].get("unscoped").is_none(), "{json}");
     assert!(json["start_holds"][1].get("scope").is_none(), "{json}");
     assert!(json["start_holds"][1].get("ended_at").is_none(), "{json}");
     let before = serde_json::to_value(held()).expect("held state as JSON");

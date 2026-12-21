@@ -59,6 +59,7 @@ impl Engine {
                         identity: start.identity.clone(),
                         secret: start.secret.clone(),
                         scope: None,
+                        unscoped: None,
                         ended_at: None,
                     })
                     .collect();

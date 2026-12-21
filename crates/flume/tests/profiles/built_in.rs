@@ -1,17 +1,20 @@
 //! The core over the profiles built in: the engine built over a scratch
 //! state directory and host configuration, the resolver from a binding's
 //! names to the profiles, the place bound with the merge queue's data,
-//! and the terminal the host's configuration names; and the hash of each
-//! version of flume's own kinds, which no later release moves
+//! and the terminal the host's configuration names; the host's
+//! configuration as the flake's module renders it, which names the
+//! profiles; and the hash of each version of flume's own kinds, which no
+//! later release moves
 //! (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
 
 use crate::common::*;
 use crate::place_git_worktree::{equip_answer, stand_in_sluice};
-use flume::host::config::HostConfig;
+use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::{Weir, OWN_SOURCE};
 use flume::profiles::{core_over, terminal, BuiltIn, DEFAULT_PROGRAM, SEND_BACKS};
 use flume_core::Answer;
 use flume_seams::*;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -21,11 +24,14 @@ fn built_in(scratch: &Scratch) -> BuiltIn {
     let path = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", &path),
-        ("LANG", "C"),
-    ])
+    BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", &path),
+            ("LANG", "C"),
+        ],
+    )
 }
 
 /// A binding naming `merge_queue`, the place left to the one that needs
@@ -269,11 +275,14 @@ fn a_place_is_readied_as_the_merge_queue_equips_it() {
     );
     let home = repository.scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
-    let resolver = BuiltIn::with_login(&[
-        ("HOME", &home.to_string_lossy()),
-        ("PATH", &path),
-        ("LANG", "C"),
-    ]);
+    let resolver = BuiltIn::with_login(
+        calls(),
+        &[
+            ("HOME", &home.to_string_lossy()),
+            ("PATH", &path),
+            ("LANG", "C"),
+        ],
+    );
 
     let queued = resolver
         .place(&repository.name(), &binding(Some("sluice")))
@@ -326,7 +335,7 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
     repository.git(&["cherry-pick", &commit]);
     repository.git(&["push", "--quiet", "origin", "main"]);
     repository.git(&["reset", "--quiet", "--hard", "HEAD~1"]);
-    repository.git(&["fetch", "--quiet", "origin"]);
+    repository.fetch("origin", &[]);
 
     assert!(matches!(
         local.remove_branch(&repository.name(), "fix/landed", "main"),
@@ -341,12 +350,15 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// The content hash of each version of flume's own kinds as this release
 /// records it, the first five as the first release that reads locks
 /// recorded them, change@4, chore@2 and fix@2 as the release that holds
-/// them, change@5 as the release that holds it, and change@6 as the release
-/// that holds it. A version keeps its
-/// content in every later release, so a change to what one holds is a
-/// version of its own
+/// them, change@5 as the release that holds it, change@6 as the release
+/// that holds it, change@7 as the release that holds it, change@8 as the
+/// release that holds it, change@9 as the release that holds it,
+/// change@10 as the release that holds it, and change@11 as the release
+/// that holds it. A version keeps its content in every later release, so a
+/// change to what one holds is a version of its own, as change@11 is of
+/// change@10
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 10] = [
+const OWN_HASHES: [(&str, &str); 15] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -370,6 +382,26 @@ const OWN_HASHES: [(&str, &str); 10] = [
     (
         "flume/change@6",
         "sha256:264158ab3f8b807b3d7cae3902e01311becd5c81b1e5b4fd790bc46c3884bfa2",
+    ),
+    (
+        "flume/change@7",
+        "sha256:e98a8ca349f98e4e4ae040226601134f714edfcafebd97c4a3aef252af96a5c0",
+    ),
+    (
+        "flume/change@8",
+        "sha256:c77602893c71a2ca19097a4698d988746b68ea8b0bcbd1b334ce9f9b87ff7917",
+    ),
+    (
+        "flume/change@9",
+        "sha256:65bebe5bed34a2b1fd06f4a2630d950ef1d5571ced4de141fbc132d27e5e1023",
+    ),
+    (
+        "flume/change@10",
+        "sha256:9fd17f01f8b48b34abb50fbf004772ff05ac574fa4b427a1c6a933d41c1310d8",
+    ),
+    (
+        "flume/change@11",
+        "sha256:d46fd239b6ad195cd2b14bd3ef1206fcb420d205a870ff1e0ab1cdfa35560a24",
     ),
     (
         "flume/chore@1",
@@ -590,4 +622,316 @@ fn a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it() 
     assert_eq!(json["merge_queue"]["profile"], "sluice");
     assert_eq!(json["binding"]["read"]["from"], "local");
     assert_eq!(json["binding"]["read"]["declaration"], ".config/flume.toml");
+}
+
+/// The files the flake's module renders from `settings`, directly under
+/// `nix/tests/files`: each read whole by flume's own reader of the host's
+/// configuration, its named files read beside it in a scratch folder, and
+/// the folder `sources/` passed over, as a configuration directory's is.
+/// The files name the profile of the host's fetcher, so the test sits
+/// with the profiles (code-outside-a-profile-names-no-tool).
+#[test]
+fn the_modules_files_read_whole() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/tests/files");
+    let scratch = Scratch::new("module-files");
+    std::fs::write(
+        scratch.path("people-settings.json"),
+        "{ \"spinnerTipsEnabled\": false }\n",
+    )
+    .unwrap();
+    let mut read = BTreeMap::new();
+    for entry in std::fs::read_dir(&files).expect("nix/tests/files") {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == config::SOURCES && path.is_dir() {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let config = HostConfig::parse_in(&text, &scratch.root)
+            .unwrap_or_else(|fault| panic!("nix/tests/files/{name} reads with a fault: {fault}"));
+        read.insert(name, config);
+    }
+    assert_eq!(
+        read.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["empty.toml", "every-key.toml"]
+    );
+    assert_eq!(read["empty.toml"], HostConfig::default());
+
+    // every-key.nix's settings, under the names the file gives each key.
+    let config = &read["every-key.toml"];
+    assert_eq!(config.agents, Some(8));
+    assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
+    assert_eq!(config.terminal.as_deref(), Some("printed"));
+    assert_eq!(config.view, Some(View::Terminal));
+    assert_eq!(config.terminal_app.as_deref(), Some("printed"));
+    assert_eq!(config.pool.as_deref(), Some("work"));
+    assert_eq!(
+        config.clones,
+        Some(format!("{}/.local/share/boomdrive/repositories", home())),
+        "clones, the root of the host's clones under the home"
+    );
+    assert_eq!(
+        config.main_checkouts,
+        Some(format!("{}/Code", home())),
+        "main_checkouts, the root of the host's main checkouts under the home"
+    );
+    assert_eq!(
+        config.fetcher.as_deref(),
+        Some("sluice"),
+        "the host's fetcher"
+    );
+    assert_eq!(
+        config.inbox.as_deref(),
+        Some("millpond"),
+        "the host's inbox"
+    );
+    assert_eq!(
+        config.source_drives,
+        ["drv-a"],
+        "the drives whose sources the host runs"
+    );
+    assert_eq!(
+        config
+            .streams
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["default", "personal", "work"]
+    );
+    assert_eq!(config.streams["personal"], Stream::default());
+    let work = &config.streams["work"];
+    assert_eq!(work.agents, Some(5));
+    assert_eq!(work.priority, 10);
+    assert_eq!(work.pool.as_deref(), Some("work"));
+    assert_eq!(work.threshold, Some(60));
+    assert_eq!(work.session.as_deref(), Some("work"));
+    assert_eq!(work.multiplexer.as_deref(), Some("printed"));
+    assert_eq!(work.view, Some(View::App));
+    assert_eq!(work.terminal_app.as_deref(), Some("printed"));
+    assert_eq!(work.title.as_deref(), Some("Work"));
+    assert_eq!(
+        work.labels,
+        BTreeMap::from([
+            (
+                "construction".to_string(),
+                Share {
+                    owed: 2,
+                    reserved: 0,
+                    unknown: vec![],
+                }
+            ),
+            (
+                "operation".to_string(),
+                Share {
+                    owed: 2,
+                    reserved: 1,
+                    unknown: vec![],
+                }
+            ),
+        ])
+    );
+    assert_eq!(
+        work.kinds,
+        BTreeMap::from([(
+            "research".to_string(),
+            KindSessions {
+                session: Some("work-design".into()),
+                stages: BTreeMap::from([(
+                    "review".to_string(),
+                    StageSession {
+                        session: Some("work-review".into()),
+                        unknown: vec![],
+                    }
+                )]),
+                unknown: vec![],
+            }
+        )])
+    );
+
+    let pool = &config.pools["work"];
+    assert_eq!(config.pools.keys().collect::<Vec<_>>(), ["work"]);
+    assert_eq!(pool.strategy, Strategy::MostLeft);
+    assert_eq!(pool.threshold, Some(90));
+    assert_eq!(
+        pool.accounts,
+        vec![
+            Account {
+                name: "work-1".into(),
+                program: "scribe".into(),
+                env: BTreeMap::from([("SCRIBE_HOME".into(), "$HOME/.scribe-work-1".into())]),
+                agents: Some(4),
+                usage: None,
+            },
+            Account {
+                name: "work-2".into(),
+                program: "scribe".into(),
+                env: BTreeMap::from([("SCRIBE_HOME".into(), "~/.scribe-work-2".into())]),
+                agents: None,
+                usage: None,
+            },
+        ]
+    );
+
+    let fork = format!("{}/Code/upstream-fork", home());
+    let acme = "acme/acme".to_string();
+    assert_eq!(
+        config.streams_named.kind,
+        BTreeMap::from([("change".to_string(), "work".to_string())])
+    );
+    assert_eq!(
+        config.streams_named.repository,
+        BTreeMap::from([
+            (acme.clone(), "work".to_string()),
+            (fork.clone(), "personal".to_string()),
+        ])
+    );
+    assert_eq!(
+        config.streams_named.repository_kind,
+        BTreeMap::from([((acme.clone(), "fix".to_string()), "personal".to_string())])
+    );
+    assert_eq!(
+        config.labels_named.kind,
+        BTreeMap::from([
+            ("change".to_string(), "construction".to_string()),
+            ("research".to_string(), "inception".to_string()),
+        ])
+    );
+    assert_eq!(
+        config.labels_named.repository_kind,
+        BTreeMap::from([((acme.clone(), "fix".to_string()), "operation".to_string())])
+    );
+
+    let change = &config.kinds["change"];
+    assert_eq!(
+        change
+            .every_stage
+            .model
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("opus")
+    );
+    assert_eq!(
+        change
+            .every_stage
+            .effort
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("high")
+    );
+    assert_eq!(
+        change.every_stage.mode,
+        Some(ModeSetting::Flume(Mode::Edits))
+    );
+    assert_eq!(change.every_stage.keep_open.as_deref(), Some("30m"));
+    assert_eq!(
+        change.every_stage.instructions.as_deref(),
+        Some("Say \"done\" when the tasks are ticked.")
+    );
+    let scribe = &change.every_stage.programs["scribe"];
+    let file = scribe.file.as_ref().expect("the program's named file");
+    assert_eq!(file.written, "people-settings.json");
+    assert_eq!(
+        file.keys,
+        BTreeMap::from([("spinnerTipsEnabled".to_string(), serde_json::json!(false))])
+    );
+    assert_eq!(
+        scribe.settings,
+        BTreeMap::from([
+            ("cleanupPeriodDays".to_string(), serde_json::json!(30)),
+            (
+                "hooks".to_string(),
+                serde_json::json!({ "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "true" }] }] })
+            ),
+            ("includeCoAuthoredBy".to_string(), serde_json::json!(false)),
+            (
+                "mixed".to_string(),
+                serde_json::json!(["a", { "b": 1 }, [2]])
+            ),
+            (
+                "permissions".to_string(),
+                serde_json::json!({ "allow": ["Bash(git status)", "Read"] })
+            ),
+            ("sampleRate".to_string(), serde_json::json!(0.5)),
+        ])
+    );
+    let code = &change.stages["code"];
+    assert_eq!(
+        code.model.as_ref().and_then(flume_seams::PerProgram::one),
+        Some("sonnet")
+    );
+    assert_eq!(
+        code.mode,
+        Some(ModeSetting::Programs(BTreeMap::from([(
+            "scribe".to_string(),
+            "ask-first".to_string()
+        )])))
+    );
+    assert_eq!(
+        config.kinds.keys().collect::<Vec<_>>(),
+        ["change"],
+        "research's table gives no agents"
+    );
+    assert_eq!(
+        config.repos_agents[&acme]
+            .effort
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("medium")
+    );
+    let fix = &config.repos[&acme]["fix"];
+    assert_eq!(
+        fix.every_stage
+            .effort
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("low")
+    );
+    assert_eq!(
+        fix.stages["code"]
+            .model
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("sonnet")
+    );
+    assert_eq!(config.repos[&fork], BTreeMap::new());
+    assert_eq!(
+        config
+            .every_agent
+            .model
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("opus")
+    );
+    assert_eq!(config.every_agent.keep_open.as_deref(), Some("1h"));
+    assert_eq!(
+        config.every_agent.programs["scribe"].settings,
+        BTreeMap::from([("theme".to_string(), serde_json::json!("dark"))])
+    );
+    assert_eq!(
+        config.streams_agents["work"]
+            .effort
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
+        Some("high")
+    );
+
+    // `[telemetry]` as set, sending to the host's loopback with one
+    // attribute.
+    assert_eq!(
+        config.telemetry,
+        Some(TelemetryTable {
+            send: true,
+            collector: Some("http://localhost:4318".into()),
+            service: "flume".into(),
+            traces: true,
+            metrics: true,
+            logs: false,
+            attributes: BTreeMap::from([("deployment.environment".into(), "lab".into())]),
+        })
+    );
+}
+
+/// The host user's home, as `~` is read.
+fn home() -> String {
+    std::env::var("HOME").expect("a home")
 }

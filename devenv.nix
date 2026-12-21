@@ -9,6 +9,8 @@
 let
   # proto from its own release build: nixpkgs trails it by minor versions or
   # more. Linux takes the static musl build, so no loader needs patching.
+  # Its version is the one .moon/toolchains.yml names, which moon takes;
+  # nix:test fails where the two differ (nix/tests/toolchains.nix).
   proto =
     let
       version = "0.63.1";
@@ -52,9 +54,16 @@ let
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
   '';
+  # proto's bun puts bun's own folder of global packages, ~/.bun/bin, on
+  # PATH beside the pinned bun, where a user's global packages, an older
+  # moon among them, would shadow the pinned tools and the system tools
+  # above. The shell runs none of them, so it drops that folder again, as
+  # sluice's shell does (sluice's 38c3aaa21).
   activate = ''
     ${protoHome}
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
+    PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -Fvx "''${BUN_INSTALL:-$HOME/.bun}/bin" | paste -sd: -)"
+    export PATH
   '';
 
   # The lint gate, which the clippy-gate hook runs: every crate, every
@@ -69,14 +78,27 @@ let
     '';
   };
 
+  # convco, which the commit-msg hook's conventional below runs: nixpkgs'
+  # build as devenv.lock gives it, asserted to be this version, so a lock
+  # that moves it fails to evaluate (tools-at-their-pinned-versions). The
+  # gate's root:commits runs the same convco over the commits since the
+  # last release, so a session and the gate hold a commit to one convco.
+  convcoVersion = "0.6.3";
+
   # The convco hook's check of a message (.versionrc), which takes one
-  # `git revert` wrote, its first line starting `Revert "`, as CI's
+  # `git revert` wrote, its first line starting `Revert "`, as root:commits'
   # `convco check --ignore-reverts` takes the commit: `--from-stdin`, how a
   # hook reads a message before its commit exists, skips no revert. git
   # runs the hook on a revert committed after a conflict or `--no-commit`.
   conventional = pkgs.writeShellApplication {
     name = "conventional";
-    runtimeInputs = [ config.git-hooks.hooks.convco.package ];
+    runtimeInputs = [
+      (
+        assert lib.assertMsg (config.git-hooks.hooks.convco.package.version == convcoVersion)
+          "devenv.lock's nixpkgs gives convco ${config.git-hooks.hooks.convco.package.version}, devenv.nix pins ${convcoVersion}";
+        config.git-hooks.hooks.convco.package
+      )
+    ];
     text = ''
       IFS= read -r first <"$1" || true
       case "$first" in
@@ -305,13 +327,28 @@ let
   statixVersion = "0.5.8-unstable-2026-07-17";
   deadnixVersion = "1.3.2";
 
-  # git-cliff, which reads the next version and the release notes from the
-  # conventional commits (cliff.toml, next-version.sh): nixpkgs' build as
+  # git-cliff, for a person's preview of the notes that timber's publish
+  # renders under cliff.toml, `git cliff --unreleased`: nixpkgs' build as
   # devenv.lock gives it, asserted to be this version on the shell's
-  # packages (tools-at-their-pinned-versions). The release workflow adds
-  # the same build (.github/workflows/release.yml), and root:next-version
-  # runs it.
+  # packages and by root:toolchain (tools-at-their-pinned-versions).
   gitCliffVersion = "2.14.1";
+
+  # cargo-deny, which root:lint runs over the licence of each crate that
+  # the workspace's build resolves, by deny.toml
+  # (a-tools-dependencies-leave-its-license-free;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks): nixpkgs' build as
+  # devenv.lock gives it, asserted to be this version on the shell's
+  # packages (tools-at-their-pinned-versions).
+  cargoDenyVersion = "0.20.2";
+
+  # ast-grep, which root:fence runs over the tree for the code rules that
+  # clippy cannot limit to a path, the files that run git's calls to a
+  # remote among them (a-host-fetches-only-for-an-act-even-under-load;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks): nixpkgs' build as
+  # devenv.lock gives it, asserted to be this version on the shell's
+  # packages and by root:toolchain, so every host that runs the gate reads
+  # the rules alike (tools-at-their-pinned-versions).
+  astGrepVersion = "0.45.1";
 
   # The flake's inputs as flake.lock locks them, fetched by this shell
   # outside the gate's sandbox (nix/inputs.nix).
@@ -333,23 +370,31 @@ let
   # ten, propose, explore, new, continue, apply, ff, sync, archive,
   # bulk-archive and verify.
   openspecVersion = "1.14.3";
-  openspec = pkgs.openspec.overrideAttrs (
-    finalAttrs: _: {
-      version = openspecVersion;
-      src = pkgs.fetchFromGitHub {
-        owner = "Fission-AI";
-        repo = "OpenSpec";
-        tag = "v${finalAttrs.version}";
-        hash = "sha256-tdTX0nkDe/aNZgLckh6/B6BtoSb40w0Y5qzg+d1LjHU=";
-      };
-      pnpmDeps = pkgs.fetchPnpmDeps {
-        inherit (finalAttrs) pname version src;
-        pnpm = pkgs.pnpm_10;
-        fetcherVersion = 3;
-        hash = "sha256-fKm4sBdTDeQfIiE0k301jtRbiuJrBE7YIEBu8RZxuXI=";
-      };
-    }
-  );
+  # Node.js, which nixpkgs' build of OpenSpec above runs under: nixpkgs'
+  # as devenv.lock gives it, asserted to be this version, so a lock that
+  # moves it fails to evaluate (tools-at-their-pinned-versions).
+  nodeVersion = "24.20.0";
+  openspec =
+    assert lib.assertMsg (
+      pkgs.nodejs.version == nodeVersion
+    ) "devenv.lock's nixpkgs gives Node.js ${pkgs.nodejs.version}, devenv.nix pins ${nodeVersion}";
+    pkgs.openspec.overrideAttrs (
+      finalAttrs: _: {
+        version = openspecVersion;
+        src = pkgs.fetchFromGitHub {
+          owner = "Fission-AI";
+          repo = "OpenSpec";
+          tag = "v${finalAttrs.version}";
+          hash = "sha256-tdTX0nkDe/aNZgLckh6/B6BtoSb40w0Y5qzg+d1LjHU=";
+        };
+        pnpmDeps = pkgs.fetchPnpmDeps {
+          inherit (finalAttrs) pname version src;
+          pnpm = pkgs.pnpm_10;
+          fetcherVersion = 3;
+          hash = "sha256-fKm4sBdTDeQfIiE0k301jtRbiuJrBE7YIEBu8RZxuXI=";
+        };
+      }
+    );
 
   # herdr, which the terminal profile drives: the release its commands are
   # checked against. One binary per platform; bump the version and the
@@ -404,7 +449,11 @@ let
   # claim only from the process serving the socket it names, and refuses a
   # submit from a claimed worktree that process did not send; 0.122.0
   # records each claim in its store on every host
-  # (a-worktree-names-its-one-submitter).
+  # (a-worktree-names-its-one-submitter). sluice host answers the host's
+  # fetcher's head ask, `refresh`, from 0.129.0, which the sluice fetcher
+  # asks for each act's base and refuses a sluice host before it
+  # (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
+  # flume-reads-whether-a-host-runs-sluice-from-one-fact).
   # sluice publishes no x86_64-darwin build. Its builds are Nix's: on
   # Linux the loader and libgcc_s, on macOS libiconv, are store paths of the
   # machine that built them, set here to this tree's. Bump the version and
@@ -415,11 +464,11 @@ let
   # sandbox refuses: the walk's login shell puts first a sluice of its own
   # that gives those steps the walk's state folder and the test's scratch
   # (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
-  sluiceVersion = "0.122.0";
+  sluiceVersion = "0.129.0";
   sluiceHashes = {
-    aarch64-darwin = "28c82ea9cb10646435819c3c4c22023b4b5274a765f02a947da1f26ff1658a14";
-    aarch64-linux = "492b90f5d9a037d09a5b30ad2148bd899cf80fc51454da4bfd40310d83b229ae";
-    x86_64-linux = "0239a91a96fcd309fd62d7c01bb68a417984e73b6a3ee3546499ddad49546d6f";
+    aarch64-darwin = "03109a205408ef1ec30f0bb8a8ea5e8a4014b16edbd9072dfec1732ee7cfcb85";
+    aarch64-linux = "6627c5e2edc7c6654b1ec2414c2b45bcc424f5160abcb35891423ef497f3cc8d";
+    x86_64-linux = "20e026c283ac8092e2b784404540c11e4552faa8fd7df6e2e378599f96c12122";
   };
   sluiceSystem = pkgs.stdenv.hostPlatform.system;
   sluice = pkgs.stdenv.mkDerivation {
@@ -495,8 +544,8 @@ in
   # shellcheck and dash are the herdr plugin's lint and its second shell. The
   # site's tools are bun, and Playwright with the one browser it drives,
   # from Nix, for the site's screenshots (site/scripts/shots.mjs). nix,
-  # nixfmt, statix and deadnix are the nix project's, each asserted to its
-  # pin above.
+  # nixfmt, statix and deadnix are the nix project's, cargo-deny
+  # root:lint's and ast-grep root:fence's, each asserted to its pin above.
   packages = [
     pkgs.git
     pkgs.jq
@@ -531,6 +580,16 @@ in
         "devenv.lock's nixpkgs gives git-cliff ${pkgs.git-cliff.version}, devenv.nix pins ${gitCliffVersion}";
       pkgs.git-cliff
     )
+    (
+      assert lib.assertMsg (pkgs.cargo-deny.version == cargoDenyVersion)
+        "devenv.lock's nixpkgs gives cargo-deny ${pkgs.cargo-deny.version}, devenv.nix pins ${cargoDenyVersion}";
+      pkgs.cargo-deny
+    )
+    (
+      assert lib.assertMsg (pkgs.ast-grep.version == astGrepVersion)
+        "devenv.lock's nixpkgs gives ast-grep ${pkgs.ast-grep.version}, devenv.nix pins ${astGrepVersion}";
+      pkgs.ast-grep
+    )
     proto
     vale
     allium
@@ -564,6 +623,14 @@ in
   env.FLUME_SITE_PACKAGES = "${sitePackages}";
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
+
+  # The folder of the published schemas at the commit devenv.yaml pins, read
+  # only in the Nix store: flume host's socket is its sockets/flume-host/,
+  # from which weir's generator writes crates/flume-host-socket/src/generated/
+  # (a-tool-builds-each-schema-only-from-its-pinned-set). The crate's
+  # example schema-generated, which host-socket:schema-generated runs, and
+  # the crate's tests read it.
+  env.FLUME_PUBLISHED_SCHEMAS = "${inputs.schemas}";
 
   # Claude Code's project files: .mcp.json from the servers below and
   # .claude/settings.json, each a link devenv makes into the store and git

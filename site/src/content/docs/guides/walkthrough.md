@@ -16,7 +16,7 @@ Under herdr, flume opens each agent in a pane itself, and each agent's
 Stop hook settles its place as it goes quiet. With a caller keeping
 watch over the host by `flume settle --every`, every `flume settle`
 below happens with no command of yours.
-[Places and herdr](/flume/guides/places-and-herdr/) says how to set
+[Places and herdr](/guides/places-and-herdr/) says how to set
 that up.
 
 ## 1. The repository
@@ -60,7 +60,7 @@ launched ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs
   agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 (claude): unknown
     keep_open = 1h (from default)
     program = claude (from default)
-    run: cd ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs && FLUME_AGENT=flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 FLUME_PLACE=~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs FLUME_SECRET=3c1a… FLUME_STAGE=code claude --plugin-dir ~/.local/share/flume/plugins/claude/0.0.0-5d294893e56e 'You are the code stage of the fix the-parser-reads-tabs, …'
+    run: cd ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs && FLUME_AGENT=flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 FLUME_PLACE=~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs FLUME_SECRET=3c1a… FLUME_STAGE=code claude --plugin-dir ~/.local/share/flume/plugins/claude/8d41b7c2e5a09f3b6c1d4e7f8a2b5c9d0e3f6a1b-5d294893e56e 'You are the code stage of the fix the-parser-reads-tabs, …'
   the deliverable is missing
   submission: none, submitted 0 times, sent back 0 times
   recipients: me
@@ -79,7 +79,7 @@ fix's one stage, `code`. Each line says one fact:
   the place, the stage and the start. No other live agent on the host
   carries it.
 - `program = claude (from default)`: each of the agent's settings, with
-  the layer it came from ([agent settings](/flume/guides/agent-settings/)).
+  the layer it came from ([agent settings](/guides/agent-settings/)).
 - `run:`: the command to run, since this host prints it. It starts
   Claude Code in the place with flume's plugin and the stage's prompt.
 - `recipients: me`: who is told how the work ends. With no
@@ -245,4 +245,4 @@ merge_queue = "sluice"
 ```
 
 `flume status` then gives the change's tasks ticked as the agent ticks
-them. [Kinds](/flume/guides/kinds/) has each stage's deliverable.
+them. [Kinds](/guides/kinds/) has each stage's deliverable.

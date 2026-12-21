@@ -290,6 +290,10 @@ impl Engine {
         // start a stage, so a start replaced in this settle was ended
         // first (every-process-of-a-stages-agent-ends-with-the-agent).
         self.end_live_holds(id);
+        // A take on a stop-short's answer whose command ended on this
+        // host, or that lapsed, is settled before any step, so an answer
+        // it recorded carries its stage on in this settle.
+        self.settle_takes(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
@@ -472,7 +476,10 @@ impl Engine {
             Step::Keep(Some(true))
         });
         match first.flatten() {
-            Some(true) => !matches!(self.start_stage(id, 0, None), crate::start::Start::NoPlace),
+            Some(true) => !matches!(
+                self.start_stage(id, 0, None),
+                crate::start::Start::NoPlace | crate::start::Start::Lapsed(_)
+            ),
             Some(false) => true,
             None => false,
         }
@@ -522,10 +529,12 @@ impl Engine {
             Step::Keep(Some(next))
         });
         match next.flatten() {
-            Some(next) => {
-                self.start_stage(id, next, None);
-                true
-            }
+            // A place past its lease's expiry starts nothing, and this
+            // settle takes no further step for it.
+            Some(next) => !matches!(
+                self.start_stage(id, next, None),
+                crate::start::Start::Lapsed(_)
+            ),
             None => false,
         }
     }

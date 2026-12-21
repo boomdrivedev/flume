@@ -26,7 +26,12 @@
 //! branch that holds nothing left to merge, is read against them again:
 //! a landing there ends the work, and an open entry of the branch stays
 //! the place's submission. So does an open entry whose request the
-//! submit opened again.
+//! submit opened again. While the place waits on its caller after a
+//! refusal, each settle reads the base's records again, a watch's among
+//! them: a landing there ends the work, and an entry of the branch there
+//! that is waiting, under test or held becomes the place's submission
+//! and ends the wait. So a submit whose answer flume could not read is
+//! followed to its landing.
 //! Where the merge queue answers a submit with a request it holds and no
 //! entry, the submission is open and undecided until an intake takes the
 //! request in, its base driven as an open submission's is. The entry
@@ -59,7 +64,7 @@
 //! place's open submission, read again at each settle
 //! (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, submission_open, waits_after_refusal};
 use crate::fixes::{decide, Found};
 use crate::start::Starts;
 use crate::{Engine, Step};
@@ -107,6 +112,15 @@ impl Engine {
                         commit: commit.clone(),
                     },
                 ),
+                // An entry the refused submit may have made, read while
+                // the place waits on its caller after the refusal.
+                SubmissionState::Waiting
+                | SubmissionState::UnderTest
+                | SubmissionState::Held { .. }
+                    if submission.target == place.base && waits_after_refusal(held) =>
+                {
+                    self.read_after_refusal(id, &submission)
+                }
                 // A landing the forge refused, which the merge queue
                 // holds: the place waits on its caller, or, once a retry
                 // of its caller's has delivered its stages again, its
@@ -266,6 +280,29 @@ impl Engine {
         .unwrap_or(false)
     }
 
+    /// An entry of the place's branch on its base, waiting, under test or
+    /// held, read while the place waits on its caller after a refusal,
+    /// made the place's submission: its id and its request the entry's,
+    /// its verdict and its wait ended, its submits and the entry before it
+    /// kept, written by compare-and-set only while the place still waits
+    /// so. The settle then reads it as any submission of the place's
+    /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    /// True when it was written now.
+    fn read_after_refusal(&self, id: &PlaceId, entry: &Submission) -> bool {
+        self.update(id, |held| {
+            if !waits_after_refusal(held) {
+                return Step::Keep(false);
+            }
+            let ours = &mut held.submission;
+            ours.id = Some(entry.id.clone());
+            ours.request = entry.request.clone();
+            ours.verdict = None;
+            ours.waiting = None;
+            Step::Write(true)
+        })
+        .unwrap_or(false)
+    }
+
     /// The entry an intake took the place's request in as, recorded as
     /// the place's submission once read; true when it was recorded now.
     fn taken_in(&self, id: &PlaceId, submission: &Submission) -> bool {
@@ -350,6 +387,12 @@ impl Engine {
         };
         let held = read.state;
         if held.phase != Phase::Live || !(retried || held.submission.due) {
+            return false;
+        }
+        // A place past its lease's expiry submits nothing, its submission
+        // left due until a renewal moves the expiry
+        // (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+        if self.lease_lapsed(&held).is_some() {
             return false;
         }
         let Some(queue) = self
@@ -958,7 +1001,9 @@ fn is_ours(ours: &SubmissionHeld, submission: &Submission) -> bool {
 
 /// A decided entry's outcome as the merge queue's record gives it; a
 /// conflict found before any test names the base's revision where it
-/// lives now, and is read at a later settle where that cannot be read.
+/// lives, as the host's copy holds it, and is read at a later settle where
+/// that cannot be read
+/// (a-host-fetches-only-for-an-act-even-under-load).
 fn recorded(
     queue: &dyn MergeQueue,
     place: &PlaceRecord,
@@ -974,7 +1019,7 @@ fn recorded(
         SubmissionState::Conflict { files, base, words } => {
             let base = match base {
                 Some(base) => base.clone(),
-                None => match queue.base_revision(&place.repository, &place.base) {
+                None => match queue.base_held(&place.repository, &place.base) {
                     BaseRevision::At { revision } => revision,
                     BaseRevision::Refused { .. } | BaseRevision::Unlanded => return None,
                 },

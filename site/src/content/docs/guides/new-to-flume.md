@@ -22,7 +22,7 @@ of your own names the work; flume runs it the same way whoever asks.
 It starts the agents itself: Claude Code, in a herdr pane, or as a
 command it prints for you to run.
 
-[Launching a fix](/flume/guides/walkthrough/) shows one launch from
+[Launching a fix](/guides/walkthrough/) shows one launch from
 start to landing, with each command's output.
 
 ## Kinds and stages
@@ -41,7 +41,7 @@ three kinds built in:
 A stage ends when its deliverable exists and its agent is quiet. It
 never ends because the pane went quiet, the agent's turn ended or its
 process exited. A repository writes kinds of its own in
-`.config/flume.toml`. [Kinds](/flume/guides/kinds/) says how.
+`.config/flume.toml`. [Kinds](/guides/kinds/) says how.
 
 ## Places
 
@@ -53,7 +53,7 @@ branch of its own,
 runs in that one place, one agent at a time, and the place lasts until
 the work lands or is dropped. flume never removes a place it did not
 make, a place holding uncommitted work, or a branch holding commits its
-base lacks. [Places and herdr](/flume/guides/places-and-herdr/) says
+base lacks. [Places and herdr](/guides/places-and-herdr/) says
 where the agents run and how a place is removed.
 
 ## A fresh agent for each stage
@@ -62,7 +62,7 @@ Each stage starts a new agent with the stage's prompt, so no stage
 carries another's conversation. flume sends the prompt only after the
 agent says it started, and counts it sent only when the agent says it
 received it: Claude Code's own hooks tell flume both.
-[The Claude Code plugin](/flume/guides/claude-code/) says how.
+[The Claude Code plugin](/guides/claude-code/) says how.
 
 ## Holds, ends and who is told
 
@@ -72,9 +72,9 @@ stops that at a stage or at the submission, with your words saying what
 it waits for, until you retry it. Each **end** of a stage, a
 submission's outcome and a stall goes once to each **recipient** of the
 place, and stays pending until it is delivered.
-[Callers, holds and ends](/flume/guides/callers-and-holds/) covers who
+[Callers, holds and ends](/guides/callers-and-holds/) covers who
 answers a place, holds, `flume wait`, `flume inbox` and stalls, and
-[roles and wake](/flume/guides/roles-and-wake/) covers a recipient that
+[roles and wake](/guides/roles-and-wake/) covers a recipient that
 is a role of a stream rather than a session.
 
 ## The host's queue
@@ -83,9 +83,9 @@ The host's configuration may set a bound on the agents running at once,
 every caller's counted together. A stage starts only while the host is
 under it, and otherwise waits for room in priority order. The host may
 also run its places in streams, each with its own bound, priority and
-pool of accounts ([agent settings](/flume/guides/agent-settings/#streams)).
+pool of accounts ([agent settings](/guides/agent-settings/#streams)).
 Every launch is taken, and none is refused for want of room. A host
-with no bound has no queue. The [configuration reference](/flume/reference/configuration/)
+with no bound has no queue. The [configuration reference](/reference/configuration/)
 lists the setting.
 
 flume runs no process of its own between commands. A **settle** moves

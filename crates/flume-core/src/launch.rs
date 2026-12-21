@@ -28,11 +28,14 @@
 //! that submission is never read as this place's. When the launch is
 //! refused after the place's held state is created, it undoes what it
 //! made, so nothing is left (a-launch-makes-one-place-whole-or-leaves-nothing).
-//! The place's stream is chosen once: the launch's, else the one that the
-//! host's configuration names for its repository and kind, its repository
-//! or its kind, else `default`. A stream that the host does not declare, or
-//! whose multiplexer names a terminal profile that flume does not carry,
-//! refuses the launch (each-place-runs-in-one-stream-that-the-host-declares).
+//! The place's stream is chosen once: the launch's, else its intent's
+//! affinity's, else the one that the host's configuration names for its
+//! repository and kind, its repository or its kind, else its drive's own
+//! where an attachment of the host names its drive
+//! (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
+//! `default`. A stream that is none of the host's streams, or whose
+//! multiplexer names a terminal profile that flume does not carry, refuses
+//! the launch (each-place-runs-in-one-stream-that-the-host-declares).
 //! The place's intent is the launch's name, else its repository and base.
 //! A base place, whose kind lands and has no stages, is launched as any
 //! place until its held state is written. Then the merge queue opens its
@@ -41,6 +44,17 @@
 //! the branch of a live place is refused, unless that place is a base place
 //! whose submission is not open and whose work is not over
 //! (no-place-checks-out-its-base-and-no-two-live-places-share-a-branch).
+//! A launch whose branch stands, and whose record of a kept branch, among
+//! the host's own documents, names the launch's kind and name, takes the
+//! branch up only where it names the branch's head now: the place is a
+//! worktree on that branch at that head, no branch cut, and the record
+//! goes with the take-up, before readiness and the first stage. One that
+//! names no head, or another head, is refused naming the branch and its
+//! head; one that names a head where flume kept no branch for it, or where
+//! no branch stands, is refused; each before anything is made, the branch
+//! and its record left as they stood. Every other branch that stands
+//! refuses the launch as before
+//! (one-live-place-for-each-repository-kind-and-name).
 
 use crate::own::Table;
 use crate::reading::reads_change;
@@ -519,31 +533,52 @@ impl Engine {
         )
     }
 
-    /// The base's current revision and where it was read
-    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
-    /// When the merge queue's profile says where the base lives, it is read
-    /// where the merge queue lands it. Else it is `origin/<base>` after
-    /// git's fetch, so no copy that the host holds is read while origin
-    /// holds the base. Else it is the host's own branch, when the repository
-    /// has no `origin` or `origin` holds no such branch. A fetch that fails
-    /// refuses the launch.
-    pub(crate) fn base_now(
+    /// The base's revision and where it was read, as `resolving` says: held,
+    /// as an offer's decision reads it with no call to a remote; else now,
+    /// as a launch, and a launch from a won take, reads it through the
+    /// host's fetcher for a launch
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    pub(crate) fn base_read(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        resolving: Resolving,
+    ) -> Result<(Revision, BaseFrom), String> {
+        match resolving {
+            Resolving::Offered => self.base_held(repository, base, queue),
+            Resolving::Asked | Resolving::Taken => {
+                self.base_now(repository, base, queue, HeadFor::Launch)
+            }
+        }
+    }
+
+    /// The base's revision and where it was read as the host's copy holds
+    /// it, with no call to a remote and no git process, as an offer's
+    /// decision reads it: where the merge queue lands it, its `base_held`;
+    /// else `origin/<base>` as the copy holds it; else the host's own
+    /// branch, when the repository has no `origin` or the copy holds no
+    /// `origin/<base>` (flumes-reads-start-no-git-process,
+    /// a-host-fetches-only-for-an-act-even-under-load). A launch from a won
+    /// take reads its base now, so a decision the copy got wrong is a take
+    /// its launch refuses or a decline the next run of the lead decides
+    /// again.
+    fn base_held(
         &self,
         repository: &str,
         base: &str,
         queue: Option<&dyn MergeQueue>,
     ) -> Result<(Revision, BaseFrom), String> {
-        let unread = |reason: String| {
-            format!("the base {base}'s current revision could not be read: {reason}")
-        };
+        let unread =
+            |reason: String| format!("the base {base}'s revision could not be read: {reason}");
         if let Some(queue) = queue {
-            match queue.base_revision(repository, base) {
+            match queue.base_held(repository, base) {
                 BaseRevision::At { revision } => return Ok((revision, BaseFrom::MergeQueue)),
                 BaseRevision::Refused { reason } => return Err(unread(reason)),
                 BaseRevision::Unlanded => {}
             }
         }
-        let from = match self.history.origin_branch(repository, base) {
+        let from = match self.history.origin_held(repository, base) {
             OriginBranch::At { revision } => return Ok((revision, BaseFrom::Origin)),
             OriginBranch::Refused { reason } => return Err(unread(reason)),
             OriginBranch::NoOrigin => BaseFrom::NoOrigin,
@@ -553,6 +588,86 @@ impl Engine {
             .head(repository, base)
             .map(|revision| (revision, from))
             .ok_or_else(|| format!("{repository} has no base {base}"))
+    }
+
+    /// The base's current revision and where it was read, for `act`, a
+    /// launch or a move of a standing role's checkout
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    /// Where the merge queue's profile says the base lives on a remote, it
+    /// is the host's fetcher's head of it there; in the host's own branch,
+    /// that branch. Else it is the fetcher's head of `origin/<base>`, so no
+    /// copy that the host holds is read while origin holds the base. Else
+    /// it is the host's own branch, when the repository has no `origin` or
+    /// `origin` holds no such branch. A head the fetcher refuses refuses
+    /// the act, and an engine built with no fetcher refuses every one.
+    pub(crate) fn base_now(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        act: HeadFor,
+    ) -> Result<(Revision, BaseFrom), String> {
+        let unread = |reason: String| {
+            format!("the base {base}'s current revision could not be read: {reason}")
+        };
+        let fetcher = self.fetcher().map_err(unread)?;
+        if let Some(read) = self.where_lives(repository, base, queue, act, fetcher) {
+            return read.map_err(unread);
+        }
+        let from = match fetcher.head(repository, ORIGIN, base, act) {
+            RemoteHead::At { revision } => return Ok((revision, BaseFrom::Origin)),
+            RemoteHead::Refused { reason } => {
+                return Err(unread(format!(
+                    "the head of {base} on {ORIGIN} was refused: {reason}"
+                )))
+            }
+            RemoteHead::NoRemote => BaseFrom::NoOrigin,
+            RemoteHead::Lacks => BaseFrom::OriginLacks,
+        };
+        self.history
+            .head(repository, base)
+            .map(|revision| (revision, from))
+            .ok_or_else(|| format!("{repository} has no base {base}"))
+    }
+
+    /// The base's current revision where the merge queue says it lives,
+    /// for `act`: on a remote, the fetcher's head of it there, refused
+    /// where the remote lacks it, the repository lacks the remote or the
+    /// fetcher refuses; in the host's own branch, that branch with no ask;
+    /// refused where the merge queue cannot say. None where no merge queue
+    /// is bound or it lands no such base, which the caller then reads as
+    /// its act does (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    pub(crate) fn where_lives(
+        &self,
+        repository: &str,
+        base: &str,
+        queue: Option<&dyn MergeQueue>,
+        act: HeadFor,
+        fetcher: &dyn Fetcher,
+    ) -> Option<Result<(Revision, BaseFrom), String>> {
+        let read = match queue?.base_lives(repository, base) {
+            BaseLives::Remote { remote } => match fetcher.head(repository, &remote, base, act) {
+                RemoteHead::At { revision } => Ok((revision, BaseFrom::MergeQueue)),
+                RemoteHead::Lacks => Err(format!(
+                    "the merge queue lands {base} on {remote}, which holds no branch {base}"
+                )),
+                RemoteHead::NoRemote => Err(format!(
+                    "the merge queue lands {base} on {remote}, and {repository} has no remote {remote}"
+                )),
+                RemoteHead::Refused { reason } => Err(format!(
+                    "the head of {base} on {remote} was refused: {reason}"
+                )),
+            },
+            BaseLives::Local => self
+                .history
+                .head(repository, base)
+                .map(|revision| (revision, BaseFrom::MergeQueue))
+                .ok_or_else(|| format!("{repository} has no base {base}")),
+            BaseLives::Refused { reason } => Err(reason),
+            BaseLives::Unlanded => return None,
+        };
+        Some(read)
     }
 
     /// Refuses a kind that asks for more than flume runs
@@ -689,14 +804,100 @@ impl Engine {
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
     ) -> Result<HeldState, String> {
+        let resolution = self
+            .resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)
+            .map_err(|lacking| lacking.words)?;
+        self.make_resolved(launch, resolution, None)
+    }
+
+    /// The repository's default branch for a launch: the one the host's
+    /// copy names; else, where the copy names none, recorded from `origin`
+    /// by one ask of the host's fetcher, so every later read finds it with
+    /// no call, then read as an offer's decision reads it,
+    /// [`Engine::decided_branch`]: the default branch the record set, else
+    /// the branch the copy names. Refused only for the fetcher's words or a
+    /// copy that names no branch at all, never for the copy naming no
+    /// default branch alone. Only a launch, a person's, a role's, a
+    /// standing role's checkouts or the one from a won take, reads it so;
+    /// an offer's decision takes [`Engine::decided_branch`], and every
+    /// other read [`History::default_branch`] alone
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
+    /// a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
+    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
+        if let Ok(branch) = self.history.default_branch(repository) {
+            return Ok(branch);
+        }
+        self.fetcher()?.record_default_branch(repository)?;
+        self.decided_branch(repository)
+    }
+
+    /// The branch an offer's decision reads the repository at, with no
+    /// call to a remote and no git process: the default branch the host's
+    /// copy names, else a branch the copy names, as
+    /// [`History::named_branch`] gives it, so a copy that names no default
+    /// branch is never a lack by itself; refused with the copy's words
+    /// where it names no branch at all (flumes-reads-start-no-git-process).
+    pub(crate) fn decided_branch(&self, repository: &str) -> Result<String, String> {
+        self.history.default_branch(repository).or_else(|reason| {
+            self.history
+                .named_branch(repository)
+                .ok_or_else(|| format!("{reason}, and it holds no branch"))
+        })
+    }
+
+    /// The launch's own resolution, as a launch makes it before it writes
+    /// anything: every refusal a launch makes before its place's first
+    /// held state, with the first thing the host lacks that it names, and
+    /// otherwise the place's first held state and what its making reads.
+    /// It writes nothing. A launch from an offer, taken or decided, names
+    /// no recipient and is not refused for naming none
+    /// (a-place-launched-from-an-offer-names-no-recipient); an offer's
+    /// decision reads its base as the host's copy holds it
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process). The order of the refusals runs
+    /// from what lasts to what passes: the repository, the kind, then the
+    /// stream (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    pub(crate) fn resolve_launch(
+        &self,
+        launch: &Launch,
+        role: Option<&str>,
+        fix_of: Option<&FixOf>,
+        notes_of: Option<&NotesOf>,
+        checkouts: Option<&[CheckoutHeld]>,
+        resolving: Resolving,
+    ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
         let kinds = self.resolver.kinds();
-        let binding = match kinds.read_binding(repository) {
+        let read = match resolving {
+            // A decision records nothing: it reads the binding at the
+            // default branch the copy names, else at a branch the copy
+            // names (flumes-reads-start-no-git-process).
+            Resolving::Offered => match self.history.default_branch(repository) {
+                Ok(_) => kinds.read_binding(repository),
+                Err(_) => match self.decided_branch(repository) {
+                    Ok(branch) => kinds.read_binding_on(repository, &branch),
+                    Err(reason) => BindingRead::CouldNotRead { reason },
+                },
+            },
+            // The default branch the copy lacks is recorded before the
+            // binding is read at it, so a launch never fails only because
+            // the copy names none (a-host-fetches-only-for-an-act-even-under-load).
+            Resolving::Asked | Resolving::Taken => {
+                self.launch_default_branch(repository).map_err(|reason| {
+                    Lack::Repository.of(format!(
+                        "{repository} names no default branch, and a launch could not record it: {reason}"
+                    ))
+                })?;
+                kinds.read_binding(repository)
+            }
+        };
+        let binding = match read {
             BindingRead::Read { binding } => binding,
             BindingRead::CouldNotRead { reason } => {
-                return Err(format!(
+                return Err(Lack::Repository.of(format!(
                     "the binding of {repository} could not be read: {reason}"
-                ))
+                )))
             }
         };
         let Bound {
@@ -706,8 +907,9 @@ impl Engine {
             claims,
         } = self
             .bind(repository, &binding)
-            .map_err(|reason| format!("{repository}'s binding: {reason}"))?;
-        self.on_a_places_branch(repository, &launch.base)?;
+            .map_err(|reason| Lack::Repository.of(format!("{repository}'s binding: {reason}")))?;
+        self.on_a_places_branch(repository, &launch.base)
+            .map_err(|words| Lack::Repository.of(words))?;
         // A standing role's base was read for its first checkout at its
         // wake, and is not read again.
         let (base_revision, base_from) = match checkouts.and_then(<[CheckoutHeld]>::first) {
@@ -715,22 +917,27 @@ impl Engine {
                 first.revision.clone(),
                 first.base_from.unwrap_or(BaseFrom::NoOrigin),
             ),
-            None => self.base_now(repository, &launch.base, merge_queue.as_deref())?,
+            None => self
+                .base_read(repository, &launch.base, merge_queue.as_deref(), resolving)
+                .map_err(|words| Lack::Repository.of(words))?,
         };
+        let kind_lacks = |words: String| Lack::Kind.of(words);
         let Resolved {
             kind,
             declared,
             settings: repository_settings,
             every_kind: repository_agents,
             from,
-        } = self.resolve_kind(launch, &base_revision)?;
-        Self::runs(&kind, &from.identity)?;
-        let chart = self.chart_runs(&kind, &from.identity)?;
+        } = self
+            .resolve_kind(launch, &base_revision)
+            .map_err(kind_lacks)?;
+        Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
+        let chart = self.chart_runs(&kind, &from.identity).map_err(kind_lacks)?;
         if let Some(address) = role {
             if let Some(reason) =
                 crate::standing_role::refused(address, &kind, &from.identity, checkouts.is_some())
             {
-                return Err(reason);
+                return Err(kind_lacks(reason));
             }
         }
         let fixes_as = if crate::base::base_place(&kind) {
@@ -740,11 +947,12 @@ impl Engine {
                 &from.identity,
                 &base_revision,
                 change.is_some(),
-            )?
+            )
+            .map_err(kind_lacks)?
         } else {
             None
         };
-        no_stage_lacking(&kind, &launch.settings, &repository_settings)?;
+        no_stage_lacking(&kind, &launch.settings, &repository_settings).map_err(kind_lacks)?;
         // Every layer's own settings that the launch read are checked
         // before anything is made or held, and kept as checked. The host's
         // are checked as each stage's agent is resolved below
@@ -756,34 +964,32 @@ impl Engine {
                 self.own_checked(own, &Table::stage(Layer::Launch, stage))
                     .map(|own| (stage.clone(), own))
             })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
-        let every_stage =
-            self.own_checked(&launch.every_stage, &Table::every_stage(Layer::Launch))?;
-        let repository_settings = self.own_checked_kind(&repository_settings, Layer::Repository)?;
-        let repository_agents = self.own_checked(
-            &repository_agents,
-            &Table::new(Layer::Repository, "for every kind"),
-        )?;
-        let kind = self.own_checked_declaration(&kind)?;
-        let intent = self.intent_of(launch);
-        let named_as = self.repository_name(repository);
-        let stream = self.stream_of(launch, &named_as, &kind.name, &intent)?;
-        // A stream whose multiplexer names a terminal profile that the
-        // resolver does not carry runs no agent. So the launch is refused
-        // before anything is made
-        // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
-        self.stream_terminal(&stream.name)?;
+            .collect::<Result<BTreeMap<_, _>, _>>()
+            .map_err(kind_lacks)?;
+        let every_stage = self
+            .own_checked(&launch.every_stage, &Table::every_stage(Layer::Launch))
+            .map_err(kind_lacks)?;
+        let repository_settings = self
+            .own_checked_kind(&repository_settings, Layer::Repository)
+            .map_err(kind_lacks)?;
+        let repository_agents = self
+            .own_checked(
+                &repository_agents,
+                &Table::new(Layer::Repository, "for every kind"),
+            )
+            .map_err(kind_lacks)?;
+        let kind = self.own_checked_declaration(&kind).map_err(kind_lacks)?;
         let named = format!("the kind {}", from.identity);
         if kind.lands && merge_queue.is_none() {
-            return Err(format!(
+            return Err(kind_lacks(format!(
                 "{named} lands, and {repository} binds no merge queue for it to land through"
-            ));
+            )));
         }
         let reads = reads_change(&kind);
         if reads && change.is_none() {
-            return Err(format!(
+            return Err(kind_lacks(format!(
                 "{named} reads a change, and {repository} binds no change profile"
-            ));
+            )));
         }
         let drive = self.drive_named(launch);
         let claims_origin = claims_origin(
@@ -794,7 +1000,8 @@ impl Engine {
             claims.as_deref(),
             &drive,
             &format!("{}--{}", kind.name, launch.name),
-        )?;
+        )
+        .map_err(kind_lacks)?;
         let prompts = kind
             .stages
             .iter()
@@ -809,9 +1016,9 @@ impl Engine {
             }));
         for (stage, prompt) in prompts {
             if launch.brief.is_none() && crate::prompt::asks(prompt, PromptPart::Brief) {
-                return Err(format!(
+                return Err(kind_lacks(format!(
                     "the stage {stage} asks for the brief, and the launch gives none"
-                ));
+                )));
             }
         }
         // A command that asks for the launch's parameters is never run
@@ -826,19 +1033,19 @@ impl Engine {
                     .is_some_and(|command| command.words().any(|word| word.contains(PARAMS_PART)))
             });
             if let Some(path) = asks {
-                return Err(format!(
+                return Err(kind_lacks(format!(
                     "the command stage {path} asks for the launch's parameters, {PARAMS_PART}, and the launch gives none (223)"
-                ));
+                )));
             }
         }
         if let Some(charts) = &chart {
             let paths = stage_paths(&charts.chart);
             if let Some(stage) = launch.hold.iter().find(|stage| !paths.contains(stage)) {
-                return Err(format!(
+                return Err(kind_lacks(format!(
                     "the launch holds the stage {stage}, which the kind {} does not hold: its stages are {} (47, 175)",
                     from.identity,
                     and_list(paths.clone())
-                ));
+                )));
             }
         }
         let chart = match &chart {
@@ -851,9 +1058,9 @@ impl Engine {
                 };
                 let state =
                     weir_engine::start(&charts.chart, &charts.templates, time_at(self.host.now()))
-                        .map_err(unstarted)?;
+                        .map_err(|refusal| kind_lacks(unstarted(refusal)))?;
                 let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state)
-                    .map_err(unstarted)?;
+                    .map_err(|refusal| kind_lacks(unstarted(refusal)))?;
                 Some(ChartHeld {
                     state: ObjectHeld::of(&state),
                     template: atoms::TEMPLATES.to_string(),
@@ -872,15 +1079,36 @@ impl Engine {
             None => format!("{}/{}", kind.branch_prefix, launch.name),
         };
         if checkouts.is_none() && !self.history.valid_branch(&branch) {
-            return Err(format!(
+            return Err(kind_lacks(format!(
                 "the name {} gives no valid branch: {branch}",
                 launch.name
-            ));
+            )));
         }
         let location = place_seam
             .location(repository, &format!("{}--{}", kind.name, launch.name))
-            .map_err(|reason| format!("the place's location could not be found: {reason}"))?;
+            .map_err(|reason| {
+                Lack::Repository.of(format!("the place's location could not be found: {reason}"))
+            })?;
         let id = PlaceId::new(location.clone());
+        // A branch that stands is taken up only where flume kept it for the
+        // launch's kind and name and the launch names its head; that is
+        // decided before anything is made
+        // (one-live-place-for-each-repository-kind-and-name).
+        let take_up = match (checkouts, &launch.take_up) {
+            (Some(_), Some(head)) => {
+                return Err(Lack::Repository.of(format!(
+                    "a standing role's place has no branch to take up at {head}"
+                )))
+            }
+            (Some(_), None) => None,
+            (None, named) => self.kept_branch(
+                repository,
+                &kind.name,
+                &launch.name,
+                &branch,
+                named.as_ref(),
+            )?,
+        };
         // The launch's parameters are kept whole in the place's own folder,
         // and the place records the file's path alone
         // (a-launch-carries-parameters-that-flume-never-reads).
@@ -892,17 +1120,17 @@ impl Engine {
             let change = change.as_ref().expect("bound");
             match change.read_change(repository, &base_revision, &launch.name) {
                 ChangeRead::Read { facts } if facts.exists || facts.archived => {
-                    return Err(format!(
+                    return Err(kind_lacks(format!(
                         "the base {} already holds a change named {}",
                         launch.base, launch.name
-                    ))
+                    )))
                 }
                 ChangeRead::Read { .. } => {}
                 ChangeRead::CouldNotRead { reason } => {
-                    return Err(format!(
+                    return Err(kind_lacks(format!(
                         "the change {} could not be read: {reason}",
                         launch.name
-                    ))
+                    )))
                 }
             }
             if let Some(other) = self.store.read_every().into_iter().find(|other| {
@@ -913,12 +1141,23 @@ impl Engine {
                     && other.name == launch.name
                     && reads_change(&other.kind)
             }) {
-                return Err(format!(
+                return Err(kind_lacks(format!(
                     "the live place {} has the change name {}",
                     other.state.place.id, launch.name
-                ));
+                )));
             }
         }
+        let intent = self.intent_of(launch);
+        let named_as = self.repository_name(repository);
+        let stream_lacks = |words: String| Lack::Stream.of(words);
+        let stream = self
+            .stream_of(launch, &named_as, &kind.name, &intent, &drive)
+            .map_err(stream_lacks)?;
+        // A stream whose multiplexer names a terminal profile that the
+        // resolver does not carry runs no agent. So the launch is refused
+        // before anything is made
+        // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+        self.stream_terminal(&stream.name).map_err(stream_lacks)?;
         let before = match (&merge_queue, kind.lands) {
             (Some(queue), true) => match crate::submit::on_base(
                 &launch.base,
@@ -935,7 +1174,13 @@ impl Engine {
                 launch.recipients.clone(),
                 (!launch.recipients.is_empty()).then_some(RecipientsFrom::Launch),
             ),
-            (None, None) => self.recipients_of(launch, role, &stream.name)?,
+            // The drive's members answer an offered place's questions by
+            // moves in its store, and its end reaches planning as its
+            // `PlaceEnded` (a-place-launched-from-an-offer-names-no-recipient).
+            (None, None) if resolving != Resolving::Asked => (vec![], None),
+            (None, None) => self
+                .recipients_of(launch, role, &stream.name)
+                .map_err(kind_lacks)?,
         };
         let held = HeldState {
             place: PlaceRecord {
@@ -1022,6 +1267,7 @@ impl Engine {
             waits: vec![],
             chart,
             done_moves: vec![],
+            done_controls: vec![],
             take: TakeHeld::default(),
             start_holds: vec![],
         };
@@ -1047,7 +1293,7 @@ impl Engine {
             .stages
             .iter()
             .map(|stage| {
-                let resolved = self.resolve(&held.place, stage, None)?;
+                let resolved = self.resolve(&held.place, stage, None).map_err(kind_lacks)?;
                 if let Some((pool_name, pool)) =
                     declared.as_ref().filter(|_| !resolved.names_program())
                 {
@@ -1057,25 +1303,122 @@ impl Engine {
                         pool.accounts.iter().map(|account| account.program.as_str()),
                     );
                     if runs.iter().all(|(_, resolution)| resolution.is_err()) {
-                        return Err(cannot_run(&stage.name, pool_name, &refused(&runs)));
+                        return Err(stream_lacks(cannot_run(
+                            &stage.name,
+                            pool_name,
+                            &refused(&runs),
+                        )));
                     }
                     return Ok(None);
                 }
-                let resolution = self.checked(resolved, stage)?;
+                let resolution = self.checked(resolved, stage).map_err(kind_lacks)?;
                 if let Some(terminal) = &terminal {
                     kind_started(
                         terminal.as_ref(),
                         &resolution,
                         &stage.name,
                         &BTreeMap::new(),
-                    )?;
+                    )
+                    .map_err(stream_lacks)?;
                 }
                 Ok(resolution.resolved.settings.program)
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<Result<Vec<_>, Lacking>>()?;
         for (stage, program) in kind.stages.iter().zip(&programs) {
-            self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
+            self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())
+                .map_err(stream_lacks)?;
         }
+        Ok(Resolution {
+            held,
+            place_seam,
+            merge_queue,
+            base_revision,
+            branch,
+            location,
+            params,
+            take_up,
+        })
+    }
+
+    /// The kept branch that a launch of `kind` named `name` takes up on
+    /// `branch`, as design decision 3's table says: none where the branch
+    /// does not stand and the launch names no head, or the branch stands
+    /// with no record for the launch's kind and name and the launch names
+    /// no head, so the place seam's make refuses it as before; the head and
+    /// the record's version where the record names the launch's kind and
+    /// name and the launch names the branch's head now; and otherwise a
+    /// refusal, naming the branch and its head. A record the store cannot
+    /// read refuses the launch, naming it, and is never read as absent
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn kept_branch(
+        &self,
+        repository: &str,
+        kind: &str,
+        name: &str,
+        branch: &str,
+        named: Option<&Revision>,
+    ) -> Result<Option<TakeUp>, Lacking> {
+        let refused = |words: String| Err(Lack::Repository.of(words));
+        let Some(standing) = self.history.head(repository, branch) else {
+            return match named {
+                Some(head) => refused(format!("no branch {branch} stands to take up at {head}")),
+                None => Ok(None),
+            };
+        };
+        let key = HostKey::Kept {
+            repository: repository.to_string(),
+            branch: branch.to_string(),
+        };
+        let record = match self.store.read_host(&key) {
+            None => None,
+            Some(HostVersioned {
+                version,
+                document: HostDocument::Kept(kept),
+            }) => (kept.kind == kind && kept.name == name).then_some(version),
+            Some(_) => {
+                return refused(format!(
+                    "{key} could not be read: the host's store holds another document under it"
+                ))
+            }
+        };
+        match (record, named) {
+            (Some(version), Some(head)) if *head == standing => Ok(Some(TakeUp {
+                head: standing,
+                record: version,
+            })),
+            (Some(_), _) => refused(format!(
+                "the branch {branch} that flume kept for {kind}--{name} stands at {standing}; a launch takes it up only where it names that head"
+            )),
+            (None, Some(head)) => refused(format!(
+                "the branch {branch} stands, and flume kept it for no place of the {kind} {name}, so no launch takes it up at {head}"
+            )),
+            (None, None) => Ok(None),
+        }
+    }
+
+    /// Makes the place that `resolution` resolved `launch` to: its
+    /// parameters kept, its launch committed under `lease` where it is
+    /// given and its first held state written, then its worktree, its
+    /// readiness and its first stage, as [`Engine::make_place`] says.
+    pub(crate) fn make_resolved(
+        &self,
+        launch: &Launch,
+        resolution: Resolution,
+        lease: Option<&LeaseFacts>,
+    ) -> Result<HeldState, String> {
+        let Resolution {
+            held,
+            place_seam,
+            merge_queue,
+            base_revision,
+            branch,
+            location,
+            params,
+            take_up,
+        } = resolution;
+        let repository = &launch.repository;
+        let kind = held.place.kind.clone();
+        let id = held.place.id.clone();
         // The parameters are written once nothing refuses the launch before
         // its held state's first write, and never over a place that stands.
         // When that write is not taken, the folder goes. A refusal after it
@@ -1090,7 +1433,7 @@ impl Engine {
             }
             _ => false,
         };
-        if let Err(reason) = self.create(&held) {
+        if let Err(reason) = self.create_under(&held, lease) {
             if wrote {
                 self.store.write(&id, None, None);
             }
@@ -1102,16 +1445,54 @@ impl Engine {
         if held.place.standing_role() {
             return self.open_standing_role(&held, place_seam.as_ref());
         }
-        let refused = match place_seam.make(repository, &base_revision, &branch, &location) {
-            MakeOutcome::Made => None,
-            MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
-            MakeOutcome::Refused { reason } => {
-                Some(format!("the place could not be made: {reason}"))
+        let refused = match &take_up {
+            // A kept branch is taken up at its head, touching neither the
+            // branch nor its record where the take-up is refused
+            // (one-live-place-for-each-repository-kind-and-name).
+            Some(TakeUp { head, .. }) => {
+                match place_seam.take_up(repository, &branch, head, &location) {
+                    TakenUp::Made => None,
+                    TakenUp::NotAt { head: Some(at) } => Some(format!(
+                        "the branch {branch} stands at {at}, not at {head}, and was not taken up"
+                    )),
+                    TakenUp::NotAt { head: None } => {
+                        Some(format!("no branch {branch} stands to take up at {head}"))
+                    }
+                    TakenUp::LocationExists => {
+                        Some(format!("something already stands at {location}"))
+                    }
+                    TakenUp::Refused { reason } => {
+                        Some(format!("the place could not be made: {reason}"))
+                    }
+                }
             }
+            None => match place_seam.make(repository, &base_revision, &branch, &location) {
+                MakeOutcome::Made => None,
+                MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
+                MakeOutcome::LocationExists => {
+                    Some(format!("something already stands at {location}"))
+                }
+                MakeOutcome::Refused { reason } => {
+                    Some(format!("the place could not be made: {reason}"))
+                }
+            },
         };
         if let Some(reason) = refused {
             return Err(self.refuse_launch(&id, reason));
+        }
+        // The kept branch's record goes with its take-up. A removal that
+        // does not land refuses nothing, since a record of a live place's
+        // branch takes no launch: the place's location is taken.
+        if let Some(TakeUp { record, .. }) = &take_up {
+            let key = HostKey::Kept {
+                repository: repository.clone(),
+                branch: branch.clone(),
+            };
+            if let Written::Moved = self.store.write_host(&key, Some(*record), None) {
+                self.log(&format!(
+                    "{key} was not removed once the place {id} took it up: it moved"
+                ));
+            }
         }
         // flume host claims the worktree as the place's one submitter
         // before readiness and before any stage starts; a refused claim
@@ -1160,6 +1541,82 @@ impl Engine {
             .map(|read| read.state)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
+}
+
+/// What a launch's resolution is made for: an act, which reads its base
+/// where the remote holds it, or an offer's decision, which writes
+/// nothing and reads it as the host's copy holds it
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Resolving {
+    /// A launch its caller asks for.
+    Asked,
+    /// A launch from the host's won take of an offer, naming no
+    /// recipient (a-place-launched-from-an-offer-names-no-recipient).
+    Taken,
+    /// The decision of an offer, naming no recipient.
+    Offered,
+}
+
+/// The first thing a host lacks to run a launch, as its decline names it:
+/// its clone of the repository, a kind it can run there, a stream it can
+/// run, or room in the stream, in the order flume host names the first of
+/// them, from what lasts to what passes
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Lack {
+    Repository,
+    Kind,
+    Stream,
+    Room,
+}
+
+impl Lack {
+    /// The lack's word in flume's store: `repository`, `kind`, `stream`
+    /// or `room`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Lack::Repository => "repository",
+            Lack::Kind => "kind",
+            Lack::Stream => "stream",
+            Lack::Room => "room",
+        }
+    }
+
+    /// The refusal `words`, naming this lack.
+    pub(crate) fn of(self, words: String) -> Lacking {
+        Lacking { lack: self, words }
+    }
+}
+
+/// A refusal of a launch's own resolution: its words, and the first thing
+/// the host lacks that they name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lacking {
+    pub lack: Lack,
+    pub words: String,
+}
+
+/// What a launch's own resolution makes, with no write: the place's first
+/// held state, and what the making of its place reads.
+pub(crate) struct Resolution {
+    pub held: HeldState,
+    pub place_seam: std::sync::Arc<dyn Place>,
+    pub merge_queue: Option<std::sync::Arc<dyn MergeQueue>>,
+    pub base_revision: Revision,
+    pub branch: String,
+    pub location: String,
+    pub params: Option<String>,
+    /// The kept branch the place takes up, none where it cuts its branch.
+    pub take_up: Option<TakeUp>,
+}
+
+/// A kept branch a launch takes up: the head it names, the branch's head
+/// now, and the version its record was read at, which the take-up removes
+/// (one-live-place-for-each-repository-kind-and-name).
+pub(crate) struct TakeUp {
+    pub head: Revision,
+    pub record: u64,
 }
 
 impl Engine {
@@ -1265,16 +1722,22 @@ impl Engine {
     /// (each-place-runs-in-one-stream-that-the-host-declares). It is the
     /// launch's, else the stream of its intent's affinity when one stands,
     /// else the one that the host's configuration names for the repository,
-    /// by `name`, and `kind`, for the repository or for `kind`, else
-    /// `default`. A stream that the host does not declare refuses the
+    /// by `name`, and `kind`, for the repository or for `kind`, else the
+    /// own stream of the place's drive `drive` where an attachment of the
+    /// host names it
+    /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
+    /// `default`. A stream that is none of the host's streams refuses the
     /// launch, naming the stream, and the repository by its address when it
-    /// has one.
+    /// has one. A stream that a live control drains for the launch's drive
+    /// refuses it too, naming the stream and the control
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     fn stream_of(
         &self,
         launch: &Launch,
         name: &RepositoryName,
         kind: &str,
         intent: &IntentKey,
+        drive: &str,
     ) -> Result<StreamHeld, String> {
         let stream = match &launch.stream {
             Some(name) => StreamHeld {
@@ -1289,13 +1752,28 @@ impl Engine {
                 None => self
                     .host
                     .stream_for(name, kind)
+                    .or_else(|| {
+                        (drive != crate::drive::LOCAL_DRIVE)
+                            .then(|| self.drive_stream(drive))
+                            .flatten()
+                            .map(|name| StreamHeld {
+                                name,
+                                from: StreamFrom::Drive,
+                            })
+                    })
                     .unwrap_or_else(|| StreamHeld {
                         name: DEFAULT_STREAM.into(),
                         from: StreamFrom::Default,
                     }),
             },
         };
-        if self.host.streams().contains_key(&stream.name) {
+        if self.host_streams().contains_key(&stream.name) {
+            if let Some(draining) = self.drive_controls(drive).draining(&stream.name) {
+                return Err(format!(
+                    "the stream {} drains for the drive {drive}'s places on this host, by the live control {}: it takes no new place of the drive",
+                    stream.name, draining.control
+                ));
+            }
             return Ok(stream);
         }
         let repository = name.address.as_deref().unwrap_or(&name.folder);
@@ -1309,6 +1787,7 @@ impl Engine {
             }
             StreamFrom::HostKind => format!("the host's configuration names for {kind}"),
             StreamFrom::Intent => "the intent's affinity stands in".to_string(),
+            StreamFrom::Drive => "the place's drive names".to_string(),
             StreamFrom::Default => "the place takes".to_string(),
         };
         Err(format!(
@@ -1866,7 +2345,12 @@ impl Engine {
         launch
             .drive
             .as_deref()
-            .filter(|named| self.host.attached_drives().iter().any(|held| held == named))
+            .filter(|named| {
+                self.host
+                    .attached_drives()
+                    .iter()
+                    .any(|held| held.id == *named)
+            })
             .unwrap_or(crate::drive::LOCAL_DRIVE)
             .to_string()
     }
@@ -1933,5 +2417,140 @@ fn claims_origin(
             "{named}'s stage {} proposes through the claims profile {profile}, which names no origin for the place {place}: {reason} (4)",
             first.name
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Defaults, Engine};
+    use flume_fakes::*;
+    use flume_seams::{Binding, Launch, Settings};
+    use std::sync::Arc;
+
+    /// An engine over fresh fakes, `/r` holding `main` and bound to no
+    /// merge queue, with the fake fetcher where `fetcher`.
+    struct World {
+        engine: Engine,
+        git: Arc<FakeGit>,
+        place: Arc<FakePlace>,
+        fetcher: Arc<FakeFetcher>,
+        store: Arc<FakeStore>,
+    }
+
+    fn world(fetcher: bool) -> World {
+        let git = FakeGit::new();
+        git.init("/r", "main");
+        let host = Arc::new(FakeHost::default());
+        let kinds = Arc::new(FakeKinds::default());
+        kinds.set_binding("/r", Binding::default());
+        let resolver = Arc::new(FakeResolver::new(kinds));
+        let place = Arc::new(FakePlace::new(git.clone()));
+        resolver.bind_no_tool_place(place.clone());
+        let store = Arc::new(FakeStore::default());
+        let fake_fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
+        let engine = Engine::new(
+            resolver,
+            Arc::new(FakeTerminal::new(host.clone())),
+            store.clone(),
+            Arc::new(FakeDriveStores::default()),
+            Arc::new(FakeHistory::new(git.clone())),
+            host,
+            Defaults {
+                settings: Settings::default(),
+                send_backs: 2,
+            },
+        );
+        let engine = if fetcher {
+            engine.with_fetcher(fake_fetcher.clone())
+        } else {
+            engine
+        };
+        World {
+            engine,
+            git,
+            place,
+            fetcher: fake_fetcher,
+            store,
+        }
+    }
+
+    /// launching's "An engine built with no fetcher": a launch through an
+    /// engine built with none is refused, naming it, and nothing is made
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    #[test]
+    fn an_engine_with_no_fetcher_reads_no_base() {
+        let world = world(false);
+        let answer = world.engine.launch(&Launch {
+            repository: "/r".into(),
+            kind: "fix".into(),
+            name: "one".into(),
+            base: "main".into(),
+            ..Launch::default()
+        });
+        let refusal = answer.refusal().expect("the launch is refused");
+        assert!(
+            refusal.contains("no fetcher") && refusal.contains("main"),
+            "{refusal}"
+        );
+        assert!(
+            !world.place.exists(&place_location("/r", "fix--one")),
+            "nothing is made"
+        );
+        assert!(
+            flume_seams::Store::read_every(world.store.as_ref()).is_empty(),
+            "no place is held"
+        );
+        assert!(world.fetcher.log.calls().is_empty());
+        world.git.default_unrecorded("/r");
+        let refused = world
+            .engine
+            .launch_default_branch("/r")
+            .expect_err("no record is asked of no fetcher");
+        assert!(refused.contains("no fetcher"), "{refused}");
+    }
+
+    /// A launch's default branch where the copy names none: one record
+    /// asked of the fetcher, then the default branch the record set, else
+    /// the branch the copy names; refused only for the fetcher's words
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    #[test]
+    fn a_launch_takes_the_branch_the_copy_names_after_its_record() {
+        let world = world(true);
+        assert_eq!(world.engine.launch_default_branch("/r"), Ok("main".into()));
+        assert!(
+            world.fetcher.log.calls().is_empty(),
+            "a copy that names the default branch asks no record"
+        );
+        world.git.default_unrecorded("/r");
+        assert_eq!(world.engine.launch_default_branch("/r"), Ok("main".into()));
+        assert_eq!(
+            world.fetcher.log.calls(),
+            vec!["record_default_branch /r"],
+            "one record, which set the default branch"
+        );
+        world.fetcher.log.clear();
+        assert_eq!(world.engine.launch_default_branch("/r"), Ok("main".into()));
+        assert!(world.fetcher.log.calls().is_empty(), "the record stands");
+
+        world.git.init("/s", "main");
+        world.git.default_unrecorded("/s");
+        world.git.record_sets_none("/s");
+        assert_eq!(
+            world.engine.launch_default_branch("/s"),
+            Ok("main".into()),
+            "a record that sets none takes the branch the copy names"
+        );
+        assert_eq!(world.fetcher.log.calls(), vec!["record_default_branch /s"]);
+
+        world.git.init("/t", "main");
+        world.git.default_unrecorded("/t");
+        world
+            .fetcher
+            .refuse("/t", "origin", "could not read from remote");
+        assert_eq!(
+            world.engine.launch_default_branch("/t"),
+            Err("could not read from remote".into()),
+            "refused for the fetcher's words"
+        );
     }
 }

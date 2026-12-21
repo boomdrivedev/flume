@@ -14,12 +14,12 @@ tidies the place.
 
 <p align="center"><img src="docs/diagrams/flume.svg" alt="Five launches, each naming its kind, its points and its stream, wait for room in one host's streams: work, priority 10, under its bounds on agents and points in flight, and personal, priority 0, under its pace of 8 points a day, each on a pool of accounts. Each launch with room starts in a place of its own, its stages lit in turn with a fresh agent each; its last delivery submits it, sluice lands it on main and flume tidies the place." width="900"></p>
 
-- **The site:** https://boomdrivedev.github.io/flume
+- **The site:** https://flume.boomdrive.dev
 - **The design book:** https://boomdrivedev.github.io/blueprints/flume/
 - **The statement**, flume's invariants as numbered clauses, is
   `design/flume/requirements.md` in boomdrivedev/blueprints.
-- **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#release`,
-  then `/plugin install flume@flume`.
+- **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#v<version>`,
+  at the tag of the flume you run, then `/plugin install flume@flume`.
 
 ## What it does
 
@@ -116,18 +116,21 @@ gives them.
 | `docs/diagrams/` | the README's diagram, generated from the site's |
 | `devenv.nix` | the shell: moon through proto, Vale, bun, and Playwright with its Chromium |
 | `styles/Flume` | the prose rules, the design books' voice in Vale, for the pages' writers to run |
+| `LICENSE-MIT`, `LICENSE-APACHE` | flume's two licenses, of which each user takes one |
+| `deny.toml` | the licenses that a crate of flume's build may carry, which `root:lint` reads each crate's license against with cargo-deny |
+| `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
 moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
-branch requires `check-static` alone: each project's format, lint and
-typecheck, which run no test and build nothing, and `events:schema-generated`,
-which runs no test and builds only the program that runs weir's check of
-the generated Rust. Each check is tagged
-with its layer too, run by hand: `check-fast` (every crate's format,
-lint and tests, the plugin's, the site's build, and the root's checks
-over the whole tree), `check-tools` (the sluice and herdr profiles
-against the pinned tools, and the walkthroughs) and `check-live` (the
-walkthroughs with the pinned Claude Code under herdr, with a test
-account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
+branch requires `check-static`, every check that reads only what a
+change declares, with no key and no network: each project's format,
+lint and typecheck, `events:schema-generated`, and the root's reads of
+the policies, the workflows, the manifests, the specs and the commits;
+and `check-fast` (every crate's format, lint and
+tests, the plugin's, the site's build, and the root's checks over the
+whole tree). The slow layers are run by hand: `check-tools` (the sluice
+and herdr profiles against the pinned tools, and the walkthroughs) and
+`check-live` (the walkthroughs with the pinned Claude Code under herdr,
+with a test account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 
 ```sh
 devenv shell -- moon run :#check-static
@@ -138,4 +141,13 @@ devenv shell -- prose        # the prose, through Vale, for its writers
 
 ## License
 
-MIT
+flume is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Copyright (c) 2026 MadSwan LLC.
+
+A contribution comes in under the same two licenses, with a Developer
+Certificate of Origin sign-off on each of its commits
+([CONTRIBUTING.md](CONTRIBUTING.md)).

@@ -1,11 +1,14 @@
-// Written by `weir schema gen` from versions 1, 2, 3 and 4 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 3, 4, 5, 6 and 7 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
 pub mod v3;
 pub mod v4;
+pub mod v5;
+pub mod v6;
+pub mod v7;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2, 3, 4];
+pub const VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -15,6 +18,9 @@ pub const NAMES: &[&str] = &[
     "v3.DriveRepositories",
     "v4.Capacity",
     "v4.Spoken",
+    "v5.Versions",
+    "v6.DriveFollows",
+    "v7.DriveFollows",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
@@ -22,6 +28,9 @@ const SCHEMA: &[::weir_instance::Version<'static>] = &[
     v2::SCHEMA,
     v3::SCHEMA,
     v4::SCHEMA,
+    v5::SCHEMA,
+    v6::SCHEMA,
+    v7::SCHEMA,
 ];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
@@ -42,6 +51,9 @@ pub enum Event {
     DriveRepositories(v3::DriveRepositories),
     V4Capacity(v4::Capacity),
     Spoken(v4::Spoken),
+    Versions(v5::Versions),
+    DriveFollows(v6::DriveFollows),
+    V7DriveFollows(v7::DriveFollows),
 }
 impl ::std::convert::From<v1::Capacity> for Event {
     fn from(event: v1::Capacity) -> Self {
@@ -73,6 +85,21 @@ impl ::std::convert::From<v4::Spoken> for Event {
         Event::Spoken(event)
     }
 }
+impl ::std::convert::From<v5::Versions> for Event {
+    fn from(event: v5::Versions) -> Self {
+        Event::Versions(event)
+    }
+}
+impl ::std::convert::From<v6::DriveFollows> for Event {
+    fn from(event: v6::DriveFollows) -> Self {
+        Event::DriveFollows(event)
+    }
+}
+impl ::std::convert::From<v7::DriveFollows> for Event {
+    fn from(event: v7::DriveFollows) -> Self {
+        Event::V7DriveFollows(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -86,6 +113,9 @@ impl Event {
             Event::DriveRepositories(_) => "v3.DriveRepositories",
             Event::V4Capacity(_) => "v4.Capacity",
             Event::Spoken(_) => "v4.Spoken",
+            Event::Versions(_) => "v5.Versions",
+            Event::DriveFollows(_) => "v6.DriveFollows",
+            Event::V7DriveFollows(_) => "v7.DriveFollows",
         }
     }
     /// The number of the event's version.
@@ -97,6 +127,9 @@ impl Event {
             Event::DriveRepositories(_) => 3,
             Event::V4Capacity(_) => 4,
             Event::Spoken(_) => 4,
+            Event::Versions(_) => 5,
+            Event::DriveFollows(_) => 6,
+            Event::V7DriveFollows(_) => 7,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -109,6 +142,9 @@ impl Event {
             Event::DriveRepositories(event) => ::serde_json::to_value(event),
             Event::V4Capacity(event) => ::serde_json::to_value(event),
             Event::Spoken(event) => ::serde_json::to_value(event),
+            Event::Versions(event) => ::serde_json::to_value(event),
+            Event::DriveFollows(event) => ::serde_json::to_value(event),
+            Event::V7DriveFollows(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -152,6 +188,19 @@ impl Event {
             "v4.Spoken" => {
                 ::serde_json::from_value(args).map(Event::Spoken).map_err(|_| unread())
             }
+            "v5.Versions" => {
+                ::serde_json::from_value(args).map(Event::Versions).map_err(|_| unread())
+            }
+            "v6.DriveFollows" => {
+                ::serde_json::from_value(args)
+                    .map(Event::DriveFollows)
+                    .map_err(|_| unread())
+            }
+            "v7.DriveFollows" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V7DriveFollows)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -185,6 +234,15 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::Spoken(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::Versions(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::DriveFollows(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V7DriveFollows(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

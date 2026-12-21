@@ -35,11 +35,13 @@ fails (19, 20, 23, 84, 85, core.4).
 
 ### Requirement: The binding from the default branch
 
-The profile SHALL read the `[profiles]` table at the default branch's
-current revision, the remote's after one fetch of it where the
-repository has `origin` and the local branch's otherwise, and nothing
-from another tool's files; a seam the table leaves out SHALL be the
-place profile `git-worktree` or unbound (20, 105, C.2, core.3).
+The profile SHALL read the `[profiles]` table at the default branch as
+the host's copy holds it, `origin`'s as the copy last fetched it where
+the repository has `origin` and the local branch's otherwise, with no
+call to a remote, and nothing from another tool's files; a seam the
+table leaves out SHALL be the place profile `git-worktree` or unbound
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`; 20, 105, C.2,
+core.3).
 
 #### Scenario: No table
 
@@ -51,19 +53,24 @@ place profile `git-worktree` or unbound (20, 105, C.2, core.3).
 - **WHEN** a repository's table names `place = "worktrunk"`
 - **THEN** the launch is refused naming the place profiles there are, and nothing is made (C.1, core.3)
 
+#### Scenario: Origin moved after the copy's last fetch
+
+- **WHEN** origin's default branch binds the merge queue after the clone's last fetch, and the binding is read, then read again once the clone's origin cannot be reached
+- **THEN** each read gives the binding at the copy's `origin/main`, with no merge queue, and makes no call to the remote
+
 ### Requirement: The default branch is the remote's
 
 The default branch the binding is read at SHALL be the one
-`origin/HEAD` names, set from `origin`'s own `HEAD` where the repository
-lacks it, and the one the repository's own `HEAD` names only where it
-has no `origin`; a branch that names no commit SHALL never be the
+`origin/HEAD` names in the host's copy, and the one the repository's
+own `HEAD` names only where it has no `origin`; a branch that names no
+commit, or an `origin/HEAD` the copy lacks, SHALL never give a
 default, and the binding SHALL then be answered as could not be read,
 never as empty (20, C.2).
 
 #### Scenario: A bare repository's HEAD on a branch never made
 
-- **WHEN** a repository made by `git init --bare`, its `HEAD` naming `master`, a branch never made, is given `origin`, whose `main` binds the merge queue, and is fetched with no `origin/HEAD` set
-- **THEN** the binding is the one at `origin`'s `main`, and with `origin` removed the binding is answered as could not be read, naming `master` (20, C.2)
+- **WHEN** a repository made by `git init --bare`, its `HEAD` naming `master`, a branch never made, is given `origin`, whose `main` binds the merge queue, and is fetched with no `origin/HEAD` set, and its binding is read, then again once `origin/HEAD` names `origin/main`, then again with `origin` removed
+- **THEN** the first read could not be read, naming `origin/HEAD`, the second is the binding at `origin`'s `main`, and the third could not be read, naming `master` (20, C.2)
 
 ### Requirement: flume's own three kinds and their prompts
 
@@ -78,12 +85,12 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: The kinds built in
 
 - **WHEN** flume's own kinds are read
-- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@6 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 the statechart kind of propose, apply and verify
+- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@11 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@11 the statechart kinds of propose, apply and verify
 
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, and change@5's three and change@6's three are none of an earlier version's (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, and change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -785,3 +792,211 @@ work, as change@5's verify does (22, 112, C.2).
 
 - **WHEN** change@6's verify prompt is rendered for a place named `plan`
 - **THEN** it runs the repository's whole checks once, commits `verify.md` in the change's directory, archives the change with `openspec archive plan --yes` where the checks pass and the work holds, and otherwise archives nothing and stops short having found work, so the change goes back to apply
+
+### Requirement: change@7 is change@6 whose prompts ask for the merge queue's checks
+
+flume's own change@7 SHALL be change@6's statechart at version 7, on
+`change/`, landing, its stages propose, apply and verify each one agent
+in `full` sent back at most three times, with three prompts of its own
+that ask for `{{checks}}` and name no merge queue
+(`flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands`,
+`a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once`).
+
+#### Scenario: change@7 read
+
+- **WHEN** flume's own change@7 is read
+- **THEN** it is a statechart kind on `change/` that lands and names no landing fix, its region `main` starting at `propose`, its states and transitions change@6's, its stages `main.propose`, `main.apply` and `main.verify` each one agent in `full` delivering the change written, the tasks ticked and the change archived, and each sent back at most three times
+
+#### Scenario: Its prompts name no merge queue
+
+- **WHEN** change@7's three prompts are read as written
+- **THEN** each asks for `{{checks}}`, and none holds `sluice` or any merge queue's command
+
+#### Scenario: A place launched at change@6 keeps it
+
+- **WHEN** a place launched at change@6 is settled by a flume that holds change@1 to change@7
+- **THEN** it keeps change@6's statechart and prompts as its launch read them, and status names change@6
+
+### Requirement: change@7's verify runs the merge queue's checks once
+
+change@7's verify prompt SHALL have its agent run `{{checks}}` once in
+the place, on the branch as it stands, with nothing after it, and run no
+wider suite or layer of its own choosing, fixing nothing itself and
+running it no second time; it SHALL then check the work, commit
+`verify.md` with the checks' outcome, and archive the change or stop
+short having found work, as change@6's verify does
+(`a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once`).
+
+#### Scenario: verify's prompt runs the checks once
+
+- **WHEN** change@7's verify prompt is rendered for a place named `plan` on `main` whose repository binds the fake merge queue
+- **THEN** it tells the agent to run `queue-checks main` once, with no command after it, and no wider suite or layer of its own choosing, to fix nothing and run it no second time, and it never asks for the repository's whole checks
+
+#### Scenario: verify archives or stops short
+
+- **WHEN** change@7's verify prompt is rendered for a place named `plan`
+- **THEN** it commits `verify.md` in the change's directory with the checks' outcome, archives the change with `openspec archive plan --yes` where the checks pass and the work holds, and otherwise archives nothing and stops short having found work, so the change goes back to apply
+
+### Requirement: change@7's propose and apply give no task the merge queue's checks
+
+change@7's propose prompt SHALL give each task the narrowest check that
+shows it done, and no task `{{checks}}`, a suite or a layer; its apply
+prompt SHALL run each task's own check and, while it codes, one test by
+name, never `{{checks}}` or a suite or layer of its own choosing; each
+SHALL otherwise ask what change@6's propose and apply ask
+(`a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once`).
+
+#### Scenario: propose's tasks
+
+- **WHEN** change@7's propose prompt is rendered for a place named `plan` on `main` whose repository binds the fake merge queue
+- **THEN** it gives each task one test by name, one package's tests or a lint of the files the task touches, says no task runs `queue-checks main` or a suite or layer, says verify runs `queue-checks main` once after every task is done, and checks the change archives cleanly in a scratch copy of the specs before it commits, as change@6's propose does
+
+#### Scenario: apply's checks
+
+- **WHEN** change@7's apply prompt is rendered for a place named `plan` on `main` whose repository binds the fake merge queue
+- **THEN** it runs each task's own check as the task names it and allows one test by name while the agent codes, says it runs neither `queue-checks main` nor a suite or layer of its own choosing, and says verify runs `queue-checks main` once after it
+
+#### Scenario: apply sent back
+
+- **WHEN** change@7's apply prompt is rendered for a place named `plan` with a conflict's words naming the files contested and the base's revision
+- **THEN** it tells the agent to `git merge` that revision, resolve those files and commit before anything else, never to rebase, and to undo an archive of the change first where verify archived it, as change@6's apply does
+
+### Requirement: change@8 is change@7 whose apply and verify ask their caller
+
+flume's own change@8 SHALL be change@7's statechart at version 8, its
+propose prompt change@7's and its apply and verify prompts change@7's
+with one paragraph after the way to stop short: a question only the
+caller can settle needs an answer, and found work is what the stage
+before settles. A change named with no version, where the repository's
+lock records change@8, SHALL run change@8 as released
+(`a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles`).
+
+#### Scenario: change@8 read
+
+- **WHEN** flume's own change@8 is read
+- **THEN** it is change@7's statechart at version 8, its propose prompt change@7's, and its apply and verify prompts change@7's with the one paragraph added
+
+#### Scenario: apply asks its caller
+
+- **WHEN** change@8's apply prompt is rendered for a place named `plan`
+- **THEN** after `flume needs` it says that a design choice, a ruling or a fact outside the repository is a question only its caller can settle, which it stops short with as needing an answer and never as found work, the place waiting with the agent kept open for the answer, and that it stops short having found work only for what the propose stage settles itself
+
+#### Scenario: verify asks its caller
+
+- **WHEN** change@8's verify prompt is rendered for a place named `plan`
+- **THEN** after `flume needs` it says that a design choice, a ruling or a fact outside the repository is a question only its caller can settle, which it stops short with as needing an answer and never as found work, the place waiting with the agent kept open for the answer, and that it stops short having found work only for what the apply stage settles itself
+
+#### Scenario: A bare change runs change@8, and change@7 is as released
+
+- **WHEN** a change named with no version, in a repository whose lock records `flume/change@8`, and one named change@7 are launched by a flume that holds change@1 to change@9
+- **THEN** status names the first `flume/change@8` and the second `flume/change@7`, change@8's propose and apply hold no pointer to Boom's proposing-claims skill, change@7's apply and verify hold no question for the caller, and change@7 and change@8 each hash to the hash its release recorded
+
+### Requirement: flume's own kinds tell no agent to call a remote
+
+No declaration or prompt of flume's own kinds, at any version, SHALL name `git fetch`, `git pull`, `git ls-remote` or `git remote update`. A conflict's fix merges the revision the merge queue names, which the host's clone holds, and needs no fetch (`an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`).
+
+#### Scenario: Every own kind read
+
+- **WHEN** the unit test `no_own_kind_tells_an_agent_to_call_a_remote` reads the declaration and each prompt of every version of flume's own fix, chore and change
+- **THEN** none names `git fetch`, `git pull`, `git ls-remote` or `git remote update`
+
+### Requirement: change@9 is change@8 whose propose and apply point to Boom's proposing-claims skill
+
+flume's own change@9 SHALL be change@8's statechart at version 9, its
+verify prompt change@8's, and its propose and apply prompts change@8's
+with one paragraph before the way to stop short: the agent loads and
+follows Boom's proposing-claims skill before it proposes a claim, with
+no rule of its own on which claims Boom holds. A bare change SHALL run
+it where a lock records it
+(`a-rule-two-tools-apply-has-one-owner`,
+`booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills`).
+
+#### Scenario: change@9 read
+
+- **WHEN** flume's own change@9 is read
+- **THEN** it is change@8's statechart at version 9, its verify prompt change@8's, and its propose and apply prompts change@8's with the one paragraph added before the paragraph that holds `{{needs}}`
+
+#### Scenario: propose proposes only a claim that guides other work
+
+- **WHEN** change@9's propose prompt is rendered for a place named `plan`
+- **THEN** before `flume needs` it holds, as a paragraph of its own, "Before you propose a claim to Boom, load Boom's proposing-claims skill, `boom:proposing-claims`, and follow it. That skill says which claims Boom holds."
+
+#### Scenario: apply proposes only a claim that guides other work
+
+- **WHEN** change@9's apply prompt is rendered for a place named `plan`
+- **THEN** before `flume needs` it holds the same paragraph as change@9's propose, and after `flume needs` the question for its caller that change@8's apply holds
+
+#### Scenario: verify is change@8's
+
+- **WHEN** change@9's verify prompt is rendered for a place named `plan`
+- **THEN** it is change@8's verify rendered for the same place, and holds no pointer to Boom's proposing-claims skill
+
+#### Scenario: A bare change runs change@9
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@11, in a repository whose lock records `flume/change@9` at the hash flume holds it at
+- **THEN** status names `flume/change@9`, its apply holds no paragraph that delivers all the change names, and change@9 hashes to the hash its release records
+
+### Requirement: change@10 is change@9 whose apply delivers all its change names or stops short
+
+flume's own change@10 SHALL be change@9's statechart at version 10,
+its propose and verify prompts change@9's, and its apply prompt
+change@9's with one paragraph after the one naming its deliverable:
+deliver all the change names, or stop short naming each part left. A
+bare change SHALL run it where a lock records it, and flume SHALL read
+no `partial:` line its apply's agent gives
+(`a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short`).
+
+#### Scenario: change@10 read
+
+- **WHEN** flume's own change@10 is read
+- **THEN** it is change@9's statechart at version 10, its propose and verify prompts change@9's, and its apply prompt change@9's with the one paragraph added directly after the paragraph that names its deliverable
+
+#### Scenario: apply delivers all its change names or stops short
+
+- **WHEN** change@10's apply prompt is rendered for a place named `plan`
+- **THEN** directly after the paragraph that names its deliverable, and before the pointer to Boom's proposing-claims skill, it holds, as a paragraph of its own, "Deliver only when your commits do all that the change plan names. Where a part of it cannot be done, stop short, naming each part you cannot do and what blocks it, and never commit a part and deliver it as the whole. Where the change allows a partial result, the first line of your last words as you deliver says `partial:` and names what is left.", and after `flume needs` the question for its caller that change@9's apply holds
+
+#### Scenario: propose and verify are change@9's
+
+- **WHEN** change@10's propose and verify prompts are rendered for a place named `plan`
+- **THEN** each is change@9's rendered for the same place
+
+#### Scenario: A bare change runs change@10
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@11, in a repository whose lock records `flume/change@10` at the hash flume holds it at
+- **THEN** status names `flume/change@10`, its apply holds the paragraph as released, `partial:` line and all, and change@10 hashes to the hash its release records
+
+### Requirement: change@11 is change@10 whose apply carries no partial line and whose propose covers all its change names
+
+flume's own change@11 SHALL be change@10's statechart at version 11,
+its verify prompt change@10's, its apply prompt change@10's with no
+`partial:` line, and its propose prompt change@10's with one paragraph
+after the one naming its deliverable: tasks that cover all the change
+names, or a stop short naming each part left. No delivery carries a
+part under the whole name (the person, 2026-12-18: "It seems
+unambiguous to me"). A bare change SHALL run change@11.
+
+#### Scenario: change@11 read
+
+- **WHEN** flume's own change@11 is read
+- **THEN** it is change@10's statechart at version 11, its verify prompt change@10's, its apply prompt change@10's with the `partial:` sentence taken out of the paragraph after the one that names its deliverable, and its propose prompt change@10's with the one paragraph added directly after the paragraph that names its deliverable
+
+#### Scenario: apply delivers all its change names or stops short, with no partial line
+
+- **WHEN** change@11's apply prompt is rendered for a place named `plan`
+- **THEN** directly after the paragraph that names its deliverable, and before the pointer to Boom's proposing-claims skill, it holds, as a paragraph of its own, "Deliver only when your commits do all that the change plan names. Where a part of it cannot be done, stop short, naming each part you cannot do and what blocks it, and never commit a part and deliver it as the whole.", no `partial:` line anywhere, and after `flume needs` the question for its caller that change@10's apply holds
+
+#### Scenario: propose covers all its change names or stops short
+
+- **WHEN** change@11's propose prompt is rendered for a place named `plan`
+- **THEN** directly after the paragraph that names its deliverable, and before the pointer to Boom's proposing-claims skill, it holds, as a paragraph of its own, "Write a change whose tasks cover all that the change plan names, as the brief spells it out. Where a part of it cannot be covered, stop short, naming each part you cannot cover and what blocks it, and never write a change that covers a part and deliver it as the whole."
+
+#### Scenario: verify is change@10's
+
+- **WHEN** change@11's verify prompt is rendered for a place named `plan`
+- **THEN** it is change@10's verify rendered for the same place
+
+#### Scenario: A bare change runs change@11
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@11, in a repository that locks nothing
+- **THEN** status names `flume/change@11`, each session of its propose, apply and verify passes `full` from its kind, and change@11 hashes to the hash its release records

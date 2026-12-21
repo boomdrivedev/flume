@@ -446,7 +446,7 @@ fn a_file_with_no_kinds_dir(_: &()) -> Outcome {
 
 fn a_file_taking_flumes_name(_: &()) -> Outcome {
     let world = World::new();
-    holds(&world, "flume", "/kinds/flume", &[("change", 9, '9')]);
+    holds(&world, "flume", "/kinds/flume", &[("change", 12, '9')]);
     let place = launched(&launching(&world, "flume/change@2", "plan"))?;
     ensure_eq!(
         (place.declared, place.version),
@@ -458,9 +458,9 @@ fn a_file_taking_flumes_name(_: &()) -> Outcome {
         Some("flume/change@2"),
         "the identity"
     );
-    let reason = refused_whole(&world, "flume/change@9", "other")?;
+    let reason = refused_whole(&world, "flume/change@12", "other")?;
     ensure!(
-        reason.contains("flume/change@9") && reason.contains("versions 1, 2"),
+        reason.contains("flume/change@12") && reason.contains("versions 1, 2"),
         "the refusal names not the versions flume holds: {reason}"
     );
     ensure_eq!(world.kinds.log.count("read_source"), 0, "listings read");

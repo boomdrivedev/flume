@@ -1,7 +1,8 @@
 $schema: 'https://moonrepo.dev/schemas/toolchains.json'
 
 # The proto that installs and runs the toolchains: devenv's, so a shell and
-# moon agree on it.
+# moon agree on it. nix:test fails where this version is not the one
+# devenv.nix builds (nix/tests/toolchains.nix).
 proto:
   version: '0.63.1'
 

@@ -12,6 +12,7 @@
 //! and its outcome is read from the merge queue's record of its branch.
 
 use crate::fixes::{decide, Found};
+use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
 
@@ -39,6 +40,28 @@ fn same_forecast(was: &Forecast, now: &Forecast) -> bool {
 /// or a request opened for it, and no outcome read.
 pub(crate) fn submission_open(held: &HeldState) -> bool {
     held.submission.submits > 0 && held.submission.verdict.is_none()
+}
+
+/// Whether a place waits on its caller after the merge queue refused its
+/// submission: live, its verdict the refusal and its wait standing,
+/// nothing due and no start live. A caller's retry of a stage ends the
+/// wait and keeps the verdict, so a place whose stages run again is not
+/// read so
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+pub(crate) fn waits_after_refusal(held: &HeldState) -> bool {
+    let ours = &held.submission;
+    held.phase == Phase::Live
+        && matches!(ours.verdict, Some(Verdict::Refused { .. }))
+        && ours.waiting.is_some()
+        && !ours.due
+        && held.live_start().is_none()
+}
+
+/// Whether a place's submission is in flight: open, or refused while the
+/// base's records may still decide it, the place waiting on its caller
+/// (a-settle-reads-only-the-places-where-something-is-pending).
+pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
+    submission_open(held) || waits_after_refusal(held)
 }
 
 impl Engine {
@@ -213,31 +236,55 @@ impl Engine {
     }
 
     /// The head of a base place's branch where the merge queue says it
-    /// lives, where work lands on it; as git gives the branch where the
-    /// merge queue lands no such branch. Nothing is read at its location.
+    /// lives, where work lands on it, read through the host's fetcher for
+    /// a submit; as git gives the branch where the merge queue lands no
+    /// such branch: a submit's read. Nothing is read at its location.
     pub(crate) fn base_place_head(
         &self,
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
     ) -> Result<Revision, String> {
-        self.revision_of(&place.repository, &place.branch, queue)
+        self.revision_of(&place.repository, &place.branch, queue, HeadFor::Submit)
+    }
+
+    /// The head of a base place's branch where the merge queue says it
+    /// lives, as the host's copy holds it, with no call to a remote; as git
+    /// gives the branch where the merge queue lands no such branch: what
+    /// status reads (a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn base_place_held(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+    ) -> Result<Revision, String> {
+        match queue.base_held(&place.repository, &place.branch) {
+            BaseRevision::At { revision } => Ok(revision),
+            BaseRevision::Refused { reason } => Err(reason),
+            BaseRevision::Unlanded => self
+                .history
+                .head(&place.repository, &place.branch)
+                .ok_or_else(|| format!("{} has no branch {}", place.repository, place.branch)),
+        }
     }
 
     /// The revision `branch` of `repository` stands at where the merge
-    /// queue says it lives, where work lands on it; as git gives the branch
-    /// where the merge queue lands no such branch: a base place's head, or
-    /// the base a take takes in
-    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+    /// queue says it lives, where work lands on it, read through the
+    /// host's fetcher for `act`, a submit or a take; as git gives the
+    /// branch where the merge queue lands no such branch: a base place's
+    /// head, or the base a take takes in, each an act's read. An engine
+    /// built with no fetcher refuses it
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn revision_of(
         &self,
         repository: &str,
         branch: &str,
         queue: &dyn MergeQueue,
+        act: HeadFor,
     ) -> Result<Revision, String> {
-        match queue.base_revision(repository, branch) {
-            BaseRevision::At { revision } => Ok(revision),
-            BaseRevision::Refused { reason } => Err(reason),
-            BaseRevision::Unlanded => self
+        let fetcher = self.fetcher()?;
+        match self.where_lives(repository, branch, Some(queue), act, fetcher) {
+            Some(read) => read.map(|(revision, _)| revision),
+            None => self
                 .history
                 .head(repository, branch)
                 .ok_or_else(|| format!("{repository} has no branch {branch}")),

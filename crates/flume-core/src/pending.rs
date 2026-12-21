@@ -9,9 +9,10 @@
 //!
 //! Each reason mirrors the step of the settle that acts on it, and tests
 //! what that step tests before it acts: `step` for the phases, a live
-//! start and the submission, `forecast_base` for a base place, the
-//! stall's reading for the times, and the recording of an end's delivery
-//! and of a notice's claim for the hand-overs. Handing a recipient its
+//! start and the submission, `settle_takes` for a take on a stop-short's
+//! answer, `forecast_base` for a base place, the stall's reading for the
+//! times, and the recording of an end's delivery and of a notice's claim
+//! for the hand-overs. Handing a recipient its
 //! batch, and waking a role's address an end stands pending for, are the
 //! settle's own steps for the host, taken whether or not a place is
 //! pending, so a place whose end waits only on its recipient is not read.
@@ -19,7 +20,7 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, submission_in_flight};
 use crate::held::read_stall;
 use crate::start::Starts;
 use crate::status::waiting_on;
@@ -41,8 +42,9 @@ pub(crate) enum Pending {
     /// its limit or spent its account; or an agent kept open for its
     /// answer whose letting go is not yet recorded whole.
     Runs,
-    /// Its submission is in flight: made with no outcome held, or due
-    /// with no hold on it and no live start.
+    /// Its submission is in flight: made with no outcome held, refused
+    /// while it waits on its caller, so the base's records may still
+    /// decide it, or due with no hold on it and no live start.
     Submission,
     /// It is a base place, forecast at each settle.
     Base,
@@ -61,6 +63,10 @@ pub(crate) enum Pending {
     /// settle reads once
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     Round,
+    /// An answer is being taken for a stop-short of it, whose command may
+    /// have ended or whose take may have lapsed, which the settle's
+    /// settling of takes reads.
+    Taken,
 }
 
 /// Why something is pending on `held` at `now`, as `owing` reads the
@@ -85,8 +91,11 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     if held.live_start().is_some() || kept_open_unclosed(held) {
         return Some(Pending::Runs);
     }
+    if held.ends.iter().any(|end| end.claim.is_some()) {
+        return Some(Pending::Taken);
+    }
     let submission = &held.submission;
-    if submission_open(held)
+    if submission_in_flight(held)
         || (submission.due && held.submission_hold().is_none() && held.live_start().is_none())
     {
         return Some(Pending::Submission);
@@ -201,10 +210,10 @@ fn time_come(held: &HeldState, now: Seconds) -> bool {
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place
-/// whose submission is in flight, or a base place, whose base may move. A
-/// watch that hears its merge queue follows the repository of each such
-/// place
+/// whose submission is in flight, a refused one its caller waits on
+/// among them, or a base place, whose base may move. A watch that hears
+/// its merge queue follows the repository of each such place
 /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
-    held.phase == Phase::Live && (submission_open(held) || base_place(&held.place.kind))
+    held.phase == Phase::Live && (submission_in_flight(held) || base_place(&held.place.kind))
 }

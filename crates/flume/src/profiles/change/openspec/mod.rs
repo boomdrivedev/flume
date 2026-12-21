@@ -2,8 +2,9 @@
 //! Whether a standing change's planning is complete is OpenSpec's own
 //! reading of it, whatever its schema, through the pinned `openspec
 //! status --change <name> --json`; whether it exists, its tasks and
-//! whether it is archived are read from its files with git alone. A change
-//! lies at `openspec/changes/<name>` in the place.
+//! whether it is archived are read from its files in flume's own process,
+//! with no git process (flumes-reads-start-no-git-process). A change lies
+//! at `openspec/changes/<name>` in the place.
 //!
 //! OpenSpec reads a change once for the files its `status` reads of the
 //! revision, run in a checkout of those files alone made for that reading
@@ -15,7 +16,7 @@
 //! what a read killed before its end left in the cache folder is gone by
 //! the next read.
 
-use crate::git::Git;
+use crate::git::{Listed, Reader};
 use crate::host::config;
 use flume_seams::{Change, ChangeFacts, ChangeRead, Revision, Task, TaskGroup};
 use sha2::{Digest as _, Sha256};
@@ -74,16 +75,16 @@ impl OpenSpec {
         revision: &Revision,
         name: &str,
     ) -> Result<ChangeFacts, String> {
-        let git = Git::at(repository);
-        git.commit(&revision.0)?;
+        let reader = Reader::at(repository);
+        reader.commit(&revision.0)?;
         let directory = format!("{CHANGES}/{name}");
-        let exists = !git.files(&revision.0, &directory)?.is_empty();
-        let archived_as = archived(&git, revision, name)?;
+        let exists = !reader.files(&revision.0, &directory)?.is_empty();
+        let archived_as = archived(&reader, revision, name)?;
         let read_from = match (&archived_as, exists) {
             (Some(archived), false) => archived.clone(),
             _ => directory,
         };
-        let (tasks, groups) = match git.file(&revision.0, &format!("{read_from}/tasks.md"))? {
+        let (tasks, groups) = match reader.file(&revision.0, &format!("{read_from}/tasks.md"))? {
             Some(text) => tasks(&text),
             None => (vec![], vec![]),
         };
@@ -94,7 +95,7 @@ impl OpenSpec {
         // archived, and OpenSpec reads only a change that stands; a change
         // neither standing nor archived is not planned, with no `openspec` run.
         let planning_complete = if exists {
-            self.status(&git, revision, name)?.unwrap_or(false)
+            self.status(&reader, revision, name)?.unwrap_or(false)
         } else {
             archived_as.is_some()
         };
@@ -121,14 +122,14 @@ impl OpenSpec {
     /// folder's checkouts.
     pub fn status(
         &self,
-        git: &Git,
+        reader: &Reader,
         revision: &Revision,
         name: &str,
     ) -> Result<Option<bool>, String> {
         let folder = self.folder()?;
         let checkouts = folder.join(CHECKOUTS);
         sweep(&checkouts);
-        let inputs = Inputs::of(git, revision, name)?;
+        let inputs = Inputs::of(reader, revision, name)?;
         if !inputs.stands {
             // OpenSpec's `status --change` refuses a change whose folder
             // does not stand (`validateChangeExists`): it reads no such
@@ -150,10 +151,7 @@ impl OpenSpec {
         if let Some(read) = kept(&readings, &key) {
             return Ok(read);
         }
-        let read = run(
-            Checkout::of(&checkouts, git, revision, &inputs)?.path(),
-            name,
-        )?;
+        let read = run(Checkout::of(&checkouts, reader, &inputs)?.path(), name)?;
         keep(&readings, &key, read);
         Ok(read)
     }
@@ -161,9 +159,9 @@ impl OpenSpec {
 
 /// The archive's directory for the change, `<date>-<name>`, where the
 /// revision holds one; the newest where it holds several.
-fn archived(git: &Git, revision: &Revision, name: &str) -> Result<Option<String>, String> {
+fn archived(reader: &Reader, revision: &Revision, name: &str) -> Result<Option<String>, String> {
     let suffix = format!("-{name}");
-    let mut held: Vec<String> = git
+    let mut held: Vec<String> = reader
         .names(&revision.0, ARCHIVE)?
         .into_iter()
         .filter(|entry| {
@@ -284,54 +282,41 @@ struct Inputs {
     stands: bool,
     /// Whether `openspec/specs/` stands at the revision.
     specs: bool,
-    /// What a checkout writes: the change's folder and each other file
-    /// above that the revision holds.
-    paths: Vec<String>,
     /// Each file above by its mode, object and path, and the specs'
     /// folder by its path alone: what a reading is kept by.
     listing: String,
+    /// What a checkout writes: each file above, as the revision's tree
+    /// lists it.
+    entries: Vec<Listed>,
 }
 
 impl Inputs {
-    fn of(git: &Git, revision: &Revision, name: &str) -> Result<Inputs, String> {
+    fn of(reader: &Reader, revision: &Revision, name: &str) -> Result<Inputs, String> {
         let change = format!("{CHANGES}/{name}");
         let within = format!("{change}/");
-        // `-t` lists each folder on the way to a path, `openspec/specs`
-        // among them, and no file of it but the store's mark.
-        let listed = git.bytes(&[
-            "ls-tree",
-            "-r",
-            "-t",
-            "-z",
+        // As `git ls-tree -r -t` lists them: each folder on the way to a
+        // path, `openspec/specs` among them, and no file of it but the
+        // store's mark.
+        let listed = reader.listing(
             &revision.0,
-            "--",
-            CONFIG_YAML,
-            CONFIG_YML,
-            SCHEMAS,
-            SPECS_STORE,
-            CHANGES_STORE,
-            &change,
-        ])?;
+            &[
+                CONFIG_YAML,
+                CONFIG_YML,
+                SCHEMAS,
+                SPECS_STORE,
+                CHANGES_STORE,
+                &change,
+            ],
+        )?;
         let mut inputs = Inputs {
             stands: false,
             specs: false,
-            paths: vec![],
             listing: String::new(),
+            entries: vec![],
         };
-        for entry in listed
-            .split(|byte| *byte == 0)
-            .filter(|entry| !entry.is_empty())
-        {
-            let entry = String::from_utf8_lossy(entry);
-            let Some((object, path)) = entry.split_once('\t') else {
-                continue;
-            };
-            let mut object = object.split(' ');
-            let (Some(mode), Some(kind), Some(id)) = (object.next(), object.next(), object.next())
-            else {
-                continue;
-            };
-            if kind == "tree" {
+        for entry in listed {
+            let path = entry.path.as_str();
+            if entry.kind == "tree" {
                 if path == SPECS {
                     inputs.specs = true;
                     inputs.listing.push_str(&format!("tree {path}\n"));
@@ -346,13 +331,10 @@ impl Inputs {
             {
                 continue;
             }
-            inputs.listing.push_str(&format!("{mode} {id} {path}\n"));
-            if !in_change {
-                inputs.paths.push(path.to_string());
-            }
-        }
-        if inputs.stands {
-            inputs.paths.push(change);
+            inputs
+                .listing
+                .push_str(&format!("{} {} {path}\n", entry.mode, entry.id));
+            inputs.entries.push(entry);
         }
         Ok(inputs)
     }
@@ -573,51 +555,22 @@ impl Drop for Checkout {
 }
 
 impl Checkout {
-    fn of(
-        checkouts: &Path,
-        git: &Git,
-        revision: &Revision,
-        inputs: &Inputs,
-    ) -> Result<Checkout, String> {
+    fn of(checkouts: &Path, reader: &Reader, inputs: &Inputs) -> Result<Checkout, String> {
         let checkout = Checkout::made(checkouts).map_err(|error| {
             format!(
                 "a checkout for the read could not be made in {}: {error}",
                 checkouts.display()
             )
         })?;
-        let mut archive = vec![
-            "--literal-pathspecs",
-            "archive",
-            "--format=tar",
-            &revision.0,
-            "--",
-        ];
-        archive.extend(inputs.paths.iter().map(String::as_str));
-        let archive = git.bytes(&archive)?;
-        let mut tar = Command::new("tar")
-            .arg("-x")
-            .arg("-C")
-            .arg(&checkout.directory)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("tar could not run: {error}"))?;
-        {
-            use std::io::Write;
-            let mut stdin = tar.stdin.take().ok_or("tar took no input")?;
-            stdin
-                .write_all(&archive)
+        let ids: Vec<&str> = inputs
+            .entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+        let blobs = reader.blobs(&ids)?;
+        for (entry, blob) in inputs.entries.iter().zip(blobs) {
+            write(&checkout.directory, entry, blob)
                 .map_err(|error| format!("the checkout could not be written: {error}"))?;
-        }
-        let done = tar
-            .wait_with_output()
-            .map_err(|error| format!("tar could not run: {error}"))?;
-        if !done.status.success() {
-            return Err(format!(
-                "the checkout could not be written: {}",
-                String::from_utf8_lossy(&done.stderr).trim()
-            ));
         }
         if inputs.specs {
             std::fs::create_dir_all(checkout.directory.join(SPECS))
@@ -676,6 +629,29 @@ impl Checkout {
     }
 }
 
+/// `entry`'s blob written at its path under `directory`, as `git archive`
+/// and `tar` wrote it: a link as a link, an executable as an executable,
+/// a submodule's commit as an empty folder.
+fn write(directory: &Path, entry: &Listed, blob: Vec<u8>) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    let at = directory.join(&entry.path);
+    if entry.kind == "commit" {
+        return std::fs::create_dir_all(at);
+    }
+    if let Some(folder) = at.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    match entry.mode {
+        "120000" => std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&blob), at),
+        mode => {
+            std::fs::write(&at, blob)?;
+            let bits = if mode == "100755" { 0o755 } else { 0o644 };
+            std::fs::set_permissions(at, std::fs::Permissions::from_mode(bits))
+        }
+    }
+}
+
 /// What the pinned `openspec status --change <name> --json` reads in
 /// `checkout`: whether the change's planning is complete, `None` where it
 /// reads no such change.
@@ -729,8 +705,23 @@ mod tests {
     /// A scratch repository of the test's own, removed when dropped.
     struct Scratch(PathBuf);
 
+    /// The unit tests' process's own data home, set once before the first
+    /// scratch is made, so the user's own schemas that a reading is kept by
+    /// are none of the host's (a-test-reads-no-file-of-its-hosts-home).
+    /// It sets `$XDG_DATA_HOME` alone, which no other unit test reads: the
+    /// others read `$HOME` for what they expect, so it stays the host's.
+    fn own_data_home() {
+        static SET: std::sync::Once = std::sync::Once::new();
+        SET.call_once(|| {
+            let own = std::env::temp_dir()
+                .join(format!("flume-openspec-unit-data-{}", std::process::id()));
+            std::env::set_var("XDG_DATA_HOME", own);
+        });
+    }
+
     impl Scratch {
         fn new(label: &str) -> Scratch {
+            own_data_home();
             let dir = std::env::temp_dir().join(format!(
                 "flume-openspec-unit-{label}-{}",
                 std::process::id()
@@ -757,15 +748,13 @@ mod tests {
         fn git(&self, args: &[&str]) -> String {
             let repository = self.0.join("repository");
             std::fs::create_dir_all(&repository).expect("the repository");
-            let output = Command::new("git")
+            let output = crate::git_fence::fenced(&mut Command::new("git"))
                 .arg("-C")
                 .arg(&repository)
                 .args(["-c", "user.name=flume tests"])
                 .args(["-c", "user.email=tests@flume.invalid"])
                 .args(["-c", "commit.gpgsign=false"])
                 .args(args)
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .output()
                 .expect("git runs");
             assert!(
@@ -776,8 +765,8 @@ mod tests {
             String::from_utf8(output.stdout).expect("git's words")
         }
 
-        fn repository(&self) -> Git {
-            Git::at(&self.0.join("repository").to_string_lossy())
+        fn repository(&self) -> Reader {
+            Reader::at(&self.0.join("repository").to_string_lossy())
         }
     }
 
@@ -835,13 +824,20 @@ mod tests {
 
     #[test]
     fn a_checkout_holds_only_what_openspec_status_reads() {
+        use std::os::unix::fs::PermissionsExt as _;
         let scratch = Scratch::new("holds");
+        let plan = scratch.0.join("repository/openspec/changes/plan");
+        std::fs::create_dir_all(&plan).expect("the change's folder");
+        std::fs::write(plan.join("run.sh"), "#!/bin/sh\n").expect("a program");
+        std::fs::set_permissions(plan.join("run.sh"), std::fs::Permissions::from_mode(0o755))
+            .expect("the program made executable");
+        std::os::unix::fs::symlink("proposal.md", plan.join("design.md")).expect("a link");
         let revision = scratch.commit(&OPENSPEC);
         let git = scratch.repository();
         let inputs = Inputs::of(&git, &revision, "plan").expect("the inputs");
         assert!(inputs.stands && inputs.specs);
         let checkouts = scratch.0.join("checkouts");
-        let checkout = Checkout::of(&checkouts, &git, &revision, &inputs).expect("a checkout");
+        let checkout = Checkout::of(&checkouts, &git, &inputs).expect("a checkout");
         assert_eq!(
             written(checkout.path()),
             [
@@ -849,7 +845,9 @@ mod tests {
                 "openspec/changes/",
                 "openspec/changes/plan/",
                 "openspec/changes/plan/.openspec.yaml",
+                "openspec/changes/plan/design.md",
                 "openspec/changes/plan/proposal.md",
+                "openspec/changes/plan/run.sh",
                 "openspec/changes/plan/specs/",
                 "openspec/changes/plan/specs/one/",
                 "openspec/changes/plan/specs/one/spec.md",
@@ -861,6 +859,17 @@ mod tests {
             ],
             "no spec, other change, archive, template or other file of the revision"
         );
+        let change = checkout.path().join("openspec/changes/plan");
+        assert_eq!(
+            std::fs::read_link(change.join("design.md")).ok(),
+            Some(PathBuf::from("proposal.md")),
+            "a link written as a link"
+        );
+        let mode = std::fs::metadata(change.join("run.sh"))
+            .expect("the program")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111, "an executable written as one");
         drop(checkout);
         assert_eq!(
             written(&checkouts),

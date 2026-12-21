@@ -36,7 +36,7 @@
 //!
 //! Each frame the cloud sends is checked against its version before it is
 //! read (each-stores-schema-is-closed-json-schema-one-folder-per-version),
-//! and flume host takes three messages of it. `v2.Drives` gives the account's
+//! and flume host takes four messages of it. `v2.Drives` gives the account's
 //! drives whole: flume host keeps them in the account's `host.toml`, where
 //! they differ from the file's, every other key as written, and drops the
 //! registered repositories of each drive they leave out
@@ -55,8 +55,17 @@
 //! is a `host.toml` that a person wrote, at either message
 //! (flume-host-attach-writes-only-host-toml). `v4.Spoken` names the versions
 //! of the socket that the cloud speaks, which the connection takes as
-//! spoken for the rest of it, writing no file. Any other frame is left
-//! unread and said in one line, and the socket stays open. Once the cloud has
+//! spoken for the rest of it, writing no file. `v7.DriveFollows` gives one
+//! drive's follows that stand, whole: for a drive that the account's
+//! `host.toml` names, the connection hands them with its account to the
+//! keeper of the drives' follows ([`super::follows`]) and reads on at
+//! once, writing no file, and for a drive that the file does not name it
+//! says one line naming the account and the drive
+//! (a-drive-follows-releases-by-one-choice-and-one-yes,
+//! a-drives-follows-are-one-source-of-its-settings). A `v6.DriveFollows`,
+//! which the cloud sends no more, is left unread as any other frame. Any
+//! other frame is left unread and said in one line, and the socket stays
+//! open. Once the cloud has
 //! sent a `v2.Drives` on a connection, and only then, the connection sends
 //! each drive that the account's `host.toml` names the repositories a
 //! client gave it ([`super::repositories`]), when it reads the drives and
@@ -93,12 +102,14 @@
 //! capacity alone (code-outside-a-profile-names-no-tool).
 
 use super::attach::{account_files, Accounts};
+use super::follows::Follows;
 use super::repositories::{Held, Repositories};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use flume_core::{HostCapacity, RoomWanted, StreamCapacity};
-use flume_host_socket::{v1, v2, v3, v4};
+use flume_host_socket::{v1, v2, v3, v4, v7};
+use flume_seams::{Follow, FollowedRepository};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -231,13 +242,18 @@ pub struct Listed {
 /// `the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`: the
 /// host's, its stream's, `label` for the room its stream's other labels
 /// hold reserved past its label's share, which status names `kept-free`,
-/// or its pool's.
+/// or its pool's. A stage whose stream a live control paused for its drive
+/// lacks its stream's.
 pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
     match wants {
         RoomWanted::Host => v4::WaitingStageLacks::Host,
         RoomWanted::Stream { .. } => v4::WaitingStageLacks::Stream,
         RoomWanted::KeptFree { .. } => v4::WaitingStageLacks::Label,
         RoomWanted::Pool { .. } => v4::WaitingStageLacks::Pool,
+        // A stream a live control paused for the stage's drive lacks its
+        // resume, a want of its stream's that the socket's version 4 names
+        // as the stream's.
+        RoomWanted::Paused { .. } => v4::WaitingStageLacks::Stream,
     }
 }
 
@@ -376,12 +392,16 @@ pub enum Told {
     /// `v4.Spoken`: the versions of the socket that the cloud speaks, taken
     /// as a set.
     Spoken(BTreeSet<i64>),
+    /// `v7.DriveFollows`: one drive's follows that stand, whole, in the
+    /// cloud's order, each with each repository it reads and its packages.
+    Follows { drive: String, follows: Vec<Follow> },
 }
 
 /// What a frame of the cloud's tells, where flume host takes it: text
 /// holding one JSON object with exactly `id`, `name` and `args`, its id a
 /// string of 1 to 128 characters, its name `v2.Drives`,
-/// `v3.DriveRepositories` or `v4.Spoken`, and its args passing its
+/// `v3.DriveRepositories`, `v4.Spoken` or `v7.DriveFollows`, and its args
+/// passing its
 /// version's file. Else the words of the check it failed, which hold none
 /// of the frame's text but its message's name.
 pub fn told_of(text: &str) -> Result<Told, String> {
@@ -403,12 +423,16 @@ pub fn told_of(text: &str) -> Result<Told, String> {
     let name = object["name"]
         .as_str()
         .ok_or_else(|| "its name is no string".to_string())?;
-    if name != v2::Drives::NAME && name != v3::DriveRepositories::NAME && name != v4::Spoken::NAME {
+    let taken = [
+        v2::Drives::NAME,
+        v3::DriveRepositories::NAME,
+        v4::Spoken::NAME,
+        v7::DriveFollows::NAME,
+    ];
+    if !taken.contains(&name) {
         return Err(format!(
-            "it names {name}, and flume host takes only {}, {} and {} from the cloud",
-            v2::Drives::NAME,
-            v3::DriveRepositories::NAME,
-            v4::Spoken::NAME
+            "it names {name}, and flume host takes only {}, {}, {} and {} from the cloud",
+            taken[0], taken[1], taken[2], taken[3]
         ));
     }
     flume_host_socket::check(name, &object["args"]).map_err(|refused| refused.to_string())?;
@@ -416,6 +440,33 @@ pub fn told_of(text: &str) -> Result<Told, String> {
     if name == v4::Spoken::NAME {
         let spoken: v4::Spoken = serde_json::from_value(object["args"].clone()).map_err(unread)?;
         return Ok(Told::Spoken(spoken.versions.into_iter().collect()));
+    }
+    if name == v7::DriveFollows::NAME {
+        let told: v7::DriveFollows =
+            serde_json::from_value(object["args"].clone()).map_err(unread)?;
+        return Ok(Told::Follows {
+            drive: told.drive.0,
+            follows: told
+                .follows
+                .into_iter()
+                .map(|follow| Follow {
+                    id: follow.id.0,
+                    channel: follow.channel.0,
+                    repositories: follow
+                        .repositories
+                        .into_iter()
+                        .map(|repository| FollowedRepository {
+                            name: repository.name.0,
+                            packages: repository
+                                .packages
+                                .into_iter()
+                                .map(|package| package.0)
+                                .collect(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        });
     }
     if name == v3::DriveRepositories::NAME {
         let registered: v3::DriveRepositories =
@@ -557,9 +608,11 @@ pub enum Registered {
 }
 
 /// The registered repositories that the tools' own keys `tools` give
-/// `drive`, as a set; none where they give none, or not as an array of
-/// strings.
-fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
+/// `drive`, in the file's order; none where they give none, or not as an
+/// array of strings. The one reading of [`REGISTERED_REPOSITORIES`] that
+/// the socket's keeping and flume host's main checkouts share
+/// (flume-host-keeps-each-drives-registered-repositories-in-host-toml).
+pub(crate) fn registered_names(tools: &toml::Table, drive: &str) -> Option<Vec<String>> {
     tools
         .get(REGISTERED_REPOSITORIES)?
         .get(drive)?
@@ -569,9 +622,16 @@ fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
         .collect()
 }
 
+/// The registered repositories that the tools' own keys `tools` give
+/// `drive`, as a set; none where they give none, or not as an array of
+/// strings.
+fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
+    registered_names(tools, drive).map(|names| names.into_iter().collect())
+}
+
 /// Whether `table` holds an array of strings, and nothing else, at each
 /// key: the form of [`REGISTERED_REPOSITORIES`].
-fn holds_names(table: &toml::Table) -> bool {
+pub(crate) fn holds_names(table: &toml::Table) -> bool {
     table.values().all(|names| {
         names
             .as_array()
@@ -1039,11 +1099,12 @@ async fn finish(socket: &mut Socket) {
 }
 
 /// What a connection reads and says with: the account's attachment, the
-/// tasks whose core's calls it writes `host.toml` through, its lines and
-/// their clock.
+/// tasks whose core's calls it writes `host.toml` through, the keeper it
+/// hands each drive's follows to, its lines and their clock.
 struct Talk<'a> {
     attached: &'a Attached,
     tasks: &'a Tasks,
+    follows: &'a Follows,
     say: &'a Say,
     clock: &'a Clock,
 }
@@ -1082,8 +1143,9 @@ impl Talk<'_> {
     /// Reads one frame of the cloud's: a `v2.Drives` or a
     /// `v3.DriveRepositories` kept in the account's `host.toml` through the
     /// core's calls, the time a write left known as flume host's own; a
-    /// `v4.Spoken` kept by the connection alone, writing no file; any other
-    /// frame left unread and said in one line.
+    /// `v4.Spoken` kept by the connection alone, writing no file; a
+    /// `v7.DriveFollows` handed to the keeper of the drives' follows,
+    /// writing no file; any other frame left unread and said in one line.
     async fn read(&self, reported: &mut Reported, frame: &Message) {
         let told = match frame {
             Message::Text(text) => told_of(text.as_str()),
@@ -1096,6 +1158,7 @@ impl Talk<'_> {
                 repositories,
             }) => self.registered(reported, drive, repositories).await,
             Ok(Told::Spoken(versions)) => reported.speaks(versions),
+            Ok(Told::Follows { drive, follows }) => self.follows(reported, drive, follows).await,
             Err(why) => (self.say)(&line(
                 self.clock,
                 &format!(
@@ -1160,6 +1223,43 @@ impl Talk<'_> {
             Err(why) => self.once(
                 reported,
                 &format!("the drives of the account {account} are not kept: {why}"),
+            ),
+        }
+    }
+
+    /// Hands the follows of `drive` of a `v7.DriveFollows`, with the
+    /// account, to the keeper of the drives' follows, where the account's
+    /// `host.toml`, read through weir's attachment crate in a call of the
+    /// core, names the drive, and reads on without waiting on the keeper.
+    /// A drive that the file does not name is said once for each drive on
+    /// each connection, and a file that cannot be read once for each drive
+    /// on each connection, whatever its words; neither ends the connection
+    /// (a-drives-follows-are-one-source-of-its-settings,
+    /// no-drive-delays-another-drives-work).
+    async fn follows(&self, reported: &mut Reported, drive: String, follows: Vec<Follow>) {
+        let account = &self.attached.account;
+        let path = self.attached.host_toml.clone();
+        let read = crate::resident::core(self.tasks, move || {
+            weir_attach::read_attachment(&path).map_err(|error| error.to_string())
+        })
+        .await
+        .and_then(|read| read);
+        match read {
+            Ok(Some(attachment)) if attachment.drives.iter().any(|named| named.id == drive) => {
+                self.follows.hand(account, &drive, follows);
+            }
+            Ok(_) => self.once(
+                reported,
+                &format!(
+                    "the follows of the drive {drive} are kept nowhere: the account {account}'s host.toml does not name it"
+                ),
+            ),
+            Err(why) => self.once_as(
+                reported,
+                &format!("the follows of the drive {drive} are not kept"),
+                &format!(
+                    "the follows of the drive {drive} of the account {account} are not kept: {why}"
+                ),
             ),
         }
     }
@@ -1389,14 +1489,15 @@ async fn connection(
 /// the cloud, and one when it opens again, none for each try between, each
 /// through `say` and starting with its time. Each connection reads the
 /// cloud's frames, keeps its drives and their registered repositories in
-/// the account's `host.toml` through the core's calls of `tasks`, and sends
-/// the repositories that
+/// the account's `host.toml` through the core's calls of `tasks`, hands
+/// each drive's follows to `follows`, and sends the repositories that
 /// `repositories` holds once the cloud has spoken version 2. It keeps the
 /// account's `v4.Capacity` last sent, and its id, across its connections.
 pub async fn hold(
     attached: Attached,
     mut capacity: watch::Receiver<Option<Sent>>,
     mut repositories: watch::Receiver<Option<Held>>,
+    follows: Follows,
     tasks: Tasks,
     say: Say,
 ) -> Ended {
@@ -1432,6 +1533,7 @@ pub async fn hold(
                 let talk = Talk {
                     attached: &attached,
                     tasks: &tasks,
+                    follows: &follows,
                     say: &say,
                     clock: &clock,
                 };
@@ -1516,8 +1618,8 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// reads the capacity from a core `build` builds, through [`Tasks::core`],
 /// and the accounts folder of `accounts`. For each `host.toml` there it
 /// holds one socket, [`hold`], in a scope of its own under the stop token
-/// of `tasks`, each carrying the same capacity and following the same
-/// `repositories`. A file that goes stops its socket's scope; a file
+/// of `tasks`, each carrying the same capacity, following the same
+/// `repositories` and handing each drive's follows to the same `follows`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
 /// refusal stopped it, and flume host's own write of its drives or their
 /// registered repositories, whose time its socket keeps ([`Written`]),
@@ -1531,6 +1633,7 @@ pub async fn carry(
     build: Build,
     accounts: Accounts,
     repositories: Arc<Repositories>,
+    follows: Follows,
     mut changed: watch::Receiver<u64>,
     tasks: Tasks,
     say: Say,
@@ -1623,8 +1726,9 @@ pub async fn carry(
                     };
                     let follow = capacities.follow();
                     let given = repositories.follow();
-                    let (on, said) = (scope.clone(), say.clone());
-                    let socket = scope.spawn(move |_| hold(attached, follow, given, on, said));
+                    let (on, said, handed) = (scope.clone(), say.clone(), follows.clone());
+                    let socket =
+                        scope.spawn(move |_| hold(attached, follow, given, handed, on, said));
                     held.insert(
                         path,
                         Holding {

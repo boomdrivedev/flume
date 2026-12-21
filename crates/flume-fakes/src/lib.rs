@@ -1,4 +1,4 @@
-//! One scriptable fake for each of flume's nine seams, and for the claim
+//! One scriptable fake for each of flume's eleven seams, and for the claim
 //! store, the claims of the hand-overs in flight, the submitter flume host
 //! is for each place, git's history, the host and the telemetry
 //! the core hands its signals to: a test sets what
@@ -13,8 +13,10 @@ mod change;
 mod claim_store;
 mod claims;
 mod drive;
+mod fetcher;
 mod git;
 mod host;
+mod inbox;
 mod kinds;
 mod log;
 mod merge_queue;
@@ -31,11 +33,13 @@ pub use change::FakeChange;
 pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
 pub use claims::FakeClaims;
 pub use drive::{FakeDriveStore, FakeDriveStores};
+pub use fetcher::FakeFetcher;
 pub use git::{FakeGit, FakeHistory};
-pub use host::{source_file, FakeHost, HOST_LOCK, LAUNCHER, SOURCES};
+pub use host::{source_file, FakeHost, FAKE_MACHINE, HOST_LOCK, LAUNCHER, SOURCES};
+pub use inbox::FakeInbox;
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};
 pub use log::Log;
-pub use merge_queue::{FakeMergeQueue, Plan, HELD_WITHOUT_WORDS};
+pub use merge_queue::{FakeMergeQueue, Plan, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE};
 pub use place::{place_location, FakePlace};
 pub use resolver::FakeResolver;
 pub use store::FakeStore;

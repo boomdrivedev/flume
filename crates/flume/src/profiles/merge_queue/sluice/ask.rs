@@ -1,17 +1,24 @@
 //! What the sluice profile asks of sluice host on its socket
 //! (flume-reads-sluices-records-on-sluice-hosts-socket;
 //! residents-ask-each-other-by-socket): one connection for each ask, never
-//! a sluice command. flume says `{"hello":"flume/<version>"}`, reads
+//! a sluice command. flume says its hello ([`crate::version::hello`]), reads
 //! sluice host's answer, whose `version` names its release, and asks one
-//! thing. A read, `overview`, `status` or `inbox`, names the folder the
-//! profile's commands run in, and its `output`'s `stdout` is what the
-//! command prints. A `submit`, a place's from its worktree, a base place's
+//! thing. A read, `overview`, `status`, `inbox` or `forecast`, names the
+//! folder the profile's commands run in, and its `output`'s `stdout` is
+//! what the command prints. A `submit`, a place's from its worktree, a base place's
 //! by name or a take, names its folder, its branch, its head where it has
 //! one, its drive, `no_wait` and `json`, and no `caller`; sluice host
 //! answers `stdout` and `stderr` lines while it runs, then `submitted`,
 //! whose `output` is read as a command's. A `claim` of a place's worktree
 //! for flume host's socket, and its `release-claim`, are answered `ok`
-//! (a-worktree-names-its-one-submitter). An `error` line, no answer within
+//! (a-worktree-names-its-one-submitter). A `refresh`, the host's fetcher's
+//! head ask, names its folder, its remote, its branch where it reads one,
+//! and `json`; sluice host answers `stdout` and `stderr` lines while it
+//! fetches, one in each ten seconds, then an `output` whose `stdout` is the
+//! refresh's document
+//! (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
+//! sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+//! An `error` line, no answer within
 //! [`WITHIN`] or no socket gives its words; flume starts no sluice host,
 //! which is the host's service manager's to start
 //! (the-service-manager-starts-each-resident).
@@ -72,7 +79,7 @@ impl Host {
             writer,
             version: None,
         };
-        host.send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
+        host.send(&crate::version::hello())?;
         let named = host.next("its hello")?;
         host.version = named
             .get("version")
@@ -133,6 +140,26 @@ impl Host {
                 .and_then(|submitted| submitted.get("output"))
                 .ok_or_else(|| format!("sluice host gave no submitted output: {answer}"))?;
             return output_of(submitted);
+        }
+    }
+
+    /// `ask`, a `refresh`, asked on the connection: each line read until
+    /// its `output` or an `error`, the `stdout` and `stderr` lines sluice
+    /// host sends while it fetches passed over, and its `output` given as
+    /// a read's is given
+    /// (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+    pub fn refreshed(mut self, ask: &Value) -> Result<Output, String> {
+        self.send(ask)?;
+        loop {
+            let answer = self.next("its answer")?;
+            refused(&answer)?;
+            if let Some(output) = answer.get("output") {
+                return output_of(output);
+            }
+            if answer.get("stdout").is_some() || answer.get("stderr").is_some() {
+                continue;
+            }
+            return Err(format!("sluice host gave no output: {answer}"));
         }
     }
 
@@ -241,6 +268,34 @@ pub fn inbox(folder: &str, agent: Option<&str>) -> Value {
     let mut ask = json!({ "ask": "inbox", "folder": folder, "worktree": folder, "json": true });
     if let Some(agent) = agent {
         ask["caller"] = json!({ "SLUICE_AGENT": agent });
+    }
+    ask
+}
+
+/// The ask of a forecast of `head`, a branch, onto `base` in the
+/// repository at `folder`, as `sluice submit <base> --check --head <head>
+/// --json` run there asks it: the repository its folder and its worktree.
+/// It submits nothing (a-forecast-forms-what-a-submit-would-and-changes-nothing).
+pub fn forecast(folder: &str, base: &str, head: &str) -> Value {
+    json!({
+        "ask": "forecast",
+        "folder": folder,
+        "branch": base,
+        "worktree": folder,
+        "head": head,
+        "json": true,
+    })
+}
+
+/// The `refresh` ask of `branch` on `remote` in the repository at
+/// `folder`, as `sluice refresh <branch> --remote <remote> --json` run
+/// there asks it; with no branch, the refresh of the remote alone, at which
+/// sluice host sets `<remote>/HEAD` where it is unset
+/// (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
+pub fn refresh(folder: &str, remote: &str, branch: Option<&str>) -> Value {
+    let mut ask = json!({ "ask": "refresh", "folder": folder, "remote": remote, "json": true });
+    if let Some(branch) = branch {
+        ask["branch"] = json!(branch);
     }
     ask
 }

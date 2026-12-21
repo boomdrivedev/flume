@@ -12,6 +12,8 @@
 //! usage windows, which it keeps beside the start's record and has the
 //! core take as the account's reading ([`windows`];
 //! an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+//! StopFailure records the failed turn, which the next prompt's received
+//! ack clears, and asks flume host to settle the place at once.
 //! Outside such an agent every hook does nothing but SessionStart, which
 //! runs `flume inbox` as the session the terminal names and gives the
 //! agent what waits on it
@@ -21,6 +23,14 @@
 //! whose place has none; it is the early word, and sluice refuses whatever
 //! passes it, a submit from a place's worktree that flume host did not
 //! send (a-worktree-names-its-one-submitter).
+//! In that session it refuses a call to a remote too, where the host's
+//! fetcher names a refresh, whatever the place's binding names: the
+//! host's fetcher alone calls the remote there. The refusal names the
+//! place's merge queue's refresh and each copy's age where its merge queue
+//! names a refresh, else the host's fetcher's. Where the host's fetcher is
+//! flume's own, or no core with a host's fetcher is built, the call goes
+//! (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 //! A hook never fails and never holds up a start or a turn: what
 //! it cannot do it leaves undone, and it always exits 0; it answers only
 //! through the JSON Claude Code reads, a refused command's reason, a
@@ -31,8 +41,9 @@ use super::{
     as_received, collapsed, digest, guard, mode, status_line, transcript, windows, wrapper, AGENT,
     BRANCH, PLACE, SECRET, STAGE,
 };
+use crate::commands::print::copies_lines;
 use crate::host::process::{parent_executable, program_path};
-use flume_core::{variable_digest, Answer, Engine};
+use flume_core::{variable_digest, Answer, CopiesStatus, Engine, Refresh};
 use flume_seams::{ModeBegan, PlaceId, Secret, StartRecord, Unsettled};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -178,8 +189,8 @@ impl Start {
         )
     }
 
-    /// The plugin's version, as its manifest gives it; none where it
-    /// cannot be read.
+    /// The plugin's version, as its manifest gives it, the revision of the
+    /// binary that wrote it; none where it cannot be read.
     pub fn plugin_version(&self) -> String {
         self.plugin_root
             .as_ref()
@@ -192,12 +203,18 @@ impl Start {
     /// The start's record, the folder found through the core with the
     /// start's secret.
     fn record(&self, build: &dyn Fn() -> Result<Engine, String>) -> Result<Record, String> {
+        self.record_in(&build()?)
+    }
+
+    /// The start's record, the folder found through `core` with the
+    /// start's secret.
+    fn record_in(&self, core: &Engine) -> Result<Record, String> {
         let (Some(agent), Some(secret)) = (&self.agent, &self.secret) else {
             return Err(format!(
                 "this agent was not started by flume: {AGENT} or {SECRET} is not set"
             ));
         };
-        let folder = build()?.agent_folder(agent, secret)?;
+        let folder = core.agent_folder(agent, secret)?;
         Ok(Record::named(&folder, agent))
     }
 }
@@ -332,7 +349,10 @@ impl Unacked {
 
 /// The received ack: the submitted prompt's digest, its paste tags taken
 /// off ([`as_received`]), taken only with the start's secret; it clears
-/// the asking mark. At the start's first prompt, where its record
+/// the asking mark, and the failure of the turn before, so the record's
+/// failure is the agent's latest turn's alone
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// At the start's first prompt, where its record
 /// names a mode and nothing yet was received or read begun otherwise,
 /// `began`, the mode the session runs in as the program names it, is
 /// compared first ([`compare_mode`]): where it is another or none, the ack
@@ -380,6 +400,7 @@ pub fn ack_received(
     record
         .ack_received(digest)
         .and_then(|()| record.clear_asking())
+        .and_then(|()| record.clear_failure())
         .map_err(|error| Unacked::Failed(format!("{}: {error}", record.dir().display())))?;
     Ok(format!("{agent} received the prompt {digest}"))
 }
@@ -443,6 +464,61 @@ fn guard_reason(act: &str) -> String {
     format!(
         "flume submits this place once its last stage delivers, so an agent flume started never runs `{act}`. Commit your work on the place's branch; flume does the rest."
     )
+}
+
+/// The words a refused call to a remote is answered with: the act, that
+/// the host's fetcher alone calls the remote and only when an act needs
+/// it, each copy of the repository as `flume status` prints it, and the
+/// refresh to run
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+fn remote_reason(act: &str, command: &str, copies: &CopiesStatus) -> String {
+    let mut lines = vec![format!(
+        "This host's fetcher alone calls the repository's remote, and only when an act needs it, so an agent flume started never runs `{act}` in a place. The host's copy of the repository:"
+    )];
+    let copies = copies_lines(Some(copies), "  ");
+    if copies.is_empty() {
+        lines.push("  no copy of a remote is kept".into());
+    }
+    lines.extend(copies);
+    lines.push(format!("To bring the copy up, run `{command}`."));
+    lines.join("\n")
+}
+
+/// The words refusing `line`, which runs the call to a remote `act`, and
+/// the refusal recorded, where the core answers that the host's fetcher
+/// names a refresh, whatever the place's binding names; none where the
+/// host's fetcher names none, the core was built with no host's fetcher,
+/// or no core is built, and nothing recorded then
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
+/// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+fn remote_refused(
+    start: &Start,
+    build: &dyn Fn() -> Result<Engine, String>,
+    line: &str,
+    act: &str,
+) -> Option<String> {
+    let place = start.place.as_ref()?;
+    let core = build().ok()?;
+    let Refresh::Kept { command, copies } = core.refresh(&PlaceId::new(place.clone())) else {
+        return None;
+    };
+    if let Ok(record) = start.record_in(&core) {
+        let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
+    }
+    Some(remote_reason(act, &command, &copies))
+}
+
+/// A PreToolUse refusal with `reason`, as Claude Code reads it.
+fn denied(reason: &str) -> String {
+    json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    })
+    .to_string()
 }
 
 /// What the hook for `event` does with `input`, in the start `start`
@@ -516,20 +592,23 @@ pub fn hook(
                 // merge queue refuses whatever passes the guard from a
                 // place's worktree (a-worktree-names-its-one-submitter).
                 let line = input["tool_input"]["command"].as_str().unwrap_or_default();
-                let Some(act) = start.branch.as_ref().and(guard::refused(line)) else {
+                if start.branch.is_none() {
                     return String::new();
-                };
-                if let Ok(record) = start.record(build) {
-                    let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
                 }
-                json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": guard_reason(&act),
+                if let Some(act) = guard::refused(line) {
+                    if let Ok(record) = start.record(build) {
+                        let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
                     }
-                })
-                .to_string()
+                    return denied(&guard_reason(&act));
+                }
+                // A call to a remote is refused only where the host's
+                // fetcher names a refresh, which the core reads, so the
+                // core is built only for a line that calls one
+                // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+                guard::remote_call(line)
+                    .and_then(|act| remote_refused(start, build, line, &act))
+                    .map(|reason| denied(&reason))
+                    .unwrap_or_default()
             }
             Some(tool @ ("AskUserQuestion" | "ExitPlanMode")) => {
                 mark(start, build, &input, tool, true);
@@ -579,6 +658,7 @@ pub fn hook(
                 };
                 let _ = record.set_last_words(&words);
             }
+            failed(start);
             String::new()
         }
         "session-end" => {
@@ -683,6 +763,23 @@ fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
     String::new()
 }
 
+/// A failed turn's settle: flume host is asked to settle the place at
+/// once, waiting on no quiet, so a stage whose agent stopped at its usage
+/// limit moves with no caller's act
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// Where flume host does not take the ask, the next settle reads it.
+fn failed(start: &Start) {
+    if let (Some(place), Some(socket)) = (&start.place, &start.host) {
+        let _ = crate::served::settle_at(
+            socket,
+            &crate::served::Settling {
+                place: place.clone(),
+                on_quiet: false,
+            },
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -692,11 +789,13 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    /// agent-profile's "A standing role's push and submit": a start of
-    /// flume's whose environment names no branch, a standing role's, is
-    /// let push and submit, and no refusal is recorded, since no core is
-    /// built for it; the same start naming a branch, a place's own, is
-    /// refused each (a-worktree-names-its-one-submitter).
+    /// agent-profile's "A standing role's push and submit" and "A standing
+    /// role's fetch": a start of flume's whose environment names no branch,
+    /// a standing role's, is let push, submit, fetch and pull, and no
+    /// refusal is recorded, since no core is built for it; the same start
+    /// naming a branch, a place's own, is refused each push and submit
+    /// (a-worktree-names-its-one-submitter,
+    /// an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
     #[test]
     fn a_start_with_no_branch_is_not_guarded() {
         let env = |branch: Option<&str>| {
@@ -722,7 +821,11 @@ mod tests {
         let lines = ["git push origin HEAD", "sluice submit main --no-wait"];
         let standing = Start::of(env(None), None);
         assert_eq!(standing.branch, None);
-        for line in lines {
+        // A fetch and a pull as text the hook reads, never an argument
+        // list, which the fence of git's calls to a remote reads as a call
+        // (a-host-fetches-only-for-an-act-even-under-load).
+        let calls = "git fetch origin\ngit pull";
+        for line in lines.into_iter().chain(calls.lines()) {
             let input = json!({"tool_name": "Bash", "tool_input": {"command": line}});
             assert_eq!(
                 hook("pre-tool-use", &input.to_string(), &standing, &build),

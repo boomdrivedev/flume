@@ -14,7 +14,7 @@
 
 use super::agent_modes::mode_from;
 use super::settling::{
-    archive, change_at_verify, construct_begun, deliver_fix, fix_begun, write_change,
+    archive, change_at_verify, construct_begun, deliver_fix, fix_begun, write_change, FORGE,
 };
 use super::world::*;
 use crate::seams::kinds::entry;
@@ -50,14 +50,39 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s119_a_locked_change_5_runs_through,
         },
         Scenario {
-            name: "run through: a bare change in a repository that locks nothing runs change@6, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, and the place submitted once, after verify delivers",
-            cites: &["22", "154", "162"],
+            name: "run through: a bare change in a repository whose lock records flume/change@6 runs change@6, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162"],
             run: a_bare_change_runs_change_6_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository whose lock records flume/change@7 runs change@7, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
+            run: a_bare_change_runs_change_7_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository whose lock records flume/change@9 runs change@9, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
+            run: a_bare_change_runs_change_9_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository whose lock records flume/change@10 runs change@10, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
+            run: a_bare_change_runs_change_10_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository that locks nothing runs change@11, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "162", "27"],
+            run: a_bare_change_runs_change_11_through,
         },
         Scenario {
             name: "fix round: change@6's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
             cites: &["22", "131"],
             run: change_6s_verify_finding_goes_back_to_apply,
+        },
+        Scenario {
+            name: "fix round: change@7's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
+            cites: &["22", "131"],
+            run: change_7s_verify_finding_goes_back_to_apply,
         },
         Scenario {
             name: "fix round: change@6's apply finding work enters propose again, its session main.propose#2/1 prompted with the found words",
@@ -153,6 +178,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "run through: a submit anew while the entry an intake took a fix's request in as is under test, refused as the branch holds nothing left to merge or answered with that request again, leaves that entry the place's open submission, and the settle after it reads its landing",
             cites: &["124", "99", "113", "111"],
             run: an_open_entry_stays_the_submission_through_a_submit_anew,
+        },
+        Scenario {
+            name: "run through: while flume host keeps watch, a fix whose submit the merge queue refused, its records holding no entry of the fix's branch, is read at each of the watch's settles, which read its branch and ask its inbox nothing, and the fix waits on its caller with the merge queue's words, submitted once",
+            cites: &["112", "225"],
+            run: a_refusal_the_records_hold_nothing_for,
+        },
+        Scenario {
+            name: "run through: while flume host keeps watch, a fix whose submit opened a request and whose answer was lost waits on its caller refused, and once an intake takes the request in and its entry lands, the watch's next settle ends the fix's work, landed, submitted once",
+            cites: &["113"],
+            run: a_landing_read_after_a_lost_answer,
+        },
+        Scenario {
+            name: "run through: while flume host keeps watch, a fix whose submit opened a request and whose answer was lost waits on its caller refused, and once an intake takes the request in, the watch's next settle makes its entry the fix's submission with no verdict and no wait, and the settle after the entry lands ends the fix's work, landed; an entry whose landing the merge queue holds is made the fix's submission, and the fix waits on its caller to retry code with the forge's words, taking no verdict and counting no send-back; each submitted once",
+            cites: &["124", "113"],
+            run: an_open_entry_read_after_a_lost_answer,
         },
         Scenario {
             name: "fix round: a finding then a failure past the kind's bound sends nothing more back, and status gives the move and the words",
@@ -329,22 +369,26 @@ fn sessions(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// The change place `plan` launched by its bare name in `world`, which
-/// holds every own version and locks none, run at change@6 to its apply's
-/// first session begun: propose writes a change of four task groups,
-/// none of their tasks ticked.
+/// The change place `plan` launched at `change@6` in `world`, which holds
+/// every own version, run to its apply's first session begun: propose
+/// writes a change of four task groups, none of their tasks ticked.
 pub fn change_6_at_apply(world: &World) -> Result<PlaceId, String> {
-    launched(
-        &world
-            .engine
-            .launch(&launch("change", "plan", Some("plan it"))),
-    )?;
+    chart_change_at_apply(world, "change@6", 6)
+}
+
+/// The change place `plan` launched as `kind`, `change` or a version of
+/// it, in `world`, run at `version`, a statechart version, to its apply's
+/// first session begun: propose writes a change of four task groups, none
+/// of their tasks ticked.
+pub fn chart_change_at_apply(world: &World, kind: &str, version: u32) -> Result<PlaceId, String> {
+    launched(&world.engine.launch(&launch(kind, "plan", Some("plan it"))))?;
     let id = World::id("change", "plan");
     let status = world.status(&id)?;
+    let identity = format!("flume/change@{version}");
     ensure_eq!(
         (status.version, status.identity.as_deref()),
-        (6, Some("flume/change@6")),
-        "the kind a bare change runs"
+        (version, Some(identity.as_str())),
+        format!("the kind {kind} runs")
     );
     settled_to(world, &id, "main.propose#1/1")?;
     world.tick_groups("change/plan", "plan", FOUR_GROUPS, 0);
@@ -352,8 +396,9 @@ pub fn change_6_at_apply(world: &World) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// The change@6 place `plan` run on from apply's session at `entry` to
-/// verify's next session begun, apply's agent ticking every task.
+/// The place `plan` of change@6 or of a version after it, to change@11, run
+/// on from apply's session at `entry` to verify's next session begun,
+/// apply's agent ticking every task.
 pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
     ensure_eq!(
         super::statecharts::session(world, id, &format!("main.apply#{entry}/1")),
@@ -373,26 +418,110 @@ pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
 }
 
 fn a_bare_change_runs_change_6_through(_: &()) -> Outcome {
+    // A repository whose lock records change@6 runs it for a bare change
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let world = World::with_every_own_version();
+    lock_own_change(&world, 6)?;
+    runs_through(&world, "change", 6)
+}
+
+fn a_bare_change_runs_change_7_through(_: &()) -> Outcome {
+    // A repository whose lock records change@7 runs it for a bare change,
+    // its verify prompted with the merge queue's checks, formed and never
+    // run (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 7)?;
+    runs_through(&world, "change", 7)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_9_through(_: &()) -> Outcome {
+    // A repository whose lock records change@9 runs it for a bare change, as
+    // released (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 9)?;
+    runs_through(&world, "change", 9)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_10_through(_: &()) -> Outcome {
+    // A repository whose lock records change@10 runs it for a bare change,
+    // as released (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 10)?;
+    runs_through(&world, "change", 10)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_11_through(_: &()) -> Outcome {
+    // A repository that locks nothing runs change@11, flume's newest, for a
+    // bare change, its verify prompted with the merge queue's checks,
+    // formed and never run
+    // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    let world = World::with_every_own_version();
+    runs_through(&world, "change", 11)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+/// Sets the repository's lock to flume's own change at `version`, at the
+/// hash flume holds it at.
+fn lock_own_change(world: &World, version: u32) -> Outcome {
+    let identity = format!("flume/change@{version}");
+    let hash = world
+        .kinds
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == identity)
+        .map(|own| own.hash)
+        .ok_or_else(|| format!("flume holds no change@{version}"))?;
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", version, &hash)]);
+    Ok(())
+}
+
+/// That the place `plan`'s verify was prompted with the fake merge queue's
+/// checks for `main`, and the merge queue logged no call for them.
+fn verify_prompted_with_the_checks(world: &World) -> Outcome {
+    let id = World::id("change", "plan");
+    let verify = chart_prompt(world, &id, "main.verify#1/1")?;
+    ensure!(
+        verify.contains("Run queue-checks main once"),
+        "verify's prompt holds not the merge queue's checks: {verify}"
+    );
+    let calls = world.queue.log.calls();
+    ensure!(
+        calls.iter().all(|call| !call.contains("checks")),
+        "the merge queue logged a call for the checks: {calls:?}"
+    );
+    Ok(())
+}
+
+/// The change place `plan` launched as `kind` and run at `version`, a
+/// statechart version, through propose, apply's one agent and verify, each
+/// session started once with one agent in `full` from the kind, and
+/// submitted once, after verify delivers.
+fn runs_through(world: &World, kind: &str, version: u32) -> Outcome {
     world.queue.plan_submits(vec![Plan::Hold]);
-    let id = change_6_at_apply(&world)?;
+    let id = chart_change_at_apply(world, kind, version)?;
     let full = Some(Given {
         layer: Layer::Kind,
         value: "full".into(),
         file: None,
     });
-    ensure_eq!(mode_from(&world, &id)?, full, "apply's mode");
-    change_6_to_verify(&world, &id, 1)?;
-    ensure_eq!(mode_from(&world, &id)?, full, "verify's mode");
+    ensure_eq!(mode_from(world, &id)?, full, "apply's mode");
+    change_6_to_verify(world, &id, 1)?;
+    ensure_eq!(mode_from(world, &id)?, full, "verify's mode");
     ensure_eq!(
         world.queue.log.count("submit"),
         0,
         "submissions before verify delivers"
     );
-    archive(&world, "plan");
-    super::statecharts::settles(&world, &id, 3);
+    archive(world, "plan");
+    super::statecharts::settles(world, &id, 3);
     ensure_eq!(
-        sessions(&world, &id)?,
+        sessions(world, &id)?,
         vec![
             "main.propose#1/1".to_string(),
             "main.apply#1/1".to_string(),
@@ -401,12 +530,12 @@ fn a_bare_change_runs_change_6_through(_: &()) -> Outcome {
         "the sessions, each started once"
     );
     ensure_eq!(
-        super::statecharts::at(&world, &id, "main"),
+        super::statecharts::at(world, &id, "main"),
         Some("landing".to_string()),
         "the region main"
     );
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
-    super::statecharts::settles(&world, &id, 2);
+    super::statecharts::settles(world, &id, 2);
     ensure_eq!(
         world.queue.log.count("submit"),
         1,
@@ -479,6 +608,25 @@ fn change_6s_verify_finding_goes_back_to_apply(_: &()) -> Outcome {
     let id = change_6_at_apply(&world)?;
     change_6_to_verify(&world, &id, 1)?;
     let findings = "Task 2.1 is ticked and its test fails.";
+    finds(&world, "main.verify#1/1", findings)?;
+    settled_to(&world, &id, "main.apply#2/1")?;
+    let prompt = chart_prompt(&world, &id, "main.apply#2/1")?;
+    ensure!(
+        prompt.contains(findings),
+        "apply's second entry's prompt holds not the found words: {prompt}"
+    );
+    ensure!(
+        !sessions(&world, &id)?.contains(&"main.propose#2/1".to_string()),
+        "propose was entered again"
+    );
+    Ok(())
+}
+
+fn change_7s_verify_finding_goes_back_to_apply(_: &()) -> Outcome {
+    let world = World::with_every_own_version();
+    let id = chart_change_at_apply(&world, "change@7", 7)?;
+    change_6_to_verify(&world, &id, 1)?;
+    let findings = "queue-checks main failed: task 2.1's test fails.";
     finds(&world, "main.verify#1/1", findings)?;
     settled_to(&world, &id, "main.apply#2/1")?;
     let prompt = chart_prompt(&world, &id, "main.apply#2/1")?;
@@ -1503,6 +1651,199 @@ fn an_open_entry_stays_the_submission_through_a_submit_anew(_: &()) -> Outcome {
             format!("{answer}: submissions once it landed")
         );
     }
+    Ok(())
+}
+
+/// The merge queue's words for a submit it refused, as it refuses one
+/// while its queue is closed.
+const CLOSED: &str = "the queue is closed";
+
+/// A fix whose submit the merge queue answered as `plan` plans it,
+/// delivered and settled once, under a watch that settles nothing: the
+/// submit refused, and the fix waiting on its caller with the merge
+/// queue's words.
+fn fix_refused(world: &World, plan: Plan) -> Result<PlaceId, String> {
+    world.keep_watch();
+    let id = fix_begun(world, "one")?;
+    world.queue.plan_submits(vec![plan]);
+    deliver_fix(world, &id);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure!(
+        matches!(ours.verdict, Some(Verdict::Refused { .. })) && ours.waiting.is_some(),
+        "the submit is not refused: {ours:?}"
+    );
+    Ok(id)
+}
+
+/// A watch's settle, as flume host keeps watch.
+fn watch_settles(world: &World) {
+    world.engine().settle_every(60);
+}
+
+/// The merge queue refuses a fix's submit, and its records hold no entry
+/// of the fix's branch. Each of the watch's settles reads the fix, its
+/// branch from the base's records and never its inbox, and the refusal
+/// stays its verdict
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn a_refusal_the_records_hold_nothing_for(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_refused(&world, Plan::Refuse(CLOSED.into()))?;
+    for settle in ["first", "second"] {
+        world.queue.log.clear();
+        watch_settles(&world);
+        ensure!(
+            world
+                .queue
+                .log
+                .of("read_submission")
+                .iter()
+                .any(|read| read.split(' ').any(|branch| branch == "fix/one")),
+            "the watch's {settle} settle read nothing of the fix: {:?}",
+            world.queue.log.calls()
+        );
+        ensure_eq!(
+            world.queue.log.count("inbox"),
+            0,
+            format!("inboxes the watch's {settle} settle asked")
+        );
+    }
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.phase, Phase::Live, "the fix's phase");
+    let waiting = held.waiting.ok_or("the fix waits on nobody")?;
+    ensure_eq!(
+        (waiting.on.act, waiting.on.why),
+        (Act::Retry, Waits::Submission),
+        "the move waited on and why"
+    );
+    ensure!(
+        waiting
+            .on
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains(CLOSED)),
+        "the wait's words are not the merge queue's: {:?}",
+        waiting.on.words
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions anew");
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+    Ok(())
+}
+
+/// A fix's submit opens a request, and its answer is lost, so flume reads
+/// the submit refused, as on the Willdan box, where flume held a chore
+/// refused while its entry landed. An intake takes the request in, and
+/// its entry lands. The watch's next settle reads the landing from the
+/// base's records, and the fix's work is over, landed
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn a_landing_read_after_a_lost_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let lost = Plan::AnswerLost(Box::new(request(Plan::Land, false)));
+    let id = fix_refused(&world, lost)?;
+    let held = world.held(&id).ok_or("the place is gone")?;
+    world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    world.queue.run_round(REPOSITORY, "main");
+    watch_settles(&world);
+    let state = world.held(&id).map(|held| (held.phase, held.submission));
+    let ended = world.ended(&held);
+    ensure_eq!(
+        ended.as_deref(),
+        Some("landed"),
+        format!("the fix's end, its state left {state:?}")
+    );
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+    Ok(())
+}
+
+/// A fix's submit opens a request, and its answer is lost, so flume reads
+/// the submit refused. An intake takes the request in, and its entry is
+/// under test, or the merge queue holds its landing with the forge's
+/// words. The watch's next settle makes that entry the fix's submission
+/// and ends its wait on its caller. The entry under test is then read as
+/// any open submission, to its landing; the held one has the fix wait on
+/// its caller with the forge's words
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it,
+/// a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+fn an_open_entry_read_after_a_lost_answer(_: &()) -> Outcome {
+    // The entry under test.
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let lost = Plan::AnswerLost(Box::new(request(Plan::Land, false)));
+    let id = fix_refused(&world, lost)?;
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let entry = world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    watch_settles(&world);
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(
+        (
+            ours.id.as_deref(),
+            &ours.request,
+            &ours.verdict,
+            &ours.waiting
+        ),
+        (Some(entry.id.as_str()), &entry.request, &None, &None),
+        "the fix's submission, its request, its verdict and its wait"
+    );
+    ensure_eq!(ours.submits, 1, "the submits counted");
+    world.queue.run_round(REPOSITORY, "main");
+    watch_settles(&world);
+    let state = world.held(&id).map(|held| (held.phase, held.submission));
+    let ended = world.ended(&held);
+    ensure_eq!(
+        ended.as_deref(),
+        Some("landed"),
+        format!("the fix's end, its state left {state:?}")
+    );
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+
+    // The entry whose landing the merge queue holds.
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let held = Plan::Held {
+        words: FORGE.into(),
+        recorded: true,
+    };
+    let lost = Plan::AnswerLost(Box::new(request(held, false)));
+    let id = fix_refused(&world, lost)?;
+    let entry = world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    world.queue.run_round(REPOSITORY, "main");
+    watch_settles(&world);
+    watch_settles(&world);
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.phase, Phase::Live, "the fix's phase");
+    let ours = &held.submission;
+    ensure_eq!(
+        (ours.id.as_deref(), &ours.verdict, ours.send_backs),
+        (Some(entry.id.as_str()), &None, 0),
+        "the fix's submission, its verdict and its send-backs"
+    );
+    let waiting = held.waiting.clone().ok_or("the fix waits on nobody")?;
+    ensure_eq!(
+        (waiting.on.act, waiting.on.stage.as_deref(), waiting.on.why),
+        (Act::Retry, Some("code"), Waits::ForgeRefused),
+        "the move waited on, its stage and why"
+    );
+    ensure!(
+        waiting
+            .on
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains(FORGE)),
+        "the wait's words are not the forge's: {:?}",
+        waiting.on.words
+    );
+    ensure_eq!(held.stages[0].starts, 1, "code's starts");
+    ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
     Ok(())
 }
 

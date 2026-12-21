@@ -77,6 +77,11 @@ pub fn every() -> Vec<Cited> {
             .iter()
             .map(Scenario::cited),
     );
+    every.extend(
+        crate::seams::inbox::scenarios::<FakeInboxHarness>()
+            .iter()
+            .map(Scenario::cited),
+    );
     every.extend(crate::engine::scenarios().iter().map(Scenario::cited));
     every.extend(
         crate::engine::drive_store::scenarios()
@@ -100,6 +105,26 @@ pub fn every() -> Vec<Cited> {
     );
     every.extend(
         crate::engine::sent_notes::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::live_controls::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::launch_offers::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::default_branch::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::launches::scenarios()
             .iter()
             .map(Scenario::cited),
     );
@@ -133,6 +158,10 @@ impl Place for LaxPlace {
     ) -> MakeOutcome {
         self.0.git.delete_branch(repository, branch);
         self.0.place.make(repository, revision, branch, location)
+    }
+
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.0.place.take_up(repository, branch, head, location)
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {

@@ -1,5 +1,5 @@
 //! The merge-queue profile over sluice, every command, ask and field it
-//! reads checked against the sluice the tree pins, 0.122.0.
+//! reads checked against the sluice the tree pins, 0.129.0.
 //!
 //! submit is one `submit` ask on sluice host's socket, as `sluice submit
 //! <base> --drive <drive> --no-wait --json` in the place asks it: the
@@ -104,9 +104,19 @@
 //! way; a submit starts sluice's host process as it takes the entry in, and
 //! the inbox starts it again where work waits and none runs, so the profile
 //! runs no `sluice step`, `run`, `daemon` or `wait`. The base lives at
-//! `<remote>/<base>` after one fetch where `.config/sluice.toml` lands it
-//! on a remote, and at the local base otherwise
-//! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin). A
+//! `<remote>/<base>` where `.config/sluice.toml` lands it on a remote, and
+//! at the local base otherwise
+//! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+//! The profile says where it lives from the policy as the host's copy
+//! holds it, and fetches nothing: an act reads its head there through the
+//! host's fetcher
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact); status
+//! and a settle read it as the host's copy holds it, with no call to a
+//! remote, and read the age of each copy from the `copies` of sluice
+//! host's overview, which status reads from the one ask of the overview
+//! that its submissions are read from, so it asks the overview once for
+//! each repository (sluice-host-alone-fetches-and-only-when-an-act-asks).
+//! The profile starts no git. A
 //! place is made ready by sluice's equipping of it, `sluice equip <base>
 //! --at <revision> --json` run in the place, the revision the place's
 //! launch read, so a retry equips it as its launch did: sluice reads
@@ -134,11 +144,15 @@
 //! branch as the entry's `from.head`, so read-submission reads its
 //! outcome, and no inbox runs for it
 //! (a-submission-by-name-is-the-branchs-own-work). A base place's branch
-//! is forecast by that command with `--check` in place of `--no-wait`
-//! and with no drive, run in the repository, which forms the candidate
-//! sluice forms for a head not yet submitted, behind every entry already
-//! submitted, and submits nothing; [`forecast_of`] reads its answer
-//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). A base place
+//! is forecast by one `forecast` ask on sluice host's socket as that
+//! command with `--check` in place of `--no-wait` and with no drive in
+//! the repository asks it, which forms the candidate sluice forms for a
+//! head not yet submitted, behind every entry already submitted, and
+//! submits nothing; [`forecast_of`] reads its answer
+//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). The forecast
+//! starts no program, since `sluice` reads git's state, and where no sluice
+//! host answers it could not read, naming the socket, and the next settle
+//! asks again (flumes-reads-start-no-git-process). A base place
 //! takes its base in by one `submit` ask on sluice host's socket as
 //! `sluice submit <branch> --head <base> --drive <drive> --no-wait --json`
 //! in the repository asks it, the repository its folder and the base its
@@ -153,17 +167,24 @@
 //! revision taken ([`as_taken`]), and runs no `sluice inbox` for it; a
 //! branch the overview names no queue for holds no take
 //! (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+//! A place's checks are `sluice exec <base>`, the place's base its one
+//! argument, which runs under sluice's bound the checks the base's policy
+//! requires for the projects the worktree's head affects: no `--worktree`,
+//! since the agent runs it in its place, and no command after `--`, which
+//! would run that command in place of the checks. The profile forms it as
+//! text, running no `sluice` command and asking nothing of sluice host
+//! (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
 
 pub mod ask;
 pub mod subscription;
 
-use crate::git::Git;
+use crate::git::Reader;
 use crate::shell;
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
-    Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, Revision, Stepped, Submission,
-    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
-    WorktreeReleased,
+    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
+    LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy,
+    RepositoryRead, Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead,
+    SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -174,6 +195,13 @@ pub const NAME: &str = "sluice";
 
 /// Where a repository's sluice policy lives in its tree.
 pub const POLICY: &str = ".config/sluice.toml";
+
+/// The repository's refresh, with no branch, run in a place's worktree:
+/// sluice host, the host's one fetcher of its clone, brings each remote's
+/// copy up, every branch an agent meant to fetch with it. The merge queue
+/// profile and the sluice fetcher both give it
+/// (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
+pub const REFRESH: &str = "sluice refresh";
 
 /// The words of a `refused` record that carries none of the forge's, as
 /// sluice `44e33d4` prints every record but a waiting submit's report
@@ -287,7 +315,7 @@ impl SluiceRuns for Process {
 }
 
 /// The merge queue through sluice.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Sluice {
     program: PathBuf,
     env: Vec<(String, Option<String>)>,
@@ -299,14 +327,29 @@ pub struct Sluice {
     submitter: Option<PathBuf>,
 }
 
+impl std::fmt::Debug for Sluice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sluice")
+            .field("program", &self.program)
+            .field("env", &self.env)
+            .field("runs", &self.runs)
+            .field("submitter", &self.submitter)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for Sluice {
-    fn default() -> Self {
+    fn default() -> Sluice {
         Sluice::new()
     }
 }
 
 impl Sluice {
-    /// sluice as `PATH` finds it.
+    /// sluice as `PATH` finds it. The profile starts no git: it reads
+    /// each repository in flume's own process, and the host's fetcher
+    /// makes each call to a remote
+    /// (flumes-reads-start-no-git-process,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub fn new() -> Sluice {
         Sluice {
             program: "sluice".into(),
@@ -360,8 +403,9 @@ impl Sluice {
     /// A decided record's outcome: landed with its commit, failed with
     /// its words, or in conflict with the files contested, its words and
     /// the base's revision it was tested on, or where it was found in
-    /// conflict before any test, the base's current revision where it
-    /// lives, else its tracking copy's.
+    /// conflict before any test, the base where it lives as the host's
+    /// copy holds it, with no call to a remote
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn outcome(&self, record: &Value, place: &PlaceRef) -> Result<SubmissionOutcome, String> {
         match state(record)? {
             SubmissionState::Landed { commit } => Ok(SubmissionOutcome::Landed { commit }),
@@ -373,16 +417,19 @@ impl Sluice {
             } => {
                 let base = match tested {
                     Some(base) => base,
-                    None => match self.base_revision(&place.repository, &place.base) {
+                    None => match self.base_held(&place.repository, &place.base) {
                         BaseRevision::At { revision } => revision,
-                        BaseRevision::Refused { reason } => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
-                                format!("{words}, and the base's revision is unread: {reason}")
-                            })?,
-                        BaseRevision::Unlanded => base_at(&place.repository, &place.base)
-                            .ok_or_else(|| {
-                                format!("{words}, and the policy lands no base {}", place.base)
-                            })?,
+                        BaseRevision::Refused { reason } => {
+                            return Err(format!(
+                                "{words}, and the base's revision is unread: {reason}"
+                            ))
+                        }
+                        BaseRevision::Unlanded => {
+                            return Err(format!(
+                                "{words}, and the policy lands no base {}",
+                                place.base
+                            ))
+                        }
                     },
                 };
                 Ok(SubmissionOutcome::Conflict { files, base, words })
@@ -423,6 +470,13 @@ impl Sluice {
         ask::ask(&socket, ask).map_err(|reason| format!("sluice {read}: {reason}"))
     }
 
+    /// The socket sluice host answers on, as sluice would find it, or why
+    /// there is none
+    /// (flume-reads-sluices-records-on-sluice-hosts-socket).
+    pub(crate) fn socket(&self) -> Result<PathBuf, String> {
+        subscription::socket_from(|name| self.var(name))
+    }
+
     /// The claim or its release that `ask` makes for flume host's socket,
     /// asked of sluice host on its own: taken on its `ok`, and refused in
     /// its words on an `error`, or naming the socket where no sluice host
@@ -437,20 +491,114 @@ impl Sluice {
             .and_then(|host| host.answered(&ask))
     }
 
-    /// Each branch sluice keeps a queue for in the repository, with the
-    /// version of its records, as sluice host's overview gives them.
-    fn bases(&self, folder: &str) -> Result<Vec<(String, Value)>, String> {
-        let overview = self.host_json(&ask::overview(folder))?;
-        Ok(overview
-            .get("branches")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|branch| {
-                let name = branch.get("branch").and_then(Value::as_str)?;
-                Some((name.to_string(), branch["version"].clone()))
+    /// sluice host's overview of the repository in `folder`, the one ask
+    /// that gives both its bases and its copies.
+    fn overview(&self, folder: &str) -> Result<Value, String> {
+        self.host_json(&ask::overview(folder))
+    }
+
+    /// The newest submission of each of `branches`, from the records of
+    /// each base that `overview`, sluice host's overview of the repository
+    /// in `folder`, names: each base's records kept at the version the
+    /// overview gives them, else asked by `status <base> --all`; a base
+    /// whose status sluice refuses passed over with its words.
+    fn submissions_in(&self, folder: &str, overview: &Value, branches: &[&str]) -> Vec<ReadAcross> {
+        let bases = bases_of(overview);
+        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
+        let mut newest: Vec<Option<(u64, Value)>> = vec![None; branches.len()];
+        let mut passed_over = vec![];
+        for (base, version) in bases {
+            let status = match ask::kept_at(folder, &base, &version) {
+                Some(kept) => kept,
+                None => match self.host_json(&ask::status(folder, &base)) {
+                    Ok(status) => {
+                        ask::keep(folder, &names, &base, &version, &status);
+                        status
+                    }
+                    Err(words) => {
+                        passed_over.push(PassedOver {
+                            branch: base,
+                            words,
+                        });
+                        continue;
+                    }
+                },
+            };
+            for record in status
+                .get("submissions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
+                for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
+                    if submitted_from(record, branch)
+                        && newest.as_ref().is_none_or(|(id, _)| number > *id)
+                    {
+                        *newest = Some((number, record.clone()));
+                    }
+                }
+            }
+        }
+        branches
+            .iter()
+            .zip(newest)
+            .map(|(branch, newest)| ReadAcross {
+                read: newest_read(branch, newest.map(|(_, record)| record)),
+                passed_over: passed_over.clone(),
             })
-            .collect())
+            .collect()
+    }
+}
+
+/// The folder the profile names a repository by in its asks of sluice
+/// host: git's own repository there, or the bare repository it holds.
+pub(crate) fn folder_of(repository: &str) -> String {
+    Reader::at(repository).path().to_string_lossy().into_owned()
+}
+
+/// Each of `branches` read as could not be read, in `reason`, as where
+/// sluice host gave no overview.
+fn none_read(branches: &[&str], reason: &str) -> Vec<ReadAcross> {
+    branches
+        .iter()
+        .map(|_| {
+            SubmissionRead::CouldNotRead {
+                reason: reason.to_string(),
+            }
+            .into()
+        })
+        .collect()
+}
+
+/// Each branch sluice keeps a queue for in the repository, with the
+/// version of its records, as sluice host's `overview` gives them.
+fn bases_of(overview: &Value) -> Vec<(String, Value)> {
+    overview
+        .get("branches")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| {
+            let name = branch.get("branch").and_then(Value::as_str)?;
+            Some((name.to_string(), branch["version"].clone()))
+        })
+        .collect()
+}
+
+/// The `copies` of sluice host's `overview` of a repository: each remote
+/// with when its last answered fetch began and ended and the words of a
+/// refusal that stands, which sluice host keeps; could not read where the
+/// overview has no `copies`, as a sluice host older than its keeping of
+/// them gives (sluice-host-alone-fetches-and-only-when-an-act-asks).
+fn copies_in(overview: &Value) -> CopiesRead {
+    match overview.get("copies").and_then(Value::as_array) {
+        Some(copies) => CopiesRead::Read {
+            copies: copies.iter().filter_map(remote_copy).collect(),
+        },
+        None => CopiesRead::CouldNotRead {
+            reason: "sluice host's overview gives no copies".into(),
+        },
     }
 }
 
@@ -784,20 +932,22 @@ fn branch_table<'a>(policy: &'a toml::Table, base: &str) -> Option<&'a toml::Tab
 }
 
 /// The policy at the base's revision: the local base's, else a remote's
-/// tracking copy's; none where neither holds one.
+/// tracking copy's; none where neither holds one. Read in flume's own
+/// process, with no git process (flumes-reads-start-no-git-process).
 fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
-    let git = Git::at(repository);
+    let reader = Reader::at(repository);
     let mut revisions = vec![format!("refs/heads/{base}")];
     revisions.extend(
-        git.remotes()?
+        reader
+            .remotes()?
             .into_iter()
             .map(|remote| format!("refs/remotes/{remote}/{base}")),
     );
     for revision in revisions {
-        if git.commit(&revision).is_err() {
+        if reader.commit(&revision).is_err() {
             continue;
         }
-        if let Some(text) = git.file(&revision, POLICY)? {
+        if let Some(text) = reader.file(&revision, POLICY)? {
             return text
                 .parse::<toml::Table>()
                 .map(Some)
@@ -920,17 +1070,6 @@ pub fn equipped(passed: bool, printed: &str, errors: &str) -> Vec<ReadyStep> {
         }
         None => vec![refused()],
     }
-}
-
-/// The base's revision where its tracking copy or the local branch holds
-/// it, with no fetch.
-fn base_at(repository: &str, base: &str) -> Option<Revision> {
-    let git = Git::at(repository);
-    let at = match base_remote(repository, base).ok()? {
-        Some(remote) => format!("refs/remotes/{remote}/{base}"),
-        None => format!("refs/heads/{base}"),
-    };
-    git.commit(&at).ok().map(Revision::new)
 }
 
 impl Sluice {
@@ -1057,7 +1196,7 @@ impl MergeQueue for Sluice {
         // so sluice names the worktree as its submitter and no session.
         let ask = match head {
             SubmitHead::Branch { branch, .. } => ask::submit(
-                &Git::at(&place.repository).path().to_string_lossy(),
+                &Reader::at(&place.repository).path().to_string_lossy(),
                 &place.base,
                 Some(branch),
                 &place.drive,
@@ -1069,12 +1208,20 @@ impl MergeQueue for Sluice {
         self.submitted(place, &ask, &place.branch, &place.base, false)
     }
 
+    fn checks(&self, place: &PlaceRef) -> String {
+        format!("sluice exec {}", place.base)
+    }
+
+    fn refresh(&self, _place: &PlaceRef) -> Option<String> {
+        Some(REFRESH.into())
+    }
+
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
         // The base by name into the base place's branch, from the
         // repository, which holds no worktree of either; sluice takes the
         // base's head as it stands, which flume read as the revision.
         let ask = ask::submit(
-            &Git::at(&place.repository).path().to_string_lossy(),
+            &Reader::at(&place.repository).path().to_string_lossy(),
             &place.branch,
             Some(&place.base),
             &place.drive,
@@ -1100,9 +1247,9 @@ impl MergeQueue for Sluice {
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
-        let bases = match self.bases(&folder) {
-            Ok(bases) => bases,
+        let folder = folder_of(repository);
+        let bases = match self.overview(&folder) {
+            Ok(overview) => bases_of(&overview),
             Err(reason) => return SubmissionRead::CouldNotRead { reason }.into(),
         };
         let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
@@ -1233,65 +1380,11 @@ impl MergeQueue for Sluice {
     }
 
     fn read_submissions(&self, repository: &str, branches: &[&str]) -> Vec<ReadAcross> {
-        let folder = Git::at(repository).path().to_string_lossy().into_owned();
-        let bases = match self.bases(&folder) {
-            Ok(bases) => bases,
-            Err(reason) => {
-                return branches
-                    .iter()
-                    .map(|_| {
-                        SubmissionRead::CouldNotRead {
-                            reason: reason.clone(),
-                        }
-                        .into()
-                    })
-                    .collect()
-            }
-        };
-        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
-        let mut newest: Vec<Option<(u64, Value)>> = vec![None; branches.len()];
-        let mut passed_over = vec![];
-        for (base, version) in bases {
-            let status = match ask::kept_at(&folder, &base, &version) {
-                Some(kept) => kept,
-                None => match self.host_json(&ask::status(&folder, &base)) {
-                    Ok(status) => {
-                        ask::keep(&folder, &names, &base, &version, &status);
-                        status
-                    }
-                    Err(words) => {
-                        passed_over.push(PassedOver {
-                            branch: base,
-                            words,
-                        });
-                        continue;
-                    }
-                },
-            };
-            for record in status
-                .get("submissions")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
-                for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
-                    if submitted_from(record, branch)
-                        && newest.as_ref().is_none_or(|(id, _)| number > *id)
-                    {
-                        *newest = Some((number, record.clone()));
-                    }
-                }
-            }
+        let folder = folder_of(repository);
+        match self.overview(&folder) {
+            Ok(overview) => self.submissions_in(&folder, &overview, branches),
+            Err(reason) => none_read(branches, &reason),
         }
-        branches
-            .iter()
-            .zip(newest)
-            .map(|(branch, newest)| ReadAcross {
-                read: newest_read(branch, newest.map(|(_, record)| record)),
-                passed_over: passed_over.clone(),
-            })
-            .collect()
     }
 
     /// Nothing: sluice's queue moves on its own once submitted, whichever
@@ -1301,26 +1394,79 @@ impl MergeQueue for Sluice {
         Stepped::MovesOnItsOwn
     }
 
-    /// The base on the remote its table names after one fetch, or the
-    /// local base where its table names none; a base the policy names no
-    /// table for is one sluice lands not, which the core reads at origin
+    /// Where `.config/sluice.toml`, as the host's copy holds it, lands
+    /// the base: on the remote its table names, in the host's own branch
+    /// where it names none, and nowhere where the policy names no table
+    /// for the base, which the core reads at origin; or why the policy
+    /// could not be read
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        let git = Git::at(repository);
+    /// Read in flume's own process, with no git process, no call to a
+    /// remote and no sluice command: the host's fetcher reads the head
+    /// there for an act
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
+        match lands(repository, base) {
+            Ok(Lands::On(remote)) => BaseLives::Remote { remote },
+            Ok(Lands::Locally) => BaseLives::Local,
+            Ok(Lands::Not) => BaseLives::Unlanded,
+            Err(reason) => BaseLives::Refused { reason },
+        }
+    }
+
+    /// The base where its table lands it, as the host's copy holds it,
+    /// with no call to a remote: `refs/remotes/<remote>/<base>` where the
+    /// table names a remote, refused naming that ref where the copy lacks
+    /// it; the local base where it names none; and none where the policy
+    /// names no table for the base
+    /// (sluice-host-alone-fetches-and-only-when-an-act-asks). Read in
+    /// flume's own process, with no git process
+    /// (flumes-reads-start-no-git-process).
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
         let at = match lands(repository, base) {
-            Ok(Lands::On(remote)) => match git.fetch_branch(&remote, base) {
-                Ok(tracking) => tracking,
-                Err(reason) => return BaseRevision::Refused { reason },
-            },
+            Ok(Lands::On(remote)) => format!("refs/remotes/{remote}/{base}"),
             Ok(Lands::Locally) => format!("refs/heads/{base}"),
             Ok(Lands::Not) => return BaseRevision::Unlanded,
             Err(reason) => return BaseRevision::Refused { reason },
         };
-        match git.commit(&at) {
+        match Reader::at(repository).commit(&at) {
             Ok(revision) => BaseRevision::At {
                 revision: Revision::new(revision),
             },
-            Err(reason) => BaseRevision::Refused { reason },
+            Err(_) => BaseRevision::Refused {
+                reason: format!("the host's copy of {repository} holds no {at}"),
+            },
+        }
+    }
+
+    /// The `copies` of sluice host's overview of the repository, as
+    /// [`copies_in`] reads them; could not read where sluice host does not
+    /// answer (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    fn copies(&self, repository: &str) -> CopiesRead {
+        match self.overview(&folder_of(repository)) {
+            Ok(overview) => copies_in(&overview),
+            Err(reason) => CopiesRead::CouldNotRead { reason },
+        }
+    }
+
+    /// The submissions and the copies from one ask of sluice host's
+    /// overview of the repository, so a status asks it once for each
+    /// repository; with no branch, no base's records are asked. Where
+    /// sluice host does not answer, each could not be read, in its words.
+    fn read_repository(&self, repository: &str, branches: &[&str]) -> RepositoryRead {
+        let folder = folder_of(repository);
+        match self.overview(&folder) {
+            Ok(overview) => RepositoryRead {
+                submissions: match branches {
+                    [] => vec![],
+                    branches => self.submissions_in(&folder, &overview, branches),
+                },
+                copies: copies_in(&overview),
+            },
+            Err(reason) => RepositoryRead {
+                submissions: none_read(branches, &reason),
+                copies: CopiesRead::CouldNotRead { reason },
+            },
         }
     }
 
@@ -1348,7 +1494,7 @@ impl MergeQueue for Sluice {
     /// (sluice-makes-a-branch-only-from-a-branch-it-lands-on).
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         let args = ["branch", "create", branch, "--from", base, "--json"];
-        let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
+        let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchOpened::Refused { reason },
         };
@@ -1375,7 +1521,7 @@ impl MergeQueue for Sluice {
     /// (sluice-removes-a-branch-only-once-its-work-landed-elsewhere).
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed {
         let args = ["branch", "delete", branch, "--into", into, "--json"];
-        let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
+        let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchClosed::Kept { reason },
         };
@@ -1388,14 +1534,39 @@ impl MergeQueue for Sluice {
         }
     }
 
+    /// sluice host's `forecast` of `branch` onto `base`, asked on its
+    /// socket as `sluice submit <base> --check --head <branch> --json` in
+    /// the repository asks it, its code, output and errors read as that
+    /// command's; could not read, naming the socket, where no sluice host
+    /// answers there. It starts no program
+    /// (flumes-reads-start-no-git-process).
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
-        let git = Git::at(repository);
+        let folder = Reader::at(repository).path().to_string_lossy().into_owned();
         let args = ["submit", base, "--check", "--head", branch, "--json"];
-        match self.exited(git.path(), &args) {
-            Ok((code, stdout, stderr)) => forecast_of(code, &stdout, &stderr, &args, base),
+        match self.host_output(&ask::forecast(&folder, base, branch)) {
+            Ok(output) => forecast_of(
+                Some(output.code),
+                &output.stdout,
+                &output.stderr,
+                &args,
+                base,
+            ),
             Err(reason) => Forecast::CouldNotRead { reason },
         }
     }
+}
+
+/// One copy of sluice host's overview's `copies`: its `remote`, `began`,
+/// `ended` and `refused`, each but the remote none where it is null or
+/// missing; none for an entry that names no remote.
+fn remote_copy(copy: &Value) -> Option<RemoteCopy> {
+    let field = |name: &str| copy.get(name).and_then(Value::as_str).map(str::to_string);
+    Some(RemoteCopy {
+        remote: field("remote")?,
+        began: field("began"),
+        ended: field("ended"),
+        refused: field("refused"),
+    })
 }
 
 /// sluice's words for a refusal of `sluice branch <command>`.
@@ -1414,6 +1585,49 @@ fn gone(branch: &str, stdout: &str, stderr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// merge-queue-profile's "Where each base lives, with no call": in a
+    /// clone whose `origin` counts each `upload-pack`, with the profile's
+    /// `sluice` no program, `main` lives on `origin`, `local` in the host's
+    /// own branch, and sluice lands no `trial`; `origin` answers no call
+    /// and no program runs (sluice-host-alone-fetches-and-only-when-an-act-asks).
+    #[test]
+    fn where_a_base_lives_is_read_with_no_call() {
+        use crate::git::tests::{cloned, git, Scratch};
+        let scratch = Scratch::new("base-lives");
+        let counter = scratch.path("counted");
+        let (clone, _) = cloned(&scratch, &format!("echo call >>'{}'", counter.display()));
+        let at = Path::new(&clone);
+        std::fs::create_dir_all(at.join(".config")).expect("the policy's folder");
+        std::fs::write(
+            at.join(POLICY),
+            "[branches.main]\nremote = \"origin\"\n\n[branches.local]\n",
+        )
+        .expect("the policy");
+        git(at, &["add", POLICY]);
+        git(at, &["commit", "--quiet", "-m", "the policy"]);
+        git(at, &["branch", "local"]);
+        git(at, &["branch", "trial"]);
+        let (seam, answers) = stand_in("", 0);
+        let seam = Sluice {
+            program: scratch.path("no-sluice"),
+            ..seam
+        };
+        assert_eq!(
+            seam.base_lives(&clone, "main"),
+            BaseLives::Remote {
+                remote: "origin".into()
+            }
+        );
+        assert_eq!(seam.base_lives(&clone, "local"), BaseLives::Local);
+        assert_eq!(seam.base_lives(&clone, "trial"), BaseLives::Unlanded);
+        assert!(!counter.exists(), "origin answered a call");
+        assert_eq!(
+            answers.ran.lock().expect("the calls").clone(),
+            Vec::<String>::new(),
+            "no program ran"
+        );
+    }
 
     #[test]
     fn a_record_in_flight_is_read_undecided_in_each_state_sluice_names() {
@@ -1634,6 +1848,38 @@ mod tests {
             "no_wait": true,
             "json": true,
         })
+    }
+
+    #[test]
+    fn a_places_checks_are_sluice_exec_its_base() {
+        // The checks are formed as text, the place's base their one
+        // argument, with no `--worktree` and nothing after it, asking
+        // nothing of sluice host and running no sluice command
+        // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = PlaceRef {
+            base: "bolt/a-piece".into(),
+            ..host.place()
+        };
+        assert_eq!(seam.checks(&place), "sluice exec bolt/a-piece");
+        assert_eq!(host.asks(), Vec::<Value>::new(), "the asks");
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    #[test]
+    fn a_places_refresh_is_sluice_refresh() {
+        // The refresh is formed as text, as the checks are, asking nothing
+        // of sluice host and running no sluice command
+        // (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch,
+        // an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = PlaceRef {
+            base: "bolt/a-piece".into(),
+            ..host.place()
+        };
+        assert_eq!(seam.refresh(&place), Some("sluice refresh".to_string()));
+        assert_eq!(host.asks(), Vec::<Value>::new(), "the asks");
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
     }
 
     #[test]
@@ -1952,6 +2198,76 @@ mod tests {
                 with: vec![],
                 words: "would conflict: README.md with main\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: c0ffee.".into(),
             }
+        );
+    }
+
+    /// A forecast in conflict on README.md, as sluice host answers it.
+    fn forecast_in_conflict(ask: &Value) -> Vec<Value> {
+        match ask["ask"].as_str() {
+            Some("forecast") => {
+                let answer = serde_json::json!({
+                    "conflict": {"paths": ["README.md"], "with": []},
+                    "head": "aaa111", "onto": "c0ffee", "ahead": [],
+                });
+                vec![serde_json::json!({
+                    "output": { "stdout": answer.to_string(), "code": 2, "stderr": [] }
+                })]
+            }
+            _ => vec![serde_json::json!({ "error": "not asked here" })],
+        }
+    }
+
+    #[test]
+    fn the_forecast_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice() {
+        // merge-queue-profile's scenario (flumes-reads-start-no-git-process):
+        // the seam's `sluice` is no program and its calls are logged, so a
+        // forecast that started one would show; a stand-in sluice host on
+        // its socket answers the forecast in conflict, then is gone.
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), forecast_in_conflict);
+        let repository = host.dir.join("repository");
+        std::fs::create_dir_all(&repository).expect("the repository's folder");
+        let folder = repository.to_string_lossy().into_owned();
+        let Forecast::Conflict {
+            head, onto, files, ..
+        } = seam.forecast(&folder, "train/a", "main")
+        else {
+            panic!("no conflict forecast");
+        };
+        assert_eq!(
+            (head, onto, files),
+            (
+                Revision::new("aaa111"),
+                Revision::new("c0ffee"),
+                vec!["README.md".to_string()]
+            ),
+            "the answer's head and base"
+        );
+        assert_eq!(
+            host.asks(),
+            vec![serde_json::json!({
+                "ask": "forecast",
+                "folder": folder,
+                "branch": "main",
+                "worktree": folder,
+                "head": "train/a",
+                "json": true,
+            })],
+            "the ask the forecast command in the repository makes"
+        );
+        // The stand-in gone: nothing answers on its socket.
+        let socket = subscription::socket_from(|name| seam.var(name)).expect("the socket");
+        std::fs::remove_file(&socket).expect("the stand-in's socket removed");
+        match seam.forecast(&folder, "train/a", "main") {
+            Forecast::CouldNotRead { reason } => assert!(
+                reason.contains(&socket.display().to_string()),
+                "the socket is named: {reason}"
+            ),
+            other => panic!("a forecast with no sluice host read {other:?}"),
+        }
+        assert_eq!(
+            ran.ran.lock().expect("the log").clone(),
+            Vec::<String>::new(),
+            "no sluice ran"
         );
     }
 

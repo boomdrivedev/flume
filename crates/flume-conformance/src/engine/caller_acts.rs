@@ -5,7 +5,8 @@
 use super::carried_conversations::{by_hand, retry_talk, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Answer, Answering, Retry, KEEP_OPEN};
+use flume_core::{Act, Answer, Answering, Retry, KEEP_OPEN, MESSAGE_BOUND};
+use flume_fakes::FAKE_MACHINE;
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -50,6 +51,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "retry: refused, forced or not, while the place's agent is live and its stage has begun, naming the agent and the stop that ends it first; once stopped, a retry starts the stage afresh",
             cites: &["49", "50", "51", "31", "35"],
             run: a_retry_of_a_begun_stage,
+        },
+        Scenario {
+            name: "retry: a retry of a stage whose agent is live, kept open and quiet for its answer, ends that agent before its fresh agent opens, so the two never run side by side",
+            cites: &["30", "49", "50"],
+            run: a_retry_ends_the_live_agent_before_the_next_opens,
         },
         Scenario {
             name: "retry: a retry of a place whose work landed is refused naming it",
@@ -160,6 +166,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "answer: an answer the agent kept open does not take, as it does not wait for input within the hand's bound, is refused with nothing typed and lets its claim go, so a later answer naming the key is taken",
             cites: &["42", "53", "75"],
             run: an_answer_not_taken_lets_its_claim_go,
+        },
+        Scenario {
+            name: "answer: an answer handed to the agent kept open is taken in one write naming this host, its command and its words before any word is typed; while the take holds, status gives it, who gives it, since when and when it lapses, the place waiting on no move of its caller's and not stalled",
+            cites: &["42", "53", "56", "75", "130"],
+            run: a_take_names_its_command_and_words,
+        },
+        Scenario {
+            name: "answer: a take whose command ended after the agent kept open received its words is recorded at the next settle as the stop-short's answer, given by east/ops at the take's time, and status reads construct running under its first start, nothing more typed",
+            cites: &["42", "53", "56", "75"],
+            run: a_take_whose_command_ended_after_typing,
+        },
+        Scenario {
+            name: "answer: a take whose command ended after the agent's program took its words off its start is recorded at the next settle, and the words leave the start",
+            cites: &["42", "53", "75"],
+            run: a_take_whose_words_its_agent_took,
+        },
+        Scenario {
+            name: "answer: a take whose command ended before any word was typed is let go by the next answer naming the key, which is typed once and recorded",
+            cites: &["42", "53", "75"],
+            run: a_take_whose_command_ended_before_typing,
+        },
+        Scenario {
+            name: "answer: a take whose command lives holds past the stall's bound: status gives it with no wait on the caller and no stall, no stall is delivered, the line reads answer being taken, and a second answer is refused naming who took it, since when and when it lapses",
+            cites: &["42", "56", "75", "130"],
+            run: a_holding_take_stalls_nothing,
+        },
+        Scenario {
+            name: "answer: a take on another host holds though no command of its name lives here, until it lapses; the settle that reads it lapsed lets it go, and the place stalls at once",
+            cites: &["42", "75", "130"],
+            run: a_take_on_another_host_holds_until_it_lapses,
         },
         Scenario {
             name: "answer: construct, retried with an answer, delivers and code starts; a late retry naming construct's first stop-short's key is refused naming the move the place waits on now, none, and code goes on",
@@ -281,6 +317,52 @@ fn a_retry_of_a_begun_stage(_: &()) -> Outcome {
     world.terminal.set_state(&work, AgentState::Waiting);
     taken(&world.engine.stop(&id, false))?;
     taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
+    Ok(())
+}
+
+/// caller-acts' "A retry of a stage whose agent is live": the place's one
+/// run ends before the retry's fresh run opens
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+fn a_retry_ends_the_live_agent_before_the_next_opens(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+    let first = World::identity("build", "one", "work", 1);
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?
+        .secret;
+    taken(&world.engine.needs(
+        &first.to_string(),
+        &secret.0,
+        "which parser?",
+        StopKind::NeedsAnswer,
+    ))?;
+    world.terminal.set_state(&first, AgentState::Waiting);
+    world.settle(&id);
+    ensure!(
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .is_some_and(|start| start.live),
+        "the asking agent was not kept open"
+    );
+    taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    let second = World::identity("build", "one", "work", 2);
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {first}"))
+        .ok_or("the kept agent was not closed")?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {second} ")))
+        .ok_or("no fresh agent opened")?;
+    ensure!(
+        closed < opened,
+        "the fresh agent opened before the kept one closed: {calls:?}"
+    );
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }
@@ -1174,6 +1256,362 @@ fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
         answer_on(&world, &id, &construct_key(0))?,
         Some(by_ops(Act::Retry, at, Some(construct_key(0)), true)),
         "the answer the stop-short's end holds"
+    );
+    Ok(())
+}
+
+/// The take `east/ops`'s retry with [`READ`] leaves on construct's first
+/// stop-short, handed to its agent kept open, taken at `at` on `host` by
+/// the command `process`, its words last sent at `sent`.
+fn take_by_ops(at: Seconds, host: &str, process: &str, sent: Option<Seconds>) -> AnswerClaim {
+    AnswerClaim {
+        by: Some("east/ops".into()),
+        key: Some(construct_key(0)),
+        at,
+        until: at + MESSAGE_BOUND + 5 * 60,
+        host: Some(host.into()),
+        process: Some(process.into()),
+        words: Some(READ.into()),
+        act: Some(Act::Retry),
+        handed: true,
+        sent,
+    }
+}
+
+/// A command of flume's that no longer lives on the fake host.
+const ENDED: &str = "command-0";
+
+/// Leaves `take` on construct's first stop-short, as a command that took
+/// it and ended before it recorded the answer or let it go leaves it.
+fn leave_take(world: &World, id: &PlaceId, take: AnswerClaim) -> Outcome {
+    let mut held = world.held(id).ok_or("no held state")?;
+    held.ends
+        .iter_mut()
+        .find(|end| end.of.end_key() == construct_key(0))
+        .ok_or("no end keyed stage/construct/1/ended-short")?
+        .claim = Some(take);
+    world.store.put(id, held);
+    Ok(())
+}
+
+/// The take east/ops's answer makes is written before a word is typed:
+/// while its hand waits for the agent kept open to wait, the end holds it
+/// naming the fake host, this command, its words and its act, nothing
+/// sent; status gives it, and the place neither waits on its caller nor
+/// stalls. Once the agent waits, the answer is typed and recorded, and
+/// the take goes.
+fn a_take_names_its_command_and_words(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(10 * 60);
+    let at = world.host.now();
+    world.terminal.set_state(&construct(1), AgentState::Working);
+    let seen: Arc<Mutex<Option<flume_core::PlaceStatus>>> = Arc::default();
+    let (other, place, into, terminal) = (
+        world.engine(),
+        id.clone(),
+        seen.clone(),
+        world.terminal.clone(),
+    );
+    world.host.at_next_sleep(move || {
+        if let Answer::Status { mut places, .. } = other.status(Some(&place)) {
+            *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = places.pop();
+        }
+        terminal.set_state(&construct(1), AgentState::Waiting);
+    });
+    taken(&world.engine.retry_answering(
+        &id,
+        Retry::Stage("construct".into()),
+        Some(READ.into()),
+        false,
+        &answering(Some(construct_key(0)), "east/ops"),
+    ))?;
+    let during = seen
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+        .ok_or("no status was read during the hand")?;
+    let take = take_by_ops(at, FAKE_MACHINE, &world.host.command(), None);
+    ensure_eq!(
+        during
+            .answer_take
+            .as_ref()
+            .map(|taken| (&taken.stop_short, &taken.take)),
+        Some((&construct_key(0), &take)),
+        "the take status gives while the hand waits"
+    );
+    ensure_eq!(
+        (
+            during.waiting_on.is_some(),
+            during.stalled,
+            during.line.state.as_str()
+        ),
+        (false, false, "answer being taken"),
+        "the place's wait on its caller, its stall and its state while the take holds"
+    );
+    ensure_eq!(
+        world.terminal.sent_to(&construct(1)).last().cloned(),
+        Some(asked(READ)),
+        "the last words construct's agent was sent"
+    );
+    ensure_eq!(claim_on(&world, &id)?, None, "the take once recorded");
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.answer_take,
+        None,
+        "the take status gives once recorded"
+    );
+    Ok(())
+}
+
+/// A take whose command ended once its words reached the agent kept open,
+/// which works on them: the next settle records them as the stop-short's
+/// answer, east/ops's at the take's time, and construct runs on under its
+/// first start, nothing typed again.
+fn a_take_whose_command_ended_after_typing(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(10 * 60);
+    let at = world.host.now();
+    leave_take(&world, &id, take_by_ops(at, FAKE_MACHINE, ENDED, Some(at)))?;
+    flume_seams::Terminal::send(world.terminal.as_ref(), &construct(1), &asked(READ));
+    world.terminal.set_state(&construct(1), AgentState::Working);
+    let sent = world.terminal.sent_to(&construct(1)).len();
+    world.host.advance(30);
+    world.settle(&id);
+    let answer = answer_on(&world, &id, &construct_key(0))?.ok_or("no answer recorded")?;
+    ensure_eq!(
+        (
+            answer.words.as_str(),
+            answer.act,
+            answer.at,
+            answer.by.as_deref(),
+            answer.key.as_ref(),
+            answer.session.map(|handed| handed.sent_at)
+        ),
+        (
+            READ,
+            Act::Retry,
+            at,
+            Some("east/ops"),
+            Some(&construct_key(0)),
+            Some(at)
+        ),
+        "the answer the stop-short's end holds"
+    );
+    ensure_eq!(claim_on(&world, &id)?, None, "the take once settled");
+    let status = world.status(&id)?;
+    let stage = status
+        .stages
+        .iter()
+        .find(|stage| stage.name == "construct")
+        .ok_or("status gives no construct")?;
+    ensure_eq!(
+        (
+            stage.state,
+            status.agent.as_ref().map(|agent| agent.identity.clone()),
+            status.waiting_on.is_some(),
+            status.stalled
+        ),
+        (
+            StageState::Begun,
+            Some(construct(1).to_string()),
+            false,
+            false
+        ),
+        "construct, its agent, and the place's wait on its caller once the take is settled"
+    );
+    ensure_eq!(
+        world.terminal.sent_to(&construct(1)).len(),
+        sent,
+        "the words sent to construct's agent"
+    );
+    Ok(())
+}
+
+/// A take whose words were put on the agent kept open's start for its
+/// program to take, its program took them, and its command ended: the next
+/// settle records the answer from when they were taken, and they leave the
+/// start.
+fn a_take_whose_words_its_agent_took(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(10 * 60);
+    let at = world.host.now();
+    leave_take(&world, &id, take_by_ops(at, FAKE_MACHINE, ENDED, Some(at)))?;
+    let mut held = world.held(&id).ok_or("no held state")?;
+    held.stages[0]
+        .start
+        .as_mut()
+        .ok_or("construct has no start")?
+        .messages
+        .push(MessageHeld {
+            words: asked(READ),
+            at,
+            by: Some("east/ops".into()),
+            taken_at: Some(at + 5),
+        });
+    world.store.put(&id, held);
+    world.terminal.set_state(&construct(1), AgentState::Working);
+    world.host.advance(30);
+    world.settle(&id);
+    let answer = answer_on(&world, &id, &construct_key(0))?.ok_or("no answer recorded")?;
+    ensure_eq!(
+        (
+            answer.by.as_deref(),
+            answer.at,
+            answer.session.map(|handed| handed.sent_at)
+        ),
+        (Some("east/ops"), at, Some(at + 5)),
+        "who gave the answer recorded, when, and when it was taken"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        held.stages[0]
+            .start
+            .as_ref()
+            .map(|start| start.messages.len()),
+        Some(0),
+        "the messages on construct's start"
+    );
+    ensure_eq!(
+        held.stages[0].state,
+        StageState::Begun,
+        "construct once the take is settled"
+    );
+    Ok(())
+}
+
+/// A take whose command ended before it typed a word: the agent kept open
+/// still waits, and the next answer naming the key lets the take go, takes
+/// the stop-short, types its words once and records them as ops's.
+fn a_take_whose_command_ended_before_typing(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(10 * 60);
+    let at = world.host.now();
+    leave_take(&world, &id, take_by_ops(at, FAKE_MACHINE, ENDED, None))?;
+    let sent = world.terminal.sent_to(&construct(1)).len();
+    world.host.advance(60);
+    let again = world.host.now();
+    taken(&world.engine.retry_answering(
+        &id,
+        Retry::Stage("construct".into()),
+        Some("2.3".into()),
+        false,
+        &answering(Some(construct_key(0)), "ops"),
+    ))?;
+    ensure_eq!(
+        world.terminal.sent_to(&construct(1))[sent..].to_vec(),
+        vec![asked("2.3")],
+        "the words sent to construct's agent"
+    );
+    let answer = answer_on(&world, &id, &construct_key(0))?.ok_or("no answer recorded")?;
+    ensure_eq!(
+        (answer.words.as_str(), answer.by.as_deref(), answer.at),
+        ("2.3", Some("ops"), again),
+        "the answer the stop-short's end holds"
+    );
+    ensure_eq!(claim_on(&world, &id)?, None, "the take once recorded");
+    Ok(())
+}
+
+/// A take whose command lives, past the five minutes after which a place
+/// waiting on its caller stalls: the settle records no stall, status gives
+/// the take, no wait on the caller and no stall, the line reads `answer
+/// being taken`, and a second answer is refused naming the take's giver,
+/// since when and when it lapses, nothing typed.
+fn a_holding_take_stalls_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(60);
+    let at = world.host.now();
+    let command = world.host.another_command();
+    let take = take_by_ops(at, FAKE_MACHINE, &command, Some(at));
+    leave_take(&world, &id, take.clone())?;
+    world.terminal.set_state(&construct(1), AgentState::Working);
+    world.host.advance(6 * 60);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure!(
+        !held
+            .ends
+            .iter()
+            .any(|end| matches!(end.of, EndOf::Stall { .. })),
+        "a stall was recorded while the take holds"
+    );
+    let status = world.status(&id)?;
+    ensure_eq!(
+        (
+            status.answer_take.map(|taken| taken.take),
+            status.waiting_on.is_some(),
+            status.stalled,
+            status.line.state.as_str()
+        ),
+        (Some(take.clone()), false, false, "answer being taken"),
+        "the take, the wait on the caller, the stall and the state status gives"
+    );
+    let sent = world.terminal.sent_to(&construct(1)).len();
+    let reason = refused(&world.engine.retry_answering(
+        &id,
+        Retry::Stage("construct".into()),
+        Some("2.3".into()),
+        false,
+        &answering(Some(construct_key(0)), "ops"),
+    ))?;
+    ensure!(
+        reason.contains("is being taken")
+            && reason.contains(&format!("given by east/ops at {at}"))
+            && reason.contains(&format!("taken by the command {command} on {FAKE_MACHINE}"))
+            && reason.contains(&format!("lapses at {}", take.until)),
+        "the refusal names not who took the answer, since when and when it lapses: {reason}"
+    );
+    ensure_eq!(
+        world.terminal.sent_to(&construct(1)).len(),
+        sent,
+        "the words sent to construct's agent"
+    );
+    Ok(())
+}
+
+/// A take on another host: no command of its name lives here, and the
+/// settle leaves it until it lapses; the settle that reads it lapsed lets
+/// it go, and the place, waiting on its caller since its stop-short, stalls
+/// at once.
+fn a_take_on_another_host_holds_until_it_lapses(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(60);
+    let at = world.host.now();
+    let take = take_by_ops(at, "elsewhere", ENDED, Some(at));
+    leave_take(&world, &id, take.clone())?;
+    world.terminal.set_state(&construct(1), AgentState::Waiting);
+    world.host.advance(6 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        claim_on(&world, &id)?,
+        Some(take.clone()),
+        "the take before it lapses"
+    );
+    let stalls = |world: &World| -> Result<usize, String> {
+        Ok(world
+            .held(&id)
+            .ok_or("no held state")?
+            .ends
+            .iter()
+            .filter(|end| matches!(end.of, EndOf::Stall { .. }))
+            .count())
+    };
+    ensure_eq!(stalls(&world)?, 0, "the stalls before the take lapses");
+    world.host.advance(take.until - world.host.now());
+    world.settle(&id);
+    ensure_eq!(claim_on(&world, &id)?, None, "the take once lapsed");
+    ensure_eq!(stalls(&world)?, 1, "the stalls once the take lapsed");
+    let status = world.status(&id)?;
+    ensure_eq!(
+        (status.waiting_on.is_some(), status.stalled),
+        (true, true),
+        "the wait on the caller and the stall status gives"
     );
     Ok(())
 }

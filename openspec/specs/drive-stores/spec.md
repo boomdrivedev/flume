@@ -222,7 +222,7 @@ A `PlaceLaunched` that differs from the launch of a place the store holds, a `Pl
 
 ### Requirement: flume host opens its store before it serves
 
-flume host SHALL take its lock, open the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. The store of `local` that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again (`flume-host-opens-its-store-before-it-binds-its-socket`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
+flume host SHALL take its lock, open its store of the host and the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. Its store of the host that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again (`flume-host-opens-its-store-before-it-binds-its-socket`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
 
 #### Scenario: A commit at once
 
@@ -231,7 +231,7 @@ flume host SHALL take its lock, open the store of each drive that it serves, and
 
 #### Scenario: A store held by another opening
 
-- **WHEN** the unit test `a_store_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds the folder of the store of `local`
+- **WHEN** the unit test `a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds the folder of the store of the host, `flume_host`
 - **THEN** flume host's start is refused, its words naming the folder, and no socket is bound
 
 #### Scenario: Two drives end to end
@@ -418,12 +418,17 @@ One run of flume host's SHALL read each store's places once, and every place's d
 
 ### Requirement: A drive's store that does not open holds back no other
 
-The store of a drive other than `local` that does not open SHALL stay closed with its words, and SHALL hold back no other store. flume host SHALL open it again at each run of the lead and at each ask that names its drive (`places-are-independent`).
+The store of a drive, `local`'s among them, that does not open SHALL stay closed with its words, and SHALL hold back no other store. flume host SHALL open it again at each run of the lead and at each ask that names its drive (`places-are-independent`, `flume-host-opens-its-store-before-it-binds-its-socket`).
 
 #### Scenario: A store that does not open holds back no other
 
 - **WHEN** the unit test `a_drives_store_that_does_not_open_holds_back_no_other` opens flume host's stores through its lead over a held place of a drive, while the one `host.toml` does not read, and then removes the file
 - **THEN** the store of `local` opens and the drive's store stays closed, the lead's words and its document name the drive's store and the file, a read of the drive's store is refused naming the drive, and the run after the file goes opens the drive's store
+
+#### Scenario: The store of local held by another opening
+
+- **WHEN** the unit test `the_store_of_local_that_does_not_open_holds_back_no_other` starts flume host in the kit while another opening holds the folder of `flume_local`, and asks a commit of a message's `v4.Delivery` naming `host` on its socket
+- **THEN** flume host binds its socket, its `read` document names `flume_local` closed with words naming the folder, and the store of the host takes the event
 
 ### Requirement: A drive's sync follows its host.toml with no restart
 
@@ -558,15 +563,6 @@ A `PlaceEnded` SHALL end each wait of its place that the store holds open, at th
 - **WHEN** the drive store scenario commits a place's `v3.PlaceLaunched`, `RoomWaitBegan` of two stages, `RoomWaitEnded` of the first, and the place's `PlaceEnded`
 - **THEN** the store gives the first wait ended at its own end's time and the second ended at the place's end's time
 
-### Requirement: Status and the store agree on a place's stream, priority and waits
-
-For every place whose document stands and whose launch the store holds in version 3, status and the store SHALL give the same stream, the same priority, and the same stages that wait for room now.
-
-#### Scenario: Through a waiting place's life over the fakes
-
-- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, a second fix waits for room, a caller raises its priority, and the first fix lands so the second's code stage starts, the store brought into line after each step
-- **THEN** after each step, status's places read for the store equal the fake store's places, their streams, priorities and open waits among them
-
 ### Requirement: A store that does not speak version 4 is given no delivery event
 
 flume SHALL commit an event of version 4 only to a store that speaks version 4, as the drive store seam says. For a store that does not, flume SHALL record no delivery, hand-over or confirm, and its ends SHALL read owed with no key (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`, `weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store`).
@@ -603,3 +599,117 @@ flume SHALL commit no `v4.Delivery` under a key whose delivery the store of its 
 
 - **WHEN** a write that records a fix's code end commits its delivery, finds its version moved, and is made again
 - **THEN** the fake drive store holds one `v4.Delivery` under the end's key
+
+### Requirement: A live control's answer is held against the store
+
+The store SHALL take one answer of a stream's control from each host, by the host's id or none, and one answer of a place's control, from any host. An answer the store holds SHALL commit nothing. The store SHALL refuse an answer of a control it does not hold, naming the control. A refusal SHALL take nothing of its batch.
+
+#### Scenario: Answers of a stream's control and a place's
+
+- **WHEN** the drive store scenario commits a `pause`, its answer done naming `hst-a`, its answer naming `hst-b`, and its answer not done naming `hst-a` again; then a `reprioritise`, its answer done naming `hst-a`, and its answer naming `hst-b`; then an answer of a control the store does not hold
+- **THEN** the store gives the pause with the two first answers, and the reprioritise with its first answer alone; and the last commit is refused, naming the control, over the fake and over the LiveStore profile
+
+### Requirement: Status and the store agree on a place's launch stream, priority and waits
+
+For every place whose document stands and whose launch the store holds in version 3, status and the store SHALL give the same stream, the one its launch fixed, the same priority, and the same stages that wait for room now.
+
+#### Scenario: Through a waiting place's life over the fakes
+
+- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, a second fix waits for room, a caller raises its priority, and the first fix lands so the second's code stage starts, the store brought into line after each step
+- **THEN** after each step, status's places read for the store equal the fake store's places, their streams, priorities and open waits among them
+
+### Requirement: A store that does not speak version 5 is given no decline
+
+flume SHALL commit no `v5.LaunchDeclined` to a store that does not speak version 5, and SHALL take and launch the offers of that store all the same (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
+
+#### Scenario: A store of versions 1, 2 and 4
+
+- **WHEN** the engine scenario `a_store_of_no_version_five_is_given_no_decline` opens the fake drive store speaking versions 1, 2 and 4, brings an offer of a repository the fake host has no clone of and one of a repository it has a clone of, and flume host decides the store's offers
+- **THEN** the store holds no decline, and holds the host's take of the second offer
+
+### Requirement: The store gives the offers its sync brought from every writer
+
+A drive's store SHALL give flume host the offers, takes and declines of every writer that its sync brought, planning's and each host's, as well as its own, so every host of the drive reads one order of takes (`a-launch-is-offered-only-to-hosts-that-can-take-it`, `a-reader-keeps-its-own-position`).
+
+#### Scenario: Another host's take beside the host's own
+
+- **WHEN** the engine scenario `the_store_gives_every_writers_takes` brings planning's offer and another host's take of its lease, and the host's own take of it settles after them
+- **THEN** the store's offers give both takes of the lease in that order, the other host's first
+
+### Requirement: flume host gives a reader each launch and end past a number
+
+`flume launches --after <number>` SHALL give each `PlaceLaunched` and `PlaceEnded` that a drive's store holds past that number in its settled order, every writer's, in that order, each with its number, its place and its event's facts, and the number of the last event it read, or the number given where it read none. It SHALL record nothing: no event, no hand-over, no position and no document (`a-reader-keeps-its-own-position`, `reads-go-through-the-resident`).
+
+#### Scenario: Read twice
+
+- **WHEN** over the fakes, a fix A is launched, its code delivers for `ops` and it is dropped, `flume launches` reads after 0, then a fix B is launched and `flume launches` reads after the first read's last number
+- **THEN** the first read gives A's launch with its branch and base, then A's end `dropped` with no commit, each with the number that the fake store gave its event, the numbers rising, no run and no delivery among them, and the end's number as its last; the second gives B's launch alone, with its number as its last; and the fake store took no commit for either read
+
+#### Scenario: Another writer's launch, and the host's own before it settles
+
+- **WHEN** over the fakes, the store of `local` takes a place's launch as another host's copy, then holds its settling while a fix is launched, `flume launches` reads after 0, the store settles, and `flume launches` reads after 0 again
+- **THEN** the first read gives the other host's launch alone; the second gives it and then the fix's launch, numbered after it
+
+#### Scenario: Nothing past the number
+
+- **WHEN** over the fakes, `flume launches` reads after the last number of a read that gave every launch and end of the store
+- **THEN** it gives none, and its last number is the number given
+
+### Requirement: A read of launches and ends names its drive
+
+`flume launches` SHALL read the store of the drive that `--drive` names, or of the host's one drive where it names none. It SHALL be refused naming `--drive` and each drive where it names none on a host that serves more than one, and refused saying why where the store cannot be read, writing nothing (`a-reader-keeps-its-own-position`).
+
+#### Scenario: Two drives
+
+- **WHEN** over the fakes, on a host that serves `local` and an attached drive whose store holds a fix's launch, `flume launches --after 0` runs naming no drive, then naming the attached drive
+- **THEN** the first is refused naming `--drive`, `local` and the attached drive; the second gives the fix's launch, and names the attached drive as the drive it read
+
+#### Scenario: A store that cannot be read
+
+- **WHEN** over the fakes, the store of `local` holds a fix's launch and cannot be read, and `flume launches --after 0` runs
+- **THEN** it is refused naming why the store cannot be read, and the store took no commit
+
+### Requirement: flume's store of the host belongs to no drive
+
+flume host SHALL keep one store of the host, `flume_host`, which belongs to no drive: opened with `host` in the place of a drive's id, it SHALL read no `host.toml`, have no backend and never sync, and SHALL stay open until flume host stops (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`, `a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host`).
+
+#### Scenario: The store of the host on an attached host
+
+- **WHEN** the unit test `the_store_of_the_host_reads_no_host_toml` leads flume host's stores in weir-resident's kit with an account's `host.toml` that names the drive `d1`, beside a `host.toml` that does not read, and commits a message's `v4.Delivery` to the store of the host
+- **THEN** the store of the host is open with no backend, its folder is `stores/flume_host/` of the state folder, it holds the delivery, the store of `d1` syncs with the cloud at the first file's origin, and `d1`'s store holds no event of the message
+
+### Requirement: flume host serves no drive named host
+
+flume host SHALL serve no drive whose id is `host`, whether an attachment or a held place's document names it, and SHALL open no drive's store for it, since `flume_host` names the store of the host (`a-store-of-a-drive-is-named-by-its-store-and-its-drive`, `a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host`).
+
+#### Scenario: A drive named host
+
+- **WHEN** the unit test `flume_host_serves_no_drive_named_host` leads flume host's stores in the kit with an account's `host.toml` that names the drives `d1` and `host`, and a held place whose document names the drive `host`
+- **THEN** the lead serves `local` and `d1` alone, the one store `flume_host` open is the store of the host with no backend, and an ask that names the drive `host` reaches the store of the host and opens no other store
+
+### Requirement: The store of the host is listed as no drive
+
+flume host's `drives` ask SHALL answer each drive whose store is open, and SHALL never answer `host`. An ask of flume host's socket that names `host` in the place of a drive SHALL reach the store of the host (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
+
+#### Scenario: Asks over the store of the host
+
+- **WHEN** the unit test `the_store_of_the_host_is_listed_as_no_drive` serves flume host's socket in the test over the store of `local` and the store of the host, and commits a message's `v4.Delivery` by a `commit` ask naming `host`
+- **THEN** the `drives` ask answers `local` alone, a `deliveries` ask naming `host` after 0 gives the delivery, and a `deliveries` ask naming `local` after 0 gives none
+
+### Requirement: A store as the cloud speaks it is given each decline
+
+flume host SHALL commit `v5.LaunchDeclined` for an open offer it cannot take to each store that speaks version 5, a store as the cloud speaks it among them, once for each lack of each lease (`a-host-declines-an-offer-once-for-each-lack-it-names`, `a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A store of the versions the cloud speaks
+
+- **WHEN** the engine scenario `a_store_as_the_cloud_speaks_it_is_given_a_decline` opens the fake drive store speaking the versions flume-events lists, brings an offer of a repository the fake host has no clone of, and flume host decides the store's offers twice
+- **THEN** the store holds one decline of the offer's lease, naming the host and `repository`, and holds no take
+
+### Requirement: A retry ends a wait before its fresh run
+
+Where the store holds a stage's wait open, a retry of the stage SHALL commit `RoomWaitEnded` of that wait, at the retry's time, before its fresh run's `StageStarted` or `RoomWaitBegan` (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+
+#### Scenario: A retry that ends a wait
+
+- **WHEN** over the fakes, on a full host whose fake drive store speaks versions 1, 2 and 3, a caller retries a code stage that waits for room with words, then again with other words, and the first fix lands
+- **THEN** the store gives the stage three waits, the first ended at the first retry, the second begun then and ended at the second, the third begun at the second retry; each `RoomWaitEnded` is committed before the next `RoomWaitBegan`, the two retries' ends before the stage's `StageStarted`; and one agent opens, given the second retry's words and not the first's

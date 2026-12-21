@@ -1,8 +1,9 @@
 use crate::{lock, FakeGit, Log};
 use flume_seams::{
-    BaseRevision, BranchClosed, BranchOpened, Confirmed, Forecast, Inbox, LandsOn, MergeQueue,
-    Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission, SubmissionOutcome,
-    SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
+    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
+    LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission,
+    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
+    WorktreeReleased,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -10,6 +11,9 @@ use std::sync::{Arc, Mutex};
 /// The words of a held record that carries none of the forge's.
 pub const HELD_WITHOUT_WORDS: &str =
     "the forge refused its landing; the merge queue's record gives none of its words";
+
+/// The words a submit whose answer is lost is refused with.
+pub const ANSWER_LOST: &str = "the merge queue's answer to the submit could not be read";
 
 /// What the fake merge queue does with a submission: refused or decided
 /// at submit, or held and decided by the round that next reaches it.
@@ -51,6 +55,23 @@ pub enum Plan {
         then: Box<Plan>,
         to_place: bool,
     },
+    /// Submit makes it as the inner plan makes it, its request opened or
+    /// its entry recorded and decided by its rounds, and answers it
+    /// refused with [`ANSWER_LOST`], as a submit whose answer could not be
+    /// read is answered. A take, a round and a decision read it as the
+    /// inner plan.
+    AnswerLost(Box<Plan>),
+}
+
+impl Plan {
+    /// The plan a submission is made and decided by: this one, or the
+    /// inner plan of a lost answer.
+    fn made(&self) -> &Plan {
+        match self {
+            Plan::AnswerLost(inner) => inner.made(),
+            plan => plan,
+        }
+    }
 }
 
 /// A request the fake opened for a branch, and what submit planned for
@@ -63,6 +84,10 @@ struct Requested {
     /// What the entry it is taken in as comes to, none once taken in.
     plan: Option<(Plan, bool)>,
 }
+
+/// The remote of the fake git that the fake merge queue lands each base
+/// it is scripted at a revision on.
+pub const QUEUE_REMOTE: &str = "queue";
 
 /// The merge queue seam over the fake git: where each base lives, what
 /// each submission comes to, every submission of each branch whoever
@@ -79,10 +104,26 @@ struct Requested {
 /// until it reads again. It removes nothing of a place
 /// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
 ///
+/// A base scripted at a revision lives on its remote [`QUEUE_REMOTE`] of
+/// the fake git, which holds it there, and the host's fetcher reads its
+/// head; a base scripted unlanded, or refused, is said so; every other
+/// base lives in the host's own branch. It says where a base lives with
+/// no call, logged as `base_lives <repository> <base>`, and fetches
+/// nothing (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+///
 /// It forecasts a branch against its base as a test scripts it, each
 /// answer standing until scripted again, or else clear at the base's
 /// revision, logged as `forecast <branch> onto <base>`, adding no
 /// submission.
+///
+/// It gives a place's checks as `queue-checks <base>`, naming no tool,
+/// and logs no call for them, since forming a command is no act of the
+/// merge queue
+/// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+///
+/// It gives a place's refresh as `queue-refresh`, naming no tool, and
+/// none once a test sets it to keep no copy, logging no call for either
+/// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
 ///
 /// A landing it holds, as the forge refused it, stays held through every
 /// round: `push_again` lands it as the same landing, `drop_held` puts it
@@ -173,6 +214,13 @@ struct QueueState {
     releases_refused: Option<String>,
     /// It offers no claim, as a merge queue that holds none.
     no_claims: bool,
+    /// It keeps no copy of a repository, and so names no refresh; the
+    /// host's fetcher, not the merge queue, says whether flume fetches
+    /// for itself.
+    no_copy: bool,
+    /// The answer scripted for each repository's copies; a repository
+    /// not set has none.
+    copies: BTreeMap<String, CopiesRead>,
     next: u64,
     next_request: u64,
 }
@@ -187,10 +235,23 @@ impl FakeMergeQueue {
         }
     }
 
+    /// Where `base` lives, as `base_lives` and `base_held` answer it: at
+    /// a revision, held by its remote [`QUEUE_REMOTE`] of the fake git
+    /// there; unlanded; or refused.
     pub fn set_base(&self, repository: &str, base: &str, answer: BaseRevision) {
+        if let BaseRevision::At { revision } = &answer {
+            self.git
+                .set_remote(repository, QUEUE_REMOTE, base, revision);
+        }
         lock(&self.state)
             .bases
             .insert((repository.into(), base.into()), answer);
+    }
+
+    /// The copies of `repository` it keeps, as copies answers them; a
+    /// repository not set has none.
+    pub fn set_copies(&self, repository: &str, answer: CopiesRead) {
+        lock(&self.state).copies.insert(repository.into(), answer);
     }
 
     /// Whether it lands `base` in `repository`, as lands-on answers it;
@@ -245,7 +306,7 @@ impl FakeMergeQueue {
                 .plans
                 .entry(take.id.clone())
                 .or_insert((Plan::Land, None))
-                .0 = plan;
+                .0 = plan.made().clone();
             self.settle(repository, &take);
         }
     }
@@ -278,6 +339,12 @@ impl FakeMergeQueue {
     /// each claim and each release answered not offered.
     pub fn offer_no_worktree_claim(&self) {
         lock(&self.state).no_claims = true;
+    }
+
+    /// It keeps no copy from now on, as a merge queue whose profile names
+    /// no refresh: refresh names none.
+    pub fn keep_no_copy(&self) {
+        lock(&self.state).no_copy = true;
     }
 
     /// Submit, inbox, step and read-submission each answer that the merge
@@ -392,7 +459,7 @@ impl FakeMergeQueue {
                 .plans
                 .entry(submission.id.clone())
                 .or_insert((Plan::Land, None))
-                .0 = plan;
+                .0 = plan.made().clone();
             self.settle(repository, &submission);
         }
     }
@@ -590,7 +657,7 @@ impl FakeMergeQueue {
         }
     }
 
-    /// Where `base` lives, as `base_revision` answers it, unlogged.
+    /// Where `base`'s revision is, as `base_held` answers it, unlogged.
     fn where_base(&self, repository: &str, base: &str) -> BaseRevision {
         if let Some(answer) = lock(&self.state)
             .bases
@@ -619,10 +686,12 @@ impl FakeMergeQueue {
                 .unwrap_or((Plan::Land, None));
             (plan, location, queue.taken.get(&submission.id).cloned())
         };
-        let (state, outcome) = match plan {
-            Plan::Hold | Plan::Refuse(_) | Plan::ConflictAtSubmit(..) | Plan::Request { .. } => {
-                return
-            }
+        let (state, outcome) = match plan.made().clone() {
+            Plan::Hold
+            | Plan::Refuse(_)
+            | Plan::ConflictAtSubmit(..)
+            | Plan::Request { .. }
+            | Plan::AnswerLost(_) => return,
             Plan::Land => {
                 let head = taken.clone().unwrap_or_else(|| {
                     self.git
@@ -689,38 +758,26 @@ impl FakeMergeQueue {
                 ));
         }
     }
-}
 
-impl MergeQueue for FakeMergeQueue {
-    fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
-        // A submission by name comes from no worktree, so its outcome is
-        // left in no place's inbox.
-        let (branch, location) = match head {
-            SubmitHead::Worktree { head } => {
-                self.log
-                    .push(format!("submit {} {head} {}", place.branch, place.base));
-                (place.branch.clone(), Some(place.location.clone()))
-            }
-            SubmitHead::Branch { branch, .. } => {
-                self.log.push(format!("submit {branch} named"));
-                (branch.clone(), None)
-            }
-        };
-        let mut queue = lock(&self.state);
-        queue.given.push(place.clone());
-        if let Some(reason) = &queue.unreadable {
-            return Submitted::Refused {
-                reason: reason.clone(),
-            };
-        }
-        let plan = queue.submits.pop_front().unwrap_or(Plan::Land);
+    /// A submit of `branch` made as `plan` makes it, `location` the
+    /// place whose inbox its outcomes are left in, none for a submission
+    /// by name: refused, decided as it is taken in, a request opened, or
+    /// an entry recorded for its rounds to decide.
+    fn make(
+        &self,
+        queue: &mut QueueState,
+        place: &PlaceRef,
+        branch: &str,
+        location: Option<String>,
+        plan: Plan,
+    ) -> Submitted {
         if let Plan::Refuse(reason) = plan {
             return Submitted::Refused { reason };
         }
         // A later submission of the branch withdraws its held one.
         if let Some(held) = queue
             .submissions
-            .get_mut(&(place.repository.clone(), branch.clone()))
+            .get_mut(&(place.repository.clone(), branch.to_string()))
             .and_then(|all| all.last_mut())
             .filter(|newest| matches!(newest.state, SubmissionState::Held { .. }))
         {
@@ -732,9 +789,9 @@ impl MergeQueue for FakeMergeQueue {
                 .branch_head(&place.repository, &place.base)
                 .expect("a base");
             let submission = Self::record(
-                &mut queue,
+                queue,
                 &place.repository,
-                &branch,
+                branch,
                 &place.base,
                 SubmissionState::Conflict {
                     files: files.clone(),
@@ -766,7 +823,7 @@ impl MergeQueue for FakeMergeQueue {
             };
         }
         if let Plan::Request { then, to_place } = plan {
-            let key = (place.repository.clone(), branch.clone());
+            let key = (place.repository.clone(), branch.to_string());
             let number = match queue.requests.get(&key) {
                 Some(open) => open.number.clone(),
                 None => {
@@ -786,15 +843,48 @@ impl MergeQueue for FakeMergeQueue {
             return Submitted::Requested { request: number };
         }
         let submission = Self::record(
-            &mut queue,
+            queue,
             &place.repository,
-            &branch,
+            branch,
             &place.base,
             SubmissionState::Waiting,
             None,
         );
         queue.plans.insert(submission.id.clone(), (plan, location));
         Submitted::Submitted { submission }
+    }
+}
+
+impl MergeQueue for FakeMergeQueue {
+    fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
+        // A submission by name comes from no worktree, so its outcome is
+        // left in no place's inbox.
+        let (branch, location) = match head {
+            SubmitHead::Worktree { head } => {
+                self.log
+                    .push(format!("submit {} {head} {}", place.branch, place.base));
+                (place.branch.clone(), Some(place.location.clone()))
+            }
+            SubmitHead::Branch { branch, .. } => {
+                self.log.push(format!("submit {branch} named"));
+                (branch.clone(), None)
+            }
+        };
+        let mut queue = lock(&self.state);
+        queue.given.push(place.clone());
+        if let Some(reason) = &queue.unreadable {
+            return Submitted::Refused {
+                reason: reason.clone(),
+            };
+        }
+        let planned = queue.submits.pop_front().unwrap_or(Plan::Land);
+        let made = self.make(&mut queue, place, &branch, location, planned.made().clone());
+        match planned {
+            Plan::AnswerLost(_) => Submitted::Refused {
+                reason: ANSWER_LOST.into(),
+            },
+            _ => made,
+        }
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {
@@ -904,9 +994,40 @@ impl MergeQueue for FakeMergeQueue {
         Stepped::Stepped
     }
 
-    fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
-        self.log.push(format!("base_revision {repository} {base}"));
+    /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it:
+    /// on [`QUEUE_REMOTE`] where it was scripted at a revision, and in the
+    /// host's own branch where it was not scripted.
+    fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
+        self.log.push(format!("base_lives {repository} {base}"));
+        match lock(&self.state)
+            .bases
+            .get(&(repository.to_string(), base.to_string()))
+        {
+            Some(BaseRevision::At { .. }) => BaseLives::Remote {
+                remote: QUEUE_REMOTE.into(),
+            },
+            Some(BaseRevision::Unlanded) => BaseLives::Unlanded,
+            Some(BaseRevision::Refused { reason }) => BaseLives::Refused {
+                reason: reason.clone(),
+            },
+            None => BaseLives::Local,
+        }
+    }
+
+    /// Where the base's revision is, as [`FakeMergeQueue::set_base`]
+    /// scripted it or the fake git holds it, with no call.
+    fn base_held(&self, repository: &str, base: &str) -> BaseRevision {
+        self.log.push(format!("base_held {repository} {base}"));
         self.where_base(repository, base)
+    }
+
+    fn copies(&self, repository: &str) -> CopiesRead {
+        self.log.push(format!("copies {repository}"));
+        lock(&self.state)
+            .copies
+            .get(repository)
+            .cloned()
+            .unwrap_or(CopiesRead::Read { copies: vec![] })
     }
 
     fn lands_on(&self, repository: &str, base: &str) -> LandsOn {
@@ -1023,7 +1144,7 @@ impl MergeQueue for FakeMergeQueue {
                     reason: reason.clone(),
                 };
             }
-            let plan = queue.takes.pop_front().unwrap_or(Plan::Land);
+            let plan = queue.takes.pop_front().unwrap_or(Plan::Land).made().clone();
             let lands_now = matches!(plan, Plan::Land);
             let state = match &plan {
                 Plan::Refuse(reason) => {
@@ -1031,7 +1152,9 @@ impl MergeQueue for FakeMergeQueue {
                         reason: reason.clone(),
                     }
                 }
-                Plan::Land | Plan::Hold | Plan::Request { .. } => SubmissionState::UnderTest,
+                Plan::Land | Plan::Hold | Plan::Request { .. } | Plan::AnswerLost(_) => {
+                    SubmissionState::UnderTest
+                }
                 Plan::Fail(words) => SubmissionState::Failed {
                     words: words.clone(),
                 },
@@ -1147,6 +1270,14 @@ impl MergeQueue for FakeMergeQueue {
         }
         queue.worktree_claims.remove(&place.location);
         WorktreeReleased::Released
+    }
+
+    fn checks(&self, place: &PlaceRef) -> String {
+        format!("queue-checks {}", place.base)
+    }
+
+    fn refresh(&self, _place: &PlaceRef) -> Option<String> {
+        (!lock(&self.state).no_copy).then(|| "queue-refresh".to_string())
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {

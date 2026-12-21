@@ -20,8 +20,10 @@ pub mod resident;
 pub mod served;
 pub mod shell;
 pub mod telemetry;
+pub mod version;
 
-/// flume's version: the cargo workspace's, 0.0.0 on main and a release's
-/// in the release commit its tag names, which each plugin's manifest
-/// carries too (`set-version.sh`).
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The fence of each unit test's git, the one the tests under `tests/`
+/// hold (a-host-fetches-only-for-an-act-even-under-load).
+#[cfg(test)]
+#[path = "../tests/common/git_fence.rs"]
+pub(crate) mod git_fence;

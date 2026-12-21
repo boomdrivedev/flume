@@ -1,7 +1,12 @@
 //! Status of one place or every place. Every fact of a deliverable, a
 //! change or a submission is read where it lives when asked, at one head
 //! per place, and nothing is written, sent or started
-//! (status-reads-each-fact-where-it-lives-and-changes-nothing). The
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing). A
+//! repository is read as the host's copy holds it, with no call to a
+//! remote, and each place gives the age of each copy of its repository
+//! that its merge queue keeps, or the host's fetcher where it binds none
+//! (a-host-fetches-only-for-an-act-even-under-load,
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact). The
 //! places are read side by side: each repository's merge queue once for
 //! all its places asked, and each live agent once for its place and its
 //! base's count. A place's kind is named by its identity and where it
@@ -18,10 +23,10 @@ use crate::settings::program_name;
 use crate::start::Starts;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
-    ChartStatus, CheckoutStatus, DegradedPart, EffortStatus, EndStatus, Engine, ExpiredEnd,
-    GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus, PlaceStatus,
-    RegionStatus, SessionAnswer, SessionWait, SourceStatus, StageStatus, SubmissionStatus,
-    WaitingOn, Waits,
+    ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
+    ExpiredEnd, GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus,
+    OwnTaskStatus, PlaceStatus, RegionStatus, SessionAnswer, SessionWait, SourceStatus,
+    StageStatus, SubmissionStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -85,14 +90,18 @@ fn reads_facts(held: &HeldState) -> bool {
     )
 }
 
+/// What status reads of one place's repository: its submission where its
+/// merge queue was read for it, and the copies of its repository.
+type RepositoryReading = (Option<ReadAcross>, Option<CopiesStatus>);
+
 /// One repository's ask of the merge queue its places' binding names:
-/// the places whose submissions it reads, each by its index with its
-/// branch.
+/// the places it reads for, each by its index, with its branch where its
+/// kind lands, so its submission is read.
 struct Ask {
     repository: String,
     profile: String,
     queue: Arc<dyn MergeQueue>,
-    places: Vec<(usize, String)>,
+    places: Vec<(usize, Option<String>)>,
 }
 
 impl Engine {
@@ -115,14 +124,17 @@ impl Engine {
                 .collect(),
         };
         let owing = self.owing();
-        let mut submissions = self.submissions(&held);
-        let read: Vec<(&HeldState, Option<ReadAcross>)> = held
+        let mut reads = self.repository_reads(&held);
+        let read: Vec<(&HeldState, Option<ReadAcross>, Option<CopiesStatus>)> = held
             .iter()
             .enumerate()
-            .map(|(at, held)| (held, submissions.remove(&at)))
+            .map(|(at, held)| {
+                let (submission, copies) = reads.remove(&at).unwrap_or_default();
+                (held, submission, copies)
+            })
             .collect();
-        let places = side_by_side(&read, |(held, submission)| {
-            self.place_status_read(held, submission.clone(), &owing)
+        let places = side_by_side(&read, |(held, submission, copies)| {
+            self.place_status_read(held, submission.clone(), copies.clone(), &owing)
         });
         let agents: BTreeMap<PlaceId, AgentState> = places
             .iter()
@@ -162,20 +174,29 @@ impl Engine {
         expired
     }
 
-    /// The submission of each of `held` that status reads, by its index:
-    /// one that lands, whose facts are read and whose binding names a
-    /// merge queue; each repository's merge queue asked once for all its
-    /// places, the repositories side by side.
-    fn submissions(&self, held: &[HeldState]) -> BTreeMap<usize, ReadAcross> {
+    /// What status reads of each of `held`'s repositories, by its index:
+    /// for one whose facts are read and whose binding names a merge queue,
+    /// the copies of its repository, at the host's clock now, and, where
+    /// its kind lands, its submission; for one whose binding names none,
+    /// the copies the host's fetcher keeps. Each repository's merge queue
+    /// is read once for all its places, its submissions and its copies in
+    /// one read, the repositories side by side, and the fetcher's copies
+    /// of each repository once, with no call
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn repository_reads(&self, held: &[HeldState]) -> BTreeMap<usize, RepositoryReading> {
         let mut asks: Vec<Ask> = vec![];
+        let mut fetched: BTreeMap<String, Option<CopiesStatus>> = BTreeMap::new();
+        let mut unqueued: Vec<(usize, String)> = vec![];
         for (at, held) in held.iter().enumerate() {
             let place = &held.place;
-            let Some(profile) = place.binding.merge_queue.as_ref() else {
-                continue;
-            };
-            if !place.kind.lands || !reads_facts(held) {
+            if !reads_facts(held) {
                 continue;
             }
+            let Some(profile) = place.binding.merge_queue.as_ref() else {
+                unqueued.push((at, place.repository.clone()));
+                continue;
+            };
             let Ok(Bound {
                 merge_queue: Some(queue),
                 ..
@@ -183,7 +204,7 @@ impl Engine {
             else {
                 continue;
             };
-            let branch = (at, place.branch.clone());
+            let branch = (at, place.kind.lands.then(|| place.branch.clone()));
             match asks
                 .iter_mut()
                 .find(|ask| ask.repository == place.repository && &ask.profile == profile)
@@ -197,36 +218,68 @@ impl Engine {
                 }),
             }
         }
+        let now = self.host.now();
+        let fetched: Vec<(usize, RepositoryReading)> = unqueued
+            .into_iter()
+            .map(|(at, repository)| {
+                let copies = fetched
+                    .entry(repository)
+                    .or_insert_with_key(|repository| self.fetcher_copies(repository, now))
+                    .clone();
+                (at, (None, copies))
+            })
+            .collect();
         side_by_side(&asks, |ask| {
             let branches: Vec<&str> = ask
                 .places
                 .iter()
-                .map(|(_, branch)| branch.as_str())
+                .filter_map(|(_, branch)| branch.as_deref())
                 .collect();
+            let RepositoryRead {
+                submissions,
+                copies,
+            } = ask.queue.read_repository(&ask.repository, &branches);
+            let copies = CopiesStatus::of(copies, now);
+            let mut submissions = submissions.into_iter();
             ask.places
                 .iter()
-                .map(|(at, _)| *at)
-                .zip(ask.queue.read_submissions(&ask.repository, &branches))
+                .map(|(at, branch)| {
+                    let submission = branch.as_ref().and_then(|_| submissions.next());
+                    (*at, (submission, Some(copies.clone())))
+                })
                 .collect::<Vec<_>>()
         })
         .into_iter()
         .flatten()
+        .chain(fetched)
         .collect()
+    }
+
+    /// The copies of `repository` that the host's fetcher keeps, with
+    /// their age at `now`, read with no call; none for an engine built
+    /// with no fetcher
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    pub(crate) fn fetcher_copies(&self, repository: &str, now: Seconds) -> Option<CopiesStatus> {
+        let fetcher = self.fetcher().ok()?;
+        Some(CopiesStatus::of(fetcher.copies(repository), now))
     }
 
     /// Every fact of one place, as it stands when asked.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
-        let submission = self.submissions(std::slice::from_ref(held)).remove(&0);
-        self.place_status_read(held, submission, &self.owing())
+        let one = std::slice::from_ref(held);
+        let (submission, copies) = self.repository_reads(one).remove(&0).unwrap_or_default();
+        self.place_status_read(held, submission, copies, &self.owing())
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// as `submission` read it where its repository's merge queue was
-    /// read for it, and its ends' deliveries as `owing` read them.
+    /// read for it, the copies of its repository as `copies` read them,
+    /// and its ends' deliveries as `owing` read them.
     fn place_status_read(
         &self,
         held: &HeldState,
         submission: Option<ReadAcross>,
+        copies: Option<CopiesStatus>,
         owing: &Owing,
     ) -> PlaceStatus {
         let place = &held.place;
@@ -250,10 +303,11 @@ impl Engine {
             .filter(|_| read_facts && !base)
             .map(|bound| self.facts(held, bound, with_start));
         // A base place's head is read where the merge queue says its
-        // branch lives, and nothing at its location.
+        // branch lives, as the host's copy holds it, and nothing at its
+        // location (a-host-fetches-only-for-an-act-even-under-load).
         let base_head = match bound.as_ref().and_then(|bound| bound.merge_queue.as_ref()) {
             Some(queue) if read_facts && base => {
-                match self.base_place_head(place, queue.as_ref()) {
+                match self.base_place_held(place, queue.as_ref()) {
                     Ok(head) => Some(head),
                     Err(reason) => {
                         cannot_read.push(format!("the head of {}: {reason}", place.branch));
@@ -366,6 +420,7 @@ impl Engine {
                     started: reading.started,
                     asking: reading.asking,
                     own_work: reading.own_work,
+                    own_tasks: own_tasks(&reading.own_tasks, self.host.now()),
                     past_limit: start.past_limit,
                     screen: starting.then(|| self.agent_on(start).screen()).flatten(),
                     dialog: start.dialog.as_ref().map(|dialog| dialog.words.clone()),
@@ -384,6 +439,11 @@ impl Engine {
                     effort,
                     model: model_status(start),
                     degraded,
+                    unscoped: held
+                        .start_holds
+                        .iter()
+                        .find(|hold| hold.identity == start.identity)
+                        .and_then(|hold| hold.unscoped.clone()),
                 }
             })
             .collect();
@@ -509,6 +569,7 @@ impl Engine {
             hold_words: place.hold_words.clone(),
             waiting_on: waiting.as_ref().map(|waiting| waiting.on.clone()),
             stalled: waiting.as_ref().is_some_and(|waiting| waiting.stalled),
+            answer_take: crate::answer_takes::answer_take(held),
             waits_on_session: session_wait(held),
             holds: held.holds.clone(),
             priority: held.priority,
@@ -542,7 +603,26 @@ impl Engine {
             agents,
             checkouts: self.checkouts_status(place, bound.as_ref()),
             take: base.then(|| crate::TakeStatus::of(&held.take)).flatten(),
+            copies,
         }
+    }
+
+    /// The copies of `checkout`'s repository that the merge queue its
+    /// binding names keeps, with their age at the ask, or the host's
+    /// fetcher where it names none; none where the one it names does not
+    /// bind.
+    fn checkout_copies(&self, checkout: &CheckoutHeld) -> Option<CopiesStatus> {
+        if checkout.binding.merge_queue.is_none() {
+            return self.fetcher_copies(&checkout.repository, self.host.now());
+        }
+        let queue = self
+            .bind(&checkout.repository, &checkout.binding)
+            .ok()?
+            .merge_queue?;
+        Some(CopiesStatus::of(
+            queue.copies(&checkout.repository),
+            self.host.now(),
+        ))
     }
 
     /// Each checkout of a standing role's place as its held state keeps
@@ -561,6 +641,7 @@ impl Engine {
                 moved_at: checkout.moved_at,
                 base_from: checkout.base_from,
                 unmoved: checkout.unmoved.clone(),
+                copies: self.checkout_copies(checkout),
                 read: match bound {
                     Some(bound) => bound.place.read(&checkout.place_ref(&place.location)),
                     None => PlaceRead::CouldNotRead {
@@ -1195,4 +1276,20 @@ fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
         since: round.since,
         unread: round.unread.clone(),
     })
+}
+
+/// Each task of an agent's own work as status gives it, with how long it
+/// had run at `now`, by the host's clock: none where its profile gives no
+/// time it began
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+fn own_tasks(tasks: &[OwnTask], now: Seconds) -> Vec<OwnTaskStatus> {
+    tasks
+        .iter()
+        .map(|task| OwnTaskStatus {
+            id: task.id.clone(),
+            description: task.description.clone(),
+            since: task.since,
+            running: task.since.map(|since| now.saturating_sub(since)),
+        })
+        .collect()
 }

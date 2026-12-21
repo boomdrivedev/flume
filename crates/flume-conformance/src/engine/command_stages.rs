@@ -7,6 +7,7 @@
 //! Each scenario runs update@1, the update ladder's kind: its move a
 //! command, and its fix a stage of one agent.
 
+use super::selected::{V1_STAGE_STARTED, V2_STAGE_ENDED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -172,6 +173,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_run_no_agent,
         },
         Scenario {
+            name: "command stages: the run of main.move#1/1 is given FLUME_PLACE_ID, the place's store_id as status gives it and its StageStarted names as its place, and its start's record holds the variable's digest",
+            cites: &["161", "223"],
+            run: the_runs_place_id,
+        },
+        Scenario {
             name: "command stages: a move whose launcher's word stands, that commits on the place's branch and whose exit 0 is recorded is delivered, its stage passes and the place goes on to its next state",
             cites: &["25", "223"],
             run: a_move_that_commits,
@@ -240,7 +246,7 @@ fn runs_committed(world: &World) -> Vec<i64> {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == "v1.StageStarted")
+        .filter(|event| event.name() == V1_STAGE_STARTED)
         .map(|event| event.args())
         .filter(|json| json["stage"] == "main.move#1/1")
         .filter_map(|json| json["run"].as_i64())
@@ -815,7 +821,7 @@ fn watch(
         let taken = drive
             .events()
             .iter()
-            .filter(|event| event.name() == "v2.StageEnded")
+            .filter(|event| event.name() == V2_STAGE_ENDED)
             .count();
         let recorded = store
             .held(&id)
@@ -859,7 +865,7 @@ fn a_failed_run_in_the_store(_: &()) -> Outcome {
     let events = world.drive.events();
     let ended = events
         .iter()
-        .find(|event| event.name() == "v2.StageEnded")
+        .find(|event| event.name() == V2_STAGE_ENDED)
         .ok_or("no v2.StageEnded committed")?;
     ensure_eq!(
         ended.args()["end"],
@@ -970,7 +976,7 @@ fn the_runs_start(_: &()) -> Outcome {
         let started = drive
             .events()
             .iter()
-            .filter(|event| event.name() == "v1.StageStarted")
+            .filter(|event| event.name() == V1_STAGE_STARTED)
             .count();
         *at_run.lock().expect("the count") = Some(started);
     });
@@ -999,7 +1005,12 @@ fn the_runs_start(_: &()) -> Outcome {
     names.sort_unstable();
     ensure_eq!(
         names,
-        vec!["FLUME_AGENT", "FLUME_PLACE", "FLUME_STAGE"],
+        vec![
+            "FLUME_AGENT",
+            "FLUME_PLACE",
+            "FLUME_PLACE_ID",
+            "FLUME_STAGE"
+        ],
         "the variables its record holds"
     );
     ensure_eq!(
@@ -1053,8 +1064,69 @@ fn one_run_no_agent(_: &()) -> Outcome {
     names.sort_unstable();
     ensure_eq!(
         names,
-        vec!["FLUME_AGENT", "FLUME_PLACE", "FLUME_SECRET", "FLUME_STAGE"],
+        vec![
+            "FLUME_AGENT",
+            "FLUME_PLACE",
+            "FLUME_PLACE_ID",
+            "FLUME_SECRET",
+            "FLUME_STAGE"
+        ],
         "the run's environment"
+    );
+    Ok(())
+}
+
+/// command-stages' "The run's place id".
+fn the_runs_place_id(_: &()) -> Outcome {
+    let world = World::new();
+    let id = launched_update(&world, "a")?;
+    let store_id = world
+        .status(&id)?
+        .store_id
+        .ok_or("status gives the place no store_id")?;
+    let identity = World::identity("update", "a", "main.move#1/1", 1);
+    let command = world
+        .terminal
+        .ran(&identity)
+        .ok_or("the terminal ran no move")?;
+    ensure_eq!(
+        command.env.get(flume_core::PLACE_ID_VARIABLE),
+        Some(&store_id),
+        "the run's FLUME_PLACE_ID"
+    );
+    let started: Vec<String> = world
+        .drive
+        .events()
+        .iter()
+        .filter(|event| event.name() == V1_STAGE_STARTED)
+        .filter(|event| event.args()["stage"] == "main.move#1/1")
+        .filter_map(|event| event.place().map(str::to_string))
+        .collect();
+    ensure_eq!(
+        started,
+        vec![store_id.clone()],
+        "the place the run's StageStarted names"
+    );
+    let start = the_move(&world, "a", 1)?
+        .start
+        .ok_or("the move did not start")?;
+    ensure_eq!(
+        start.start_record.env.get(flume_core::PLACE_ID_VARIABLE),
+        Some(&flume_core::variable_digest(
+            &start.secret,
+            flume_core::PLACE_ID_VARIABLE,
+            &store_id
+        )),
+        "the digest of FLUME_PLACE_ID its record holds"
+    );
+    ensure!(
+        start
+            .start_record
+            .env
+            .values()
+            .all(|digest| !digest.contains(&store_id)),
+        "the record holds the place's id: {:?}",
+        start.start_record.env
     );
     Ok(())
 }

@@ -15,15 +15,32 @@ members = [
 ]
 
 [workspace.package]
-# 0.0.0 on main. A release's version is written here, into Cargo.lock and
-# into each plugin's manifest in the release commit its tag names
-# (set-version.sh, .github/workflows/ci.yml); root:versions holds them
-# equal.
-version = "0.0.0"
+# No version: no file of the tree carries flume's version
+# (no-file-of-a-tree-carries-a-version). The binary names its revision and
+# its build, and a running flume reads its version from the package that
+# installed it. Cargo.lock keeps the 0.0.0 cargo writes for a crate of no
+# version, which names no release; root:versions holds the tree to this.
 edition = "2021"
-license = "MIT"
+# Each user takes flume under one of the two licences, LICENSE-MIT or
+# LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
+license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+# git read in flume's own process, at sluice's version and with sluice's
+# features, as sluice host reads the same clones: the refs, objects,
+# trees, configuration and worktrees that status, each settle, each wake
+# and each offer read, with no git process
+# (flumes-reads-start-no-git-process,
+# sluice-host-reads-git-in-process-and-starts-git-only-to-reach-a-remote-or-change-the-repository).
+gix = { version = "0.89", default-features = false, features = [
+  "max-performance-safe",
+  "sha1",
+  "basic",
+  "revision",
+  # A worktree's uncommitted and untracked paths, which a place's status
+  # reads.
+  "status",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # weir's crates, taken at one revision of weir's main, 47487cc3, the one
@@ -133,6 +150,13 @@ notify = "9"
 # moment, at the version weir's engine reads them in.
 time = "0.3"
 toml = "1"
+# TOML as a document, which keeps every table, key and comment of a text
+# it edits: the millpond inbox profile edits a drive's settings as
+# recorded, so a person's comments and order stay
+# (a-drives-follows-are-one-source-of-its-settings). At the version
+# Cargo.lock held for another crate; its display, which writes the edited
+# text, takes toml_writer 1.2, which toml takes too.
+toml_edit = "0.25.18"
 clap = { version = "4", features = ["derive"] }
 # The digest of a prompt an agent acks received, and of the plugin a
 # binary writes.
@@ -165,3 +189,11 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = [
   "http-proto",
   "reqwest-blocking-client",
 ] }
+# The tests of flume host's main checkouts, at the versions the runner's
+# tests took them, whose code and tests moved to flume
+# (flume-host-keeps-a-main-checkout-of-each-repository): a property test
+# of every view's facts, by the library a-pattern-lives-in-code-that-agents-call
+# names for Rust (a-rule-over-every-input-is-one-property-test), and a
+# scratch folder of a test's own.
+proptest = "1"
+tempfile = "3"

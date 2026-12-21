@@ -1,6 +1,6 @@
-//! The nine seams, the drive store among them, one trait each, the
-//! claims of the hand-overs in flight and the claim store beside them,
-//! and the submitter that flume host is for each place;
+//! The eleven seams, the drive store, the host's fetcher and the host's
+//! inbox among them, one trait each, the claims of the hand-overs in flight and the claim store
+//! beside them, and the submitter that flume host is for each place;
 //! the types they pass; and beside them git's history, the host's facts and the
 //! telemetry that the core hands its signals to. A profile depends on
 //! this crate alone, so it implements its interface and nothing of the
@@ -12,9 +12,14 @@ mod change;
 mod claim_store;
 mod claims;
 mod drive;
+mod fetcher;
 mod held;
 mod history;
 mod host;
+// The host's inbox, named through its module, `inbox::Inbox` and
+// `inbox::Kept`: the merge queue's `Inbox` and a place's `Kept` hold those
+// names at the crate's root.
+pub mod inbox;
 mod kinds;
 mod launch;
 mod merge_queue;
@@ -32,9 +37,11 @@ pub use change::*;
 pub use claim_store::*;
 pub use claims::*;
 pub use drive::*;
+pub use fetcher::*;
 pub use held::*;
 pub use history::*;
 pub use host::*;
+pub use inbox::{Follow, FollowedRepository};
 pub use kinds::*;
 pub use launch::*;
 pub use merge_queue::*;
@@ -93,6 +100,13 @@ pub type Seconds = u64;
 /// The drive of a host that is not attached: its own, `local`
 /// (a-host-that-is-not-attached-serves-one-drive-named-local).
 pub const LOCAL_DRIVE: &str = "local";
+
+/// The word that flume's store of the host takes in the place of a drive's
+/// id, `host`, so its id is `flume_host`. The store belongs to no drive and
+/// never syncs, and it holds each message to a role's address
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub const HOST_STORE: &str = "host";
 
 /// The drive `local`, which a place's document that names no drive reads
 /// as (a-places-drive-is-the-one-its-launch-names).

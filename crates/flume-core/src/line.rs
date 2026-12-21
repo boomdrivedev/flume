@@ -292,7 +292,9 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 /// record moves at the next settle; a stage waiting for room while a
 /// process runs the conversation its start would carry reads `waiting on
 /// its session`, as the last settle left its wait; the list gives a place
-/// the same words. A place whose current stage hibernates reads
+/// the same words. A place whose stop-short's answer is being taken reads
+/// `answer being taken` while the take holds, after `stalled`. A place
+/// whose current stage hibernates reads
 /// `hibernating`, or `waits on the person's round` where it hibernates by
 /// that round, after `stalled` and before `held`. A base place's, with
 /// `on_branch` the count of the live places on its branch, is `<n> on its
@@ -325,6 +327,12 @@ pub(crate) fn state_words(
     let waiting = waiting_now(held, on_branch);
     if waiting.as_ref().is_some_and(|waiting| waiting.stalled) {
         return "stalled".into();
+    }
+    // An answer being taken for the stop-short the place waits on: its
+    // caller's move is made, and the place is neither waiting nor stalled
+    // while the take holds.
+    if crate::answer_takes::answer_take(held).is_some() {
+        return "answer being taken".into();
     }
     // A hibernating stage, after a stall and before a hold: its agent is
     // ended and its session kept for a resume

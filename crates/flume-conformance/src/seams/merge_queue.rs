@@ -2,8 +2,10 @@
 //! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait), where the
 //! base lives (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin),
 //! a base place's branch opened, closed and submitted by name, its base
-//! taken into it, and a place's worktree claimed for flume host and its
-//! claim released (a-worktree-names-its-one-submitter).
+//! taken into it, a place's worktree claimed for flume host and its
+//! claim released (a-worktree-names-its-one-submitter), and a place's
+//! checks formed as one command naming its base
+//! (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -40,11 +42,9 @@ pub trait MergeQueueHarness {
     /// A hand submits the place's branch, and it stays open.
     fn open_submission(&self, place: &PlaceRef) -> Submission;
 
-    /// The base's current revision lives elsewhere than its local branch.
+    /// The base's current revision lives on a remote, elsewhere than its
+    /// local branch, the host's copy holding it there: that revision.
     fn base_elsewhere(&self, repository: &str, base: &str) -> Revision;
-
-    /// Reading where the base lives fails, as a fetch does.
-    fn fetch_fails(&self, repository: &str, base: &str);
 
     /// A branch of the repository the merge queue lands nothing on, as
     /// one its policy names no table for: its name.
@@ -279,7 +279,7 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             run: landed_only_of_that_branch::<H>,
         },
         Scenario {
-            name: "merge queue: the base's revision where work lands, or why not",
+            name: "merge queue: where the base lives, on a remote where work lands, read with no call, and its revision as the copy holds it",
             cites: &["9", "126", "15"],
             run: the_base_where_it_lands::<H>,
         },
@@ -298,7 +298,66 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             cites: &["99", "133", "125", "68"],
             run: unreadable_says_so::<H>,
         },
+        Scenario {
+            name: "merge queue: checks are one command naming the place's own base, formed with no submission",
+            cites: &["13", "15", "99"],
+            run: checks_name_the_base::<H>,
+        },
     ]
+}
+
+/// The checks of a place on `main` and of the same place on `train/a`:
+/// each one line naming its own base, the two differing only in it, and
+/// neither forming a submission of the place's branch or of `train/a`
+/// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+fn checks_name_the_base<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let on_main = PlaceRef {
+        base: "main".into(),
+        ..place.clone()
+    };
+    let on_train = PlaceRef {
+        base: OPENED.into(),
+        ..place.clone()
+    };
+    let main = harness.seam().checks(&on_main);
+    let train = harness.seam().checks(&on_train);
+    for (checks, base) in [(&main, "main"), (&train, OPENED)] {
+        ensure!(
+            !checks.contains('\n'),
+            "the checks of a place on {base} are more than one line: {checks:?}"
+        );
+        ensure!(
+            checks.split_whitespace().any(|word| word == base),
+            "the checks of a place on {base} name it not: {checks:?}"
+        );
+    }
+    let (main_words, train_words): (Vec<&str>, Vec<&str>) = (
+        main.split_whitespace().collect(),
+        train.split_whitespace().collect(),
+    );
+    ensure!(
+        main_words.len() == train_words.len()
+            && main_words
+                .iter()
+                .zip(&train_words)
+                .all(|(on_main, on_train)| on_main == on_train
+                    || (*on_main == "main" && *on_train == OPENED)),
+        "the checks differ in more than the base: {main:?} and {train:?}"
+    );
+    for branch in [place.branch.as_str(), OPENED] {
+        ensure!(
+            !matches!(
+                harness
+                    .seam()
+                    .read_submission(&place.repository, branch)
+                    .read,
+                SubmissionRead::Found { .. }
+            ),
+            "forming the checks submitted {branch}"
+        );
+    }
+    Ok(())
 }
 
 fn submit_holds_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {
@@ -475,23 +534,26 @@ fn landed_only_of_that_branch<H: MergeQueueHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
+/// Where the base lives, on a remote the merge queue names, read with no
+/// call, and its revision as the host's copy holds it there; the merge
+/// queue fetches nothing, and the host's fetcher reads the head there
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn the_base_where_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let elsewhere = harness.base_elsewhere(&place.repository, &place.base);
+    ensure!(
+        matches!(
+            harness.seam().base_lives(&place.repository, &place.base),
+            BaseLives::Remote { .. }
+        ),
+        "the base lives on no remote"
+    );
     ensure_eq!(
-        harness.seam().base_revision(&place.repository, &place.base),
+        harness.seam().base_held(&place.repository, &place.base),
         BaseRevision::At {
             revision: elsewhere
         },
-        "the base's revision"
-    );
-    harness.fetch_fails(&place.repository, &place.base);
-    ensure!(
-        matches!(
-            harness.seam().base_revision(&place.repository, &place.base),
-            BaseRevision::Refused { .. }
-        ),
-        "a failed fetch gave a revision"
+        "the base's revision as the copy holds it"
     );
     Ok(())
 }
@@ -500,16 +562,16 @@ fn a_base_it_lands_not<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let base = harness.base_unlanded(&place.repository);
     ensure_eq!(
-        harness.seam().base_revision(&place.repository, &base),
-        BaseRevision::Unlanded,
+        harness.seam().base_lives(&place.repository, &base),
+        BaseLives::Unlanded,
         "a base the merge queue lands not"
     );
     ensure!(
         matches!(
-            harness.seam().base_revision(&place.repository, &place.base),
-            BaseRevision::At { .. }
+            harness.seam().base_lives(&place.repository, &place.base),
+            BaseLives::Remote { .. } | BaseLives::Local
         ),
-        "the place's base, which the merge queue lands, is not read"
+        "the place's base, which the merge queue lands, lives nowhere"
     );
     Ok(())
 }
@@ -663,7 +725,7 @@ fn opened<H: MergeQueueHarness>(harness: &H, place: &PlaceRef) -> Result<Revisio
 fn open_then_close<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let BaseRevision::At { revision: base } =
-        harness.seam().base_revision(&place.repository, &place.base)
+        harness.seam().base_held(&place.repository, &place.base)
     else {
         return Err(format!("{} has no revision to open from", place.base));
     };
@@ -750,7 +812,7 @@ fn clear_then_in_conflict<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let repository = &place.repository;
     opened(harness, &place)?;
     let head = harness.change_on(repository, OPENED, FILE);
-    let BaseRevision::At { revision: base } = harness.seam().base_revision(repository, &place.base)
+    let BaseRevision::At { revision: base } = harness.seam().base_held(repository, &place.base)
     else {
         return Err(format!("{} has no revision to forecast onto", place.base));
     };
