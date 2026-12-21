@@ -1,0 +1,727 @@
+          flume:lint |     Checking ssh-encoding v0.2.0
+                  flume:lint |     Checking primeorder v0.13.6
+                  flume:lint |     Checking gix-traverse v0.63.0
+                  flume:lint |     Checking ed25519 v2.2.3
+                  flume:lint |    Compiling libsqlite3-sys v0.35.0
+                  flume:lint |     Checking http-body-util v0.1.5
+                  flume:lint |     Checking weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking gix-bitmap v0.6.2
+                  flume:lint |     Checking chacha20 v0.10.2
+                  flume:lint |     Checking fallible-iterator v0.3.0
+                  flume:lint |     Checking sha1_smol v1.0.1
+                  flume:lint |     Checking fallible-streaming-iterator v0.1.9
+                  flume:test | test the_clone_and_its_copies_are_read_with_no_call ... ok
+                  flume:lint |     Checking rand v0.10.4
+                  flume:lint |     Checking uuid v1.29.3
+                  flume:lint |     Checking gix-index v0.57.0
+                  flume:test | test a_bolt_the_copy_lacks_is_unlanded_with_no_call ... ok
+                  flume:lint |     Checking reqwest v0.13.5
+                  flume:lint |     Checking ed25519-dalek v2.2.0
+                  flume:lint |     Checking p256 v0.13.2
+                  flume:lint |     Checking ssh-cipher v0.2.0
+                  flume:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking gix-pathspec v0.22.1
+                  flume:lint |     Checking futures v0.3.34
+                  flume:lint |     Checking gix-ignore v0.24.1
+                  flume:lint |     Checking webpki-roots v1.0.12
+                  flume:lint |     Checking rand_core v0.9.5
+                  flume:test | test a_launchs_record_of_the_default_branch_calls_once ... ok
+                  flume:lint |     Checking ppv-lite86 v0.2.21
+                  flume:lint |     Checking objc2-core-foundation v0.3.2
+                  flume:lint |     Checking simdutf8 v0.1.5
+                  flume:test | test the_git_fetchers_launches_within_a_floor_call_once ... ok
+                  flume:lint |     Checking rand_chacha v0.9.0
+                  flume:lint |     Checking encoding_rs v0.8.44
+                  flume:lint |     Checking gix-worktree v0.58.0
+                  flume:lint |     Checking ssh-key v0.6.7
+                  flume:lint |     Checking crossbeam-epoch v0.9.21
+                  flume:lint |     Checking flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume-events)
+                  flume:lint |     Checking tokio-util v0.7.20
+                  flume:lint |     Checking sha1 v0.11.0
+                  flume:lint |     Checking opentelemetry v0.33.1
+                  flume:lint |     Checking rusqlite v0.37.0
+                  flume:lint |     Checking gix-url v0.40.1
+                  flume:test | test the_sluice_fetcher_calls_no_remote ... ok
+                  flume:lint |     Checking utf8parse v0.2.2
+                  flume:lint |     Checking zlib-rs v0.6.9
+                  flume:lint |     Checking arrayvec v0.7.9
+                  flume:lint |     Checking gix-zlib v0.3.0
+                  flume:lint |     Checking uluru v3.1.0
+                  flume:lint |     Checking anstyle-parse v1.0.0
+                  flume:lint |     Checking gix-filter v0.36.1
+                  flume:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking tungstenite v0.30.0
+                  flume:lint |     Checking crossbeam-deque v0.8.8
+                  flume:lint |     Checking flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume-seams)
+                  flume:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking rand v0.9.5
+                  flume:lint |     Checking crc32fast v1.5.6
+                  flume:lint |     Checking webpki-roots v0.26.11
+                  flume:lint |     Checking weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking gix-imara-diff v0.3.4
+                  flume:lint |     Checking clru v0.6.3
+                  flume:lint |     Checking gix-discover v0.57.1
+                  flume:lint |     Checking colorchoice v1.0.5
+                  flume:lint |     Checking siphasher v1.0.4
+                  flume:lint |     Checking is_terminal_polyfill v1.70.2
+                  flume:lint |     Checking anstyle v1.0.14
+                  flume:lint |     Checking anstyle-query v1.1.5
+                  flume:lint |     Checking phf_shared v0.12.1
+                  flume:lint |     Checking gix-dir v0.31.0
+                  flume:lint |     Checking anstream v1.0.0
+                  flume:lint |     Checking gix-pack v0.76.0
+                  flume:lint |     Checking gix-diff v0.69.0
+                  flume:lint |     Checking tokio-tungstenite v0.30.0
+                  flume:lint |     Checking opentelemetry_sdk v0.33.1
+                  flume:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking nix v0.31.4
+                  flume:lint |     Checking nix v0.32.0
+                  flume:lint |     Checking prost v0.14.6
+                  flume:lint |     Checking gix-transport v0.61.0
+                  flume:lint |     Checking objc2-io-kit v0.3.2
+                  flume:lint |     Checking gix-config v0.62.2
+                  flume:lint |     Checking arc-swap v1.9.5
+                  flume:lint |     Checking gix-shallow v0.15.1
+                  flume:lint |     Checking backon v1.7.0
+                  flume:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking gix-refspec v0.47.1
+                  flume:lint |     Checking clap_lex v1.1.1
+                  flume:lint |     Checking strsim v0.11.1
+                  flume:lint |     Checking gix-submodule v0.36.1
+                  flume:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking clap_builder v4.6.7
+                  flume:lint |     Checking gix-protocol v0.67.0
+                  flume:lint |     Checking opentelemetry-http v0.33.1
+                  flume:lint |     Checking gix-odb v0.86.0
+                  flume:lint |     Checking sysinfo v0.37.2
+                  flume:lint |     Checking opentelemetry-proto v0.33.1
+▮▮▮▮ flume:test (running for 90s)
+                  flume:lint |     Checking process-wrap v11.0.0
+                  flume:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking gix-status v0.36.0
+                  flume:lint |     Checking phf v0.12.1
+                  flume:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:test | test reads_of_status_settles_wakes_and_offers_call_no_remote ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.06s
+                  flume:test | 
+                  flume:test |      Running tests/cloud.rs (target/debug/deps/cloud-9e70e6d51f9149e8)
+                  flume:lint |     Checking objc2-core-services v0.3.2
+                  flume:lint |     Checking gix-revision v0.51.0
+                  flume:lint |     Checking notify-types v2.3.1
+                  flume:lint |     Checking xxhash-rust v0.8.21
+                  flume:lint |     Checking httpdate v1.0.3
+                  flume:lint |    Compiling flume v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume)
+                  flume:test |      Running tests/code_workspaces.rs (target/debug/deps/code_workspaces-663558c508e79420)
+                  flume:test | 
+                  flume:test | running 2 tests
+                  flume:test | test an_attach_to_a_running_cloud ... ignored, needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names
+                  flume:test | test the_host_alive_with_its_streams_at_a_running_cloud ... ignored, needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names
+                  flume:test | 
+                  flume:test | test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+                  flume:test | 
+                  flume:lint |     Checking notify v9.0.0
+                  flume:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:test | 
+                  flume:test | running 2 tests
+                  flume:lint |     Checking opentelemetry-otlp v0.33.1
+                  flume:lint |     Checking gix v0.89.0
+                  flume:lint |     Checking clap v4.6.7
+                  flume:lint |     Checking chrono-tz v0.10.4
+                  flume:lint |     Checking flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume-host-socket)
+                  flume:lint |     Checking toml_edit v0.25.18+spec-1.1.0
+                  flume:lint |     Checking sha1 v0.10.7
+                  flume:lint |     Checking wait-timeout v0.2.1
+                  flume:test | test a_dropped_repository_leaves_its_workspace ... ok
+                  flume:lint |     Checking flume-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume-core)
+                  flume:lint |     Checking bit-vec v0.10.2
+                  flume:test | test a_repository_moved_to_another_drive ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+                  flume:test | 
+                  flume:test |      Running tests/command_line.rs (target/debug/deps/command_line-44d57d112f4b68b4)
+                  flume:lint |     Checking quick-error v1.2.3
+                  flume:lint |     Checking bit-set v0.11.1
+                  flume:lint |     Checking rusty-fork v0.3.1
+                  flume:lint |     Checking flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume-fakes)
+                  flume:lint |     Checking weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+                  flume:lint |     Checking ureq-proto v0.7.1
+                  flume:lint |     Checking rand_xorshift v0.5.0
+                  flume:lint |     Checking unarray v0.1.4
+                  flume:lint |     Checking utf8-zero v0.8.1
+                  flume:lint |     Checking core_detect v1.0.0
+                  flume:lint |     Checking proptest v1.12.0
+                  flume:lint |     Checking ureq v3.5.2
+                  flume:lint |     Checking command-fds v0.3.3
+                  flume:test | 
+                  flume:test | running 23 tests
+                  flume:test | test a_command_that_does_not_reach_flume_host_acts_on_nothing ... ok
+                  flume:test | test a_key_no_end_is_under_is_refused_naming_it ... ok
+                  flume:test | test a_bound_and_a_key_in_a_wrong_form ... ok
+                  flume:test | test a_bound_on_a_stage_hold ... ok
+                  flume:test | test a_hold_on_the_waiting_move_then_a_retry_naming_its_key ... ok
+                  flume:test | test a_message_to_an_address_answers_with_its_key ... ok
+                  flume:test | test a_take_of_a_change_is_refused_through_the_command_line ... ok
+                  flume:test | test a_launch_takes_up_the_branch_flume_kept_by_its_head ... ok
+                  flume:test | test a_message_naming_its_key ... ok
+                  flume:test | test a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing ... ok
+                  flume:test | test a_refused_act_exits_1_in_either_form ... ok
+                  flume:test | test a_target_names_an_address_or_a_place ... ok
+                  flume:test | test flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line ... ok
+                  flume:test | test relay_gives_back_what_it_cannot_type_and_a_refusal_alone ... ok
+                  flume:test | test each_commands_help_says_its_words ... ok
+                  flume:test | test relays_help_names_its_lines_and_no_caller ... ok
+                  flume:test | test relay_writes_screens_and_types_each_line_of_input ... ok
+                  flume:test | test an_act_over_mcp_answers_as_the_command_line_answers ... ok
+                  flume:test | test a_tell_naming_its_key ... ok
+                  flume:test | test the_mcp_tools_listed ... ok
+                  flume:test | test settle_on_quiet_starts_a_conversations_quiet_again ... ok
+                  flume:test | test tell_runs_as_message ... ok
+                  flume:test | test the_recipient_an_inbox_defaults_to ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+                  flume:test | 
+                  flume:test |      Running tests/commands.rs (target/debug/deps/commands-bc326367b13e91f7)
+                  flume:test | 
+                  flume:test | running 39 tests
+                  flume:test | test a_callers_acts_reach_the_core_through_the_binary ... ok
+                  flume:lint |     Checking flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-schedules-each-agent-from-declared-settings+2F4/crates/flume-conformance)
+                  flume:test | test a_key_confirmed_through_the_binary ... ok
+                  flume:test | test a_launch_keeps_its_params_file_whole ... ok
+                  flume:test | test a_launch_naming_a_program_with_no_entry_is_refused ... ok
+                  flume:test | test a_hold_after_the_launch_and_a_stall_bound ... ok
+                  flume:test | test a_launch_naming_amp_is_taken_and_refused_a_model ... ok
+                  flume:test | test a_launch_with_no_flume_host_is_refused_before_it_acts ... ok
+                  flume:test | test a_live_control_reprioritises_a_place_through_flume_host ... ok
+▮▮▮▮ flume:lint (running for 90s)
+                  flume:test | test a_launcher_that_finds_its_start_otherwise_runs_nothing ... ok
+                  flume:test | test a_flume_reads_its_version_beside_its_executable ... ok
+                  flume:test | test a_members_answer_moves_a_stop_short_through_flume_host ... ok
+                  flume:test | test a_launch_naming_no_base_records_the_default_branch ... ok
+                  flume:test | test a_place_launches_and_ends_from_its_own_events ... ok
+                  flume:test | test a_read_after_a_position_through_the_binary ... ok
+                  flume:test | test a_read_of_launches_and_ends_through_the_binary ... ok
+                  flume:test | test a_readers_place_collected_through_the_binary ... ok
+                  flume:test | test a_wake_of_a_roles_address ... ok
+                  flume:test | test after_is_refused_beside_a_place_or_confirm ... ok
+                  flume:test | test a_watch_over_a_scratch_repository ... ok
+                  flume:test | test amp_runs_in_the_launchers_process ... ok
+                  flume:test | test an_answer_naming_no_decision ... ok
+                  flume:test | test an_inbox_reads_no_document_an_earlier_release_left ... ok
+                  flume:test | test host_attach_refuses_a_host_toml_a_person_wrote ... ok
+                  flume:test | test an_exit_is_recorded_and_the_place_settled ... ok
+                  flume:test | test a_wait_exits_by_its_outcome ... ok
+                  flume:test | test kinds_lock_two_writers_at_once_and_a_removal ... ok
+                  flume:test | test launched_outside_a_start_runs_nothing ... ok
+                  flume:test | test stand_in_flume ... ok
+                  flume:test | test open_under_the_printed_command ... ok
+                  flume:test | test launches_help_names_after_and_drive ... ok
+                  flume:test | test store_with_no_flume_host_is_refused ... ok
+                  flume:test | test flume_writes_neither_configuration_file ... ok
+                  flume:test | test status_over_mcp ... ok
+                  flume:test | test the_clone_through_the_command_line_and_the_core ... ok
+                  flume:test | test store_asks_flume_host ... ok
+                  flume:test | test the_list_through_the_command_line_and_the_core ... ok
+                  flume:test | test the_same_answer_through_the_command_line_and_the_core ... ok
+                  flume:test | test two_drives_places_go_to_their_own_stores ... ok
+                  flume:test |      Running tests/drive_workspaces.rs (target/debug/deps/drive_workspaces-9c58fcc3a2162a13)
+                  flume:test | test the_launcher_becomes_the_command_once_its_start_matches ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.22s
+                  flume:test | 
+                  flume:test | 
+                  flume:test | running 4 tests
+                  flume:test | test the_clone_records_its_drive ... ok
+                  flume:test | test the_drives_last_view ... ok
+                  flume:test | test a_departed_drives_workspace_not_asked_for ... ok
+                  flume:test | test a_view_still_holding_work ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+                  flume:test | 
+                  flume:test |      Running tests/dropped.rs (target/debug/deps/dropped-24bbb31b5451ba11)
+                  flume:test | 
+                  flume:test | running 16 tests
+                  flume:test | test a_commit_in_the_view ... ok
+                  flume:test | test a_place_in_the_clone ... ok
+                  flume:test | test a_branch_the_forge_lacks ... ok
+                  flume:test | test a_change_in_the_view ... ok
+                  flume:test | test a_stranger_in_the_data_directory ... ok
+                  flume:test | test an_old_views_folder_of_the_users_holds_nothing ... ok
+                  flume:test | test an_owners_workspace_from_before ... ok
+                  flume:test | test an_unread_host_toml_lets_go_of_nothing ... ok
+                  flume:test | test dropped_with_nothing_of_its_own ... ok
+                  flume:test | test dropped_while_holding_work ... ok
+                  flume:test | test left_for_the_user ... ok
+                  flume:test | test emptied_later ... ok
+                  flume:test | test only_ignored_files ... ok
+                  flume:test | test the_owners_last_view ... ok
+                  flume:test | test the_views_folder_is_not_the_view_any_more ... ok
+                  flume:test |      Running tests/host.rs (target/debug/deps/host-77df32aa1e8a6e21)
+                  flume:test | test the_owners_folder_holds_more ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.56s
+                  flume:test | 
+                  flume:test | 
+                  flume:test | running 39 tests
+                  flume:test | test a_child_process_holds_the_room ... ok
+                  flume:test | test a_files_write_time_by_the_hosts_clock ... ok
+                  flume:test | test a_command_lives_while_its_process_does ... ok
+                  flume:test | test a_processs_environment_is_read ... ok
+                  flume:test | test a_head_reads_none_for_a_branch_that_does_not_exist ... ok
+                  flume:test | test a_roles_file_read_as_it_stands ... ok
+                  flume:test | test a_roles_file_that_cannot_be_read_declares_no_role ... ok
+                  flume:test | test a_roles_table_in_the_hosts_configuration_is_unreadable ... ok
+                  flume:test | test a_source_written_beside_and_renamed ... ok
+                  flume:test | test a_sources_directory_that_cannot_be_listed_fails_the_configuration ... ok
+                  flume:test | test a_sources_roles_name_each_run ... ok
+                  flume:test | test a_sources_roles_path_at_fault ... ok
+                  flume:test | test a_standing_agent_and_a_carried_address ... ok
+                  flume:test | test a_standing_roles_entry_at_fault_declares_nothing ... ok
+                  flume:test | test a_standing_roles_entry_gives_its_repositories_and_kinds ... ok
+                  flume:test | test a_thousand_secrets_never_repeat ... ok
+                  flume:test | test an_entry_at_fault_declares_nothing_for_its_address ... ok
+                  flume:test | test each_fault_is_its_sources_own ... ok
+                  flume:test | test entries_that_are_no_source ... ok
+                  flume:test | test no_sources_directory ... ok
+                  flume:test | test the_answerer_behind_each_stream ... ok
+                  flume:test | test the_bound_the_configuration_states ... ok
+                  flume:test | test a_rewritten_origin_is_read_as_configured ... ok
+                  flume:test | test a_command_finds_its_repository_from_any_worktree_and_no_clone_by_an_address ... ok
+                  flume:test | test the_common_git_directory_names_the_repository ... ok
+                  flume:test | test the_branch_at_origin_held_is_the_copys ... ok
+                  flume:test | test the_branch_at_origin_held_is_read_with_no_call ... ok
+                  flume:test | test the_default_branch_is_the_remotes ... ok
+                  flume:test | test the_host_reads_both_layers_and_writes_neither ... ok
+                  flume:test | test the_local_layer_declares_no_source ... ok
+                  flume:test | test the_modules_sources_read_whole ... ok
+                  flume:test | test the_history_scenarios_pass_against_git ... ok
+                  flume:test | test the_real_host_holds_a_start_in_its_scope_where_it_has_one ... ok
+                  flume:test | test the_roles_a_host_answers_with ... ok
+                  flume:test | test the_git_fetcher_passes_the_fetcher_scenarios ... ok
+                  flume:test | test what_two_entries_claim_is_neithers ... ok
+                  flume:test | test the_room_lock_is_exclusive_between_processes ... ok
+                  flume:test | test a_hold_ends_every_process_that_carries_its_mark ... ok
+                  flume:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 47s
+▮▮▮▮ flume:lint (1m 47s 812ms, 3b830ac1)
+                  flume:test | test the_newest_commit_touching_a_path_is_gits ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.74s
+                  flume:test | 
+                  flume:test |      Running tests/profiles/main.rs (target/debug/deps/profiles-2dead294b56a0519)
+▮▮▮▮ flume:test (running for 120s)
+                  flume:test | 
+                  flume:test | running 325 tests
+                  flume:test | test agent_claude::a_lost_starts_conversation_carried_to_its_own_home ... ok
+                  flume:test | test agent_claude::a_background_task_the_stopped_agent_left ... ok
+                  flume:test | test agent_claude::a_fresh_start_reads_its_whole_transcript ... ok
+                  flume:test | test agent_claude::a_prompt_inside_paste_tags_is_the_prompt_sent ... ok
+                  flume:test | test agent_claude::a_prompt_queued_while_the_agent_worked ... ok
+                  flume:test | test agent_claude::a_prompt_that_differs_from_what_claude_code_delivered_is_not_received ... ok
+                  flume:test | test agent_claude::a_conversation_carried_to_a_home_whose_projects_links_the_firsts ... ok
+                  flume:test | test agent_claude::a_prompt_that_quotes_a_paste_tag_is_received_at_its_first_sending ... ok
+                  flume:test | test agent_claude::a_question_answered_in_the_transcript_is_no_longer_asked ... ok
+                  flume:test | test agent_claude::a_question_and_a_slash_command_of_the_stopped_agent ... ok
+                  flume:test | test agent_claude::a_resume_under_a_home_not_given ... ok
+                  flume:test | test agent_claude::a_repositorys_tagline_written_as_given ... ok
+                  flume:test | test agent_claude::a_reused_process_id ... ok
+                  flume:test | test agent_claude::a_sessions_folder_that_cannot_be_read ... ok
+                  flume:test | test agent_claude::a_session_record_and_its_process ... ok
+                  flume:test | test agent_claude::a_shell_started_in_the_background_is_named ... ok
+                  flume:test | test agent_claude::a_shell_moved_into_the_background_is_named ... ok
+                  flume:test | test agent_claude::a_start_that_never_said_it_started ... ok
+                  flume:test | test agent_claude::a_slash_command_prompt ... ok
+                  flume:test | test agent_claude::claude_code_builds_every_part ... ok
+                  flume:test | test agent_claude::a_transcript_read_from_its_length ... ok
+                  flume:test | test agent_claude::each_of_the_five_and_two_the_release_reads_otherwise ... ok
+                  flume:test | test agent_claude::each_of_the_four ... ok
+                  flume:test | test agent_claude::each_reserved_key ... ok
+                  flume:test | test agent_claude::effort_level_written_in_a_table ... ok
+                  flume:test | test agent_claude::its_own_value_under_its_name ... ok
+                  flume:test | test agent_claude::keys_taken_as_written ... ok
+                  flume:test | test agent_claude::last_words_before_the_carried_agent_wrote_any ... ok
+                  flume:test | test agent_claude::own_work_ends_with_its_tasks_notification ... ok
+                  flume:test | test agent_claude::the_brief_read_never_begun_on_deneb_reads_received ... ok
+                  flume:test | test agent_claude::the_command_for_a_code_stage ... ok
+                  flume:test | test agent_claude::the_command_for_a_stage_at_xhigh ... ok
+                  flume:test | test agent_claude::the_command_for_a_stage_in_edits ... ok
+                  flume:test | test agent_claude::the_command_for_a_stage_with_no_effort ... ok
+                  flume:test | test agent_claude::the_command_for_a_stage_with_none ... ok
+                  flume:test | test agent_claude::the_command_for_a_stage_with_own_settings ... ok
+                  flume:test | test agent_claude::the_command_of_a_carried_start ... ok
+                  flume:test | test agent_claude::the_command_passes_a_models_entry ... ok
+                  flume:test | test agent_claude::the_command_passes_the_mode_it_is_given ... ok
+                  flume:test | test agent_claude::the_conversation_is_the_session_its_started_word_names ... ok
+                  flume:test | test agent_claude::the_mode_read_back ... ok
+                  flume:test | test agent_claude::a_peoples_settings_file ... ok
+                  flume:test | test agent_claude::the_plugin_carries_flumes_revision ... ok
+                  flume:test | test agent_claude::the_profile_names_claude_config_dir_as_its_home ... ok
+                  flume:test | test agent_claude::effort_level_in_a_named_file ... ok
+                  flume:test | test agent_claude::the_resolver_binds_the_program_by_name_or_path ... ok
+                  flume:test | test agent_claude::an_effort_the_accounts_variable_outranks ... ok
+                  flume:test | test agent_claude::the_trust_screen ... ok
+                  flume:test | test agent_claude::the_words_a_fixs_code_is_told ... ok
+                  flume:test | test agent_common::the_common_profile_builds_no_part ... ok
+                  flume:test | test agent_common::the_common_profile_gives_amps_command ... ok
+                  flume:test | test agent_common::the_common_profile_refuses_what_its_entry_cannot_pass ... ok
+                  flume:test | test agent_claude::two_homes_of_their_own ... ok
+                  flume:test | test agent_claude::the_plugin_an_agent_loads ... ok
+                  flume:test | test built_in::a_place_is_readied_as_the_merge_queue_equips_it ... ok
+                  flume:test | test built_in::a_terminal_the_host_names_is_bound_or_refused ... ok
+                  flume:test | test built_in::flumes_own_kinds_declare_no_label ... ok
+                  flume:test | test built_in::terminals_and_windows_are_given_by_name ... ok
+                  flume:test | test built_in::the_built_in_resolver_binds_every_entry ... ok
+                  flume:test | test built_in::a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it ... ok
+                  flume:test | test built_in::the_hashes_recorded ... ok
+                  flume:test | test built_in::the_modules_files_read_whole ... ok
+                  flume:test | test built_in::the_resolver_names_the_profiles_built_in ... ok
+                  flume:test | test agent_claude::the_profile_passes_the_agent_scenarios ... ok
+                  flume:test | test built_in::the_engine_is_built_over_a_scratch_state_and_configuration ... ok
+                  flume:test | test built_in::a_branch_is_judged_against_the_base_where_the_policy_lands_it ... ok
+                  flume:test | test change_openspec::reading_writes_nothing ... ok
+                  flume:test | test change_openspec::the_change_lies_at_its_folder ... ok
+                  flume:test | test change_openspec::a_change_of_another_schema_is_read_through_openspec ... ok
+                  flume:test | test change_openspec::a_change_is_read_through_openspec_once_for_the_files_its_status_reads ... ok
+                  flume:test | test change_openspec::what_a_read_killed_before_its_end_left_is_gone_by_the_next_read ... ok
+                  flume:test | test claims_boom::the_boom_profile_names_an_origin ... ok
+                  flume:test | test claims_boom::the_boom_profile_reads_boom_sends_answer ... ok
+                  flume:test | test claims_boom::the_boom_profile_reads_boom_waits_answer ... ok
+                  flume:test | test change_openspec::the_change_profile_passes_the_change_scenarios ... ok
+                  flume:test | test claims_boom::the_boom_profile_reads_booms_version_from_its_package ... ok
+                  flume:test | test drive_livestore::a_control_committed_wakes_the_wait_on_the_controls ... ok
+                  flume:test | test drive_livestore::a_drives_store_is_a_folder_with_no_backend ... ok
+                  flume:test | test drive_livestore::a_failed_runs_end_of_version_two_is_kept ... ok
+                  flume:test | test drive_livestore::a_move_committed_wakes_the_wait_on_the_moves ... ok
+                  flume:test | test change_openspec::a_change_that_skips_specs_is_planned_as_openspec_reads_it ... ok
+                  flume:test | test drive_livestore::a_move_made_by_another_is_refused_at_the_commit ... ok
+                  flume:test | test drive_livestore::a_place_reads_as_places_gives_it ... ok
+                  flume:test | test drive_livestore::a_repeated_answer_of_a_control_commits_nothing ... ok
+                  flume:test | test drive_livestore::a_repeated_answer_of_a_move_commits_nothing ... ok
+                  flume:test | test drive_livestore::a_repeated_launch_commits_nothing ... ok
+                  flume:test | test drive_livestore::a_repeated_end_of_a_run_commits_nothing ... ok
+                  flume:test | test drive_livestore::a_second_leader_is_refused ... ok
+                  flume:test | test drive_livestore::an_attached_drives_store_gives_its_sync ... ok
+                  flume:test | test drive_livestore::a_store_opened_again_keeps_its_places ... ok
+                  flume:test | test drive_livestore::an_attached_drives_store_syncs_at_its_files_origin ... ok
+                  flume:test | test drive_livestore::the_logs_searches_are_held_to_the_definition ... ok
+                  flume:test | test drive_livestore::the_leases_table_keeps_the_first_take_of_each_lease ... ok
+                  flume:test | test drive_livestore::the_profile_gives_the_live_controls_in_settled_order ... ok
+                  flume:test | test drive_livestore::the_profile_reads_its_delivery_events_after_a_number ... ok
+                  flume:test | test drive_livestore::the_profile_reads_its_launch_and_end_events_after_a_number ... ok
+                  flume:test | test drive_livestore::the_store_ends_with_its_token_and_lets_its_lock_go ... ok
+                  flume:test | test drive_livestore::the_profile_reads_offers_takes_and_declines_in_settled_order ... ok
+                  flume:test | test hooks::a_bare_resume_acks_nothing ... ok
+                  flume:test | test hooks::a_carried_start_in_another_session ... ok
+                  flume:test | test drive_livestore::the_tables_give_what_the_events_mean ... ok
+                  flume:test | test hooks::a_carried_starts_length_kept_at_a_compaction ... ok
+                  flume:test | test hooks::a_conversations_agent_stops ... ok
+                  flume:test | test hooks::a_credential_the_program_keeps_from_its_hooks ... ok
+                  flume:test | test change_openspec::the_file_reading_agrees_with_openspec_at_five_revisions ... ok
+                  flume:test | test hooks::a_fetch_goes_where_flume_fetches_for_itself ... ok
+                  flume:test | test hooks::a_fetch_is_refused_where_the_merge_queue_names_no_refresh ... ok
+                  flume:test | test hooks::a_dismissed_question_clears_its_mark ... ok
+                  flume:test | test hooks::a_later_prompt_and_a_compaction_after_the_mode_moved ... ok
+                  flume:test | test hooks::a_plugin_of_another_version ... ok
+                  flume:test | test hooks::a_permission_prompt_is_asking ... ok
+                  flume:test | test hooks::a_prompt_submitted_as_a_paste_is_acked_as_sent ... ok
+                  flume:test | test hooks::a_refusal_names_copies_that_could_not_be_read ... ok
+                  flume:test | test hooks::a_prompt_that_quotes_a_paste_tag_is_acked_as_flume_reads_it ... ok
+                  flume:test | test hooks::a_report_under_no_account_writes_no_accounts_document ... ok
+                  flume:test | test hooks::a_session_the_operator_started ... ok
+                  flume:test | test hooks::a_sessions_start_is_given_what_waits_on_it ... ok
+                  flume:test | test hooks::a_report_of_the_windows_is_the_accounts_reading ... ok
+                  flume:test | test hooks::a_start_that_resumes_nothing ... ok
+                  flume:test | test hooks::a_subagents_input_acks_nothing ... ok
+                  flume:test | test hooks::a_stop_failure_as_last_words ... ok
+                  flume:test | test hooks::a_subagents_push_is_refused ... ok
+                  flume:test | test hooks::a_window_in_no_form_keeps_nothing ... ok
+                  flume:test | test hooks::an_agent_merges_the_base_for_a_conflict ... ok
+                  flume:test | test hooks::a_variable_with_another_value ... ok
+                  flume:test | test hooks::an_ack_by_hand_with_no_mode ... ok
+                  flume:test | test hooks::an_agent_tries_to_fetch ... ok
+                  flume:test | test hooks::an_agent_tries_to_push ... ok
+                  flume:test | test hooks::hook_deliver_prints_nothing_for_another_secret ... ok
+                  flume:test | test hooks::another_mode ... ok
+                  flume:test | test hooks::hook_deliver_prints_nothing_while_the_agent_asks ... ok
+                  flume:test | test hooks::hook_deliver_prints_the_message_waiting ... ok
+                  flume:test | test hooks::another_program ... ok
+                  flume:test | test hooks::hook_usage_outside_a_session_flume_started_writes_nothing ... ok
+                  flume:test | test hooks::manual_read_back_as_default ... ok
+                  flume:test | test hooks::no_mode_in_the_input ... ok
+                  flume:test | test hooks::the_core_answers_what_keeps_a_places_copy ... ok
+                  flume:test | test hooks::no_mode_in_the_record ... ok
+                  flume:test | test hooks::the_next_prompt_clears_a_failed_turn ... ok
+                  flume:test | test hooks::the_status_line_outside_an_agent_flume_started ... ok
+                  flume:test | test hooks::the_status_line_of_a_code_agent ... ok
+                  flume:test | test hooks::the_status_line_writes_nothing ... ok
+                  flume:test | test hooks::the_stop_check_sends_back_then_lets_the_stop_through ... ok
+                  flume:test | test drive_livestore::the_drive_store_profile_passes_the_drive_store_scenarios ... ok
+                  flume:test | test hooks_claude::with_no_flume_host_the_stop_leaves_no_process ... ok
+                  flume:test | test hooks_claude::the_started_and_received_acks ... ok
+                  flume:test | test inbox_millpond::a_standing_source_keeps_its_host_and_schedule ... ok
+                  flume:test | test inbox_millpond::a_new_source_runs_on_this_host_each_hour ... ok
+                  flume:test | test inbox_millpond::settings_that_are_no_toml_are_never_written_over ... ok
+                  flume:test | test inbox_millpond::settings_that_name_each_follow_record_nothing ... ok
+                  flume:test | test inbox_millpond::new_settings_are_recorded_by_millpond ... ok
+                  flume:test | test inbox_millpond::the_source_goes_when_no_follow_remains ... ok
+                  flume:test | test inbox_millpond::the_profile_reads_the_settings_as_millpond_answers_them ... ok
+                  flume:test | test inbox_millpond::the_source_names_each_repository_of_each_follow ... ok
+                  flume:test | test kinds_weir::a_bare_change_runs_change_10_where_its_lock_records_it ... ok
+                  flume:test | test inbox_millpond::the_inbox_scenarios_pass_over_the_profile ... ok
+                  flume:test | test kinds_weir::a_bare_change_runs_change_9_where_its_lock_records_it ... ok
+                  flume:test | test kinds_weir::a_bare_change_runs_change_8_where_its_lock_records_it ... ok
+                  flume:test | test kinds_weir::a_base_places_launch_holds_the_landing_fix_the_profile_reads ... ok
+                  flume:test | test kinds_weir::a_declaration_gives_a_model_or_a_table_of_programs ... ok
+                  flume:test | test kinds_weir::a_held_statechart_reads_back_the_same ... ok
+                  flume:test | test kinds_weir::a_command_stages_program_is_read_beside_its_declaration ... ok
+                  flume:test | test hooks_claude::the_stop_asks_flume_host_and_leaves_no_process ... ok
+                  flume:test | test kinds_weir::a_launchs_declaration_reads_its_settings_file_on_disk ... ok
+                  flume:test | test kinds_weir::a_lock_written_and_read_back ... ok
+                  flume:test | test kinds_weir::a_package_at_another_identity_is_refused_naming_both_versions ... ok
+                  flume:test | test kinds_weir::a_packages_hash_wherever_it_lies ... ok
+                  flume:test | test kinds_weir::a_kinds_drive_variables_refuse_the_launch_naming_the_field ... ok
+                  flume:test | test kinds_weir::a_packages_kind_names_its_landing_fix ... ok
+                  flume:test | test kinds_weir::a_packages_keep_open_refuses_its_read_naming_the_stages_field ... ok
+                  flume:test | test kinds_weir::a_part_outside_the_package_an_environment_and_a_program_by_a_location ... ok
+                  flume:test | test kinds_weir::a_packages_settings_file_is_read_within_it_and_never_outside ... ok
+                  flume:test | test kinds_weir::a_landing_fix_at_a_version_not_declared_refuses_the_launch ... ok
+                  flume:test | test kinds_weir::a_code_prompt_sent_back_with_a_conflict_merges_the_base_never_rebasing ... ok
+                  flume:test | test kinds_weir::a_place_launched_at_change_2_keeps_it ... ok
+                  flume:test | test kinds_weir::a_place_launched_at_change_1_keeps_it ... ok
+                  flume:test | test kinds_weir::a_plan_deliverable_is_read_as_one_flume_cannot_read ... ok
+                  flume:test | test kinds_weir::a_place_launched_at_change_3_keeps_it ... ok
+                  flume:test | test kinds_weir::a_place_launched_at_change_5_keeps_it ... ok
+                  flume:test | test kinds_weir::a_place_launched_at_change_6_keeps_it ... ok
+                  flume:test | test kinds_weir::a_sources_listing ... ok
+                  flume:test | test kinds_weir::a_repeating_stage_is_read_through_weirs_crate ... ok
+                  flume:test | test kinds_weir::a_statechart_kinds_package_is_read_with_its_statechart ... ok
+                  flume:test | test kinds_weir::an_elaboration_section_is_ignored ... ok
+                  flume:test | test kinds_weir::a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field ... ok
+                  flume:test | test kinds_weir::a_repositorys_drive_variables_refuse_the_launch_naming_the_field ... ok
+                  flume:test | test kinds_weir::change_10s_propose_and_verify_are_change_9s ... ok
+                  flume:test | test kinds_weir::change_10s_apply_prompt_delivers_all_its_change_names_or_stops_short ... ok
+                  flume:test | test kinds_weir::a_stages_proposes_is_read_through_weirs_crate ... ok
+                  flume:test | test kinds_weir::change_11s_apply_prompt_delivers_all_its_change_names_or_stops_short_with_no_partial_line ... ok
+                  flume:test | test kinds_weir::change_3s_code_prompt_puts_a_retrys_words_last ... ok
+                  flume:test | test kinds_weir::change_3s_code_prompt_runs_each_tasks_own_check_alone ... ok
+                  flume:test | test kinds_weir::change_3s_construct_prompt_gives_each_task_its_own_check ... ok
+                  flume:test | test kinds_weir::change_3s_verify_prompt_runs_the_whole_checks_once_first ... ok
+                  flume:test | test kinds_weir::change_11s_verify_is_change_10s ... ok
+                  flume:test | test kinds_weir::change_11s_propose_prompt_covers_all_its_change_names_or_stops_short ... ok
+                  flume:test | test kinds_weir::change_5s_code_prompt_works_through_the_apply_instructions ... ok
+                  flume:test | test kinds_weir::change_5s_construct_prompt_commits_once_the_strict_check_passes ... ok
+                  flume:test | test kinds_weir::change_5s_code_prompt_puts_a_retrys_words_last ... ok
+                  flume:test | test kinds_weir::change_5s_code_prompt_undoes_an_archive_whole ... ok
+                  flume:test | test kinds_weir::change_5s_construct_prompt_writes_through_openspec ... ok
+                  flume:test | test kinds_weir::change_5s_prompts_name_openspec_alone ... ok
+                  flume:test | test kinds_weir::change_6_is_read_as_a_statechart_kind ... ok
+                  flume:test | test kinds_weir::change_5s_prompts_say_their_one_way_to_ask ... ok
+                  flume:test | test kinds_weir::change_5s_verify_prompt_archives_nothing_where_the_archive_refuses ... ok
+                  flume:test | test kinds_weir::change_5s_verify_prompt_archives_through_openspec ... ok
+                  flume:test | test kinds_weir::change_6s_apply_prompt_checks_the_archive_where_it_writes_specs ... ok
+                  flume:test | test kinds_weir::change_6s_propose_prompt_checks_the_archive_in_a_scratch_copy ... ok
+                  flume:test | test kinds_weir::change_7_is_read_as_a_statechart_kind ... ok
+                  flume:test | test kinds_weir::change_6s_apply_prompt_undoes_an_archive_whole ... ok
+                  flume:test | test kinds_weir::change_6s_propose_prompt_is_the_agents_alone ... ok
+                  flume:test | test kinds_weir::change_6s_verify_prompt_archives_or_stops_short ... ok
+                  flume:test | test kinds_weir::change_7s_apply_prompt_runs_only_its_tasks_checks ... ok
+                  flume:test | test kinds_weir::change_7s_propose_prompt_gives_no_task_the_checks ... ok
+                  flume:test | test kinds_weir::change_7s_verify_prompt_archives_or_stops_short ... ok
+                  flume:test | test kinds_weir::change_7s_verify_prompt_runs_the_merge_queues_checks_once ... ok
+                  flume:test | test kinds_weir::change_8s_apply_prompt_asks_its_caller_by_a_stop_that_needs_an_answer ... ok
+                  flume:test | test kinds_weir::change_8s_verify_prompt_asks_its_caller_by_a_stop_that_needs_an_answer ... ok
+                  flume:test | test kinds_weir::change_7s_apply_prompt_sent_back_merges_and_undoes_an_archive ... ok
+                  flume:test | test kinds_weir::change_9s_apply_prompt_points_to_booms_proposing_claims_skill ... ok
+                  flume:test | test kinds_weir::change_9s_propose_prompt_points_to_booms_proposing_claims_skill ... ok
+                  flume:test | test kinds_weir::flumes_own_as_packages ... ok
+                  flume:test | test kinds_weir::each_versions_prompts_are_its_own ... ok
+                  flume:test | test kinds_weir::flumes_own_kinds_are_built_in ... ok
+                  flume:test | test kinds_weir::flumes_newest_own_kinds_give_full_from_the_kind ... ok
+                  flume:test | test kinds_weir::flumes_own_kinds_propose_nothing ... ok
+                  flume:test | test kinds_weir::change_9s_verify_prompt_is_change_8s ... ok
+                  flume:test | test kinds_weir::hibernate_through_weir_flumes_own_kinds_declare_none ... ok
+                  flume:test | test kinds_weir::the_binding_held_with_no_origin_is_the_own_branch_and_may_have_no_declaration ... ok
+                  flume:test | test kinds_weir::the_binding_is_read_at_a_branch_the_copy_names ... ok
+                  flume:test | test kinds_weir::the_binding_held_is_read_at_origin_as_last_fetched_and_fetches_nothing ... ok
+                  flume:test | test kinds_weir::the_binding_is_read_beside_a_bare_repository ... ok
+                  flume:test | test kinds_weir::the_binding_is_read_at_origin_as_the_copy_holds_it ... ok
+                  flume:test | test kinds_weir::the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository ... ok
+                  flume:test | test kinds_weir::the_newest_own_prompts_say_their_one_way_to_ask ... ok
+                  flume:test | test kinds_weir::the_binding_names_a_claims_profile ... ok
+                  flume:test | test kinds_weir::the_stage_template_names_the_atoms_flume_binds ... ok
+                  flume:test | test kinds_weir::two_repetitions_prompts_are_equal_up_to_the_group ... ok
+                  flume:test | test kinds_weir::no_prompt_of_flumes_own_asks_to_submit ... ok
+                  flume:test | test kinds_weir::the_repositorys_lock_at_a_revision ... ok
+                  flume:test | test merge_queue_sluice_documents::a_bases_records_are_asked_again_only_once_their_version_moved ... ok
+                  flume:test | test merge_queue_sluice_documents::a_refused_outcome_is_held_with_its_notice_and_owed_until_confirmed ... ok
+                  flume:test | test merge_queue_sluice_documents::a_refused_record_is_held_with_its_refused_words ... ok
+                  flume:test | test merge_queue_sluice_documents::a_refused_record_without_them_is_held_saying_sluices_record_gives_none ... ok
+                  flume:test | test merge_queue_sluice_documents::an_outcome_in_a_state_flume_does_not_read_is_left_owed_and_named ... ok
+                  flume:test | test merge_queue_sluice_documents::a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records ... ok
+                  flume:test | test merge_queue_sluice_documents::a_repositorys_submissions_and_copies_are_read_from_one_overview ... ok
+                  flume:test | test merge_queue_sluice_documents::an_overview_with_no_copies_could_not_be_read ... ok
+                  flume:test | test merge_queue_sluice_documents::the_copies_of_a_repository_are_the_overviews ... ok
+                  flume:test | test place_git_worktree::a_base_place_is_given_its_location_and_nothing_is_made_there ... ok
+                  flume:test | test place_git_worktree::a_bare_repositorys_places_go_under_flumes_own_data_directory ... ok
+                  flume:test | test kinds_weir::the_kinds_profile_passes_the_kinds_scenarios ... ok
+                  flume:test | test place_git_worktree::a_group_folder_holding_another_place_stays ... ok
+                  flume:test | test place_git_worktree::a_branch_is_judged_against_the_base_where_it_lands ... ok
+                  flume:test | test place_git_worktree::a_kept_branch_is_taken_up_at_its_head ... ok
+                  flume:test | test place_git_worktree::a_place_made_beside_a_bare_repositorys_worktrees_is_read_and_removed_where_it_stands ... ok
+                  flume:test | test place_git_worktree::a_place_is_readied_at_the_revision_its_launch_read ... ok
+                  flume:test | test place_git_worktree::a_place_made_inside_the_main_worktree_is_read_and_removed_where_it_stands ... ok
+                  flume:test | test place_git_worktree::a_worktree_another_repository_holds_at_a_places_location_is_kept ... ok
+                  flume:test | test place_git_worktree::a_working_trees_places_go_under_flumes_own_data_directory ... ok
+                  flume:test | test place_git_worktree::checkouts_made_of_a_bare_repository_and_a_clone ... ok
+                  flume:test | test place_git_worktree::checkouts_moved_carrying_a_change ... ok
+                  flume:test | test place_git_worktree::make_runs_no_hook ... ok
+                  flume:test | test place_git_worktree::checkouts_removed_to_the_group_folder ... ok
+                  flume:test | test place_git_worktree::nothing_is_kept_in_the_places_git_directory ... ok
+                  flume:test | test place_git_worktree::s10_an_untracked_file_and_a_failed_teardown_keep_their_places ... ok
+                  flume:test | test place_git_worktree::s16_readiness_that_fails_at_its_toolchain ... ok
+                  flume:test | test place_git_worktree::the_main_worktree_is_never_removed ... ok
+                  flume:test | test place_git_worktree::a_places_work_is_what_git_status_names ... ok
+                  flume:test | test place_git_worktree::only_a_folder_flume_made_goes_from_a_places_location ... ok
+                  flume:test | test place_git_worktree::what_a_process_wrote_at_a_gone_places_location_goes ... ok
+                  flume:test | test store_state_dir::a_child_process_writes_at_a_version ... ok
+                  flume:test | test store_state_dir::a_drives_controls_lie_in_their_own_file ... ok
+                  flume:test | test store_state_dir::a_drives_notes_lie_in_their_own_file ... ok
+                  flume:test | test store_state_dir::a_file_of_a_places_folder_is_written_whole_for_the_hosts_user_alone ... ok
+                  flume:test | test store_state_dir::a_kept_branchs_record_lies_in_its_own_file ... ok
+                  flume:test | test store_state_dir::a_name_reaches_nothing_outside_its_directory ... ok
+                  flume:test | test store_state_dir::a_removed_place_leaves_nothing_in_the_state_directory ... ok
+                  flume:test | test store_state_dir::a_spent_time_is_seen_by_another_process_and_kept_from_other_users ... ok
+                  flume:test | test store_state_dir::a_written_document_holds_no_launch_or_end ... ok
+                  flume:test | test store_state_dir::a_written_document_holds_no_run_or_its_end ... ok
+                  flume:test | test store_state_dir::an_accounts_document_an_earlier_release_wrote ... ok
+                  flume:test | test store_state_dir::an_accounts_reading_beside_its_spent_time ... ok
+                  flume:test | test place_git_worktree::with_no_merge_queue_bound_nothing_runs ... ok
+                  flume:test | test store_state_dir::an_intents_document_an_earlier_release_wrote_is_read_by_nothing ... ok
+                  flume:test | test place_git_worktree::what_git_left_of_a_failed_removal_goes_at_the_next_remove ... ok
+                  flume:test | test store_state_dir::s12_a_restart_over_the_state_directory_loses_nothing ... ok
+                  flume:test | test store_state_dir::no_document_of_deliveries_lies_in_the_state_directory ... ok
+                  flume:test | test store_state_dir::two_processes_record_one_account_spent ... ok
+                  flume:test | test store_state_dir::two_processes_writing_at_one_version_leave_one_write ... ok
+                  flume:test | test terminal_herdr_shell::a_zsh_pane_shell_keeps_the_environment_flume_gave_it_under_a_systems_zshenv_that_sets_it_again ... ok
+                  flume:test | test store_state_dir::the_store_profile_passes_the_store_scenarios ... ok
+                  flume:test | test terminal_printed::a_message_under_the_printed_command_is_refused_with_nothing_typed ... ok
+                  flume:test | test terminal_herdr_shell::a_zsh_pane_shell_keeps_the_environment_flume_gave_it_under_the_hosts_startup_files ... ok
+                  flume:test | test terminal_printed::agents_under_the_printed_command_are_not_read_and_nothing_is_run ... ok
+                  flume:test | test terminal_printed::a_session_names_nothing_in_the_printed_command ... ok
+                  flume:test | test terminal_printed::an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it ... ok
+                  flume:test | test terminal_printed::attach_under_the_printed_command_is_refused_for_either_view ... ok
+                  flume:test | test terminal_printed::an_agent_whose_record_says_its_session_ended_reads_stopped ... ok
+                  flume:test | test terminal_printed::relay_under_the_printed_command_is_refused_and_runs_nothing ... ok
+                  flume:test | test terminal_herdr_shell::a_pane_shell_run_under_a_login_shell_that_sets_path_again_sets_flumes_path_itself ... ok
+                  flume:test | test terminal_printed::the_command_status_gives_carries_the_prompt ... ok
+                  flume:test | test terminal_printed::the_printed_command_hands_a_running_agent_no_words ... ok
+                  flume:test | test terminal_printed::the_printed_command_passes_the_terminal_scenarios ... ok
+                  flume:test | test terminal_printed::the_printed_command_prints_a_run ... ok
+                  flume:test | test terminal_printed::the_printed_command_prints_the_holds_words_first ... ok
+                  flume:test | test terminal_printed::the_printed_command_prints_the_launchers_line ... ok
+                  flume:test | test terminal_printed::attach_under_the_printed_command_runs_nothing ... ok
+                  flume:test | test terminal_printed::runs_under_the_printed_command_holds_no_part_and_runs_nothing ... ok
+                  flume:test | test window_ghostty::ghostty_elsewhere_passes_the_window_scenarios ... ok
+                  flume:test | test window_ghostty::ghostty_not_installed ... ok
+                  flume:test | test window_ghostty::ghostty_elsewhere_slow_to_start_passes_the_window_scenarios ... ok
+                  flume:test | test window_ghostty::no_ghostty_to_run ... ok
+                  flume:test | test window_ghostty::the_words_and_environment_ghostty_is_given ... ok
+                  flume:test | test window_ghostty::the_words_open_is_given ... ok
+                  flume:test | test window_printed::a_line_a_person_runs ... ok
+                  flume:test | test window_printed::the_printed_window_passes_the_window_scenarios ... ok
+                  flume:test | test window_terminal::a_command_that_needs_a_variable ... ok
+                  flume:test | test window_terminal::not_macos ... ok
+                  flume:test | test window_ghostty::an_open_that_never_answers ... ok
+                  flume:test | test window_terminal::terminals_automation_not_allowed ... ok
+                  flume:test | test window_terminal::the_words_osascript_is_given ... ok
+                  flume:test | test window_ghostty::ghostty_on_macos_passes_the_window_scenarios ... ok
+                  flume:test | test place_git_worktree::the_place_profile_passes_the_place_scenarios ... ok
+                  flume:test | test window_terminal::terminal_on_macos_passes_the_window_scenarios ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 325 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.39s
+                  flume:test | 
+                  flume:test |      Running tests/profiles/reads/main.rs (target/debug/deps/reads-019b1673c2711786)
+▮▮▮▮ flume:test (running for 150s)
+                  flume:test | reads: 100 rounds of reads started no git process; a checkout's move started git; a quiet keep of the main checkouts started none, and a main checkout's move started git
+                  flume:test |      Running tests/scratch.rs (target/debug/deps/scratch-c8123d5f0adfacd1)
+                  flume:test | 
+                  flume:test | running 3 tests
+                  flume:test | test a_scratch_repository_reads_no_configuration_of_the_host ... ok
+                  flume:test | test a_clone_names_its_bare_remote_as_origin ... ok
+                  flume:test | test a_tests_git_reaches_only_the_remotes_the_tests_make ... ok
+                  flume:test | 
+                  flume:test | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+                  flume:test | 
+                  flume:test |      Running tests/socket.rs (target/debug/deps/socket-653f7f93812870cc)
+                  flume:test | 
+                  flume:test | running 49 tests
+                  flume:test | test a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream ... ok
+                  flume:test | test a_capacity_of_version_four_names_only_the_accounts_stages ... ok
+                  flume:test | test a_capacity_holds_only_what_version_one_carries ... ok
+                  flume:test | test a_drive_taken_out_of_sources_is_passed_over ... ok
+                  flume:test | test a_drives_follows_go_to_the_inbox_of_the_host_that_runs_its_sources ... ok
+                  flume:test | test a_cloud_of_version_one_reads_no_frame_of_version_two ... ok
+                  flume:test | test a_capacity_of_version_four_goes_only_where_the_cloud_spoke_version_four ... ok
+                  flume:test | test a_failure_of_the_cloud_is_tried_again ... FAILED
+                  flume:test | test a_drives_registered_repositories_are_kept_in_its_host_toml ... ok
+                  flume:test | test a_drives_repositories_go_only_to_its_account ... ok
+                  flume:test | test a_frame_flume_host_does_not_take_is_left_unread ... ok
+                  flume:test | test a_host_toml_a_person_wrote_stays_as_written ... ok
+                  flume:test | test a_failed_recording_is_tried_again_after_its_pause ... ok
+                  flume:test | test a_silent_cloud_drops_the_socket ... ok
+                  flume:test | test a_stopping_flume_host_closes_each_socket ... ok
+                  flume:test | test a_write_of_the_registered_repositories_that_fails_stops_nothing ... ok
+                  flume:test | test a_host_with_no_host_toml_opens_no_socket ... ok
+                  flume:test | test after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whole ... ok
+                  flume:test | test after_a_reconnect_the_whole_capacity_goes_again ... ok
+                  flume:test | test an_attach_while_flume_host_runs_opens_its_socket ... ok
+                  flume:test | test an_open_stops_at_the_familys_limit ... ok
+                  flume:test | test a_written_host_toml_opens_a_stopped_socket_again ... ok
+                  flume:test | test each_account_holds_a_socket_of_its_own ... ok
+                  flume:test | test each_connection_sends_the_repositories_of_its_host_toml ... ok
+                  flume:test | test a_replaced_socket_is_not_opened_again ... ok
+                  flume:test | test each_room_a_waiting_stage_lacks_reads_in_the_decisions_words ... ok
+                  flume:test | test a_refusal_stops_the_accounts_socket ... ok
+                  flume:test | test follows_that_do_not_read_are_left_unread ... ok
+                  flume:test | test each_recording_and_each_failure_is_said_once ... ok
+                  flume:test | test one_line_when_the_cloud_goes_and_one_when_it_returns ... ok
+                  flume:test | test the_accounts_capacity_of_version_four_goes_again_once_on_each_change ... ok
+                  flume:test | test pings_keep_the_socket_alive ... ok
+                  flume:test | test the_capacity_gives_each_streams_waiting_stages_in_statuss_order ... ok
+                  flume:test | test the_accounts_drives_are_kept_in_its_host_toml ... ok
+                  flume:test | test the_capacity_goes_first_in_a_frame_of_version_one ... ok
+                  flume:test | test the_capacity_goes_again_once_on_each_change ... ok
+                  flume:test | test the_capacity_is_the_hosts_as_status_gives_it ... ok
+                  flume:test | test the_follows_of_a_drive_host_toml_does_not_name_are_kept_nowhere ... ok
+                  flume:test | test the_newest_set_of_a_drive_is_recorded_after_the_one_that_runs ... ok
+                  flume:test | test the_registered_repositories_read_through_weirs_attachment_crate ... ok
+                  flume:test | test the_repositories_go_again_at_each_change ... ok
+                  flume:test | test the_repositories_given_before_a_restart_go_on_the_first_connection ... ok
+                  flume:test | test the_repositories_of_a_drive_host_toml_does_not_name_are_kept_nowhere ... ok
+                  flume:test | test the_socket_opens_as_a_hosts_signed_upgrade ... ok
+                  flume:test | test the_socket_reads_on_while_the_inbox_records ... ok
+                  flume:test | test the_resident_reads_the_capacity_at_each_change ... ok
+                  flume:test | test three_stages_wait_in_one_stream ... ok
+                  flume:test | test an_unreachable_cloud_is_tried_again_on_a_bounded_backoff ... ok
+                  flume:test | test flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again ... ok
+                  flume:test | 
+                  flume:test | failures:
+                  flume:test | 
+                  flume:test | ---- a_failure_of_the_cloud_is_tried_again stdout ----
+                  flume:test | 
+                  flume:test | thread 'a_failure_of_the_cloud_is_tried_again' (53280694) panicked at crates/flume/tests/socket.rs:1859:5:
+                  flume:test | tried again 2s after a 503
+                  flume:test | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                  flume:test | 
+                  flume:test | 
+                  flume:test | failures:
+                  flume:test |     a_failure_of_the_cloud_is_tried_again
+                  flume:test | 
+                  flume:test | test result: FAILED. 48 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.69s
+                  flume:test | 
+                  flume:test | error: test failed, to rerun pass `-p flume --test socket`
+▮▮▮▮ flume:test (2m 35s 297ms, a4396a50)
+
+Tasks: 58 completed (27 cached), 1 failed
+ Time: 4m 43s 837ms
+
