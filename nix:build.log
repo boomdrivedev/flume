@@ -1,0 +1,7 @@
+--- stderr ---
+these 2 derivations will be built:
+  /nix/store/vrb7nkh2826d70lv7w73dmafywnjb95f-cargo-vendor-dir.drv
+  /nix/store/fp9k7l4bmkpqpj8mgxvmkhbxnjv1zdq0-flume.drv
+building '/nix/store/vrb7nkh2826d70lv7w73dmafywnjb95f-cargo-vendor-dir.drv'...
+building '/nix/store/fp9k7l4bmkpqpj8mgxvmkhbxnjv1zdq0-flume.drv'...
+error: interrupted by the user

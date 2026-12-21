@@ -1,0 +1,879 @@
+t profiles::agent::claude::limit::tests::the_openings_fragment_is_the_releases_list ... ok
+        flume:test | test profiles::agent::claude::live::tests::a_procstart_read_and_written ... ok
+        flume:test | test profiles::agent::claude::live::tests::a_resume_is_read_in_its_three_forms ... ok
+        flume:test | test profiles::agent::claude::live::tests::a_wrapped_program_is_read_as_claude ... ok
+        flume:test | test profiles::agent::claude::mode::tests::default_is_taken_by_its_alias_alone ... ok
+        flume:test | test profiles::agent::claude::mode::tests::each_value_passed_reads_back_as_itself ... ok
+        flume:test | test profiles::agent::claude::mode::tests::the_fragments_are_written_as_the_release_writes_them ... ok
+        flume:test | test profiles::agent::claude::paste::tests::a_prompt_is_escaped_where_it_holds_a_form_and_kept_elsewhere ... ok
+        flume:test | test profiles::agent::claude::paste::tests::each_form_is_escaped_as_the_release_delivered_it ... ok
+        flume:test | test profiles::agent::claude::paste::tests::the_classes_are_sorted_and_apart ... ok
+        flume:test | test profiles::agent::claude::paste::tests::the_escape_is_its_own_fixed_point ... ok
+        flume:test | test profiles::agent::claude::paste::tests::what_shows_nothing_between_the_names_characters_is_passed_over ... ok
+        flume:test | test profiles::agent::claude::settings::tests::the_file_is_beside_the_starts_record ... ok
+        flume:test | test profiles::agent::claude::settings::tests::the_fragments_are_written_as_the_release_writes_them ... ok
+        flume:test | test profiles::agent::claude::settings::tests::the_text_is_one_json_object_of_the_keys_as_given ... ok
+        flume:test | test profiles::agent::claude::status_line::tests::an_identity_read_back_as_flume_spells_it ... ok
+        flume:test | test profiles::agent::claude::status_line::tests::nothing_outside_an_agent_flume_started ... ok
+        flume:lint |     Checking parking_lot_core v0.10.0
+        flume:test | test profiles::agent::claude::tests::deliver_is_offered_at_the_pinned_release ... ok
+        flume:test | test profiles::agent::claude::tests::no_file_of_the_plugin_tells_an_agent_to_call_a_remote ... ok
+        flume:test | test profiles::agent::claude::tests::the_command_names_no_flume_deliver_where_deliver_is_not_offered ... ok
+        flume:test | test profiles::agent::claude::tests::the_command_names_the_places_branch_only_where_it_has_one ... ok
+        flume:test | test profiles::agent::claude::tests::the_plugin_written_carries_its_module_naming_the_binary ... ok
+        flume:test | test profiles::agent::claude::tests::the_trust_fragments_are_written_as_the_release_writes_them ... ok
+        flume:test | test profiles::agent::claude::windows::tests::a_window_in_no_such_form_is_no_report ... ok
+        flume:test | test profiles::agent::claude::windows::tests::the_engines_form_read ... ok
+        flume:test | test profiles::agent::claude::windows::tests::the_windows_kept_and_read_back ... ok
+        flume:test | test profiles::agent::claude::withheld::tests::the_lists_are_written_as_the_release_writes_them ... ok
+        flume:test | test profiles::agent::claude::wrapper::tests::a_c_wrapper_is_read_from_the_command_it_carries ... ok
+        flume:test | test profiles::agent::claude::wrapper::tests::a_program_that_is_no_wrapper_is_run_as_named ... ok
+        flume:lint |     Checking lock_api v0.5.0
+        flume:lint |     Checking same-file v1.0.6
+        flume:test | test profiles::agent::claude::wrapper::tests::a_shell_wrapper_is_read_from_its_exports_and_exec ... ok
+        flume:test | test profiles::agent::claude::wrapper::tests::the_files_that_count_as_the_program ... ok
+        flume:test | test profiles::agent::programs::tests::every_kind_herdr_starts_has_its_entry ... ok
+        flume:test | test git::tests::the_reader_answers_as_git_does ... ok
+        flume:test | test profiles::change::openspec::tests::a_checkout_holds_only_what_openspec_status_reads ... ok
+        flume:test | test profiles::change::openspec::tests::a_tasks_file_gives_its_checkbox_lines_in_order ... ok
+        flume:test | test profiles::change::openspec::tests::any_other_heading_starts_no_group ... ok
+        flume:test | test profiles::change::openspec::tests::groups_are_read_from_their_headings ... ok
+        flume:test | test profiles::change::openspec::tests::tasks_above_every_heading_are_a_group_of_their_own ... ok
+        flume:test | test profiles::claims::boom::tests::a_release_is_read_part_by_part ... ok
+        flume:test | test profiles::claims::boom::tests::an_elaborations_name_is_lowercase_digits_and_hyphens ... ok
+        flume:test | test profiles::claims::boom::tests::booms_package_names_its_version_before_boom_version ... ok
+        flume:test | test profiles::drive::livestore::tests::the_profiles_selections_are_held_to_the_definition ... ok
+        flume:test | test profiles::drive::livestore::tests::the_sync_is_weirs_health_part_by_part ... ok
+        flume:lint |     Checking rustix v1.1.6
+        flume:lint |     Checking walkdir v2.5.1
+        flume:lint |     Checking parking_lot v0.13.0
+        flume:lint |     Checking zmij v1.0.23
+        flume:lint |     Checking crossbeam-channel v0.5.17
+        flume:lint |     Checking serde_json v1.0.154
+        flume:lint |     Checking gix-parallel v0.50.2
+        flume:test | test host::process::tests::a_program_run_under_a_bound ... ok
+        flume:lint |     Checking byteorder v1.5.1
+        flume:lint |     Checking tempfile v3.27.0
+        flume:lint |     Checking gix-fs v0.24.1
+        flume:lint |     Checking hash32 v0.3.1
+        flume:lint |     Checking num-traits v0.2.19
+        flume:test | test profiles::fetcher::git::tests::a_launch_fetches_and_the_other_acts_read_the_copy ... ok
+        flume:lint |     Checking futures-core v0.3.34
+       flume:calls |    Compiling rusqlite v0.37.0
+        flume:lint |     Checking getrandom v0.3.4
+        flume:lint |     Checking heapless v0.8.0
+        flume:lint |     Checking zerocopy v0.8.63
+        flume:lint |     Checking sha1dc v0.1.5
+        flume:lint |     Checking gix-quote v0.10.2
+        flume:lint |     Checking signal-hook-registry v1.4.8
+        flume:lint |     Checking mio v1.2.5
+        flume:lint |     Checking faster-hex v0.10.1
+        flume:test | test profiles::fetcher::git::tests::a_launch_waits_for_the_fetch_in_flight ... ok
+        flume:lint |     Checking cpufeatures v0.2.17
+        flume:lint |     Checking socket2 v0.6.5
+        flume:test | test profiles::fetcher::git::tests::a_record_joins_the_launchs_fetch ... ok
+        flume:lint |     Checking gix-hash v0.28.1
+        flume:lint |     Checking futures-sink v0.3.34
+        flume:lint |     Checking hashbrown v0.14.5
+        flume:lint |     Checking thiserror v2.0.21
+        flume:lint |     Checking tokio v1.54.1
+        flume:lint |     Checking zerofrom v0.1.8
+        flume:lint |     Checking dashmap v6.2.1
+       flume:calls |    Compiling livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking futures-channel v0.3.34
+        flume:lint |     Checking sha2 v0.10.9
+        flume:lint |     Checking gix-tempfile v26.0.1
+        flume:lint |     Checking num-integer v0.1.47
+        flume:test | test profiles::fetcher::git::tests::the_git_fetchers_copies_are_its_record ... ok
+        flume:test | test profiles::fetcher::sluice::tests::a_sluice_host_before_0_129_0_is_asked_no_head ... ok
+        flume:lint |     Checking hybrid-array v0.4.15
+        flume:lint |     Checking futures-io v0.3.34
+        flume:test | test profiles::fetcher::sluice::tests::no_sluice_host_refuses_the_head ... ok
+        flume:lint |     Checking slab v0.4.12
+        flume:lint |     Checking futures-task v0.3.34
+        flume:test | test profiles::fetcher::sluice::tests::the_default_branch_is_recorded_by_a_refresh_of_origin ... ok
+        flume:test | test profiles::fetcher::git::tests::a_refused_fetch_stands_for_its_floor ... ok
+        flume:test | test profiles::fetcher::sluice::tests::the_head_is_asked_of_sluice_host_as_a_refresh ... ok
+        flume:test | test profiles::kinds::weir::tests::a_binding_names_each_seams_profile_as_written ... ok
+        flume:test | test profiles::kinds::weir::tests::a_declaration_weir_refuses_names_every_field_that_fails ... ok
+        flume:test | test profiles::kinds::weir::tests::a_kind_that_lands_with_no_stages_beside_one_that_does_not_and_settings ... ok
+        flume:test | test profiles::kinds::weir::tests::a_kind_with_no_stages_names_its_landing_fix_and_its_bound ... ok
+        flume:test | test profiles::kinds::weir::tests::a_landing_fix_bound_past_what_flume_counts_is_refused ... ok
+        flume:test | test profiles::kinds::weir::tests::a_landing_fix_weir_refuses_is_named_in_weirs_words ... ok
+        flume:test | test profiles::kinds::weir::tests::a_mode_for_every_stage_and_a_table_for_one ... ok
+        flume:test | test profiles::kinds::weir::tests::a_mode_that_is_neither_refuses_the_read_naming_the_field ... ok
+        flume:test | test profiles::kinds::weir::tests::a_prompt_the_revision_lacks_is_named ... ok
+        flume:test | test profiles::kinds::weir::tests::a_repository_with_no_declaration_declares_no_kind ... ok
+        flume:test | test profiles::kinds::weir::tests::a_repositorys_agents_for_every_kind ... ok
+        flume:test | test profiles::kinds::weir::tests::a_repositorys_agents_table_naming_a_stage_or_an_environment_refuses_the_launch ... ok
+        flume:test | test profiles::kinds::weir::tests::a_repositorys_hibernate_after_refuses_the_launch_naming_the_field ... ok
+        flume:test | test profiles::kinds::weir::tests::a_repositorys_keep_open_refuses_the_launch_naming_the_field ... ok
+        flume:test | test profiles::kinds::weir::tests::a_repositorys_settings_for_a_kind_it_does_not_declare_and_a_kinds_own ... ok
+        flume:test | test profiles::kinds::weir::tests::a_session_in_an_agents_table_gives_no_setting ... ok
+        flume:test | test profiles::kinds::weir::tests::a_settings_file_outside_the_repository_or_not_at_the_revision_fails_the_read ... ok
+        flume:test | test profiles::kinds::weir::tests::a_statechart_kind_is_read_through_weirs_crate ... ok
+        flume:test | test profiles::kinds::weir::tests::a_statechart_stages_prompt_the_revision_lacks_is_named ... ok
+        flume:test | test profiles::kinds::weir::tests::an_effort_for_every_kind_of_a_repository ... ok
+        flume:test | test profiles::kinds::weir::tests::an_effort_for_every_stage_and_one_for_a_stage ... ok
+        flume:test | test profiles::kinds::weir::tests::an_effort_that_is_no_word_refuses_the_launch_naming_the_field ... ok
+        flume:test | test profiles::kinds::weir::tests::an_entry_flume_cannot_take_refuses_the_launch_naming_the_field ... ok
+        flume:test | test profiles::kinds::weir::tests::an_environment_in_any_declaration_refuses_the_read_naming_the_field ... ok
+        flume:test | test profiles::kinds::weir::tests::fix_and_max_fixes_are_sections_naming_no_landing_fix ... ok
+        flume:lint |     Checking yoke v0.8.4
+        flume:lint |     Checking gix-command v0.12.2
+        flume:test | test profiles::kinds::weir::tests::hibernate_through_weir_a_conversation_read ... ok
+        flume:test | test profiles::kinds::weir::tests::no_own_kind_tells_an_agent_to_call_a_remote ... ok
+        flume:test | test profiles::kinds::weir::tests::own_settings_for_every_stage_and_for_one ... ok
+        flume:test | test profiles::merge_queue::sluice::subscription::tests::a_reading_holds_each_branchs_version_revision_and_gone ... ok
+        flume:test | test profiles::agent::claude::hook::tests::the_program_a_wrapper_runs_in_its_place_is_the_hooks_parents_on_linux ... ok
+        flume:test | test profiles::merge_queue::sluice::subscription::tests::no_state_folder_is_no_sluice_host ... ok
+       flume:calls |    Compiling livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking futures-util v0.3.34
+        flume:lint |     Checking gix-date v0.18.1
+        flume:test | test profiles::merge_queue::sluice::subscription::tests::nothing_is_asked_while_there_is_nothing_to_follow_and_no_host_ends_it ... ok
+        flume:test | test profiles::merge_queue::sluice::subscription::tests::the_socket_is_sluices_for_its_state_folder ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_claim_and_its_release_name_flume_hosts_socket ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_claim_sluice_host_refuses_is_refused_in_its_words ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_clear_forecast ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_close_reads_gone_only_where_sluice_names_the_branch_itself ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_confirm_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_confirm_no_sluice_host_answers_leaves_the_outcome_owed_and_starts_no_sluice ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_confirm_reads_nothing_owed_as_confirmed_and_a_refusal_in_sluices_words ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_conflict_with_entries_ahead ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_conflicts_words ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_failure_after_every_step_passed_is_sluices ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_forecast_refused ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_places_checks_are_sluice_exec_its_base ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_places_refresh_is_sluice_refresh ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_record_in_flight_is_read_undecided_in_each_state_sluice_names ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_sluice_before_its_host_process_is_handed_no_work ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_sluice_that_names_no_release_is_handed_no_work ... ok
+        flume:lint |     Checking regex v1.13.1
+        flume:test | test profiles::merge_queue::sluice::tests::a_sluice_that_takes_no_drive_is_handed_no_work ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_sluice_with_its_host_process_is_handed_the_work ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_step_runs_no_sluice_and_says_the_queue_moves_on_its_own ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_submission_names_its_places_drive ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::a_submit_sluice_refuses_as_claimed_is_refused_in_its_words ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::an_answer_with_no_steps ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::an_inbox_no_sluice_host_answers_could_not_be_read_and_starts_no_sluice ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::an_inbox_sluice_host_leaves_unanswered_could_not_be_read_and_starts_no_sluice ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::nothing_to_equip_is_no_step ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::the_forecast_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::the_inbox_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice ... ok
+        flume:test | test profiles::merge_queue::sluice::tests::the_steps_sluice_equipped_with ... ok
+        flume:lint |     Checking tracing-core v0.1.36
+       flume:calls |    Compiling flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-host-socket)
+        flume:test | test profiles::merge_queue::sluice::subscription::tests::it_follows_hears_and_ends_over_sluice_hosts_socket ... ok
+        flume:test | test profiles::store::state_dir::tests::a_document_that_opens_otherwise_gives_no_version_from_its_head ... ok
+        flume:test | test profiles::store::state_dir::tests::a_documents_version_is_read_from_the_bytes_it_opens_with ... ok
+        flume:test | test profiles::terminal::common::tests::a_bases_label_is_its_repositorys_folder_and_its_base ... ok
+        flume:test | test profiles::terminal::common::tests::a_digest_is_twelve_hex_digits_of_the_texts_sha256 ... ok
+        flume:lint |     Checking gix-actor v0.44.1
+        flume:lint |     Checking tracing v0.1.44
+        flume:lint |     Checking crypto-common v0.2.2
+       flume:calls |    Compiling toml_edit v0.25.18+spec-1.1.0
+        flume:lint |     Checking block-buffer v0.12.1
+        flume:test | test profiles::merge_queue::sluice::tests::where_a_base_lives_is_read_with_no_call ... ok
+        flume:test | test profiles::terminal::common::tests::a_record_is_written_and_read_back ... ok
+        flume:test | test profiles::terminal::common::tests::a_word_is_quoted_whole_for_a_shell ... ok
+        flume:test | test profiles::terminal::common::tests::the_folder_trust_question_and_its_focus_are_read_off_a_screen ... ok
+        flume:test | test profiles::terminal::common::tests::the_program_a_nix_wrapper_runs_in_its_place_is_the_program ... ok
+       flume:calls |    Compiling sha1 v0.10.7
+        flume:lint |     Checking num-bigint v0.4.8
+        flume:lint |     Checking gix-hashtable v0.18.1
+        flume:lint |     Checking const-oid v0.10.2
+       flume:calls |    Compiling wait-timeout v0.2.1
+        flume:lint |     Checking gix-object v0.66.1
+       flume:calls |    Compiling livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking digest v0.11.3
+        flume:test | test profiles::inbox::millpond::tests::a_run_of_millpond_stops_at_its_bound ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_pane_herdr_ran_its_own_shell_in_is_refused ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_place_in_two_sessions_shows_on_its_live_agents_server_and_its_base_on_each ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_place_open_never_made_shows_nowhere ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_refusal_of_typed_text_holds_no_word_of_it ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_refusals_words_name_each_variable_and_hold_no_value ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_relay_read_that_does_not_answer_is_unread_naming_one_second ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_resumes_herdr_name_differs_from_its_starts ... ok
+        flume:test | test profiles::terminal::herdr::tests::a_runs_line_leads_with_its_holds_words ... ok
+       flume:calls |    Compiling livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking zerovec v0.11.9
+       flume:calls |    Compiling quick-error v1.2.3
+        flume:test | test profiles::terminal::herdr::tests::a_runs_line_quotes_each_word ... ok
+        flume:lint |     Checking num-rational v0.4.2
+       flume:calls |    Compiling bit-vec v0.10.2
+       flume:calls |    Compiling rusty-fork v0.3.1
+        flume:lint |     Checking num-iter v0.1.46
+        flume:test | test profiles::terminal::common::tests::a_process_the_program_forks_is_its_own_and_not_in_its_place ... ok
+        flume:test | test profiles::terminal::common::tests::the_program_is_found_by_its_file_or_its_script_and_else_named ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_hand_off_that_ends_before_its_prompt_is_refused ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_prompt_herdr_does_not_answer_within_its_bound_is_unknown_naming_it ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_prompt_herdr_reads_not_ready_past_the_start_bound_is_refused_in_its_words ... ok
+        flume:lint |     Checking num-complex v0.4.6
+        flume:lint |     Checking memmap2 v0.9.12
+        flume:lint |     Checking cpufeatures v0.3.1
+       flume:calls |    Compiling bit-set v0.11.1
+        flume:lint |     Checking data-encoding v2.11.1
+        flume:lint |     Checking num v0.4.3
+        flume:lint |     Checking ref-cast v1.0.27
+        flume:lint |     Checking ahash v0.8.12
+        flume:lint |     Checking http v1.5.0
+       flume:calls |    Compiling flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-fakes)
+        flume:lint |     Checking bit-vec v0.8.0
+        flume:lint |     Checking borrow-or-share v0.2.4
+        flume:lint |     Checking bit-set v0.8.0
+        flume:lint |     Checking fraction v0.17.0
+        flume:lint |     Checking rand_core v0.6.4
+        flume:lint |     Checking fluent-uri v0.4.1
+        flume:lint |     Checking rustls-pki-types v1.16.0
+        flume:lint |     Checking winnow v1.0.4
+        flume:lint |     Checking bytecount v0.6.9
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_clearing_herdr_reads_not_ready_is_made_again_before_the_prompt ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_stage_whose_plain_prompt_herdr_answers_late_begins_on_its_receipt ... ok
+        flume:lint |     Checking vsimd v0.8.0
+        flume:lint |     Checking base64 v0.22.1
+        flume:lint |     Checking num-cmp v0.1.0
+        flume:lint |     Checking micromap v0.3.0
+        flume:lint |     Checking outref v0.5.2
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_prompt_to_an_agent_that_ended_while_not_ready_is_refused_naming_it ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_stage_whose_plain_prompt_herdr_refuses_is_never_begun ... ok
+       flume:calls |    Compiling ureq-proto v0.7.1
+        flume:lint |     Checking jsonschema-value v0.60.2
+        flume:lint |     Checking uuid-simd v0.8.0
+        flume:lint |     Checking referencing v0.60.2
+        flume:lint |     Checking fancy-regex v0.19.2
+        flume:lint |     Checking toml_parser v1.1.5+spec-1.1.0
+        flume:lint |     Checking strum v0.28.0
+        flume:lint |     Checking unicode-general-category v1.1.0
+       flume:calls |    Compiling rand_xorshift v0.5.0
+        flume:lint |     Checking tinystr v0.8.5
+        flume:lint |     Checking email_address v0.2.9
+        flume:lint |     Checking toml_datetime v1.1.2+spec-1.1.0
+       flume:calls |    Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+       flume:calls |    Compiling core_detect v1.0.0
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_stage_whose_plain_prompt_herdr_reads_not_ready_once_begins_from_its_taking ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_stage_whose_prompt_herdr_reads_not_ready_past_the_start_bound_is_never_begun ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::every_other_answer_of_the_hand_off_reads_as_before ... ok
+        flume:test | test profiles::terminal::herdr::tests::herdr_hands_a_running_agent_words ... ok
+        flume:test | test profiles::terminal::herdr::tests::herdr_starts_a_kind_it_reads_on_its_own_unasked ... ok
+        flume:test | test profiles::terminal::herdr::tests::herdrs_integration_lines_are_read ... ok
+        flume:test | test profiles::terminal::herdr::tests::herdrs_readings_as_the_profile_reads_them ... ok
+        flume:test | test profiles::terminal::herdr::tests::records_written_before_are_read_as_their_servers ... ok
+        flume:test | test profiles::terminal::herdr::tests::relay_finds_a_moved_pane_again_and_reads_a_gone_one_gone ... ok
+        flume:lint |     Checking jsonschema-regex v0.60.2
+        flume:lint |     Checking writeable v0.6.4
+        flume:lint |     Checking litemap v0.8.3
+        flume:test | test profiles::terminal::herdr::tests::relay_reads_the_pane_as_ansi_and_types_by_send_text_and_send_keys ... ok
+        flume:test | test profiles::terminal::herdr::tests::relay_refuses_a_key_herdr_cannot_type_and_types_the_keys_after_it ... ok
+        flume:test | test profiles::terminal::herdr::tests::setup_gives_each_servers_words_in_order_and_once ... ok
+        flume:test | test profiles::terminal::herdr::tests::setup_is_a_running_servers_words_alone ... ok
+        flume:test | test profiles::terminal::herdr::tests::setup_is_none_for_nothing_lacking_or_nothing_written ... ok
+        flume:test | test profiles::terminal::herdr::tests::the_callers_pane_is_named_by_herdrs_environment ... ok
+        flume:test | test profiles::terminal::herdr::tests::where_the_clues_show_is_read_from_the_records_alone ... ok
+        flume:test | test profiles::terminal::rex::tests::a_command_run_in_a_rex_block_names_its_block ... ok
+        flume:test | test profiles::terminal::rex::tests::a_herdr_sessions_name_is_none_of_rexs ... ok
+        flume:test | test profiles::terminal::rex::tests::a_kind_that_reports_nothing_to_rex_is_refused ... ok
+        flume:test | test profiles::terminal::rex::tests::a_label_is_its_place_and_clues_cut_to_128_characters ... ok
+        flume:test | test profiles::terminal::rex::tests::a_long_places_rex_name_is_128_characters_ending_in_its_digest ... ok
+        flume:lint |     Checking untrusted v0.9.0
+       flume:calls |    Compiling unarray v0.1.4
+        flume:lint |     Checking utf_types v1.0.0
+        flume:test | test profiles::terminal::rex::tests::a_piece_is_what_one_rex_request_holds_and_a_paste_spaces_rexs_controls ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_prompt_herdr_reads_not_ready_once_is_handed_off_again_and_taken ... ok
+        flume:test | test profiles::terminal::rex::tests::a_relay_call_names_its_server_and_past_one_second_nothing_typed ... ok
+        flume:test | test profiles::terminal::rex::tests::a_relay_reads_a_gone_block_gone_and_another_refusal_unread ... ok
+        flume:test | test profiles::terminal::rex::tests::a_resumes_rex_name_differs_from_its_starts ... ok
+        flume:test | test profiles::terminal::rex::tests::a_session_name_the_socket_cannot_hold_is_refused ... ok
+        flume:test | test profiles::terminal::rex::tests::a_text_is_cut_between_characters_and_a_screen_is_its_last_rows ... ok
+        flume:test | test profiles::terminal::rex::tests::attach_for_a_window_is_refused_and_calls_nothing ... ok
+        flume:test | test profiles::terminal::rex::tests::attach_for_the_app_is_refused_naming_why ... ok
+        flume:test | test profiles::terminal::rex::tests::a_prompt_goes_as_one_paste_where_the_program_takes_pastes ... ok
+        flume:test | test profiles::terminal::rex::tests::no_rex_variable_of_the_callers_is_passed_on ... ok
+        flume:test | test profiles::terminal::rex::tests::relay_of_an_agent_no_record_names_is_refused_and_calls_nothing ... ok
+        flume:test | test profiles::terminal::rex::tests::attach_for_the_app_selects_the_newest_rex_session_flume_made ... ok
+        flume:test | test profiles::terminal::rex::tests::relay_types_a_character_send_key_refuses_as_text_and_refuses_it_led ... ok
+        flume:test | test profiles::terminal::rex::tests::relay_reads_the_blocks_last_rows_as_rex_writes_them ... ok
+        flume:test | test profiles::terminal::rex::tests::show_and_shown_at_with_nothing_recorded_call_nothing ... ok
+        flume:test | test profiles::terminal::rex::tests::relay_types_by_send_in_pieces_and_keys_by_send_key ... ok
+        flume:test | test profiles::terminal::rex::tests::shown_at_names_the_window_the_block_and_the_bases_rex_sessions ... ok
+        flume:test | test profiles::terminal::rex::tests::the_start_script_runs_the_program_in_its_hold ... ok
+        flume:lint |     Checking toml_writer v1.2.0+spec-1.1.0
+        flume:lint |     Checking icu_locale_core v2.4.0
+        flume:lint |     Checking ring v0.17.14
+       flume:calls |    Compiling utf8-zero v0.8.1
+        flume:test | test profiles::terminal::rex::tests::the_state_is_read_from_the_programs_newest_report ... ok
+        flume:test | test profiles::tests::each_fetcher_says_whether_flume_fetches_for_itself ... ok
+        flume:test | test profiles::tests::the_hosts_fetcher_is_the_managed_layers ... ok
+        flume:test | test profiles::window::printed::tests::a_line_a_person_runs ... ok
+        flume:test | test release::tests::a_version_names_a_release_of_three_parts_of_digits ... ok
+        flume:test | test resident::tests::a_change_heard_settles_and_moves_the_backstop ... ok
+        flume:test | test profiles::terminal::herdr::tests::hand_off::a_stage_whose_prompt_herdr_reads_not_ready_once_begins ... ok
+       flume:calls |    Compiling flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-conformance)
+        flume:test | test resident::tests::a_control_of_a_place_the_store_lacks_is_said_once ... ok
+        flume:test | test resident::tests::a_commit_asked_at_once_after_flume_host_serves ... ok
+        flume:test | test profiles::terminal::rex::tests::the_start_script_holds_every_variable_and_no_argument_does ... ok
+        flume:lint |     Checking utf8_iter v1.1.0
+        flume:lint |     Checking jsonschema v0.60.2
+        flume:lint |     Checking httparse v1.10.1
+       flume:calls |    Compiling ureq v3.5.2
+        flume:test | test resident::tests::a_control_the_store_holds_wakes_the_lead ... ok
+        flume:test | test resident::tests::a_drives_store_that_does_not_open_holds_back_no_other ... ok
+        flume:test | test resident::tests::a_drive_attached_after_the_start_opens_at_the_ask_that_names_it ... ok
+        flume:test | test resident::tests::a_launchs_readiness_runs_beside_its_places_task ... ok
+        flume:test | test resident::tests::a_move_of_a_place_the_store_lacks_is_said_once ... ok
+        flume:test | test resident::tests::a_drives_sync_follows_its_host_toml_with_no_restart ... ok
+        flume:test | test resident::tests::a_panic_in_the_core_is_said_and_the_watch_goes_on ... ok
+        flume:lint |     Checking zerotrie v0.2.5
+        flume:lint |     Checking potential_utf v0.1.6
+        flume:test | test resident::tests::a_panic_in_the_lead_is_said_and_the_lead_goes_on ... ok
+        flume:test | test resident::tests::a_place_held_at_its_confirm_holds_no_other_place ... ok
+        flume:test | test resident::tests::a_move_the_store_holds_wakes_the_lead ... ok
+        flume:test | test resident::tests::a_move_in_an_attached_drives_store_wakes_the_lead ... ok
+        flume:test | test resident::tests::a_read_waits_on_no_change_heard_after_it ... ok
+        flume:test | test resident::tests::a_place_held_at_its_merge_queue_holds_no_other_place ... ok
+        flume:test | test resident::tests::a_refused_answer_is_committed_again ... ok
+        flume:test | test resident::tests::a_refused_control_answer_is_committed_again ... ok
+        flume:test | test resident::tests::a_second_resident_on_the_host_is_refused ... ok
+        flume:test | test resident::tests::a_shut_store_refuses_each_read_and_commit ... ok
+        flume:test | test resident::tests::a_status_after_a_commit_shows_it ... ok
+        flume:test | test resident::tests::a_stop_ends_the_resident_and_its_subscription ... ok
+        flume:test | test resident::tests::a_refused_worktree_claim_is_said_once ... ok
+        flume:test | test resident::tests::a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start ... ok
+        flume:test | test resident::tests::a_place_whose_settle_runs_is_passed_over ... ok
+        flume:test | test resident::tests::an_ended_subscription_is_held_again_a_minute_on_and_the_backstop_settles_meanwhile ... ok
+        flume:test | test resident::tests::each_settle_moves_the_subscriptions_to_read_again ... ok
+        flume:test | test resident::tests::flume_host_claims_each_live_place_at_its_start ... ok
+        flume:test | test resident::tests::an_act_on_a_place_settles_it_while_another_places_settle_runs ... ok
+        flume:test | test resident::tests::flume_host_ends_a_leftover_group_when_it_starts ... ok
+        flume:test | test resident::tests::an_offer_in_an_attached_drives_store_wakes_the_lead ... ok
+        flume:lint |     Checking serde_spanned v1.1.2
+        flume:lint |     Checking deranged v0.5.9
+        flume:test | test resident::tests::flume_host_opens_the_store_of_each_drive_it_serves ... ok
+        flume:test | test resident::tests::flume_hosts_cores_take_its_open_store ... ok
+        flume:test | test resident::tests::it_brings_the_store_into_line_at_start_and_after_each_settle ... ok
+        flume:test | test resident::tests::it_settles_at_once_and_then_each_minute_with_nothing_heard ... ok
+        flume:test | test resident::tests::many_changes_heard_together_make_one_settle ... ok
+        flume:test | test resident::tests::flume_host_serves_no_drive_named_host ... ok
+        flume:lint |     Checking time-core v0.1.9
+        flume:lint |     Checking num-conv v0.2.2
+        flume:lint |     Checking powerfmt v0.2.1
+        flume:lint |     Checking toml v1.1.8+spec-1.1.0
+        flume:test | test resident::tests::the_store_of_local_that_does_not_open_holds_back_no_other ... ok
+        flume:test | test resident::tests::the_store_of_the_host_reads_no_host_toml ... ok
+        flume:test | test resident::tests::the_subscription_follows_what_the_newest_settle_gave ... ok
+        flume:lint |     Checking icu_provider v2.4.0
+        flume:lint |     Checking time v0.3.55
+        flume:test | test resident::tests::flume_hosts_cores_run_git_through_its_children ... ok
+        flume:test | test served::tests::a_busy_flume_host_gives_its_whole_answer ... ok
+        flume:test | test served::tests::a_claims_ask_refuses_a_claim_that_stands ... ok
+        flume:test | test served::tests::a_commit_ask_commits_through_the_open_store ... ok
+        flume:test | test served::tests::a_commit_ask_takes_a_failed_end_of_version_two ... ok
+        flume:test | test served::tests::a_deliveries_ask_gives_the_stores_delivery_events ... ok
+        flume:test | test served::tests::a_drives_ask_gives_each_open_store ... ok
+        flume:test | test served::tests::a_hello_names_the_version_the_revision_and_the_build ... ok
+        flume:test | test served::tests::a_commands_retry_is_submitted_by_flume_host ... ok
+        flume:test | test served::tests::a_launches_ask_gives_the_stores_launch_and_end_events ... ok
+        flume:test | test served::tests::a_line_names_no_repository ... ok
+        flume:test | test served::tests::a_panic_in_a_status_read_is_answered_with_a_refusal ... ok
+        flume:test | test served::tests::a_reach_is_said_nothing_of ... ok
+        flume:test | test served::tests::a_reach_with_no_flume_host_names_the_socket_and_the_service_manager ... ok
+        flume:test | test served::tests::a_read_gives_each_stores_sync ... ok
+        flume:test | test served::tests::a_read_gives_the_store_of_the_host_apart ... ok
+        flume:test | test served::tests::a_read_gives_the_stores_document ... ok
+        flume:test | test served::tests::a_read_of_a_place_gives_its_facts_alone ... ok
+        flume:test | test served::tests::a_read_of_every_place_runs_no_lead ... ok
+        flume:test | test served::tests::a_read_of_the_held_state_changes_nothing ... ok
+        flume:test | test served::tests::a_refused_commit_ask_commits_nothing ... ok
+        flume:test | test served::tests::a_repositories_ask_is_taken_then_the_end ... ok
+        flume:test | test served::tests::a_repositories_ask_that_does_not_read_is_an_error ... ok
+        flume:test | test served::tests::a_settle_is_taken_then_settled_with_no_read_of_the_agent ... ok
+        flume:test | test served::tests::a_settle_on_quiet_waits_for_the_agents_quiet ... ok
+        flume:test | test served::tests::a_socket_that_fails_is_refused_with_its_error ... ok
+        flume:test | test served::tests::a_status_is_one_document_then_the_end ... ok
+        flume:test | test served::tests::a_stop_during_the_wait_for_quiet_settles_nothing ... ok
+        flume:test | test served::tests::a_submitter_ask_is_made_in_flume_hosts_engine ... ok
+        flume:test | test served::tests::a_subscription_gets_each_change_once ... ok
+        flume:lint |     Checking icu_collections v2.4.0
+       flume:calls |    Compiling proptest v1.12.0
+        flume:test | test served::tests::an_agent_never_quiet_is_settled_at_the_bound ... ok
+        flume:test | test served::tests::a_host_that_takes_no_ask_within_the_bound_is_refused_naming_it ... ok
+        flume:test | test served::tests::an_ask_it_cannot_read_is_an_error ... ok
+        flume:test | test served::tests::asks_at_once_share_one_read_and_a_change_reads_it_again ... ok
+        flume:test | test served::tests::asks_read_back_as_written ... ok
+        flume:test | test served::tests::flume_hosts_answer_names_its_version_revision_and_build ... ok
+        flume:test | test served::tests::an_answer_in_parts_is_read_whole ... ok
+        flume:test | test served::tests::no_flume_host_is_named_with_its_socket ... ok
+        flume:test | test served::tests::the_client_asks_a_settle ... ok
+        flume:test | test served::tests::the_client_reads_the_document ... ok
+        flume:test | test served::tests::the_hello_gives_flume_hosts_release ... ok
+        flume:test | test served::tests::no_answer_within_the_bound_is_refused_naming_it ... ok
+        flume:test | test served::tests::the_socket_is_named_by_its_state_folders_digest ... ok
+        flume:test | test served::tests::the_stamp_moves_with_the_held_state_alone ... ok
+        flume:test | test served::tests::the_store_of_the_host_is_listed_as_no_drive ... ok
+        flume:test | test shell::tests::a_steps_words_keep_their_end ... ok
+        flume:test | test shell::tests::a_word_quoted_only_where_a_shell_reads_it ... ok
+        flume:test | test served::tests::the_socket_drive_reads_and_commits_through_flume_host ... ok
+        flume:test | test telemetry::tests::a_warning_is_scrubbed_of_paths_and_credentials ... ok
+        flume:test | test telemetry::tests::metrics_name_no_place_intent_mark_conversation_or_account ... ok
+        flume:test | test telemetry::tests::spans_go_with_the_held_ids_and_times ... ok
+        flume:test | test telemetry::tests::the_exporters_client_builds_in_this_build ... ok
+        flume:test | test telemetry::tests::the_resource_reads_no_variable_of_the_callers ... ok
+        flume:test | test telemetry::tests::the_signals_the_table_and_otels_variables_leave_on ... ok
+        flume:test | test telemetry::tests::the_resource_names_a_version_only_where_one_is ... ok
+        flume:lint |     Checking rustls-webpki v0.103.17
+        flume:test | test resident::tests::the_hosts_limit_holds_the_places_settled_at_once ... ok
+        flume:test | test version::tests::a_version_is_read_beside_an_executable ... ok
+        flume:test | test version::tests::the_version_line_names_the_revision_and_the_build ... ok
+        flume:lint |     Checking sha2 v0.11.1
+        flume:test | test version::tests::a_revision_is_given_or_the_checkouts_or_unknown ... ok
+        flume:lint |     Checking gix-lock v26.0.1
+        flume:test | test version::tests::a_commit_or_a_checkout_builds_the_line_again ... ok
+        flume:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking gix-chunk v0.10.2
+        flume:test | test profiles::change::openspec::tests::a_reading_is_kept_by_the_files_openspec_status_reads ... ok
+        flume:test | 
+        flume:test | test result: ok. 714 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.18s
+        flume:test | 
+        flume:lint |     Checking nonempty v0.12.0
+        flume:test |      Running unittests src/main.rs (target/debug/deps/flume-2d2b98420d675645)
+        flume:lint |     Checking log v0.4.35
+        flume:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |    Compiling libloading v0.8.9
+        flume:lint |     Checking strum v0.27.2
+        flume:lint |     Checking rustls v0.23.46
+        flume:lint |     Checking derive_builder v0.20.2
+        flume:test | 
+        flume:test | running 2 tests
+        flume:test | test tests::profiles_holds_one_marker_per_seam ... ok
+        flume:lint |     Checking icu_normalizer_data v2.4.0
+        flume:test |      Running tests/attach.rs (target/debug/deps/attach-2f835b2ace5201d7)
+        flume:lint |     Checking icu_properties_data v2.4.0
+        flume:lint |     Checking http-body v1.1.0
+        flume:lint |     Checking gix-glob v0.29.1
+        flume:test | test tests::the_answer_is_written_as_json_and_read_back ... ok
+        flume:test | 
+        flume:test | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+        flume:test | 
+        flume:lint |     Checking der v0.7.10
+        flume:lint |     Checking unicode-bom v2.0.3
+        flume:lint |     Checking icu_normalizer v2.4.0
+        flume:lint |     Checking icu_properties v2.4.0
+       flume:calls |    Compiling command-fds v0.3.3
+        flume:lint |     Checking croner v4.0.3
+        flume:lint |    Compiling clang-sys v1.9.1
+        flume:lint |     Checking ff v0.13.1
+        flume:lint |     Checking hmac v0.12.1
+        flume:lint |     Checking base16ct v0.2.0
+        flume:lint |     Checking core-foundation-sys v0.8.7
+        flume:lint |    Compiling semver v1.0.28
+        flume:lint |     Checking tower-service v0.3.3
+        flume:lint |     Checking try-lock v0.2.5
+        flume:lint |     Checking base64 v0.23.1
+        flume:lint |    Compiling rustc_version v0.4.1
+        flume:test | 
+        flume:test | running 1 test
+        flume:lint |     Checking want v0.3.2
+        flume:test |      Running tests/profiles/calls/main.rs (target/debug/deps/calls-33c4c9564105660f)
+        flume:lint |     Checking idna_adapter v1.2.2
+        flume:test | test an_attach_writes_each_drives_stores_through_weirs_call ... ok
+        flume:test | 
+        flume:test | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+        flume:test | 
+        flume:lint |    Compiling bindgen v0.72.1
+        flume:lint |     Checking sec1 v0.7.3
+        flume:lint |     Checking group v0.13.0
+        flume:lint |     Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking gix-commitgraph v0.41.0
+        flume:lint |     Checking signature v2.2.0
+        flume:lint |     Checking crypto-bigint v0.5.5
+        flume:lint |     Checking futures-executor v0.3.34
+        flume:lint |     Checking atomic-waker v1.1.2
+        flume:lint |     Checking gix-revwalk v0.37.0
+        flume:lint |     Checking hyper v1.12.0
+        flume:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking idna v1.1.0
+        flume:lint |    Compiling curve25519-dalek v4.1.3
+        flume:lint |     Checking core-foundation v0.10.1
+        flume:lint |     Checking elliptic-curve v0.13.8
+        flume:test | 
+        flume:test | running 6 tests
+        flume:lint |     Checking security-framework-sys v2.17.0
+        flume:lint |     Checking gix-attributes v0.37.1
+        flume:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking tokio-rustls v0.26.6
+        flume:lint |     Checking sync_wrapper v1.0.2
+        flume:lint |     Checking form_urlencoded v1.2.2
+        flume:lint |     Checking gix-sec v0.16.1
+        flume:lint |     Checking tower-layer v0.3.3
+        flume:lint |     Checking fnv v1.0.7
+        flume:test | test the_clone_and_its_copies_are_read_with_no_call ... ok
+        flume:lint |     Checking ipnet v2.12.2
+        flume:lint |     Checking base64ct v1.8.3
+        flume:test | test a_bolt_the_copy_lacks_is_unlanded_with_no_call ... ok
+        flume:lint |     Checking foldhash v0.1.5
+        flume:lint |     Checking pem-rfc7468 v0.7.0
+        flume:lint |     Checking hashbrown v0.15.5
+        flume:lint |     Checking hyper-util v0.1.21
+        flume:lint |     Checking tower v0.5.3
+        flume:lint |     Checking url v2.5.8
+        flume:lint |    Compiling libsqlite3-sys v0.35.0
+        flume:lint |     Checking security-framework v3.7.0
+        flume:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:test | test a_launchs_record_of_the_default_branch_calls_once ... ok
+        flume:lint |     Checking rfc6979 v0.4.0
+        flume:test | test the_git_fetchers_launches_within_a_floor_call_once ... ok
+        flume:lint |     Checking spki v0.7.3
+        flume:lint |     Checking gix-ref v0.69.1
+        flume:lint |     Checking gix-config-value v0.21.2
+        flume:lint |     Checking inout v0.1.4
+        flume:lint |     Checking hashbrown v0.16.1
+        flume:lint |     Checking faster-hex v2.1.0
+        flume:lint |     Checking gix-packetline v0.24.2
+▮▮▮▮ flume:test (running for 150s)
+        flume:lint |     Checking cipher v0.4.4
+        flume:test | test the_sluice_fetcher_calls_no_remote ... ok
+        flume:lint |     Checking ecdsa v0.16.9
+        flume:lint |     Checking rustls-platform-verifier v0.7.1
+        flume:lint |     Checking tower-http v0.6.11
+        flume:lint |     Checking filetime v0.2.30
+        flume:lint |     Checking hyper-rustls v0.27.10
+        flume:lint |     Checking hashlink v0.10.0
+        flume:lint |     Checking ssh-encoding v0.2.0
+        flume:lint |     Checking primeorder v0.13.6
+        flume:lint |     Checking gix-traverse v0.63.0
+        flume:lint |     Checking ed25519 v2.2.3
+        flume:lint |     Checking http-body-util v0.1.5
+        flume:lint |     Checking weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking gix-bitmap v0.6.2
+        flume:lint |     Checking chacha20 v0.10.2
+        flume:lint |     Checking fallible-iterator v0.3.0
+        flume:lint |     Checking sha1_smol v1.0.1
+        flume:lint |     Checking fallible-streaming-iterator v0.1.9
+        flume:lint |     Checking rand v0.10.4
+        flume:lint |     Checking uuid v1.29.3
+        flume:lint |     Checking gix-index v0.57.0
+        flume:lint |     Checking reqwest v0.13.5
+        flume:lint |     Checking p256 v0.13.2
+        flume:lint |     Checking ssh-cipher v0.2.0
+        flume:lint |     Checking ed25519-dalek v2.2.0
+        flume:lint |     Checking gix-pathspec v0.22.1
+        flume:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking futures v0.3.34
+        flume:lint |     Checking gix-ignore v0.24.1
+        flume:lint |     Checking webpki-roots v1.0.12
+        flume:lint |     Checking ppv-lite86 v0.2.21
+        flume:lint |     Checking rand_core v0.9.5
+        flume:lint |     Checking chrono v0.4.45
+        flume:lint |     Checking objc2-core-foundation v0.3.2
+        flume:lint |     Checking simdutf8 v0.1.5
+        flume:lint |     Checking rand_chacha v0.9.0
+        flume:lint |     Checking encoding_rs v0.8.44
+        flume:test |      Running tests/cloud.rs (target/debug/deps/cloud-9e70e6d51f9149e8)
+        flume:test | test reads_of_status_settles_wakes_and_offers_call_no_remote ... ok
+        flume:test | 
+        flume:test | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+        flume:test | 
+        flume:lint |     Checking gix-worktree v0.58.0
+        flume:lint |     Checking ssh-key v0.6.7
+        flume:lint |     Checking crossbeam-epoch v0.9.21
+        flume:lint |     Checking flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-events)
+        flume:lint |     Checking sha1 v0.11.0
+        flume:lint |     Checking tokio-util v0.7.20
+        flume:lint |     Checking opentelemetry v0.33.1
+        flume:lint |     Checking gix-url v0.40.1
+        flume:lint |     Checking utf8parse v0.2.2
+        flume:test |      Running tests/code_workspaces.rs (target/debug/deps/code_workspaces-663558c508e79420)
+        flume:test | 
+        flume:test | running 2 tests
+        flume:test | test an_attach_to_a_running_cloud ... ignored, needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names
+        flume:test | test the_host_alive_with_its_streams_at_a_running_cloud ... ignored, needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names
+        flume:test | 
+        flume:test | test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+        flume:test | 
+        flume:lint |     Checking arrayvec v0.7.9
+▮▮▮▮ flume:lint (running for 30s)
+        flume:lint |     Checking zlib-rs v0.6.9
+        flume:lint |     Checking uluru v3.1.0
+        flume:test | 
+        flume:test | running 2 tests
+        flume:lint |     Checking anstyle-parse v1.0.0
+        flume:lint |     Checking flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-seams)
+        flume:lint |     Checking tungstenite v0.30.0
+        flume:lint |     Checking gix-zlib v0.3.0
+        flume:lint |     Checking gix-filter v0.36.1
+        flume:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking crossbeam-deque v0.8.8
+        flume:lint |     Checking rand v0.9.5
+        flume:lint |     Checking crc32fast v1.5.6
+        flume:lint |     Checking webpki-roots v0.26.11
+        flume:test | test a_dropped_repository_leaves_its_workspace ... ok
+        flume:test | test a_repository_moved_to_another_drive ... ok
+        flume:test | 
+        flume:test | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+        flume:test | 
+        flume:test |      Running tests/command_line.rs (target/debug/deps/command_line-44d57d112f4b68b4)
+        flume:lint |     Checking weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking clru v0.6.3
+        flume:lint |     Checking gix-imara-diff v0.3.4
+        flume:lint |     Checking gix-discover v0.57.1
+        flume:lint |     Checking anstyle-query v1.1.5
+        flume:lint |     Checking colorchoice v1.0.5
+        flume:lint |     Checking siphasher v1.0.4
+        flume:lint |     Checking is_terminal_polyfill v1.70.2
+        flume:lint |     Checking anstyle v1.0.14
+        flume:lint |     Checking phf_shared v0.12.1
+        flume:lint |     Checking anstream v1.0.0
+        flume:lint |     Checking gix-diff v0.69.0
+        flume:lint |     Checking gix-dir v0.31.0
+        flume:lint |     Checking gix-pack v0.76.0
+        flume:lint |     Checking tokio-tungstenite v0.30.0
+        flume:lint |     Checking opentelemetry_sdk v0.33.1
+        flume:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking nix v0.32.0
+        flume:lint |     Checking nix v0.31.4
+        flume:lint |     Checking prost v0.14.6
+▮▮▮▮ flume:calls (running for 90s)
+        flume:lint |     Checking gix-transport v0.61.0
+        flume:lint |     Checking objc2-io-kit v0.3.2
+        flume:lint |     Checking gix-config v0.62.2
+        flume:lint |     Checking arc-swap v1.9.5
+        flume:lint |     Checking gix-shallow v0.15.1
+        flume:lint |     Checking backon v1.7.0
+        flume:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking gix-refspec v0.47.1
+        flume:lint |     Checking clap_lex v1.1.1
+        flume:lint |     Checking strsim v0.11.1
+        flume:lint |     Checking gix-submodule v0.36.1
+        flume:lint |     Checking flume-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-core)
+        flume:lint |     Checking gix-protocol v0.67.0
+        flume:lint |     Checking clap_builder v4.6.7
+        flume:lint |     Checking opentelemetry-http v0.33.1
+        flume:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking gix-odb v0.86.0
+        flume:lint |     Checking sysinfo v0.37.2
+        flume:lint |     Checking opentelemetry-proto v0.33.1
+        flume:lint |     Checking process-wrap v11.0.0
+        flume:lint |     Checking gix-status v0.36.0
+        flume:lint |     Checking phf v0.12.1
+        flume:lint |     Checking objc2-core-services v0.3.2
+        flume:lint |     Checking gix-revision v0.51.0
+        flume:lint |     Checking notify-types v2.3.1
+        flume:lint |     Checking xxhash-rust v0.8.21
+        flume:lint |     Checking httpdate v1.0.3
+        flume:lint |    Compiling flume v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume)
+        flume:lint |     Checking opentelemetry-otlp v0.33.1
+        flume:lint |     Checking notify v9.0.0
+        flume:lint |     Checking gix v0.89.0
+▮▮▮▮ nix:build (running for 180s)
+        flume:lint |     Checking clap v4.6.7
+        flume:lint |     Checking chrono-tz v0.10.4
+        flume:lint |     Checking flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-host-socket)
+        flume:lint |     Checking toml_edit v0.25.18+spec-1.1.0
+       flume:calls |     Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 36s
+        flume:lint |     Checking sha1 v0.10.7
+       flume:calls |      Running tests/profiles/calls/main.rs (target/calls/debug/deps/calls-33c4c9564105660f)
+        flume:lint |     Checking wait-timeout v0.2.1
+        flume:lint |     Checking bit-vec v0.10.2
+        flume:lint |     Checking quick-error v1.2.3
+        flume:lint |     Checking rusty-fork v0.3.1
+        flume:lint |     Checking bit-set v0.11.1
+        flume:lint |     Checking weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+        flume:lint |     Checking flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-fakes)
+        flume:lint |     Checking ureq-proto v0.7.1
+        flume:lint |     Checking rand_xorshift v0.5.0
+        flume:lint |     Checking unarray v0.1.4
+        flume:lint |     Checking utf8-zero v0.8.1
+        flume:lint |     Checking core_detect v1.0.0
+        flume:lint |     Checking ureq v3.5.2
+        flume:lint |     Checking proptest v1.12.0
+        flume:lint |     Checking flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F135/crates/flume-conformance)
+        flume:lint |     Checking command-fds v0.3.3
+▮▮▮▮ flume:test (running for 180s)
+▮▮▮▮ flume:lint (running for 60s)
+▮▮▮▮ flume:calls (running for 120s)
+▮▮▮▮ nix:build (running for 210s)
+        flume:lint |     Checking rusqlite v0.37.0
+        flume:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        flume:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=4c0aac17fc476088fca435263f0c89f47cdc4fe9#4c0aac17)
+▮▮▮▮ flume:test (running for 210s)
+▮▮▮▮ flume:lint (running for 90s)
+▮▮▮▮ flume:calls (running for 150s)
+▮▮▮▮ nix:build (running for 240s)
+▮▮▮▮ flume:test (running for 240s)
+▮▮▮▮ flume:lint (running for 120s)
+▮▮▮▮ flume:calls (running for 180s)
+▮▮▮▮ nix:build (running for 270s)
+▮▮▮▮ flume:test (running for 270s)
+▮▮▮▮ flume:lint (running for 150s)
+▮▮▮▮ flume:calls (running for 210s)
+▮▮▮▮ nix:build (running for 300s)
+▮▮▮▮ flume:test (running for 300s)
+▮▮▮▮ flume:lint (running for 180s)
+▮▮▮▮ flume:calls (running for 240s)
+▮▮▮▮ nix:build (running for 330s)
+▮▮▮▮ flume:test (running for 330s)
+▮▮▮▮ flume:lint (running for 210s)
+▮▮▮▮ flume:calls (running for 270s)
+▮▮▮▮ nix:build (running for 360s)
+▮▮▮▮ flume:test (running for 360s)
+▮▮▮▮ flume:lint (running for 240s)
+▮▮▮▮ flume:calls (running for 300s)
+▮▮▮▮ nix:build (running for 390s)
+▮▮▮▮ flume:test (running for 390s)
+▮▮▮▮ flume:lint (running for 270s)
+▮▮▮▮ flume:calls (running for 330s)
+▮▮▮▮ nix:build (running for 420s)
+▮▮▮▮ flume:test (running for 420s)
+▮▮▮▮ flume:lint (running for 300s)
+▮▮▮▮ flume:calls (running for 360s)
+▮▮▮▮ nix:build (running for 450s)
+▮▮▮▮ flume:test (running for 450s)
+▮▮▮▮ flume:lint (running for 330s)
+▮▮▮▮ flume:calls (running for 390s)
+▮▮▮▮ nix:build (running for 480s)
+▮▮▮▮ flume:test (running for 480s)
+▮▮▮▮ flume:lint (running for 360s)
+▮▮▮▮ flume:calls (running for 420s)
+▮▮▮▮ nix:build (running for 510s)
+▮▮▮▮ flume:test (running for 510s)
+▮▮▮▮ flume:lint (running for 390s)
+▮▮▮▮ flume:calls (running for 450s)
+▮▮▮▮ nix:build (running for 540s)
+▮▮▮▮ flume:test (running for 540s)
+▮▮▮▮ flume:lint (running for 420s)
+▮▮▮▮ flume:calls (running for 480s)
+▮▮▮▮ nix:build (running for 570s)
+▮▮▮▮ flume:test (running for 570s)
+▮▮▮▮ flume:lint (running for 450s)
+▮▮▮▮ flume:calls (running for 510s)
+▮▮▮▮ nix:build (running for 600s)
+▮▮▮▮ flume:test (running for 600s)
+▮▮▮▮ flume:lint (running for 480s)
+▮▮▮▮ flume:calls (running for 540s)
+▮▮▮▮ nix:build (running for 630s)
+▮▮▮▮ flume:test (running for 630s)
+▮▮▮▮ flume:lint (running for 510s)
+▮▮▮▮ flume:calls (running for 570s)
+▮▮▮▮ nix:build (running for 660s)
+▮▮▮▮ flume:test (running for 660s)
+▮▮▮▮ flume:lint (running for 540s)
+▮▮▮▮ flume:calls (running for 600s)
+▮▮▮▮ nix:build (running for 690s)
+▮▮▮▮ flume:test (running for 690s)
+▮▮▮▮ flume:lint (running for 570s)
+▮▮▮▮ flume:calls (running for 630s)
+▮▮▮▮ nix:build (running for 720s)
+▮▮▮▮ flume:test (running for 720s)
+▮▮▮▮ flume:lint (running for 600s)
+▮▮▮▮ flume:calls (running for 660s)
+▮▮▮▮ nix:build (running for 750s)
+▮▮▮▮ flume:test (running for 750s)
+▮▮▮▮ flume:lint (running for 630s)
+▮▮▮▮ flume:calls (running for 690s)
+▮▮▮▮ nix:build (running for 780s)
+▮▮▮▮ flume:test (running for 780s)
+▮▮▮▮ flume:lint (running for 660s)
+▮▮▮▮ flume:calls (running for 720s)
+▮▮▮▮ nix:build (running for 810s)
+▮▮▮▮ flume:test (running for 810s)
+▮▮▮▮ flume:lint (running for 690s)
+▮▮▮▮ flume:calls (running for 750s)
+▮▮▮▮ nix:build (running for 840s)
+▮▮▮▮ flume:test (running for 840s)
+▮▮▮▮ flume:lint (running for 720s)
+▮▮▮▮ flume:calls (running for 780s)
+▮▮▮▮ nix:build (running for 870s)
+▮▮▮▮ flume:test (running for 870s)
+▮▮▮▮ flume:lint (running for 750s)
+▮▮▮▮ flume:calls (running for 810s)
+▮▮▮▮ nix:build (running for 900s)
+▮▮▮▮ flume:test (running for 900s)
+▮▮▮▮ flume:lint (running for 780s)
+▮▮▮▮ flume:calls (running for 840s)
+▮▮▮▮ nix:build (running for 930s)
+▮▮▮▮ flume:test (running for 930s)
+▮▮▮▮ flume:lint (running for 810s)
+▮▮▮▮ flume:calls (running for 870s)
+▮▮▮▮ nix:build (running for 960s)
+▮▮▮▮ flume:test (running for 960s)
+▮▮▮▮ flume:lint (running for 840s)
+▮▮▮▮ flume:calls (running for 900s)
+▮▮▮▮ nix:build (running for 990s)
+▮▮▮▮ flume:test (running for 990s)
+▮▮▮▮ flume:lint (running for 870s)
+▮▮▮▮ flume:calls (running for 930s)
+▮▮▮▮ nix:build (running for 1020s)
+▮▮▮▮ flume:test (running for 1020s)
+▮▮▮▮ flume:lint (running for 900s)
+▮▮▮▮ flume:calls (running for 960s)
+▮▮▮▮ nix:build (running for 1050s)
+▮▮▮▮ flume:test (running for 1050s)
+▮▮▮▮ flume:lint (running for 930s)
+▮▮▮▮ flume:calls (running for 990s)
+▮▮▮▮ nix:build (running for 1080s)
+▮▮▮▮ flume:test (running for 1080s)
+▮▮▮▮ flume:lint (running for 960s)
+▮▮▮▮ flume:calls (running for 1020s)
+▮▮▮▮ nix:build (running for 1110s)
+▮▮▮▮ flume:test (running for 1110s)
+▮▮▮▮ flume:lint (running for 990s)
+▮▮▮▮ flume:calls (running for 1050s)
+▮▮▮▮ nix:build (running for 1140s)
+▮▮▮▮ flume:test (running for 1140s)
+▮▮▮▮ flume:lint (running for 1020s)
+▮▮▮▮ flume:calls (running for 1080s)
+▮▮▮▮ nix:build (running for 1170s)
+▮▮▮▮ flume:test (running for 1170s)
+▮▮▮▮ flume:lint (running for 1050s)
+▮▮▮▮ flume:calls (running for 1110s)
+▮▮▮▮ nix:build (running for 1200s)
+▮▮▮▮ flume:test (running for 1200s)
+▮▮▮▮ flume:lint (running for 1080s)
+▮▮▮▮ flume:calls (running for 1140s)
+▮▮▮▮ nix:build (running for 1230s)
+▮▮▮▮ flume:test (running for 1230s)
+▮▮▮▮ flume:lint (running for 1110s)
+▮▮▮▮ flume:calls (running for 1170s)
+▮▮▮▮ nix:build (running for 1260s)
+▮▮▮▮ flume:test (running for 1260s)
+▮▮▮▮ flume:lint (running for 1140s)
+▮▮▮▮ flume:calls (running for 1200s)
+▮▮▮▮ nix:build (running for 1290s)
+▮▮▮▮ flume:test (running for 1290s)
+▮▮▮▮ flume:lint (running for 1170s)
+▮▮▮▮ flume:calls (running for 1230s)
+▮▮▮▮ nix:build (running for 1320s)
+▮▮▮▮ flume:test (running for 1320s)
+▮▮▮▮ flume:lint (running for 1200s)
+▮▮▮▮ flume:calls (running for 1260s)
+▮▮▮▮ nix:build (running for 1350s)
+▮▮▮▮ flume:test (running for 1350s)
+▮▮▮▮ flume:lint (running for 1230s)
+▮▮▮▮ flume:calls (running for 1290s)
+▮▮▮▮ nix:build (running for 1380s)
+▮▮▮▮ flume:test (running for 1380s)
+▮▮▮▮ flume:lint (running for 1260s)
+▮▮▮▮ flume:calls (running for 1320s)
+▮▮▮▮ nix:build (running for 1410s)
+▮▮▮▮ flume:test (running for 1410s)
+▮▮▮▮ flume:lint (running for 1290s)
+▮▮▮▮ flume:calls (running for 1350s)
+▮▮▮▮ nix:build (running for 1440s)
+▮▮▮▮ flume:test (running for 1440s)
+▮▮▮▮ flume:lint (running for 1320s)
+▮▮▮▮ flume:calls (running for 1380s)
+▮▮▮▮ nix:build (running for 1470s)
+▮▮▮▮ flume:test (running for 1470s)
+▮▮▮▮ flume:lint (running for 1350s)
+▮▮▮▮ flume:calls (running for 1410s)
+▮▮▮▮ flume:calls (23m 33s 931ms, e0a7a185)
+▮▮▮▮ flume:lint (22m 38s 484ms, f7be2709)
+▮▮▮▮ flume:test (24m 43s 278ms, 9f017c2e)
+         nix:build | error: interrupted by the user
+▮▮▮▮ nix:build (24m 58s 936ms, 4638ed5e)
+
+Tasks: 9 completed, 1 skipped
+ Time: 24m 59s 58ms (interrupted)
+
