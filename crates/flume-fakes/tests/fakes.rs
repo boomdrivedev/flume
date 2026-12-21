@@ -2909,6 +2909,7 @@ fn the_fake_hosts_selectors_in_the_hosts_order() {
             name: "personal".into(),
             from: StreamFrom::HostKind,
             selector: at(None, Some("chore")),
+            control: None,
         })
     );
     assert_eq!(
@@ -2925,6 +2926,7 @@ fn the_fake_hosts_selectors_in_the_hosts_order() {
             name: "work".into(),
             from: StreamFrom::HostRepository,
             selector: at(Some("/r"), None),
+            control: None,
         })
     );
     assert_eq!(
@@ -2958,6 +2960,7 @@ fn the_fake_hosts_selectors_in_the_hosts_order() {
             name: "nightly".into(),
             from: StreamFrom::HostRepository,
             selector: at(Some("acme/acme"), None),
+            control: None,
         }),
         "the address's selectors over the folder's"
     );

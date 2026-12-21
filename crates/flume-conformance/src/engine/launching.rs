@@ -338,6 +338,7 @@ fn a_drive_an_attachment_names(_: &()) -> Outcome {
             name: "drv-a".into(),
             from: StreamFrom::Drive,
             selector: None,
+            control: None,
         },
         "the place's stream, its drive's"
     );
@@ -372,6 +373,7 @@ fn no_drive_named(_: &()) -> Outcome {
             name: DEFAULT_STREAM.into(),
             from: StreamFrom::Default,
             selector: None,
+            control: None,
         },
         "the place's stream, local's"
     );
@@ -473,6 +475,7 @@ fn the_address_kept_and_given(_: &()) -> Outcome {
             name: "work".into(),
             from: StreamFrom::HostRepository,
             selector: Some(super::streams::matching(Some("acme/acme"), None)),
+            control: None,
         },
         "the place's stream"
     );

@@ -1299,6 +1299,7 @@ impl Engine {
                 session: opens_in.clone(),
                 label: label.clone(),
                 terminal: Some(named.clone()),
+                stream: Some(held.place.stream.name.clone()),
                 own: resolution.resolved.own.as_ref().map(|own| OwnHeld {
                     files: own.files.clone(),
                     passed: None,
@@ -1498,6 +1499,7 @@ impl Engine {
                 session: opens_in.clone(),
                 label: None,
                 terminal: Some(named.clone()),
+                stream: Some(held.place.stream.name.clone()),
                 own: None,
                 answered: 0,
                 hibernated: None,

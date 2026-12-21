@@ -1078,9 +1078,10 @@ work-2.
 
 ### A place's stream
 
-A place's stream is fixed at its launch, and no other place's record
+A place's stream is taken at its launch, and no other place's record
 chooses it ([flume keeps no affinity](#flume-keeps-no-affinity)). It
-comes from the first of:
+comes from the first of these, and only a live control's move, the last
+row, changes it after:
 
 | Source | Status names it |
 |---|---|
@@ -1090,6 +1091,7 @@ comes from the first of:
 | the host's selector for its repository, `match = { repository = "<repository>" }` | `host-repository` |
 | the place's drive's own stream, where an attachment of the host names the drive | `drive` |
 | `default` | `default` |
+| a live control's move of the place, after its launch | `move` |
 
 The host's selectors are one table, `[[selectors]]`, each a `match` on a
 repository, a kind or both that gives a `stream`, a `label` or both
@@ -1105,8 +1107,22 @@ drive's stream ([its fixes](/guides/merge-queue/#its-fixes)), and a
 place for the notes sent on an earlier place's work by those for its
 repository and kind, else its drive's
 ([notes sent from the book](/guides/kinds/#notes-sent-from-the-book)).
-Neither takes the stream of the place it serves, and an edit of the
-selectors moves no place that stands.
+Neither takes the stream of the place it serves.
+
+No edit of the selectors moves a place that stands: only a live
+control's move does. A member who holds `boomdrive.hosts.manage` for the
+place's drive asks it in flume's store, and flume host, which holds the
+place, gives the place the stream asked for its later agents
+([flume's store](/reference/state/)). Its next stage opens in the new
+stream's session and terminal, under the new stream's pool and with its
+settings, and a stage of it that waits for room waits in the new
+stream's queue, its wait going on. The agent that runs stays in the
+session and terminal it opened in, and counts against the new stream,
+toward its label's share there, from the move. A move to a stream the
+host does not run, or to one that drains for the place's drive, is not
+done: the place keeps its stream, and the answer names the stream and
+why. A move to the stream the place runs in is done, and changes
+nothing.
 
 Status names a stream or a label a selector gave by the selector, its
 match as TOML writes it:
@@ -1115,16 +1131,21 @@ match as TOML writes it:
   stream work (from the selector { repository = "acme/acme" }), label operation (from the selector { repository = "acme/acme", kind = "deploy" }), intent of /home/you/Code/acme on main
 ```
 
-and any other by where it came from, `stream personal (from launch)`.
-Its JSON form gives each with `from`, the step of the order, and
-`selector`, the match, which it leaves out where no selector gave it:
+and any other by where it came from, `stream personal (from launch)`. A
+stream a move gave names the move's control, `stream personal (from the
+move ctl-0003)`, and an agent that opened in a stream other than its
+place's ends its session's line `opened in the stream work`. Its JSON
+form gives each with `from`, the step of the order; `selector`, the
+match, which it leaves out where no selector gave it; and `control`, the
+id of the live control whose move gave the stream, which it leaves out
+where no move did:
 
 ```json
 { "name": "work", "from": "host-repository", "selector": { "repository": "acme/acme" } }
 ```
 
-The stream keeps the selector of its launch, since the launch fixed it;
-the label gives the one it reads now.
+The stream keeps the selector of its launch until a move gives the place
+another stream; the label gives the one it reads now.
 
 Each drive that an attachment of the host names has a stream of its own,
 named by the drive's name, else by its id where the drive has no name or

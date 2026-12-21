@@ -427,9 +427,10 @@ the match's: where a selector stands in the file changes nothing. Above,
 a research place of `boomdrivedev/blueprints` runs in `boomdrive-talks`
 and every other place of it in `boomdrive`; a fix of any repository has
 the label `operation`, and every other place of `boomdrivedev/blueprints`
-`planning`. A place's stream is fixed at its launch: the launch's
+`planning`. A place's stream is taken at its launch: the launch's
 `--stream`, else the selectors', else its attached drive's own, else
-`default` ([streams](/guides/agent-settings/#streams)). Its label is
+`default`, and holds until a live control's move of the place
+([a place's stream](/guides/agent-settings/#a-places-stream)). Its label is
 read at each start: the selectors', else its kind's own
 ([labels](/guides/agent-settings/#labels)). Status gives each with the
 selector that gave it.

@@ -2,14 +2,15 @@
 //! over the fakes: each control of a store that the host has not answered,
 //! done once in the store's settled order and answered once under the
 //! host's id for the store's drive; a stream's pause, drain and resume for
-//! the drive's places, a place's priority, a move answered not done since
-//! the launch fixes a place's stream, and the record that decides each
-//! answer
+//! the drive's places, a place's priority, a move that gives a place a new
+//! stream for its later agents, its running agent staying where it opened,
+//! or is not done where the host does not run the stream or it drains, and
+//! the record that decides each answer
 //! (a-live-control-is-the-clouds-on-every-host,
 //! flume-host-does-each-live-control-and-each-host-answers-it,
 //! flume-host-does-each-live-control-once-and-its-record-decides-the-answer,
 //! a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place,
-//! a-launch-fixes-what-its-place-runs).
+//! a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 //! Each scenario cites the clauses of streams, the queue and priority that
 //! it holds.
 
@@ -92,14 +93,54 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_priority_the_store_refuses,
         },
         Scenario {
-            name: "live controls: a move of a running change from work to personal, the controls done twice, is answered not done once, naming that the launch fixes its stream; the change stays in work, its agent where it opened and counted there, its document recording no control, and its next stage opening in work's session",
-            cites: &["8", "143", "70"],
-            run: a_move_is_answered_not_done,
+            name: "live controls: a move of a running change from work to personal, the controls done twice, is answered done once, naming personal; status gives the change personal from move, naming the control, and its document records no control; its construct agent runs on in work's session, status giving it work, and counts against personal; and its code agent opens in personal's session",
+            cites: &["143", "70"],
+            run: a_move_gives_a_running_change_a_new_stream,
         },
         Scenario {
-            name: "live controls: a place of the repository whose host's selector gives work, asked by a live control to move to personal, is answered not done and runs its later stages in work, from host-repository",
+            name: "live controls: a move to work of a change in work from launch is answered done, saying the change ran in work already, so nothing changed, and status gives the change work from launch",
+            cites: &["143", "70", "8"],
+            run: a_move_to_the_places_own_stream,
+        },
+        Scenario {
+            name: "live controls: with work and personal at one agent each, a fix whose code waits for room in work, moved to personal, starts its code in personal's session while work's fix runs on, and the store holds one wait of it, begun before the move and ended at its start",
+            cites: &["143", "70"],
+            run: a_waiting_stage_moved_waits_in_the_new_stream,
+        },
+        Scenario {
+            name: "live controls: a change whose construct runs in work under work-1, moved to personal, whose pool holds personal-1, starts its code under personal-1 by the pool's strategy, and the construct's start keeps work-1",
+            cites: &["143", "70", "145"],
+            run: a_moved_places_later_agent_takes_the_new_pools_account,
+        },
+        Scenario {
+            name: "live controls: a move to nightly, which the host does not declare, of a change in work, the controls done twice, is answered not done once, naming nightly and that the host's configuration does not declare it; the change stays in work from launch, its document recording no control",
+            cites: &["143", "70", "8"],
+            run: a_move_to_a_stream_the_host_does_not_run,
+        },
+        Scenario {
+            name: "live controls: with personal draining for local, a move to personal of a change in work is answered not done, naming personal and the drain's control, and the change stays in work from launch",
+            cites: &["143", "70", "8"],
+            run: a_move_to_a_draining_stream,
+        },
+        Scenario {
+            name: "live controls: a move to personal of a place the store holds launched in work and live, of which this host holds no document, is left unanswered, and the store gives the place work",
+            cites: &["143", "70", "102", "8"],
+            run: a_move_of_a_place_this_host_does_not_hold,
+        },
+        Scenario {
+            name: "live controls: a move of a running change from work to personal done while the store refuses each answer is answered done once by a core built afresh once it takes them; status gives the change personal from move, and its document records no control",
+            cites: &["143", "70", "77"],
+            run: a_move_done_before_a_restart,
+        },
+        Scenario {
+            name: "live controls: a place of the repository whose host's selector gives work, moved by a live control to personal, is answered done and runs its later stages in personal, from move naming the control, after the selectors give the repository east",
             cites: &["8", "143"],
-            run: a_live_controls_move_keeps_the_launchs_stream,
+            run: a_live_controls_move_of_the_place,
+        },
+        Scenario {
+            name: "live controls: a construct of a place in east whose prompt listed east/ops, moved to west while it runs, stops short naming ops, and its end stands pending for east/ops alone",
+            cites: &["S93", "41", "143"],
+            run: a_moved_agents_stop_short_names_its_own_streams_role,
         },
         Scenario {
             name: "live controls: a reprioritise of a place the store holds live and this host holds no document of is left unanswered",
@@ -820,57 +861,109 @@ fn running_in(world: &World, stream: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("status gives no stream {stream}"))
 }
 
-/// The answer of `id` that `store` holds, which is not done and whose words
-/// name `stream` and that the launch fixes a place's stream.
-fn refused_move(store: &FakeDriveStore, id: &str, stream: &str) -> Outcome {
+/// A stream that a live control's move gave a place: `name`, from `move`,
+/// naming the control `control`.
+fn moved(name: &str, control: &str) -> StreamHeld {
+    StreamHeld {
+        name: name.into(),
+        from: StreamFrom::Move,
+        selector: None,
+        control: Some(control.into()),
+    }
+}
+
+/// The stream a launch named, `name`.
+fn from_launch(name: &str) -> StreamHeld {
+    StreamHeld {
+        name: name.into(),
+        from: StreamFrom::Launch,
+        selector: None,
+        control: None,
+    }
+}
+
+/// Commits a move of the place `id` to `stream` as the control `control`,
+/// and has flume host do the controls of local once.
+fn move_place(world: &World, id: &PlaceId, control: &str, stream: &str) -> Outcome {
+    let place = store_id(world, id)?;
+    ask(&world.drive, &[&move_to(control, &place, stream)])?;
+    answer(world, LOCAL_DRIVE)?;
+    Ok(())
+}
+
+/// The one answer of `id` that `store` holds, done as `done` and its words
+/// holding each of `words`.
+fn answered_once(store: &FakeDriveStore, id: &str, done: bool, words: &[&str]) -> Outcome {
+    ensure_eq!(answers_in_log(store, id), 1, "the control's answers");
     let answered = answer_of(store, id, None)?;
-    ensure!(!answered.done, "the move was done: {answered:?}");
+    ensure_eq!(answered.done, done, format!("whether {id} was done"));
     ensure!(
-        answered.words.as_deref().is_some_and(|words| {
-            words.contains("the launch fixes a place's stream")
-                && words.contains(&format!("the stream {stream}"))
-        }),
-        "the answer names not the launch's stream {stream}: {answered:?}"
+        answered
+            .words
+            .as_deref()
+            .is_some_and(|said| words.iter().all(|word| said.contains(word))),
+        "the answer of {id} names not each of {words:?}: {answered:?}"
     );
     Ok(())
 }
 
-fn a_move_is_answered_not_done(_: &()) -> Outcome {
+/// Whether the document of the place `id` records no control.
+fn records_none(world: &World, id: &PlaceId) -> Outcome {
+    ensure!(
+        world
+            .held(id)
+            .is_some_and(|held| held.done_controls.is_empty()),
+        "the place's document records a control"
+    );
+    Ok(())
+}
+
+/// The stream that status gives the agent of the place `id`.
+fn agents_stream(world: &World, id: &PlaceId) -> Result<Option<String>, String> {
+    Ok(world
+        .status(id)?
+        .agent
+        .ok_or("status gives the place no agent")?
+        .stream)
+}
+
+/// Where the agent `identity` opened: the session `name`.
+fn in_session(name: &str) -> Option<OpenIn> {
+    Some(OpenIn::Session { name: name.into() })
+}
+
+/// live-controls' "A running change moved", "The construct agent after
+/// the move" and "The next stage after the move": a change runs its
+/// construct stage in `work`, a move of it to `personal` is committed, and
+/// flume host does the controls twice. The store holds one answer, done,
+/// naming `personal`; status gives the change `personal` from `move`,
+/// naming the control; its document records no control. The construct
+/// agent runs on in `work`'s session, status giving it `work`, and counts
+/// against `personal`; the code agent opens in `personal`'s session.
+fn a_move_gives_a_running_change_a_new_stream(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
     let id = change_in(&world, "plan", "work")?;
     let construct = World::identity("change", "plan", "construct", 1);
-    let opened = world.terminal.opened_at(&construct);
     ensure_eq!(
-        opened,
-        Some(OpenIn::Session {
-            name: "work".into()
-        }),
+        world.terminal.opened_at(&construct),
+        in_session("work"),
         "where the construct agent opened"
     );
-    let place = store_id(&world, &id)?;
-    ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
-    answer(&world, LOCAL_DRIVE)?;
+    move_place(&world, &id, "ctl-move", "personal")?;
     let again = answer(&world, LOCAL_DRIVE)?;
     ensure!(
         again.answered.is_empty(),
         "the second run answered: {again:?}"
     );
-    ensure_eq!(
-        answers_in_log(&world.drive, "ctl-move"),
-        1,
-        "the move's answers in the store"
-    );
-    refused_move(&world.drive, "ctl-move", "work")?;
+    answered_once(&world.drive, "ctl-move", true, &["personal"])?;
     ensure_eq!(
         world.status(&id)?.stream,
-        StreamHeld {
-            name: "work".into(),
-            from: StreamFrom::Launch,
-            selector: None,
-        },
+        moved("personal", "ctl-move"),
         "the change's stream"
     );
+    records_none(&world, &id)?;
+    // The construct agent after the move.
     ensure!(
         world
             .stage_state(&id, "construct")
@@ -879,20 +972,33 @@ fn a_move_is_answered_not_done(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.terminal.opened_at(&construct),
-        opened,
+        in_session("work"),
         "where the construct agent stays"
     );
     ensure_eq!(
+        agents_stream(&world, &id)?,
+        Some("work".to_string()),
+        "the construct agent's stream"
+    );
+    ensure_eq!(
         (running_in(&world, "work")?, running_in(&world, "personal")?),
-        (1, 0),
+        (0, 1),
         "the agents running in work and in personal"
     );
+    let personal = host(&world)?
+        .streams
+        .into_iter()
+        .find(|given| given.name == "personal")
+        .ok_or("status gives no stream personal")?;
     ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.done_controls.is_empty()),
-        "the change's document records a control"
+        personal
+            .starts
+            .iter()
+            .any(|start| start.place == id && start.stage == "construct"),
+        "the construct's start is not among personal's starts: {:?}",
+        personal.starts
     );
+    // The next stage after the move.
     super::settling::write_change(&world, "plan");
     world.settle(&id);
     world.settle(&id);
@@ -900,17 +1006,310 @@ fn a_move_is_answered_not_done(_: &()) -> Outcome {
         world
             .terminal
             .opened_at(&World::identity("change", "plan", "code", 1)),
-        Some(OpenIn::Session {
-            name: "work".into()
-        }),
+        in_session("personal"),
         "where the code agent opened"
+    );
+    ensure_eq!(
+        agents_stream(&world, &id)?,
+        Some("personal".to_string()),
+        "the code agent's stream"
     );
     Ok(())
 }
 
-fn a_live_controls_move_keeps_the_launchs_stream(_: &()) -> Outcome {
+/// live-controls' "A move to the place's own stream": a move to `work` of
+/// a change in `work` from `launch` is done, its words saying that the
+/// change ran in `work` already, so nothing changed; status gives the
+/// change `work` from `launch`.
+fn a_move_to_the_places_own_stream(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
+    let id = change_in(&world, "plan", "work")?;
+    move_place(&world, &id, "ctl-move", "work")?;
+    answered_once(
+        &world.drive,
+        "ctl-move",
+        true,
+        &["ran in the stream work already", "nothing changed"],
+    )?;
+    ensure_eq!(
+        world.status(&id)?.stream,
+        from_launch("work"),
+        "the change's stream"
+    );
+    Ok(())
+}
+
+/// live-controls' "A waiting stage moved": `work` and `personal` at one
+/// agent each, the store speaking versions 1, 2 and 3; a fix's code runs
+/// in `work` while a second fix's code waits for room in `work`, and a move
+/// of the second fix to `personal` is done. Its code starts in
+/// `personal`'s session while the first's runs on, and the store holds one
+/// wait of it, begun before the move and ended at its start.
+fn a_waiting_stage_moved_waits_in_the_new_stream(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    work_and_personal(&world, Some(1));
+    world.host.set_stream(
+        "personal",
+        Some(Stream {
+            agents: Some(1),
+            ..Stream::default()
+        }),
+    );
+    let one = fix_in(&world, "one", "work", None)?;
+    let two = fix_in(&world, "two", "work", None)?;
+    ensure!(
+        world
+            .stage_state(&one, "code")
+            .is_some_and(StageState::running),
+        "the first fix's code does not run"
+    );
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code"
+    );
+    let place = store_id(&world, &two)?;
+    let waits = |world: &World| -> Result<Vec<RoomWaitFacts>, String> {
+        Ok(world
+            .drive
+            .place(&place)?
+            .ok_or("the store holds not the second fix")?
+            .waits)
+    };
+    let before = waits(&world)?;
+    ensure_eq!(
+        before
+            .iter()
+            .map(|wait| wait.ended_at.is_none())
+            .collect::<Vec<_>>(),
+        vec![true],
+        "the second fix's wait before the move"
+    );
+    move_place(&world, &two, "ctl-move", "personal")?;
+    answered_once(&world.drive, "ctl-move", true, &["personal"])?;
+    world.settle(&two);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "the second fix's code did not start: {:?}",
+        world.stage_state(&two, "code")
+    );
+    ensure_eq!(
+        world
+            .terminal
+            .opened_at(&World::identity("fix", "two", "code", 1)),
+        in_session("personal"),
+        "where the second fix's code opened"
+    );
+    ensure!(
+        world
+            .stage_state(&one, "code")
+            .is_some_and(StageState::running),
+        "the first fix's code runs not on"
+    );
+    let after = waits(&world)?;
+    ensure_eq!(
+        after
+            .iter()
+            .map(|wait| (wait.began_at.as_str(), wait.ended_at.is_some()))
+            .collect::<Vec<_>>(),
+        vec![(before[0].began_at.as_str(), true)],
+        "the second fix's one wait, begun before the move and ended at its start"
+    );
+    Ok(())
+}
+
+/// live-controls' "The new stream's pool": `work` on the pool `work`,
+/// holding work-1, and `personal` on the pool `personal`, holding
+/// personal-1; a change's construct runs in `work` under work-1, a move of
+/// it to `personal` is done, and construct delivers. Its code starts under
+/// personal-1, chosen by the pool's strategy, and the construct's start
+/// keeps work-1.
+fn a_moved_places_later_agent_takes_the_new_pools_account(_: &()) -> Outcome {
+    use super::account_pools::{account, account_of, on, pool, stream_on};
+    let world = World::new();
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", None)],
+    );
+    pool(
+        &world,
+        "personal",
+        Strategy::FillFirst,
+        vec![account("personal-1", None)],
+    );
+    stream_on(&world, "work", Some("work"), 0);
+    stream_on(&world, "personal", Some("personal"), 0);
+    let id = change_in(&world, "plan", "work")?;
+    ensure_eq!(
+        account_of(&world, &id, "construct"),
+        on("work", "work-1"),
+        "the construct's account"
+    );
+    move_place(&world, &id, "ctl-move", "personal")?;
+    answered_once(&world.drive, "ctl-move", true, &["personal"])?;
+    super::settling::write_change(&world, "plan");
+    world.settle(&id);
+    world.settle(&id);
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        on("personal", "personal-1"),
+        "the code's account"
+    );
+    let code = world
+        .held(&id)
+        .and_then(|held| held.stages.into_iter().find(|stage| stage.name == "code"))
+        .and_then(|stage| stage.start)
+        .ok_or("code has no start")?;
+    ensure_eq!(
+        code.account.map(|account| account.from),
+        Some(AccountFrom::Strategy),
+        "what chose the code's account"
+    );
+    ensure_eq!(
+        account_of(&world, &id, "construct"),
+        on("work", "work-1"),
+        "the construct's account after the move"
+    );
+    Ok(())
+}
+
+/// live-controls' "A stream the host does not run": a move to `nightly`,
+/// which the host does not declare, of a change in `work`, the controls
+/// done twice, is answered not done once, naming `nightly` and that the
+/// host's configuration does not declare it; the change stays in `work`
+/// from `launch`, and its document records no control.
+fn a_move_to_a_stream_the_host_does_not_run(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let id = change_in(&world, "plan", "work")?;
+    move_place(&world, &id, "ctl-move", "nightly")?;
+    let again = answer(&world, LOCAL_DRIVE)?;
+    ensure!(
+        again.answered.is_empty(),
+        "the second run answered: {again:?}"
+    );
+    answered_once(
+        &world.drive,
+        "ctl-move",
+        false,
+        &["nightly", "is not declared by the host's configuration"],
+    )?;
+    ensure_eq!(
+        world.status(&id)?.stream,
+        from_launch("work"),
+        "the change's stream"
+    );
+    records_none(&world, &id)
+}
+
+/// live-controls' "A stream that drains": with `personal` draining for
+/// local, a move to `personal` of a change in `work` is answered not done,
+/// naming `personal` and the drain's control; the change stays in `work`
+/// from `launch`.
+fn a_move_to_a_draining_stream(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    ask(&world.drive, &[&drain("ctl-drain", "personal")])?;
+    answer(&world, LOCAL_DRIVE)?;
+    let id = change_in(&world, "plan", "work")?;
+    move_place(&world, &id, "ctl-move", "personal")?;
+    answered_once(&world.drive, "ctl-move", false, &["personal", "ctl-drain"])?;
+    ensure_eq!(
+        world.status(&id)?.stream,
+        from_launch("work"),
+        "the change's stream"
+    );
+    records_none(&world, &id)
+}
+
+/// live-controls' "A move of a place this host does not hold": a move to
+/// `personal` of a place the store holds launched in `work` and not ended,
+/// of which this host holds no document, is left unanswered, and the store
+/// gives the place `work`.
+fn a_move_of_a_place_this_host_does_not_hold(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    work_and_personal(&world, None);
+    let place = "4bf92f3577b34da6a3ce929d0e0e4736";
+    elsewhere(&world, place, Some("work"), false)?;
+    ask(&world.drive, &[&move_to("ctl-move", place, "personal")])?;
+    let done = answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(done.left, vec!["ctl-move".to_string()], "the controls left");
+    ensure!(done.answered.is_empty(), "a control was answered: {done:?}");
+    ensure_eq!(
+        answers_in_log(&world.drive, "ctl-move"),
+        0,
+        "the move's answers in the store"
+    );
+    let stored = world
+        .drive
+        .place(place)?
+        .ok_or("the store holds not the place")?;
+    ensure_eq!(
+        (stored.launch.stream.as_deref(), stored.stream.as_deref()),
+        (Some("work"), Some("work")),
+        "the place's launch's stream and its stream in the store"
+    );
+    Ok(())
+}
+
+/// live-controls' "A move done before a restart": a move of a running
+/// change from `work` to `personal` done while the store refuses each
+/// answer, and done again by a core built afresh once it takes them, is
+/// answered done once; status gives the change `personal` from `move`, and
+/// its document records no control.
+fn a_move_done_before_a_restart(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let id = change_in(&world, "plan", "work")?;
+    let place = store_id(&world, &id)?;
+    ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
+    world
+        .drive
+        .refuse_holding("v1.LiveControlAnswered", Some("the disk is full"));
+    let first = world.engine().answer_controls(LOCAL_DRIVE, None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    ensure!(
+        world
+            .held(&id)
+            .is_some_and(|held| held.done_controls.iter().any(|done| done.id == "ctl-move")),
+        "the change's document records not the move before its answer"
+    );
+    world.drive.refuse_holding("v1.LiveControlAnswered", None);
+    world.restart();
+    let again = answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        again
+            .answered
+            .iter()
+            .map(|(id, answer)| (id.as_str(), answer.done))
+            .collect::<Vec<_>>(),
+        vec![("ctl-move", true)],
+        "the move answered after the restart"
+    );
+    answered_once(&world.drive, "ctl-move", true, &["personal"])?;
+    ensure_eq!(
+        world.status(&id)?.stream,
+        moved("personal", "ctl-move"),
+        "the change's stream"
+    );
+    records_none(&world, &id)
+}
+
+/// streams' "A live control's move of the place": a place of the
+/// repository whose host's selector gives `work`, moved by a live control
+/// to `personal`, runs its later stages in `personal`, from `move` naming
+/// the control, after the selectors give the repository `east`.
+fn a_live_controls_move_of_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    world.host.set_stream("east", Some(Stream::default()));
     world.host.name_stream(Some(REPOSITORY), None, Some("work"));
     launched(
         &world
@@ -919,23 +1318,22 @@ fn a_live_controls_move_keeps_the_launchs_stream(_: &()) -> Outcome {
     )?;
     let id = World::id("change", "plan");
     world.settle(&id);
-    let from_repository = StreamHeld {
-        name: "work".into(),
-        from: StreamFrom::HostRepository,
-        selector: Some(SelectorMatch {
-            repository: Some(REPOSITORY.into()),
-            kind: None,
-        }),
-    };
     ensure_eq!(
         world.status(&id)?.stream,
-        from_repository,
+        StreamHeld {
+            name: "work".into(),
+            from: StreamFrom::HostRepository,
+            selector: Some(SelectorMatch {
+                repository: Some(REPOSITORY.into()),
+                kind: None,
+            }),
+            control: None,
+        },
         "the change's stream at its launch"
     );
-    let place = store_id(&world, &id)?;
-    ask(&world.drive, &[&move_to("ctl-move", &place, "personal")])?;
-    answer(&world, LOCAL_DRIVE)?;
-    refused_move(&world.drive, "ctl-move", "work")?;
+    move_place(&world, &id, "ctl-move", "personal")?;
+    answered_once(&world.drive, "ctl-move", true, &["personal"])?;
+    world.host.name_stream(Some(REPOSITORY), None, Some("east"));
     super::settling::write_change(&world, "plan");
     world.settle(&id);
     world.settle(&id);
@@ -947,24 +1345,64 @@ fn a_live_controls_move_keeps_the_launchs_stream(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.status(&id)?.stream,
-        from_repository,
+        moved("personal", "ctl-move"),
         "the change's stream for its later stages"
     );
     ensure_eq!(
         world
             .terminal
             .opened_at(&World::identity("change", "plan", "code", 1)),
-        Some(OpenIn::Session {
-            name: "work".into()
-        }),
+        in_session("personal"),
         "where the code agent opened"
     );
     Ok(())
 }
 
+/// stage-runs' "A role named after a move": a construct of a place in
+/// `east`, whose prompt listed `east/ops`, moved to `west` by a live
+/// control while it runs, stops short naming `ops`. The stage ends short,
+/// and the end stands pending for `east/ops` alone.
+fn a_moved_agents_stop_short_names_its_own_streams_role(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, construct, secret) = super::stage_runs::construct_in_east_kept(&world, None)?;
+    world.host.set_stream("west", Some(Stream::default()));
+    move_place(&world, &id, "ctl-move", "west")?;
+    answered_once(&world.drive, "ctl-move", true, &["west"])?;
+    ensure_eq!(
+        world.status(&id)?.stream.name,
+        "west".to_string(),
+        "the place's stream"
+    );
+    let answer = world.engine.needs_to(
+        &construct,
+        &secret,
+        "Which queue does east run in production?",
+        StopKind::NeedsAnswer,
+        Some("ops"),
+    );
+    ensure!(
+        answer.refusal().is_none(),
+        "the stop-short was refused: {answer:?}"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "construct"),
+        Some(StageState::EndedShort),
+        "construct"
+    );
+    let held = world.held(&id).ok_or("no place")?;
+    let end = held.ends.last().ok_or("no end")?;
+    ensure_eq!(
+        end.pending(&held.place, &world.owing()),
+        vec!["east/ops".to_string()],
+        "the end's recipients"
+    );
+    Ok(())
+}
+
 /// A place that another host launched in flume's store of local, under the
-/// id `place`, which no document of this host's names.
-fn elsewhere(world: &World, place: &str, ended: bool) -> Outcome {
+/// id `place`, which no document of this host's names: in `stream` at
+/// priority 0 where one is given, a launch of version 3, else of version 1.
+fn elsewhere(world: &World, place: &str, stream: Option<&str>, ended: bool) -> Outcome {
     let mut facts = PlaceFacts::launched(
         place,
         None,
@@ -975,8 +1413,8 @@ fn elsewhere(world: &World, place: &str, ended: bool) -> Outcome {
             branch: "fix/elsewhere".into(),
             base: "main".into(),
             launched_at: "2026-12-11T08:00:00Z".into(),
-            stream: None,
-            priority: None,
+            stream: stream.map(str::to_string),
+            priority: stream.map(|_| 0),
         },
     );
     let mut events = vec![facts.launched_event()];
@@ -995,7 +1433,7 @@ fn elsewhere(world: &World, place: &str, ended: bool) -> Outcome {
 fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
     let world = World::new();
     let place = "4bf92f3577b34da6a3ce929d0e0e4736";
-    elsewhere(&world, place, false)?;
+    elsewhere(&world, place, None, false)?;
     ask(
         &world.drive,
         &[&control(
@@ -1028,7 +1466,7 @@ fn a_place_whose_work_is_over(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
     let place = "4bf92f3577b34da6a3ce929d0e0e4736";
-    elsewhere(&world, place, true)?;
+    elsewhere(&world, place, None, true)?;
     ask(&world.drive, &[&move_to("ctl-move", place, "personal")])?;
     answer(&world, LOCAL_DRIVE)?;
     let answered = answer_of(&world.drive, "ctl-move", None)?;

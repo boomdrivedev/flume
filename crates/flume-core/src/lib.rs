@@ -634,6 +634,7 @@ mod tests {
                 name: flume_seams::DEFAULT_STREAM.into(),
                 from: flume_seams::StreamFrom::Default,
                 selector: None,
+                control: None,
             },
             intent: flume_seams::IntentKey::Launch {
                 name: "one".into(),

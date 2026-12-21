@@ -207,16 +207,15 @@ Status SHALL give, for each stream, each drive for which a live control paused i
 - **WHEN** a live control pauses `work` for `local` over the fakes, and status is asked
 - **THEN** the host's `streams` give `work` paused for `local` by the control's id, with the time flume host did it, and `personal` gives none
 
-### Requirement: A place's stream is chosen once, at its launch, and kept
+### Requirement: A place's stream is chosen at its launch, and only a move changes it
 
 A place's stream SHALL be the launch's, else the host's selectors' in
 their one order, else its attached drive's own, else `default`. No
 record another place wrote SHALL choose it, and a place flume launches
 for another place SHALL take its stream by the same order, copying
-none. It SHALL be fixed at the launch and kept with where it came from,
-and no edit of the selectors SHALL change it. A launch naming none of
-the host's streams SHALL be refused naming it, leaving nothing made (4,
-8, 143).
+none. It SHALL be kept with where it came from, and changed by a live
+control's move alone. A launch naming none of the host's streams SHALL
+be refused naming it, leaving nothing made (4, 8, 143).
 
 #### Scenario: Each source in its order
 
@@ -280,8 +279,8 @@ the host's streams SHALL be refused naming it, leaving nothing made (4,
 
 #### Scenario: A live control's move of the place
 
-- **WHEN** a live control's move asks `personal` for a place of `/r` that runs in `work` from `host-repository`, over the fakes
-- **THEN** the move is answered not done, and the place's later stages run in `work`, from `host-repository` (8, 143)
+- **WHEN** the engine scenario `a_live_controls_move_of_the_place` has a live control's move ask `personal` for a place of `/r` that runs in `work` from `host-repository`, over the fakes, and then the host's selectors give `/r` the stream `east`
+- **THEN** the move is answered done, and the place's later stages run in `personal`, from `move`, naming the control, and not in `east` (8, 143)
 
 ### Requirement: Status names each start a stream's count holds
 
