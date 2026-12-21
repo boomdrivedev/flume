@@ -330,10 +330,11 @@ impl Engine {
     }
 
     /// The ask made now of the stage at `index` of the place `held` holds:
-    /// the place's branch head, else its base revision, the host's time and
-    /// how many lines `made.jsonl` holds
+    /// the place's branch head, else its base revision, the host's time,
+    /// how many lines `made.jsonl` holds and, for a stage that proposes,
+    /// Boom's last log entry ([`Engine::boom_entry`])
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-    pub(crate) fn ask_now(&self, held: &HeldState, _index: usize) -> Ask {
+    pub(crate) fn ask_now(&self, held: &HeldState, index: usize) -> Ask {
         let place = &held.place;
         Ask {
             at: self.host.now(),
@@ -342,8 +343,39 @@ impl Engine {
                 .head(&place.repository, &place.branch)
                 .unwrap_or_else(|| place.base_revision.clone()),
             made_from: self.store.made(&place.id).len(),
-            boom: None,
+            boom: self.boom_entry(held, index),
         }
+    }
+
+    /// Boom's last log entry on the place's drive at an ask of the stage
+    /// at `index`, where its declaration proposes and the place's binding
+    /// names a claims profile: the `last` of one read of the claim store's
+    /// sends after the position the drive's notes keep for that profile,
+    /// else after entry 0, which writes nothing; or the words of a read
+    /// that could not run. None for any other stage, which reaches no
+    /// claim store
+    /// (a-reader-keeps-its-own-position,
+    /// a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    pub(crate) fn boom_entry(&self, held: &HeldState, index: usize) -> Option<BoomEntry> {
+        if !held.declared(index).proposes() {
+            return None;
+        }
+        let profile = held.place.binding.claims.as_deref()?;
+        let drive = crate::drive::drive_of(&held.place);
+        let after = self
+            .drive_notes(drive)
+            .and_then(|notes| notes.reads.get(profile).and_then(|read| read.position))
+            .unwrap_or(0);
+        let read = match self.resolver.claims(profile) {
+            Some(claims) => claims.sends(drive, after),
+            None => SendsRead::CouldNotRead {
+                reason: format!("no claims profile is named {profile}"),
+            },
+        };
+        Some(match read {
+            SendsRead::Read { last, .. } => BoomEntry::Read { entry: last },
+            SendsRead::CouldNotRead { reason } => BoomEntry::Unread { reason },
+        })
     }
 
     /// The lines a stage's end carries, every line written to

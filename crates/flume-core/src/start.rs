@@ -309,19 +309,25 @@ fn another_program(account: &str, program: &str, earlier: &str) -> String {
 
 /// Begins the count of `stage` at its entry where it holds none: a stage
 /// that waits to make the start `start`, at `at`, the branch's head then
-/// `head` and `made_from` lines of `made.jsonl` held then. So what is made
-/// in the place while the stage waits for room counts as its own, and a
+/// `head`, `made_from` lines of `made.jsonl` held then and, for a stage
+/// that proposes, Boom's last log entry then, `boom`. So what is made in
+/// the place while the stage waits for room counts as its own, and a
 /// stage that started at once counts from that start, as
 /// [`carried_count`] begins it
-/// (a-deliverable-counts-only-when-made-since-its-stage-started).
-fn entered(stage: &mut StageHeld, start: u32, at: Seconds, head: &Revision, made_from: usize) {
+/// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+fn entered(
+    stage: &mut StageHeld,
+    start: u32,
+    at: Seconds,
+    (head, made_from, boom): (&Revision, usize, Option<&BoomEntry>),
+) {
     if stage.counts.is_none() {
         stage.counts = Some(Counted {
             start,
             at,
             head: head.clone(),
             made_from,
-            boom: None,
+            boom: boom.cloned(),
         });
     }
 }
@@ -910,6 +916,14 @@ impl Engine {
             .and_then(|after| after.resumed_by)
             .unwrap_or(ResumedBy::Caller);
         let made_from = self.store.made(id).len();
+        // Boom's last log entry, read beside the lines of `made.jsonl`
+        // before the claim's write, for a stage that proposes; a resume
+        // takes over its start's
+        // (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let boom = resumes
+            .is_none()
+            .then(|| self.boom_entry(&read.state, index))
+            .flatten();
         let label = self.label_of(place);
         // The roles a stop-short may name, read once for the start before
         // its claim, so a claim written again reads no file again.
@@ -1128,7 +1142,12 @@ impl Engine {
                         ..RoomWait::default()
                     });
                     if resumes.is_none() {
-                        entered(stage, identity.start, now, &head, made_from);
+                        entered(
+                            stage,
+                            identity.start,
+                            now,
+                            (&head, made_from, boom.as_ref()),
+                        );
                     }
                     held.current = Some(index);
                     return Step::Write(Err(Start::WaitingForRoom));
@@ -1152,7 +1171,12 @@ impl Engine {
                             carry: after.clone(),
                             ..RoomWait::default()
                         });
-                        entered(stage, identity.start, now, &head, made_from);
+                        entered(
+                            stage,
+                            identity.start,
+                            now,
+                            (&head, made_from, boom.as_ref()),
+                        );
                         held.current = Some(index);
                     }
                     return Step::Write(Err(Start::Unrecorded(format!(
@@ -1266,7 +1290,7 @@ impl Engine {
                         at: now,
                         head: head.clone(),
                         made_from,
-                        boom: None,
+                        boom: boom.clone(),
                     },
                 ),
             };
@@ -1322,7 +1346,10 @@ impl Engine {
                 handing: None,
                 messages: vec![],
                 counts,
-                boom: resumes.as_ref().and_then(|from| from.boom.clone()),
+                boom: match &resumes {
+                    Some(from) => from.boom.clone(),
+                    None => boom.clone(),
+                },
                 asked: resumes.as_ref().and_then(|from| from.asked.clone()),
                 span: None,
                 asking_since: None,
