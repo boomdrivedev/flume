@@ -564,13 +564,16 @@ fn asking_own_work_a_tell_hold_a_settle_off(_: &()) -> Outcome {
     }
     // A message being handed to the agent once it is past its time: the
     // settle beside it passes it over, and its quiet starts again. A
-    // caller keeps watch, so the message settles nothing first.
+    // caller keeps watch, so the message settles its place alone first, a
+    // minute before the agent's time, and that time passes while the
+    // message is handed.
     world.keep_watch();
-    world.host.advance(HOUR);
+    world.host.advance(20 * 60 - 60);
     world.agent.receives_at(&talk, Some(2));
-    let other = world.engine();
+    let (other, host) = (world.engine(), world.host.clone());
     let place = id.clone();
     world.host.at_next_sleep(move || {
+        host.advance(2 * 60);
         other.settle(Some(&place));
     });
     taken(&world.engine().message(&id, "go on", None))?;
