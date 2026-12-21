@@ -81,7 +81,7 @@ impl Host {
                 &scratch.path("bin/flume"),
             )),
         );
-        let printed: Arc<dyn Terminal> = Arc::new(Printed);
+        let printed: Arc<dyn Terminal> = Arc::new(Printed::default());
         world.resolver.with_terminal("printed", printed.clone());
         world.host.set_host_display(Some("printed"), None, None);
         let bin = scratch.path("bin");

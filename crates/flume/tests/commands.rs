@@ -69,20 +69,14 @@ const AS_FLUME: &str = "FLUME_TEST_AS_FLUME";
 const UNSTARTED: &str = "stand-in-unstarted";
 
 /// The stand-in agent: it says it started, where it is `stand-in`, and
-/// received its prompt at once, never asks or keeps own work, and reads
-/// its session ended once the test writes the mark
-/// `stand-in/<stage>-<start>` in the place's folder. It maps each mode to
+/// received its prompt at once, and never asks or keeps own work; its exit
+/// is its printed start's lease's, which the test writes ended. It maps
+/// each mode to
 /// its own word and reads none back, takes its program's own settings,
 /// passing them nowhere, and takes every effort, passing it as
 /// `--effort <word>`.
 struct StandInAgent {
     says_started: bool,
-}
-
-fn ended_mark(folder: &str, agent: &Identity) -> PathBuf {
-    Path::new(folder)
-        .join(STAND_IN)
-        .join(format!("{}-{}", agent.stage, agent.start))
 }
 
 impl Agent for StandInAgent {
@@ -682,18 +676,24 @@ impl Host {
         StateDir::at(self.state()).folder(&PlaceId::new(place))
     }
 
-    /// Writes the stand-in agent's mark that its session ended.
+    /// Ends the stand-in agent of the stage's start, as `flume ack
+    /// leased` writes its printed start's lease ended once its program
+    /// exits 0.
     fn end_agent(&self, place: &str, stage: &str, start: u32) {
-        let identity = Identity {
-            repository: String::new(),
-            place: String::new(),
-            stage: stage.into(),
-            start,
-            resume: 0,
-        };
-        let mark = ended_mark(&self.folder(place), &identity);
-        std::fs::create_dir_all(mark.parent().expect("a folder")).expect("the mark's folder");
-        std::fs::write(mark, "").expect("the mark");
+        let held = held_of(self, place);
+        let identity = held["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|held| {
+                serde_json::from_value::<flume_seams::Identity>(held["start"]["identity"].clone())
+                    .ok()
+            })
+            .find(|identity| identity.stage == stage && identity.start == start)
+            .unwrap_or_else(|| panic!("no start {start} of {stage} in {place}"));
+        let lease = flume::profiles::terminal::printed::lease_path(&self.folder(place), &identity);
+        std::fs::create_dir_all(lease.parent().expect("a folder")).expect("the lease's folder");
+        std::fs::write(lease, "{\"ended\":0}\n").expect("the lease");
     }
 }
 
@@ -3959,4 +3959,93 @@ fn an_exit_is_recorded_and_the_place_settled() {
         exit,
         "the refused ack wrote"
     );
+}
+
+/// The identity, the secret and the environment file of the agent's start
+/// the printed command printed for the place's first stage.
+fn printed_start(host: &Host, place: &str) -> (String, String, PathBuf) {
+    let env_file = Path::new(&host.folder(place))
+        .join("printed")
+        .read_dir()
+        .expect("the printed marks")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().ends_with(".env"))
+        .expect("the start's environment file");
+    let text = std::fs::read_to_string(&env_file).expect("the environment");
+    let value = |name: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}=")))
+            .unwrap_or_else(|| panic!("no {name} in the start's environment"))
+            .trim_matches('\'')
+            .to_string()
+    };
+    (value("FLUME_AGENT"), value("FLUME_SECRET"), env_file)
+}
+
+/// The lease beside the printed start's environment file.
+fn lease_beside(env_file: &Path) -> PathBuf {
+    let text = env_file.to_string_lossy();
+    PathBuf::from(format!(
+        "{}.lease",
+        text.strip_suffix(".env").expect("an environment file")
+    ))
+}
+
+#[test]
+fn a_leased_command_holds_and_ends_its_lease() {
+    // The command-line spec's "A lease held and ended": the command, run in
+    // a printed start's environment, copies the start's lease and exits 4;
+    // the copy holds the lease renewed with sixty seconds to run, the lease
+    // then holds its end with code 4, flume host settled the place, and
+    // `ack leased` exits 4.
+    let host = Host::new("leased");
+    let repository = repository("leased", None);
+    let launched = launched_with(&host, &repository, "one", &["program=amp"]);
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let (agent, secret, env_file) = printed_start(&host, &place);
+    let lease = lease_beside(&env_file);
+    let copy = host.scratch.path("lease-copy");
+    let script = format!("cp '{}' '{}'; exit 4", lease.display(), copy.display());
+    let ran = host.flume(
+        &repository.dir,
+        &["ack", "leased", "--", "/bin/sh", "-c", &script],
+        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", &secret)],
+    );
+    assert_eq!(ran.code, 4, "{}", ran.text);
+    assert!(!ran.text.contains("not settled"), "{}", ran.text);
+    let copied: Value =
+        serde_json::from_str(&std::fs::read_to_string(&copy).expect("the lease copied"))
+            .expect("the copy's JSON");
+    assert_eq!(
+        copied["until"].as_u64(),
+        copied["renewed"].as_u64().map(|renewed| renewed + 60),
+        "the lease while its command ran: {copied}"
+    );
+    let ended: Value = serde_json::from_str(&std::fs::read_to_string(&lease).expect("the lease"))
+        .expect("the lease's JSON");
+    assert_eq!(ended, json!({"ended": 4}));
+}
+
+#[test]
+fn a_leased_command_with_another_secret_runs_nothing() {
+    // The command-line spec's "Another start's secret": refused, naming the
+    // secret, no lease written and `ran` not made.
+    let host = Host::new("leased-refused");
+    let repository = repository("leased-refused", None);
+    let launched = launched_with(&host, &repository, "one", &["program=amp"]);
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let (agent, _, env_file) = printed_start(&host, &place);
+    let made = host.scratch.path("ran");
+    let ran = host.flume(
+        &repository.dir,
+        &["ack", "leased", "--", "touch", &made.to_string_lossy()],
+        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", "another secret")],
+    );
+    assert_ne!(ran.code, 0, "{}", ran.text);
+    assert!(ran.text.contains("secret"), "{}", ran.text);
+    assert!(!lease_beside(&env_file).exists(), "a lease was written");
+    assert!(!made.exists(), "the command ran");
 }

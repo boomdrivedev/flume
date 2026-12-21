@@ -554,6 +554,15 @@ impl Place for BoundPlace {
     }
 }
 
+/// flume's own binary by its absolute path, as the host names its launcher:
+/// the printed command's lines lead with its `ack leased`.
+fn flume_binary() -> PathBuf {
+    let exe = std::env::current_exe()
+        .or_else(|_| std::env::args_os().next().map(PathBuf::from).ok_or(()))
+        .unwrap_or_else(|()| PathBuf::from("flume"));
+    std::path::absolute(&exe).unwrap_or(exe)
+}
+
 /// The names of the terminal profiles built in, as `[host] terminal`
 /// gives them. Where `[host] terminal` names none, the terminal is the
 /// printed command
@@ -577,7 +586,10 @@ pub fn terminal(
     login: Option<&[(String, String)]>,
 ) -> Result<Arc<dyn Terminal>, String> {
     match name {
-        None | Some(terminal::printed::NAME) => Ok(Arc::new(terminal::printed::Printed)),
+        None | Some(terminal::printed::NAME) => Ok(Arc::new(terminal::printed::Printed::new(
+            flume_binary(),
+            state.join("terminal/printed"),
+        ))),
         Some(terminal::herdr::NAME) => {
             let mut herdr = terminal::herdr::Herdr::new(
                 terminal::herdr::Server::Session(terminal::herdr::SESSION.into()),

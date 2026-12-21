@@ -121,6 +121,21 @@ impl Engine {
         Ok((place, start))
     }
 
+    /// The place of the live start `identity` names, its own folder,
+    /// where `flume ack leased` keeps the start's lease, and the start's
+    /// identity, given only with that start's secret
+    /// (an-agent-lives-until-its-machine-sends-its-exit,
+    /// a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+    pub fn lease_folder(
+        &self,
+        identity: &str,
+        secret: &str,
+    ) -> Result<(PlaceId, String, Identity), String> {
+        let (place, start) = self.live_start(identity, secret)?;
+        let folder = self.store.folder(&place);
+        Ok((place, folder, start.identity))
+    }
+
     /// The live start `identity` names, a command's run or an agent's, its
     /// place, given only with that start's secret.
     fn live_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {

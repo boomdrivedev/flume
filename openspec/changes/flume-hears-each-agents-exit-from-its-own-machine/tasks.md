@@ -74,7 +74,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 7. The printed command's lease
 
-- [ ] 7.1 `flume ack leased -- <command> [<argument>...]` in `crates/flume/src/commands`, as decision 6 gives:
+- [x] 7.1 `flume ack leased -- <command> [<argument>...]` in `crates/flume/src/commands`, as decision 6 gives:
   - refused before anything runs where the secret is not its start's;
   - the lease written as `printed/<identity>.lease` in the place's own folder, by a rename;
   - one child;
@@ -82,7 +82,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
   - `{"ended": code}` at the child's exit, then a settle asked of flume host, then exit with the code.
 
   The end-to-end tests `a_leased_command_holds_and_ends_its_lease` and `a_leased_command_with_another_secret_runs_nothing` in `crates/flume/tests/commands.rs`, and the unit test `a_lease_is_renewed_while_its_command_runs`, hold the command-line delta. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --test commands a_leased_command`, then `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --lib a_lease_is_renewed_while_its_command_runs`.
-- [ ] 7.2 The printed profile (`crates/flume/src/profiles/terminal/printed/mod.rs`) builds `watch`, as decision 6 gives:
+- [x] 7.2 The printed profile (`crates/flume/src/profiles/terminal/printed/mod.rs`) builds `watch`, as decision 6 gives:
   - it is built in `crates/flume/src/profiles.rs` with flume's binary, the host's launcher;
   - each line it prints, a run's among them, leads with `<flume> ack leased --` before the hold's and the launcher's words;
   - the watch reads the lease at each `heard`, gone where the identity was never printed, and its timer thread wakes at `until`;
