@@ -7,8 +7,9 @@
 //! stripped, in a process group of its own, whose one line of JSON is the
 //! payload of its child's exit and whose status 3 is the block not found.
 //! A wait that ends with no payload, as when its server disconnects, leaves
-//! the watch's sender out of reach. Dropping the watch ends the wait and its
-//! group. A block whose record names a server by no local socket is out of
+//! the watch's sender out of reach. Dropping the watch while its wait runs
+//! ends the wait and its group; once the wait is reaped, its group id may be
+//! another process's, and the drop signals nothing. A block whose record names a server by no local socket is out of
 //! reach, no Rex command run, so no exit crosses machines. It wakes flume
 //! host and settles nothing (no-terminal-settles-a-place).
 
@@ -20,8 +21,9 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// The words of a watch on a block whose record names its server by no
 /// local socket.
@@ -59,9 +61,17 @@ pub(super) fn code_of(payload: &Value) -> Option<i32> {
 pub(super) struct WaitWatch {
     cell: Arc<WatchCell>,
     group: Option<libc::pid_t>,
+    /// Whether the reader reaped the `rex wait` child, set under its lock
+    /// as it reaps, so the drop signals the group under the same lock only
+    /// while the child's id, and so its group's, is still its own.
+    reaped: Arc<Mutex<bool>>,
     stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
+
+/// How long the reader waits between its reads of whether a `rex wait`
+/// whose output ended has exited.
+const REAP: Duration = Duration::from_millis(20);
 
 /// What a `rex wait` that ended came to, from its status and its output.
 fn ended(success: Option<i32>, stdout: &str, words: &str) -> Heard {
@@ -124,8 +134,9 @@ impl WaitWatch {
         let group = libc::pid_t::try_from(child.id()).ok();
         let cell = WatchCell::new(wake);
         let stopped = Arc::new(AtomicBool::new(false));
+        let reaped = Arc::new(Mutex::new(false));
         let thread = {
-            let (cell, stopped) = (cell.clone(), stopped.clone());
+            let (cell, stopped, reaped) = (cell.clone(), stopped.clone(), reaped.clone());
             std::thread::Builder::new()
                 .name(format!("rex wait {block}"))
                 .spawn(move || {
@@ -137,7 +148,25 @@ impl WaitWatch {
                     if let Some(mut pipe) = child.stderr.take() {
                         let _ = pipe.read_to_string(&mut stderr);
                     }
-                    let status = child.wait().ok().and_then(|status| status.code());
+                    // The child is reaped under the lock the drop signals
+                    // its group under, so no signal goes to a group id
+                    // freed by the reap.
+                    let status = loop {
+                        let mut held = reaped.lock().unwrap_or_else(PoisonError::into_inner);
+                        match child.try_wait() {
+                            Ok(Some(status)) => {
+                                *held = true;
+                                break status.code();
+                            }
+                            Ok(None) => {}
+                            Err(_) => {
+                                *held = true;
+                                break None;
+                            }
+                        }
+                        drop(held);
+                        std::thread::sleep(REAP);
+                    };
                     if stopped.load(Ordering::SeqCst) {
                         return;
                     }
@@ -148,6 +177,7 @@ impl WaitWatch {
         Ok(WaitWatch {
             cell,
             group,
+            reaped,
             stopped,
             thread: Some(thread),
         })
@@ -164,10 +194,14 @@ impl Drop for WaitWatch {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::SeqCst);
         if let Some(group) = self.group {
-            // SAFETY: a signal to the process group this watch made for
-            // its `rex wait`.
-            unsafe {
-                libc::kill(-group, libc::SIGKILL);
+            let reaped = self.reaped.lock().unwrap_or_else(PoisonError::into_inner);
+            if !*reaped {
+                // SAFETY: a signal to the process group this watch made for
+                // its `rex wait`, whose leader is unreaped while the lock
+                // is held, so the group id is still its own.
+                unsafe {
+                    libc::kill(-group, libc::SIGKILL);
+                }
             }
         }
         if let Some(thread) = self.thread.take() {
@@ -205,5 +239,57 @@ mod tests {
         ));
         assert!(local(Path::new("/run/rex/flume.sock")));
         assert!(!local(Path::new("tcp://host:7777")));
+    }
+
+    /// A `rex wait` stand-in at `program` in `folder` that runs `body`.
+    fn stand_in(folder: &Path, body: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let program = folder.join("rex");
+        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    /// Whether a process of `group` is still signalled.
+    fn group_runs(group: libc::pid_t) -> bool {
+        // SAFETY: signal 0 sends nothing and reads whether the group runs.
+        unsafe { libc::kill(-group, 0) == 0 }
+    }
+
+    #[test]
+    fn a_rex_watch_signals_its_waits_group_only_while_its_wait_is_unreaped() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("rex.sock");
+        let wake: Wake = Arc::new(|| {});
+        // A wait that ends: once its reader reaped it, the drop signals
+        // nothing, its group id no longer its own.
+        let ended = stand_in(folder.path(), "echo '{\"code\":4}'");
+        let watch = WaitWatch::start(&ended, &socket, "b1", None, None, wake.clone()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while watch.heard() == Heard::Nothing && std::time::Instant::now() < deadline {
+            std::thread::sleep(REAP);
+        }
+        assert_eq!(
+            watch.heard(),
+            Heard::Exited {
+                exit: Exit::Code { code: 4 }
+            }
+        );
+        assert!(
+            *watch.reaped.lock().unwrap(),
+            "reaped before its exit is heard"
+        );
+        drop(watch);
+        // A wait that runs: the drop ends it and its group.
+        let runs = stand_in(folder.path(), "exec sleep 30");
+        let watch = WaitWatch::start(&runs, &socket, "b1", None, None, wake).unwrap();
+        let group = watch.group.expect("its group");
+        assert!(group_runs(group));
+        assert!(!*watch.reaped.lock().unwrap());
+        drop(watch);
+        assert!(
+            !group_runs(group),
+            "the drop ended the running wait's group"
+        );
     }
 }

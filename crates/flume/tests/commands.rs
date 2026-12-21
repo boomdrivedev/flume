@@ -29,6 +29,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The stand-in agent program's name.
 const STAND_IN: &str = "stand-in";
@@ -4026,6 +4027,76 @@ fn a_leased_command_holds_and_ends_its_lease() {
     let ended: Value = serde_json::from_str(&std::fs::read_to_string(&lease).expect("the lease"))
         .expect("the lease's JSON");
     assert_eq!(ended, json!({"ended": 4}));
+}
+
+#[test]
+fn a_leased_command_holds_its_lease_through_an_interrupt() {
+    // A Ctrl-C and a Ctrl-\ to the agent's turn go to the whole foreground
+    // group of the printed line: the agent, which catches each, hears them,
+    // and `ack leased` holds the lease on until the agent exits, then ends
+    // it with the agent's code (an-agent-lives-until-its-machine-sends-its-exit).
+    use std::os::unix::process::CommandExt;
+    let host = Host::new("leased-interrupt");
+    let repository = repository("leased-interrupt", None);
+    let launched = launched_with(&host, &repository, "one", &["program=amp"]);
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let (agent, secret, env_file) = printed_start(&host, &place);
+    let lease = lease_beside(&env_file);
+    let (heard, go) = (host.scratch.path("heard"), host.scratch.path("go"));
+    let script = format!(
+        "trap 'echo int >> {heard}' INT; trap 'echo quit >> {heard}' QUIT; : > {heard}; \
+         while [ ! -e {go} ]; do sleep 0.05; done; exit 5",
+        heard = heard.display(),
+        go = go.display(),
+    );
+    let words = ["ack", "leased", "--", "/bin/sh", "-c", &script];
+    let env = [
+        ("FLUME_AGENT", agent.as_str()),
+        ("FLUME_SECRET", secret.as_str()),
+    ];
+    let env = launch_env(&words, &env);
+    let mut command = host.command(
+        Path::new(env!("CARGO_BIN_EXE_flume")),
+        &repository.dir,
+        &env,
+    );
+    command.args(words).process_group(0);
+    let mut holder = command.spawn().expect("flume ack leased runs");
+    let group = libc::pid_t::try_from(holder.id()).expect("its group");
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let wait_for = |done: &dyn Fn() -> bool, what: &str| {
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait_for(&|| heard.exists(), "the agent did not start");
+    for signal in [libc::SIGINT, libc::SIGQUIT] {
+        // SAFETY: a signal to the group of the holder this test started,
+        // as a terminal sends a Ctrl-C or a Ctrl-\ to its foreground group.
+        assert_eq!(unsafe { libc::kill(-group, signal) }, 0);
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let read = || std::fs::read_to_string(&heard).unwrap_or_default();
+    wait_for(
+        &|| read().lines().count() == 2,
+        "the agent did not hear both",
+    );
+    assert_eq!(read(), "int\nquit\n");
+    assert!(
+        holder.try_wait().expect("the holder").is_none(),
+        "the interrupts ended the holder"
+    );
+    let held: Value = serde_json::from_str(&std::fs::read_to_string(&lease).expect("the lease"))
+        .expect("the lease's JSON");
+    assert!(held.get("until").is_some(), "the lease held: {held}");
+    std::fs::write(&go, "").expect("the go");
+    let status = holder.wait().expect("the holder ends");
+    assert_eq!(status.code(), Some(5), "{status:?}");
+    let ended: Value = serde_json::from_str(&std::fs::read_to_string(&lease).expect("the lease"))
+        .expect("the lease's JSON");
+    assert_eq!(ended, json!({"ended": 5}));
 }
 
 #[test]

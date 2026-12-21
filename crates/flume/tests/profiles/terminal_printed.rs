@@ -2,10 +2,10 @@
 //! scenarios against it, its refusals among them, a message refused with
 //! nothing typed, its saying it hands a running agent no words, the
 //! command status gives, the same command printed whatever session its
-//! stream names, an agent read stopped once its record says its session
-//! ended, attach refused for either view with nothing run, runs holding no
-//! part, in attach's words, with nothing run, and agents in a part not
-//! read, in the seam's words, with nothing run.
+//! stream names, its watch reading the start's lease, attach refused for
+//! either view with nothing run, runs holding no part, in attach's words,
+//! with nothing run, and agents in a part not read, in the seam's words,
+//! with nothing run.
 
 use crate::common::window::StandIn;
 use crate::common::*;

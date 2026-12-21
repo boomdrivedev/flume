@@ -292,13 +292,72 @@ fn write_lease(path: &Path, lease: &serde_json::Value) -> std::io::Result<()> {
     fs::rename(&beside, path)
 }
 
+/// The end a lease holds for a command that could not be run, a shell's
+/// code for a command not found.
+const NOT_RUN: i32 = 127;
+
+/// A handler that drops the signal it catches.
+extern "C" fn dropped(_: libc::c_int) {}
+
+/// The holder's SIGINT and SIGQUIT while its child runs: a Ctrl-C or a
+/// Ctrl-\\ in the agent's terminal goes to its whole foreground group, the
+/// holder and the agent alike, to interrupt the agent's turn, so the holder
+/// catches each and drops it, and the lease is held as long as the agent
+/// lives. Each is caught, never ignored, so the child's exec gives it back
+/// its default; one the holder was started ignoring stays ignored, as the
+/// child would have taken it. Each is given back as it was once dropped.
+struct Interrupts {
+    kept: Vec<(libc::c_int, libc::sigaction)>,
+}
+
+impl Interrupts {
+    fn caught() -> Interrupts {
+        let mut kept = vec![];
+        for signal in [libc::SIGINT, libc::SIGQUIT] {
+            // SAFETY: sigaction reads and sets this process's action for
+            // one signal, from structures zeroed then filled here, and the
+            // handler set does nothing.
+            unsafe {
+                let mut was: libc::sigaction = std::mem::zeroed();
+                if libc::sigaction(signal, std::ptr::null(), &mut was) != 0
+                    || was.sa_sigaction == libc::SIG_IGN
+                {
+                    continue;
+                }
+                let mut catch: libc::sigaction = std::mem::zeroed();
+                catch.sa_sigaction = dropped as extern "C" fn(libc::c_int) as libc::sighandler_t;
+                catch.sa_flags = libc::SA_RESTART;
+                libc::sigemptyset(&mut catch.sa_mask);
+                if libc::sigaction(signal, &catch, &mut was) == 0 {
+                    kept.push((signal, was));
+                }
+            }
+        }
+        Interrupts { kept }
+    }
+}
+
+impl Drop for Interrupts {
+    fn drop(&mut self) {
+        for (signal, was) in &self.kept {
+            // SAFETY: the action this process had for the signal before
+            // `caught`, given back.
+            unsafe {
+                libc::sigaction(*signal, was, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
 /// Holds the lease at `path` while `command` runs as the one child:
 /// written renewed before it starts and again each `every`, lasting
 /// `lasts` seconds past each renewal, and counting its renewals; at the
 /// child's exit, its end with the child's code, 128 and the signal for a
-/// child a signal ended. The child's code, or why it could not run. A
-/// holder that is itself ended writes no end, and the lease lapses on its
-/// own (an-agent-lives-until-its-machine-sends-its-exit).
+/// child a signal ended, and 127 for a command that could not run. The
+/// child's code, or why it could not run. An
+/// interrupt to the agent's terminal's foreground group ends no holder
+/// ([`Interrupts`]). A holder that is itself killed writes no end, and the
+/// lease lapses on its own (an-agent-lives-until-its-machine-sends-its-exit).
 pub fn hold_lease(
     path: &Path,
     command: &mut Command,
@@ -314,9 +373,16 @@ pub fn hold_lease(
         .map_err(|error| format!("the lease {} was not written: {error}", path.display()))
     };
     renew(0)?;
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("the command could not be run: {error}"))?;
+    let _interrupts = Interrupts::caught();
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            // A command that could not run ended at once, as a shell's 127
+            // gives, so its start is heard exited rather than lapsing.
+            let _ = write_lease(path, &serde_json::json!({ "ended": NOT_RUN }));
+            return Err(format!("the command could not be run: {error}"));
+        }
+    };
     let mut renewals = 0;
     let mut next = Instant::now() + every;
     let pause = (every / 5).clamp(Duration::from_millis(5), Duration::from_millis(200));
@@ -671,5 +737,25 @@ mod lease_tests {
             "its end after the last renewal"
         );
         let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_lease_whose_command_cannot_run_ends_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("printed/start.lease");
+        let held = hold_lease(
+            &path,
+            &mut Command::new(folder.path().join("no such program")),
+            Duration::from_millis(50),
+            60,
+        );
+        assert!(held.is_err(), "{held:?}");
+        assert_eq!(
+            lease_read(&path, now()),
+            Heard::Exited {
+                exit: Exit::Code { code: 127 }
+            },
+            "ended with a shell's 127, not left to lapse"
+        );
     }
 }
