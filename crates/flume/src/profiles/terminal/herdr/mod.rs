@@ -110,8 +110,16 @@
 //! finds the part by its name, the own session `flume`, or an own server
 //! held by its socket alone by the session listed at that socket, and
 //! starts no server, where attach starts one. The profile settles nothing,
-//! keeps no watch and decides nothing of whether flume runs attended
-//! (no-terminal-settles-a-place). flume's herdr plugin keeps no watch and
+//! keeps no watch over the host and decides nothing of whether flume runs
+//! attended (no-terminal-settles-a-place). It arms one watch on each
+//! agent's exit, [`watch`]'s: the operating system's exit notice on the
+//! process it reads running the agent's program, by its id and the time
+//! it started, kept in the agent's record the first time the watch reads
+//! them; where it reads no process for the agent, herdr's `pane.exited`
+//! and `pane.closed` for its pane, by one subscription to each server's
+//! socket; gone at once for a pane or a server that is gone, and its
+//! sender out of reach where the subscription does not answer within the
+//! profile's bound or ends (an-agent-lives-until-its-machine-sends-its-exit). flume's herdr plugin keeps no watch and
 //! no process of its own: at herdr's startup of a server it writes what
 //! herdr's configuration lacks for it into that server's `setup.json`, with
 //! the server's socket, and exits. setup is those words of each server
@@ -193,16 +201,18 @@
 //! recorded server's socket passed
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
+mod watch;
+
 use super::common::{
     asks, base_label, digest, focused, program_process, quoted, read_json, runs_program,
     write_json, Running,
 };
 use crate::host::process::program_path;
 use flume_seams::{
-    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
-    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Sent,
-    SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
-    ViewCommand,
+    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
+    Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
+    RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy,
+    ToSession, Typed, View, ViewCommand, Wake, Watch,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -487,6 +497,9 @@ pub struct Herdr {
     login: Arc<OnceLock<BTreeMap<String, String>>>,
     plugin: Option<PathBuf>,
     session_home: Option<PathBuf>,
+    /// The subscription to each server's pane events that the watches of
+    /// agents whose process it reads none of share.
+    subscriptions: Arc<watch::Subscriptions>,
 }
 
 /// A workspace or a tab open made, as its record names it: its id and
@@ -528,6 +541,12 @@ struct Kept {
     /// The program the open checked running in the pane, by its absolute
     /// path; none in a record written before.
     program: Option<PathBuf>,
+    /// The process its watch read running the program, by its id, and
+    /// when it started, in seconds since the epoch; none until a watch
+    /// reads them, and in a record written before
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pid: Option<u32>,
+    started: Option<u64>,
 }
 
 /// The foreground processes `pane process-info` answered with.
@@ -602,6 +621,7 @@ impl Herdr {
             login: Arc::default(),
             plugin: None,
             session_home: None,
+            subscriptions: Arc::default(),
         }
     }
 
@@ -960,22 +980,98 @@ impl Herdr {
                 .get("program")
                 .and_then(Value::as_str)
                 .map(PathBuf::from),
+            pid: record
+                .get("pid")
+                .and_then(Value::as_u64)
+                .and_then(|pid| u32::try_from(pid).ok()),
+            started: record.get("started").and_then(Value::as_u64),
         })
     }
 
     fn keep(&self, identity: &Identity, kept: &Kept) -> Result<(), String> {
-        write_json(
-            &self.agent_record(identity),
-            &json!({
-                "pane": kept.pane.id,
-                "socket": kept.pane.socket,
-                "name": kept.name,
-                "place": kept.place,
-                "trust": kept.trust,
-                "ran": kept.ran,
-                "program": kept.program,
-            }),
-        )
+        let mut record = json!({
+            "pane": kept.pane.id,
+            "socket": kept.pane.socket,
+            "name": kept.name,
+            "place": kept.place,
+            "trust": kept.trust,
+            "ran": kept.ran,
+            "program": kept.program,
+        });
+        if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
+            record["pid"] = json!(pid);
+            record["started"] = json!(started);
+        }
+        write_json(&self.agent_record(identity), &record)
+    }
+
+    /// The watch on the agent's exit: the exit notice on the process its
+    /// record keeps, or, the first time, on the process the profile reads
+    /// running its program, kept in its record; gone where it reads none;
+    /// and its pane's exit where it reads no process
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    fn watch_of(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
+        let gone =
+            || -> Box<dyn Watch> { Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone })) };
+        let Some(mut kept) = self.kept(identity) else {
+            return gone();
+        };
+        if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
+            return match watch::ProcessWatch::on(pid, started, wake) {
+                Ok(watch) => Box::new(watch),
+                Err(_) => gone(),
+            };
+        }
+        match Terminal::program_process(self, identity) {
+            ProgramProcess::Runs { pid } => {
+                let Some(started) = crate::host::process::started(pid) else {
+                    return gone();
+                };
+                kept.pid = Some(pid);
+                kept.started = Some(started);
+                // A record not written leaves the next watch to read the
+                // process again; this one watches it all the same.
+                let _ = self.keep(identity, &kept);
+                match watch::ProcessWatch::on(pid, started, wake) {
+                    Ok(watch) => Box::new(watch),
+                    Err(_) => gone(),
+                }
+            }
+            ProgramProcess::Nothing => gone(),
+            ProgramProcess::Unknown { .. } => self.pane_watch(&kept.pane, wake),
+        }
+    }
+
+    /// The watch on the pane's exit, by its server's subscription, the
+    /// pane read standing once the subscription is made: gone for a pane
+    /// or a server gone, and its sender out of reach for a subscription or
+    /// a read that does not answer.
+    fn pane_watch(&self, pane: &Pane, wake: Wake) -> Box<dyn Watch> {
+        let subscription = match self.subscriptions.of(&pane.socket, self.bound) {
+            Ok(subscription) => subscription,
+            Err(watch::Unsubscribed::Gone) => {
+                return Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone }))
+            }
+            Err(watch::Unsubscribed::Lost(why)) => {
+                return Box::new(watch::Fixed(Heard::Lost { why }))
+            }
+        };
+        let watch = watch::PaneWatch::on(subscription, &pane.id, wake);
+        match self.ask(&pane.socket, &["pane", "get", &pane.id]) {
+            Call::Answered(info) if info["pane"]["pane_id"].as_str() == Some(pane.id.as_str()) => {
+                Box::new(watch)
+            }
+            Call::Answered(_) => Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone })),
+            Call::Refused { code, .. }
+                if code == "pane_not_found" || code == "server_not_running" =>
+            {
+                Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone }))
+            }
+            Call::Refused { code, words } => Box::new(watch::Fixed(Heard::Lost {
+                why: format!("herdr refused ({code}): {words}"),
+            })),
+            Call::Unanswered(why) => Box::new(watch::Fixed(Heard::Lost { why })),
+        }
     }
 
     /// Every pane flume opened, as its records name them, by server and
@@ -2434,6 +2530,8 @@ impl Terminal for Herdr {
                 .filter(|trust| !trust.question.is_empty()),
             ran: false,
             program: Some(program.clone()),
+            pid: None,
+            started: None,
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -2669,6 +2767,8 @@ impl Terminal for Herdr {
             trust: None,
             ran: true,
             program: None,
+            pid: None,
+            started: None,
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -3275,6 +3375,11 @@ impl Terminal for Herdr {
         }
     }
 
+    /// One watch on the agent's exit, [`watch`]'s.
+    fn watch(&self, agent: &Identity, wake: Wake) -> Box<dyn Watch> {
+        self.watch_of(agent, wake)
+    }
+
     /// A relay of the agent's pane, found as every operation finds it,
     /// refused where herdr holds none of the agent or answers unknown, in
     /// herdr's words; its handle's calls bounded at one second
@@ -3614,6 +3719,53 @@ mod tests {
             start: 1,
             resume: 0,
         }
+    }
+
+    /// The terminal-profiles spec's scenario "herdr's calls": each call
+    /// the profile makes of an agent, its watch's subscription among them,
+    /// names no other machine and names the recorded server's socket; a
+    /// watch on a server that does not run hears its agent gone
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    #[test]
+    fn no_herdr_call_names_another_machine() {
+        let (herdr, answers, _scratch) = over_answers("machines", |call| match &call.args[..2] {
+            ["pane", "get"] => pane_got(call),
+            _ => printed(json!({ "result": {} })),
+        });
+        let agent = identity();
+        let _ = herdr.state(&agent);
+        let _ = herdr.screen(&agent);
+        let _ = herdr.send(&agent, "go on");
+        let _ = Terminal::program_process(&herdr, &agent);
+        let watch = herdr.watch(&agent, Arc::new(|| {}));
+        assert_eq!(
+            watch.heard(),
+            Heard::Exited { exit: Exit::Gone },
+            "a watch on a server that does not run"
+        );
+        let calls = answers.log.lock().expect("the log").clone();
+        assert!(!calls.is_empty(), "no call made");
+        for call in &calls {
+            assert!(
+                !call.contains("--remote") && !call.contains("--machine"),
+                "{call}"
+            );
+            assert!(call.ends_with("HERDR_SOCKET_PATH=/run/h.sock"), "{call}");
+        }
+        assert_eq!(
+            herdr.subscriptions.made(),
+            vec![PathBuf::from("/run/h.sock")],
+            "the sockets subscribed to"
+        );
+        let request = watch::subscription_request();
+        assert!(
+            !request.contains("--remote") && !request.contains("--machine"),
+            "{request}"
+        );
+        assert!(
+            request.contains("\"pane.exited\"") && request.contains("\"pane.closed\""),
+            "{request}"
+        );
     }
 
     /// What a test's herdr answers a call: success, output and errors, or
@@ -3979,6 +4131,8 @@ mod tests {
                     trust: None,
                     ran: false,
                     program: None,
+                    pid: None,
+                    started: None,
                 },
             )
             .unwrap();

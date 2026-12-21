@@ -51,7 +51,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
   - gone for a process that is absent or that started at another time.
 
   The unit tests `an_exit_notice_on_another_start_time_is_gone`, `an_exit_notice_on_an_ended_process_is_gone`, and `an_exit_notice_hears_its_process_end`, which ends a child it started, hold it. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --lib host::exit`.
-- [ ] 5.2 The herdr profile (`crates/flume/src/profiles/terminal/herdr/mod.rs`) builds `watch`, as decision 4 gives:
+- [x] 5.2 The herdr profile (`crates/flume/src/profiles/terminal/herdr/mod.rs`) builds `watch`, as decision 4 gives:
   - `Kept` gains `pid` and `started`, left out while none and none in a record written before;
   - the watch reads `program_process` once where they are none, and arms the exit notice;
   - one `events.subscribe` connection for each server socket, for `pane.exited` and `pane.closed`, where no process is read, bounded, and lost when it ends;
@@ -63,7 +63,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 6. Rex's watch
 
-- [ ] 6.1 The Rex profile (`crates/flume/src/profiles/terminal/rex/mod.rs`) builds `watch`, as decision 5 gives:
+- [x] 6.1 The Rex profile (`crates/flume/src/profiles/terminal/rex/mod.rs`) builds `watch`, as decision 5 gives:
   - one bounded `process` read first: gone, an exit with its code, or `Lost` naming the bound;
   - `Lost`, naming it, for a record whose socket is no local path, with no Rex command run;
   - else one `rex --autostart=false -S unix://<socket> --timeout 10s wait <block> -s <session> --json` child, in its own process group with the caller's `REX_*` stripped, read by one thread and killed at drop;

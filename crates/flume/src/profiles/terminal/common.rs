@@ -2,14 +2,15 @@
 //! drift apart: the folder-trust question read off a screen, the program
 //! a terminal runs checked over the host's process table, the label of
 //! the part that holds a repository's places on one base, the digest an
-//! identity's records are named by, a word quoted for a POSIX shell, and
-//! the JSON records a profile keeps in the host's state. It is no profile
+//! identity's records are named by, a word quoted for a POSIX shell, the
+//! JSON records a profile keeps in the host's state, and what a watch on an
+//! agent's exit heard for good. It is no profile
 //! and names no tool (code-outside-a-profile-names-no-tool); each profile
 //! calls it, and no profile calls another for it
 //! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use crate::host::process::{executable, parent, wrapped};
-use flume_seams::{FolderTrust, PlaceRef};
+use flume_seams::{FolderTrust, Heard, PlaceRef, Wake, Watch};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -138,6 +139,59 @@ pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(path, value.to_string()))
         .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// What one watch on an agent's exit heard for good, and the wake it
+/// calls once then (an-agent-lives-until-its-machine-sends-its-exit).
+pub struct WatchCell {
+    heard: std::sync::Mutex<Option<Heard>>,
+    wake: Wake,
+}
+
+impl WatchCell {
+    pub fn new(wake: Wake) -> std::sync::Arc<WatchCell> {
+        std::sync::Arc::new(WatchCell {
+            heard: std::sync::Mutex::new(None),
+            wake,
+        })
+    }
+
+    /// Hears `heard` for good, calling the wake once, where nothing was
+    /// heard before.
+    pub fn hear(&self, heard: Heard) {
+        let first = {
+            let mut kept = self
+                .heard
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let first = kept.is_none();
+            if first {
+                *kept = Some(heard);
+            }
+            first
+        };
+        if first {
+            (self.wake)();
+        }
+    }
+
+    /// What it heard for good, nothing while it heard nothing.
+    pub fn now(&self) -> Heard {
+        self.heard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or(Heard::Nothing)
+    }
+}
+
+/// A watch that heard what it answers at its arming.
+pub struct FixedWatch(pub Heard);
+
+impl Watch for FixedWatch {
+    fn heard(&self) -> Heard {
+        self.0.clone()
+    }
 }
 
 #[cfg(test)]

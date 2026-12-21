@@ -119,15 +119,28 @@
 //! as unknown or refused naming the bound, and a nonzero exit is a refusal
 //! in Rex's words
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//!
+//! The profile settles nothing and keeps no watch over the host
+//! (no-terminal-settles-a-place). It arms one watch on each agent's exit,
+//! [`watch`]'s: the block's `process` read first, bounded, a block or a
+//! server gone heard gone and an exit already recorded heard with its code;
+//! else `rex wait` on the block, its payload the child's exit code, its
+//! status 3 the block gone, and its ending with no payload its sender out
+//! of reach. A block whose record names its server by no local socket is
+//! out of reach, no Rex command run, so no exit crosses machines
+//! (an-agent-lives-until-its-machine-sends-its-exit).
+
+mod watch;
 
 use super::common::{
-    asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, Running,
+    asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, FixedWatch,
+    Running,
 };
 use crate::host::process::{listed, program_path};
 use flume_seams::{
-    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
-    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent, SessionRuns, Shown,
-    ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
+    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
+    Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, Wake, Watch,
 };
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -771,6 +784,49 @@ impl Rex {
         }
         args.extend(["-b", located.block.id.as_str(), method]);
         self.ask(&located.block.socket, &args)
+    }
+
+    /// The watch on the agent's exit, [`watch`]'s: gone where no record
+    /// names its block, out of reach for a server named by no local
+    /// socket, its block's `process` read once, then `rex wait` on it.
+    fn watch_of(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
+        let fixed = |heard: Heard| -> Box<dyn Watch> { Box::new(FixedWatch(heard)) };
+        let Some(located) = self.located(identity) else {
+            return fixed(Heard::Exited { exit: Exit::Gone });
+        };
+        let socket = &located.block.socket;
+        if !watch::local(socket) {
+            return fixed(Heard::Lost {
+                why: watch::elsewhere(socket),
+            });
+        }
+        let call = self.block_call(&located, "process");
+        if call.block_gone(&located.block.id) || call.no_server() {
+            return fixed(Heard::Exited { exit: Exit::Gone });
+        }
+        match call {
+            Call::Answered(process) if !process["last_exit"].is_null() => fixed(Heard::Exited {
+                exit: match watch::code_of(&process["last_exit"]) {
+                    Some(code) => Exit::Code { code },
+                    None => Exit::Ended,
+                },
+            }),
+            Call::Answered(_) => match watch::WaitWatch::start(
+                &self.program,
+                socket,
+                &located.block.id,
+                located.session.as_deref(),
+                self.runtime_root.as_deref(),
+                wake,
+            ) {
+                Ok(watch) => Box::new(watch),
+                Err(why) => fixed(Heard::Lost { why }),
+            },
+            Call::Refused(words) => fixed(Heard::Lost {
+                why: format!("Rex refused: {words}"),
+            }),
+            Call::Unanswered(why) => fixed(Heard::Lost { why }),
+        }
     }
 
     /// The block's state, as [`read_state`] reads it, or why it could not
@@ -2581,6 +2637,11 @@ impl Terminal for Rex {
         })
     }
 
+    /// One watch on the agent's exit, [`watch`]'s.
+    fn watch(&self, agent: &Identity, wake: Wake) -> Box<dyn Watch> {
+        self.watch_of(agent, wake)
+    }
+
     /// A relay of the agent's block, found from its record with no call,
     /// refused with `no agent runs under <agent>` where no record names a
     /// block; a block gone by the time of the ask reads gone at the
@@ -3062,6 +3123,41 @@ mod tests {
             stdout: stdout.into(),
             stderr: String::new(),
         })
+    }
+
+    /// The terminal-profiles spec's scenario "A Rex record naming another
+    /// machine": its watch is out of reach, naming the address, and no Rex
+    /// command is run (an-agent-lives-until-its-machine-sends-its-exit).
+    #[test]
+    fn a_rex_watch_on_another_machines_server_is_out_of_reach() {
+        let (rex, scratch, answers) = over_records("elsewhere");
+        let record = rex.agent_record(&identity());
+        fs::create_dir_all(record.parent().expect("a folder")).expect("the records' folder");
+        write_json(
+            &record,
+            &json!({"block": "block:7", "socket": "tcp://host:7777", "session": "flume"}),
+        )
+        .expect("the agent's record");
+        let watch = rex.watch(&identity(), Arc::new(|| {}));
+        let Heard::Lost { why } = watch.heard() else {
+            panic!("the watch heard {:?}", watch.heard());
+        };
+        assert!(why.contains("tcp://host:7777"), "{why}");
+        assert!(answers.none(), "a Rex command was run");
+        assert!(!scratch.join("no-rex.ran").exists(), "rex itself was run");
+        assert_eq!(
+            rex.watch(
+                &Identity {
+                    start: 2,
+                    ..identity()
+                },
+                Arc::new(|| {})
+            )
+            .heard(),
+            Heard::Exited { exit: Exit::Gone },
+            "a watch on an identity never opened"
+        );
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]
