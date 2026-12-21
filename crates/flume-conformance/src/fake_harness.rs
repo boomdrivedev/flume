@@ -1390,6 +1390,32 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         )]);
     }
 
+    fn will_conflict_with_entry_ahead(&self, place: &PlaceRef, file: &str) -> Submission {
+        let base = self
+            .git
+            .branch_head(&place.repository, &place.base)
+            .expect("the base");
+        self.git.set_branch(&place.repository, "bolt/ahead", &base);
+        self.git.commit(&place.repository, "bolt/ahead", &[file]);
+        self.git.commit(&place.repository, &place.branch, &[file]);
+        let ahead = self.queue.hand_submission(
+            &place.repository,
+            "bolt/ahead",
+            &place.base,
+            SubmissionState::Waiting,
+        );
+        self.queue.plan_entry(&ahead.id, Plan::Hold);
+        self.queue.plan_submits(vec![Plan::ConflictWith(
+            vec![file.into()],
+            format!("conflict on {}: {file} with #{}", place.base, ahead.id),
+            vec![Contester {
+                id: ahead.id.clone(),
+                from: "bolt/ahead".into(),
+            }],
+        )]);
+        ahead
+    }
+
     fn will_hold(&self) {
         self.queue.plan_submits(vec![Plan::Hold]);
         self.queue.plan_takes(vec![Plan::Hold]);
@@ -1494,6 +1520,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
                 files: vec![file.into()],
                 with: vec![],
                 words: format!("would conflict: {file} with {base}"),
+                entries: vec![],
             },
         );
         moved

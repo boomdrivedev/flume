@@ -632,21 +632,35 @@ identity.
 Its held state keeps `forecast`, the newest forecast a settle read of
 its branch against its base, with `at`, when it was read. The forecast
 is `clear` with its `head` and `onto`, the base's revision; `conflict`
-with those, its `files`, `with` and `words`; or `could_not_read` with
-its `reason`. A conflict's `with` names each entry queued ahead it
-meets, left out where it meets the base itself, and its `words` are the
-merge queue's. A settle writes it only where its outcome, its head or
-the base's revision changed. It keeps too `fixes`, each fix flume
+with those, its `files`, `with`, `words` and `entries`; or
+`could_not_read` with its `reason`. A conflict's `with` names each entry
+queued ahead it meets, as words name it, and `entries` gives each by its
+`id` and `from`, what submitted it, each left out where it meets the base
+itself; its `words` are the merge queue's. A forecast held before keeps
+no `entries`. A settle writes it only where its outcome, its head or the
+base's revision changed. It keeps too `fixes`, each fix flume
 launched for it, in order. A fix gives its `number`, from 1; its `name`,
 the base place's name and the number joined by `-`; and its `place`, the
 fix's location. Its `cause` is `forecast` with the `head` and `onto` it
 was formed on, or `failed` or `conflicted` with the merge queue's
-`submission`. It gives `launched`, when it was written, and `ended`:
-`live`, `landed` with its `commit`, `dropped`, or `refused` with the
-launch's `reason`. A fix's
+`submission`. It gives `launched`, when it was written; `onto`, the
+base's revision it was launched against, by which the kind's bound
+counts the fixes, left out where it was unread and in a fix written
+before; and `ended`: `live`, `landed` with its `commit`, `dropped`, or
+`refused` with the launch's `reason`. A fix's
 own record keeps `fix_of`: the base place's `place`, the fix's `number`
 and its `cause`. Each is left out where it does not apply, and a place
 an earlier release launched keeps none of them.
+
+A base place whose submission's, take's or forecast's conflict named an
+entry still in the merge queue keeps `contested`, its wait on those
+entries: `cause`, what found the conflict, as a fix's `cause` names it;
+`queue`, the branch whose queue holds the entries, the base for a
+submission or a forecast and its own branch for a take; `with`, each
+entry by its `id` and `from`; `onto`, the base's revision tested
+against; `files` and `words`, the merge queue's; and `since`, when a
+settle held it. It's gone once the wait ends, and a place written
+before keeps none.
 
 A base place asked to take its base in keeps `take`, its newest take:
 `takes`, how many flume asked; `asking`, while flume calls the merge
@@ -655,9 +669,15 @@ taken, and `asked`, when; `id`, the merge queue's entry, or `request`,
 the request it answered with; `before`, the newest take read before the
 submit, never read as this one; `verdict`, its outcome, `landed` with
 its `commit`, `failed`, `conflict` with its `files`, `withdrawn` or
-`refused` with the merge queue's words; and `held`, the merge queue's
-words for a landing the forge refused, which keeps the take open. A take
-is open while `asking`, or while flume asked one and holds no verdict.
+`refused` with the merge queue's words; `held`, the merge queue's
+words for a landing the forge refused, which keeps the take open;
+`follows`, whether the base place reads every take of its branch,
+whoever made it, which its launch sets and a place written before
+lacks until its first read; and `fix_waits`, while the fix of a take
+that conflicted or failed waits for the places on its branch. A take
+the merge queue made after a landing on the base is counted as the next
+take. A take is open while `asking`, or while flume asked one and holds
+no verdict.
 A fix launched for a take has the `cause` `take_conflicted` or
 `take_failed` with the take's `submission`. A take that doesn't land is
 an end of the place keyed `take/<n>`. Each field is left out where it
@@ -812,12 +832,13 @@ Each place:
 | `recipients`, `recipients_from` | the place's recipients, and where its launch took them from: `from` `launch`, `environment`, `$FLUME_RECIPIENT`, `standing`, the address a standing agent holds whose pane it was launched in, with that agent's name, `agent`, and the `source` that declares it, `session`, the session it ran in, or `answerer` with the `source` that declares the answerer behind its stream, or `base-place`, a fix flume launched for a base place, whose recipients are its base place's; `recipients_from` left out for a place an earlier release launched and for a role's run |
 | `waiting_on`, `stalled` | what the place waits on its caller for, since when and in whose words, or, with `act` `answer` and `why` `dialog`, on a person to answer its agent's dialog, in the dialog's words; for an answer, `open_until`, the time its stage's agent is kept open until, while it is, and `closed`, once a settle let it go, as the stage's `end` gives it; for a base place with no place on its branch live and no take open, `act` `retry` and `why` `unsubmitted`, or `submission` with the merge queue's words where its submission failed, conflicted or was withdrawn, or its take failed with no fix kind; whether it is stalled |
 | `answer_take` | while a take on the answer to the stop-short the place waits on holds: `stop_short`, its key, and `take`, the take as the end's `claim` holds it; the place then waits on no move of its caller's, `waiting_on` and `stalled` left out, and its line reads `answer being taken`. Left out otherwise |
-| `waits_on` | whom a live place waits on, as the list gives it: `caller`, `host`, `session`, `merge_queue`, a base place's too while its take is open, or `places`, a base place's while a place on its branch is live, which is never stalled; left out where it waits on nobody |
+| `waits_on` | whom a live place waits on, as the list gives it: `caller`, `host`, `session`, `merge_queue`, a base place's too while its take is open or it waits on the entries its conflict named, or `places`, a base place's while a place on its branch is live, which is never stalled; left out where it waits on nobody |
 | `worktree` | `false`, for a base place alone, which has no worktree; left out for every other place |
 | `on_branch` | for a base place alone, the places being made or live whose base is its branch, by their locations; left out for every other place |
 | `fix_kind`, `fix_limit` | for a base place whose kind names the kind its fixes run as, that kind's `identity` as its launch resolved it and `from`, where it came from, as `kind_from` gives it; and how many fixes it runs before it waits on its caller, its kind's bound or flume's default; left out for every other place |
 | `forecast` | for such a base place, the newest forecast a settle read of its branch, as its held state keeps it ([a base place's fixes](#a-base-places-fixes)); status forms no forecast of its own; left out where no settle read one |
-| `fixes` | for a base place, each fix flume launched for it, with its `number`, `name`, `place`, `cause`, `launched` and `ended`, as its held state keeps them; left out where it has none |
+| `fixes` | for a base place, each fix flume launched for it, with its `number`, `name`, `place`, `cause`, `launched`, `onto` and `ended`, as its held state keeps them; left out where it has none |
+| `contested` | for a base place that waits on the entries its conflict named, its wait as its held state keeps it ([a base place's fixes](#a-base-places-fixes)), never stalled; left out for every other place |
 | `fix_of` | for a place flume launched as a base place's fix, the base place's `place`, the fix's `number` and its `cause`; left out for every other place |
 | `take` | for a base place asked to take its base in, its newest take: `number`, from 1; `submission`, the merge queue's id of its entry, or `request`; `revision`, the base's revision it took; `asked`, when; and `state`, `open`, `held` with the forge's `words`, `landed` with its `commit`, `failed` with the merge queue's `words`, `conflict` with its `files` and `words`, `refused` with its `words`, or `withdrawn`; left out for every other place |
 | `checkouts` | for a standing role's place, whose `branch` is empty, each checkout: `repository`, `address`, `folder`, `base`, `revision`, `moved_at`, when a start last moved it, `base_from`, where its base was read then, `unmoved`, its last move not made with `at`, `tip` and `reason`, and `read`, what flume reads of it when asked, its head and what it holds; left out for every other place |

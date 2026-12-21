@@ -13,12 +13,12 @@ use flume_core::{
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
-    ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
-    HeldFrom, Hold, HoldOn, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld,
-    Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead,
-    ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind,
-    StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, FixEnded, Forecast,
+    Given, HeldFrom, Hold, HoldOn, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
+    LabelHeld, Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase,
+    PlaceRead, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld,
+    StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart,
+    WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -819,9 +819,11 @@ fn base_place_line(on_branch: &[flume_seams::PlaceId]) -> String {
 }
 
 /// A base place's fixes in the person's form: the kind they run as, with
-/// where it came from, and how many of its bound were launched; the
-/// newest forecast a settle held; and each fix with its cause and how it
-/// ended; and, for a fix, the base place flume launched it for
+/// where it came from, and how many of its bound were launched against the
+/// revision of the base the newest fix was launched against; the newest
+/// forecast a settle held; its wait on the entries its conflict named;
+/// and each fix with its cause and how it ended; and, for a fix, the base
+/// place flume launched it for
 /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 fn fix_lines(place: &PlaceStatus) -> Vec<String> {
     let mut lines = vec![];
@@ -829,9 +831,18 @@ fn fix_lines(place: &PlaceStatus) -> Vec<String> {
         let kind = kind_line(Some(&fix_kind.from))
             .and_then(|line| line.strip_prefix("  kind ").map(str::to_string))
             .unwrap_or_else(|| fix_kind.identity.spelled.clone());
+        let at = place.fixes.last().and_then(|fix| fix.onto.as_ref());
+        let counted = place
+            .fixes
+            .iter()
+            .filter(|fix| at.is_none() || fix.onto.as_ref() == at)
+            .count();
         let bound = place
             .fix_limit
-            .map(|limit| format!(", {} of {limit} fixes", place.fixes.len()))
+            .map(|limit| {
+                let at = at.map(|at| format!(" at {at}")).unwrap_or_default();
+                format!(", {counted} of {limit} fixes{at}")
+            })
             .unwrap_or_default();
         lines.push(format!("  fix kind {kind}{bound}"));
     }
@@ -856,6 +867,15 @@ fn fix_lines(place: &PlaceStatus) -> Vec<String> {
             Forecast::CouldNotRead { reason } => format!("forecast unread: {reason}"),
         };
         lines.push(format!("  {forecast}, read at {}", held.at));
+    }
+    if let Some(wait) = &place.contested {
+        let entries: Vec<String> = wait.with.iter().map(Contester::named).collect();
+        lines.push(format!(
+            "  waits on {}, queued on {}, since {}",
+            and_list(&entries),
+            wait.queue,
+            wait.since
+        ));
     }
     let kind = place
         .fix_kind
@@ -5885,6 +5905,7 @@ mod tests {
             checkouts: vec![],
             take: None,
             copies: None,
+            contested: None,
         }
     }
 
@@ -6573,11 +6594,58 @@ mod tests {
     }
 
     #[test]
+    fn a_base_place_waiting_on_an_entry_in_the_persons_form() {
+        // place-status' "The wait in the person's form".
+        let base = PlaceStatus {
+            worktree: Some(false),
+            on_branch: Some(vec![]),
+            contested: Some(flume_seams::ContestedHeld {
+                cause: FixCause::Conflicted {
+                    submission: "1206".into(),
+                },
+                queue: "main".into(),
+                with: vec![Contester {
+                    id: "1205".into(),
+                    from: "bolt/x".into(),
+                }],
+                onto: Some(flume_seams::Revision::new("0eb530f9")),
+                files: vec!["README.md".into()],
+                words: "conflict on main: README.md with #1205 (bolt/x)".into(),
+                since: 1_700_000_950,
+            }),
+            ..a_place()
+        };
+        let lines = place_lines(&base);
+        let line = "  waits on #1205 (bolt/x), queued on main, since 1700000950";
+        assert!(
+            lines.contains(&line.to_string()),
+            "{line} not in {lines:#?}"
+        );
+        let two = PlaceStatus {
+            contested: base.contested.clone().map(|mut wait| {
+                wait.with.push(Contester {
+                    id: "1207".into(),
+                    from: String::new(),
+                });
+                wait
+            }),
+            ..base.clone()
+        };
+        assert!(place_lines(&two).contains(
+            &"  waits on #1205 (bolt/x) and #1207, queued on main, since 1700000950".to_string()
+        ));
+        assert!(!place_lines(&a_place())
+            .iter()
+            .any(|line| line.contains("queued on")));
+    }
+
+    #[test]
     fn a_fix_landed_in_the_persons_form() {
         // A fix landed, in the person's form: a base place whose kind names
         // mend gives the kind of its fixes with where it came from and 1 of
-        // 2 fixes, its forecast clear at main's revision, and fix 1 landed
-        // as abc123; the JSON gives the same fix landed with its commit.
+        // 2 fixes at the revision fix 1 was launched against, its forecast
+        // clear at main's revision, and fix 1 landed as abc123; the JSON
+        // gives the same fix landed with its commit and its revision.
         let mend = KindFrom {
             declaration_file: Some(".config/flume.toml".into()),
             revision: Some(flume_seams::Revision::new("c1")),
@@ -6604,18 +6672,19 @@ mod tests {
                 place: PlaceId::new("/d/places/1/mend--spring-1"),
                 cause: FixCause::Forecast {
                     head: flume_seams::Revision::new("aaa111"),
-                    onto: flume_seams::Revision::new("beef00"),
+                    onto: flume_seams::Revision::new("c0ffee"),
                 },
                 launched: 120,
                 ended: FixEnded::Landed {
                     commit: flume_seams::Revision::new("abc123"),
                 },
+                onto: Some(flume_seams::Revision::new("c0ffee")),
             }],
             ..a_place()
         };
         let lines = place_lines(&base);
         for line in [
-            "  fix kind repo/mend@1 from the repository at c1, 1 of 2 fixes",
+            "  fix kind repo/mend@1 from the repository at c1, 1 of 2 fixes at c0ffee",
             "  forecast clear at c0ffee, read at 300",
             "  fix 1 mend--spring-1, for a forecast conflict, launched at 120: landed as abc123",
         ] {
@@ -6627,6 +6696,7 @@ mod tests {
         let json = serde_json::to_value(&base).expect("status as JSON");
         assert_eq!(json["fixes"][0]["ended"], "landed");
         assert_eq!(json["fixes"][0]["commit"], "abc123");
+        assert_eq!(json["fixes"][0]["onto"], "c0ffee");
         let fix = PlaceStatus {
             fix_of: Some(FixOf {
                 place: PlaceId::new("/d/places/1/train--spring"),

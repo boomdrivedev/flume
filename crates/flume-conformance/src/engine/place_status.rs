@@ -14,7 +14,9 @@ use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
-use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended, train_on};
+use super::base_places::{
+    conflicted_with_bolt_ahead, forecast_conflict, mend_fix, spring, spring_mended, train_on,
+};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
 use super::settling::deliver_fix;
@@ -489,6 +491,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: A repository that binds no merge queue: a place launched there and the repository give the copy of origin the host's fetcher keeps from the launch, with its age, read with no call",
             cites: &["56", "20", "9"],
             run: a_repository_that_binds_no_merge_queue,
+        },
+        Scenario {
+            name: "status: Waiting on an entry ahead: six minutes after train--spring's submission conflicted with the waiting entry of bolt/ahead on main, status gives contested naming the conflicting submission, the entry with bolt/ahead, main as the queue, the base's revision tested against and since when, waits_on merge_queue, no stall and none delivered",
+            cites: &["56", "130", "203"],
+            run: waiting_on_an_entry_ahead,
+        },
+        Scenario {
+            name: "status: contested is left out of a change and of a base place whose conflict named no entry",
+            cites: &["61", "203"],
+            run: contested_left_out_of_other_places,
+        },
+        Scenario {
+            name: "status: A fix's revision: a forecast conflict at main's revision launches mend--spring-1, which status gives that revision as its onto",
+            cites: &["56", "203"],
+            run: a_fixs_revision,
         },
     ]
 }
@@ -3615,6 +3632,119 @@ fn an_efforts_table_entry(_: &()) -> Outcome {
         json["effort"]["entry"].clone(),
         serde_json::json!("agent"),
         "the entry in the JSON form"
+    );
+    Ok(())
+}
+
+fn waiting_on_an_entry_ahead(_: &()) -> Outcome {
+    let world = World::new();
+    let read = world.host.now();
+    let (spring, ahead, submission) = conflicted_with_bolt_ahead(&world)?;
+    let tested = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.host.advance(6 * 60);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let status = world.status(&spring)?;
+    let contested = status.contested.clone().ok_or("no contested")?;
+    ensure_eq!(
+        contested.cause,
+        FixCause::Conflicted { submission },
+        "what found the conflict"
+    );
+    ensure_eq!(
+        contested.with,
+        vec![Contester {
+            id: ahead.id.clone(),
+            from: "bolt/ahead".into()
+        }],
+        "the entries"
+    );
+    ensure_eq!(contested.queue, "main", "the queue");
+    ensure_eq!(contested.onto, Some(tested), "the revision tested against");
+    ensure_eq!(contested.since, read, "since when");
+    ensure_eq!(
+        status.waits_on,
+        Some(flume_core::WaitsOn::MergeQueue),
+        "whom it waits on"
+    );
+    ensure!(!status.stalled, "stalled while it waits on the entry");
+    ensure!(
+        world
+            .terminal
+            .notices("ops")
+            .iter()
+            .all(|notice| !notice.contains("stalled")),
+        "delivered to ops: {:?}",
+        world.terminal.notices("ops")
+    );
+    let json = status_json(&world, &spring)?;
+    ensure_eq!(json["contested"]["queue"], "main", "the queue in JSON");
+    ensure_eq!(
+        json["contested"]["with"][0]["from"],
+        "bolt/ahead",
+        "the entry in JSON"
+    );
+    Ok(())
+}
+
+fn contested_left_out_of_other_places(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    world.queue.plan_submits(vec![flume_fakes::Plan::Conflict(
+        vec!["README.md".into()],
+        "README.md conflicts with main".into(),
+    )]);
+    match world
+        .engine()
+        .retry(&spring, Retry::Submission, None, false)
+    {
+        Answer::Acted { .. } => {}
+        other => return Err(format!("the retry answered {other:?}")),
+    }
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    let change = World::id("change", "other");
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "other", Some("plan it"))),
+    )?;
+    for id in [&spring, &change] {
+        ensure_eq!(
+            world.status(id)?.contested,
+            None,
+            format!("{id}'s contested")
+        );
+        let json = status_json(&world, id)?;
+        ensure!(
+            json.get("contested").is_none(),
+            "{id}'s contested in JSON: {json}"
+        );
+    }
+    Ok(())
+}
+
+fn a_fixs_revision(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, Some(2))?;
+    world.commit("main", &["README.md"]);
+    let (_, onto) = forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.fixes.first().and_then(|fix| fix.onto.clone()),
+        Some(onto.clone()),
+        "mend--spring-1's onto"
+    );
+    let json = status_json(&world, &spring)?;
+    ensure_eq!(
+        json["fixes"][0]["onto"],
+        serde_json::json!(onto.to_string()),
+        "the fix's onto in JSON"
     );
     Ok(())
 }

@@ -621,6 +621,7 @@ impl Engine {
             agents,
             checkouts: self.checkouts_status(place, bound.as_ref()),
             take: base.then(|| crate::TakeStatus::of(&held.take)).flatten(),
+            contested: base.then(|| held.contested.clone()).flatten(),
             copies,
         }
     }
@@ -1261,8 +1262,9 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
     if on_branch > 0 {
         return None;
     }
-    // While its take is open it waits on the merge queue.
-    if held.take.open() {
+    // While its take is open, or it waits on the entries its conflict
+    // named, it waits on the merge queue.
+    if held.take.open() || held.contested.is_some() {
         return None;
     }
     if let Some(words) = &submission.waiting {

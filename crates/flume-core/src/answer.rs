@@ -639,7 +639,8 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast: Option<ForecastHeld>,
     /// For a base place, each fix flume launched for it, with its number,
-    /// its place, its cause, when it was launched and how it ended.
+    /// its place, its cause, when it was launched, the base's revision it
+    /// was launched against where it holds one, and how it ended.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<BaseFix>,
     /// For a place flume launched as a base place's fix, that base place,
@@ -673,6 +674,15 @@ pub struct PlaceStatus {
     /// place asked none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take: Option<TakeStatus>,
+    /// For a base place that waits on the entries its conflict named, its
+    /// wait as it holds it: what found the conflict, each entry by its id
+    /// and what submitted it, the branch whose queue holds them, the
+    /// base's revision tested against, the merge queue's files and words,
+    /// and since when; none for every other place
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+    /// each-wait-on-an-agent-or-the-merge-queue-is-a-record).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contested: Option<ContestedHeld>,
     /// The copies of the place's repository that its merge queue keeps,
     /// beside its base and its head, each with its age at the ask; none
     /// where its binding names no merge queue or status reads none of its

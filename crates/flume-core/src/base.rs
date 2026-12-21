@@ -24,12 +24,12 @@ pub(crate) fn base_place(kind: &Kind) -> bool {
 }
 
 /// Whether two forecasts are one for holding: the same outcome, clear,
-/// in conflict with the base, in conflict only with entries queued ahead,
-/// or unread, at the same head and base's revision.
+/// in conflict with the base, in conflict with entries queued ahead, or
+/// unread, at the same head and base's revision.
 fn same_forecast(was: &Forecast, now: &Forecast) -> bool {
     let outcome = |forecast: &Forecast| match forecast {
         Forecast::Clear { .. } => 0,
-        Forecast::Conflict { with, .. } if with.is_empty() => 1,
+        Forecast::Conflict { entries, .. } if entries.is_empty() => 1,
         Forecast::Conflict { .. } => 2,
         Forecast::CouldNotRead { .. } => 3,
     };
@@ -166,12 +166,14 @@ impl Engine {
     /// The settle's forecast of a base place whose kind names a fix, once
     /// at each settle of it: asked of the merge queue while it is live, no
     /// fix of its is written live, no place on its branch is being made or
-    /// live, its submission is not open and no take of it is open, and
-    /// held with when it was read
+    /// live, its submission is not open, no take of it is open, whoever
+    /// made it, and it waits on no entry its conflict named; and held with
+    /// when it was read
     /// only where its outcome, its head or its base's revision changed. A
     /// forecast in conflict with the base itself launches its fix, decided
-    /// in the write that holds it; one in conflict only with entries queued
-    /// ahead launches nothing. A forecast that could not be read fails
+    /// in the write that holds it; one in conflict with entries queued
+    /// ahead holds the wait on them in that write, launching nothing, and
+    /// the wait is read at once after. A forecast that could not be read fails
     /// nothing, and the next settle asks again; a settle of another place
     /// never asks it; and a fix written live whose place does not stand is
     /// launched in its stead
@@ -186,11 +188,13 @@ impl Engine {
             return;
         }
         // While its take is open the merge queue is moving its branch, so
-        // nothing is forecast of it.
+        // nothing is forecast of it; nor while it waits on the entries its
+        // conflict named, which the merge queue decides.
         if self.live_fix(id, &held)
             || !self.on_branch(place).is_empty()
             || submission_open(&held)
             || held.take.open()
+            || held.contested.is_some()
         {
             return;
         }
@@ -198,17 +202,42 @@ impl Engine {
             return;
         };
         let forecast = queue.forecast(&place.repository, &place.branch, &place.base);
-        let found = match &forecast {
+        let now = self.host.now();
+        let (found, contested) = match &forecast {
             Forecast::Conflict {
                 head,
                 onto,
                 files,
-                with,
                 words,
-            } if with.is_empty() => Some(Found::forecast(place, head, onto, files, words)),
-            _ => None,
+                entries,
+                ..
+            } if entries.is_empty() => {
+                (Some(Found::forecast(place, head, onto, files, words)), None)
+            }
+            Forecast::Conflict {
+                head,
+                onto,
+                files,
+                words,
+                entries,
+                ..
+            } => (
+                None,
+                Some(ContestedHeld {
+                    cause: FixCause::Forecast {
+                        head: head.clone(),
+                        onto: onto.clone(),
+                    },
+                    queue: place.base.clone(),
+                    with: entries.clone(),
+                    onto: Some(onto.clone()),
+                    files: files.clone(),
+                    words: words.clone(),
+                    since: now,
+                }),
+            ),
+            _ => (None, None),
         };
-        let now = self.host.now();
         let limit = self.defaults.send_backs;
         let place_of = self.fix_place_of(&held);
         let number = self.update(id, |held| {
@@ -225,6 +254,9 @@ impl Engine {
                     forecast: forecast.clone(),
                 });
             }
+            if held.contested.is_none() && contested.is_some() {
+                held.contested = contested.clone();
+            }
             let number = found
                 .as_ref()
                 .and_then(|found| decide(held, found, limit, now, &place_of));
@@ -232,6 +264,9 @@ impl Engine {
         });
         if let (Some(Some(number)), Some(found)) = (number, &found) {
             self.launch_fix(id, number, Some(found));
+        }
+        if contested.is_some() {
+            self.contested(id);
         }
     }
 
