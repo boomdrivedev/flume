@@ -181,9 +181,9 @@ pub mod subscription;
 use crate::git::Reader;
 use crate::shell;
 use flume_seams::{
-    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
-    LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy,
-    RepositoryRead, Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead,
+    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, Contester, CopiesRead,
+    Forecast, Inbox, LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep,
+    RemoteCopy, RepositoryRead, Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead,
     SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
@@ -497,6 +497,27 @@ impl Sluice {
             .and_then(|host| host.answered(&ask))
     }
 
+    /// sluice host's records of `branch`'s queue in `repository`, its
+    /// `status <branch> --all`, kept by the version the overview gives
+    /// them: none where sluice keeps no queue for the branch, or why they
+    /// could not be read. read-taken and read-entry share them.
+    fn records_of(&self, repository: &str, branch: &str) -> Result<Option<Value>, String> {
+        let folder = folder_of(repository);
+        let bases = bases_of(&self.overview(&folder)?);
+        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
+        let Some((_, version)) = bases.iter().find(|(name, _)| name == branch) else {
+            return Ok(None);
+        };
+        if let Some(kept) = ask::kept_at(&folder, branch, version) {
+            return Ok(Some(kept));
+        }
+        let status = self
+            .host_json(&ask::status(&folder, branch))
+            .map_err(|words| format!("{branch}: {words}"))?;
+        ask::keep(&folder, &names, branch, version, &status);
+        Ok(Some(status))
+    }
+
     /// sluice host's overview of the repository in `folder`, the one ask
     /// that gives both its bases and its copies.
     fn overview(&self, folder: &str) -> Result<Value, String> {
@@ -650,22 +671,8 @@ fn forecast_of(
                 .filter_map(Value::as_str)
                 .map(str::to_string)
                 .collect();
-            let with: Vec<String> = conflict
-                .get("with")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(|entry| {
-                    let named = entry
-                        .get("from")
-                        .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")));
-                    let id = id(entry).unwrap_or_default();
-                    match named {
-                        Some(named) => format!("#{id} ({named})"),
-                        None => format!("#{id}"),
-                    }
-                })
-                .collect();
+            let entries = contesters(conflict);
+            let with: Vec<String> = entries.iter().map(Contester::named).collect();
             let met = if with.is_empty() {
                 base.to_string()
             } else {
@@ -681,7 +688,7 @@ fn forecast_of(
                 files,
                 with,
                 words,
-                entries: vec![],
+                entries,
             }
         }
         _ => unread(),
@@ -832,6 +839,30 @@ fn contested(record: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The entries a conflict, a record's `conflict` or a forecast's, names
+/// in its `with[]`: each by its `id` and what submitted it, the branch its
+/// `from.head` names, else its `from.worktree`; none where it met the base
+/// itself. A record, a forecast and a submit's decided answer read them
+/// alike
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+fn contesters(conflict: &Value) -> Vec<Contester> {
+    conflict
+        .get("with")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(Contester {
+                id: id(entry)?,
+                from: entry
+                    .get("from")
+                    .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
 /// The entries a conflict record conflicts with, each by its id and
 /// what submitted it, as sluice's forecast names them.
 fn contested_with(record: &Value) -> Vec<String> {
@@ -908,7 +939,7 @@ fn state(record: &Value) -> Result<SubmissionState, String> {
                 .and_then(|tested| text(tested, "on"))
                 .map(Revision::new),
             words: said(record),
-            with: vec![],
+            with: record.get("conflict").map(contesters).unwrap_or_default(),
         },
         "withdrawn" => SubmissionState::Withdrawn,
         // 152: held, the forge having refused its landing.
@@ -1255,29 +1286,10 @@ impl MergeQueue for Sluice {
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
-        let folder = folder_of(repository);
-        let bases = match self.overview(&folder) {
-            Ok(overview) => bases_of(&overview),
+        let status = match self.records_of(repository, branch) {
+            Ok(Some(status)) => status,
+            Ok(None) => return SubmissionRead::None.into(),
             Err(reason) => return SubmissionRead::CouldNotRead { reason }.into(),
-        };
-        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
-        let Some((_, version)) = bases.iter().find(|(name, _)| name == branch) else {
-            return SubmissionRead::None.into();
-        };
-        let status = match ask::kept_at(&folder, branch, version) {
-            Some(kept) => kept,
-            None => match self.host_json(&ask::status(&folder, branch)) {
-                Ok(status) => {
-                    ask::keep(&folder, &names, branch, version, &status);
-                    status
-                }
-                Err(words) => {
-                    return SubmissionRead::CouldNotRead {
-                        reason: format!("{branch}: {words}"),
-                    }
-                    .into()
-                }
-            },
         };
         let newest = status
             .get("submissions")
@@ -1295,6 +1307,36 @@ impl MergeQueue for Sluice {
             .cloned()
             .map(as_taken);
         newest_read(base, newest).into()
+    }
+
+    /// The record of the entry `id` in sluice's records of `branch`, read
+    /// from sluice host's status of the branch, kept by its version as
+    /// read-taken keeps it: the entry with its state, its branch what
+    /// submitted it, the branch its `from.head` names, else its
+    /// `from.worktree`; none where the records hold no such entry or sluice
+    /// keeps no queue for `branch`. It starts no sluice command and makes
+    /// no call to a remote
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with,
+    /// flume-reads-sluices-records-on-sluice-hosts-socket).
+    fn read_entry(&self, repository: &str, branch: &str, id: &str) -> SubmissionRead {
+        let status = match self.records_of(repository, branch) {
+            Ok(Some(status)) => status,
+            Ok(None) => return SubmissionRead::None,
+            Err(reason) => return SubmissionRead::CouldNotRead { reason },
+        };
+        let record = status
+            .get("submissions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|record| self::id(record).as_deref() == Some(id))
+            .cloned();
+        let from = record
+            .as_ref()
+            .and_then(|record| record.get("from"))
+            .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
+            .unwrap_or_default();
+        newest_read(&from, record)
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {
@@ -2293,18 +2335,152 @@ mod tests {
             "head": "aaa111", "onto": "c0ffee", "ahead": [7, 9],
         });
         let Forecast::Conflict {
-            files, with, words, ..
+            files,
+            with,
+            words,
+            entries,
+            ..
         } = forecast_read(2, &answer)
         else {
             panic!("no conflict read");
         };
         assert_eq!(files, vec!["README.md", "src/lib.rs"]);
         assert_eq!(with, vec!["#7 (unit/x)", "#9 (unit/y)"]);
+        assert_eq!(
+            entries,
+            vec![
+                Contester {
+                    id: "7".into(),
+                    from: "unit/x".into()
+                },
+                Contester {
+                    id: "9".into(),
+                    from: "unit/y".into()
+                },
+            ],
+            "the entries typed beside the words"
+        );
         assert!(
             words.starts_with(
                 "would conflict: README.md, src/lib.rs with #7 (unit/x), #9 (unit/y)\n\n"
             ),
             "{words}"
+        );
+    }
+
+    #[test]
+    fn a_conflict_records_entries_are_read_with_what_submitted_each() {
+        // merge-queue-profile's "A record contested by entries ahead".
+        let record = |with: Value| {
+            serde_json::json!({
+                "id": 12, "state": "conflict", "branch": "main",
+                "tested": {"on": "c0ffee"},
+                "conflict": {"paths": ["README.md"], "with": with},
+            })
+        };
+        let contested = record(serde_json::json!([
+            {"id": 7, "from": {"agent": "a", "worktree": "unit/x"}},
+            {"id": 9, "from": {"agent": "", "worktree": "pull/4", "head": "unit/y"}},
+        ]));
+        let Ok(SubmissionState::Conflict {
+            files,
+            base,
+            words,
+            with,
+        }) = state(&contested)
+        else {
+            panic!("no conflict read of {contested}");
+        };
+        assert_eq!(files, vec!["README.md".to_string()]);
+        assert_eq!(base, Some(Revision::new("c0ffee")));
+        assert_eq!(
+            with,
+            vec![
+                Contester {
+                    id: "7".into(),
+                    from: "unit/x".into()
+                },
+                Contester {
+                    id: "9".into(),
+                    from: "unit/y".into()
+                },
+            ]
+        );
+        assert!(
+            words.contains("#7") && words.contains("#9"),
+            "the words name both entries: {words}"
+        );
+        let Ok(SubmissionState::Conflict { with, .. }) = state(&record(serde_json::json!([])))
+        else {
+            panic!("no conflict read");
+        };
+        assert!(
+            with.is_empty(),
+            "a conflict with the base itself names none"
+        );
+    }
+
+    /// sluice host's overview of `main` at version 1, and its status of
+    /// `main` holding entry 7 landed as e5e5 from the head `bolt/x`.
+    fn main_holds_entry_7(ask: &Value) -> Vec<Value> {
+        let stdout = match ask["ask"].as_str() {
+            Some("overview") => serde_json::json!({
+                "branches": [{"branch": "main", "version": 1}],
+                "copies": [],
+            }),
+            Some("status") => serde_json::json!({
+                "submissions": [{
+                    "id": 7, "state": "landed", "landed_as": "e5e5",
+                    "branch": "main", "from": {"head": "bolt/x"},
+                }],
+            }),
+            _ => return vec![serde_json::json!({ "error": "not asked here" })],
+        };
+        vec![serde_json::json!({
+            "output": { "stdout": stdout.to_string(), "code": 0, "stderr": [] }
+        })]
+    }
+
+    #[test]
+    fn an_entry_is_read_by_its_id_from_sluice_hosts_status() {
+        // merge-queue-profile's "An entry read by its id from sluice
+        // host's status": the seam's `sluice` is no program and its calls
+        // are logged, so a read that started one would show.
+        let (seam, host, ran) = StandInHost::new(Some("0.122.0"), main_holds_entry_7);
+        let repository = host.dir.join("repository");
+        std::fs::create_dir_all(&repository).expect("the repository's folder");
+        let folder = repository.to_string_lossy().into_owned();
+        assert_eq!(
+            seam.read_entry(&folder, "main", "7"),
+            SubmissionRead::Found {
+                submission: Submission {
+                    id: "7".into(),
+                    branch: "bolt/x".into(),
+                    target: "main".into(),
+                    state: SubmissionState::Landed {
+                        commit: Revision::new("e5e5")
+                    },
+                    request: None,
+                }
+            }
+        );
+        assert_eq!(seam.read_entry(&folder, "main", "8"), SubmissionRead::None);
+        assert_eq!(
+            seam.read_entry(&folder, "train/a", "7"),
+            SubmissionRead::None,
+            "a branch sluice keeps no queue for"
+        );
+        assert!(
+            host.asks()
+                .iter()
+                .all(|ask| matches!(ask["ask"].as_str(), Some("overview" | "status"))),
+            "the asks: {:?}",
+            host.asks()
+        );
+        assert_eq!(
+            ran.ran.lock().expect("the log").clone(),
+            Vec::<String>::new(),
+            "no sluice ran"
         );
     }
 

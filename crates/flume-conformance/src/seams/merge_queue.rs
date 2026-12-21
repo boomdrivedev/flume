@@ -25,6 +25,13 @@ pub trait MergeQueueHarness {
     /// `file`, as a commit to the base touching it would.
     fn will_conflict(&self, place: &PlaceRef, file: &str);
 
+    /// Another branch changing `file`, which the place's branch then
+    /// changes too, submitted to the place's base ahead of the place and
+    /// held open, so the place's next submission conflicts with it alone:
+    /// that submission
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    fn will_conflict_with_entry_ahead(&self, place: &PlaceRef, file: &str) -> Submission;
+
     /// The next submission, or the next take, stays open until the
     /// scenario has read it.
     fn will_hold(&self);
@@ -254,6 +261,16 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             run: a_conflict_names_the_files::<H>,
         },
         Scenario {
+            name: "merge queue: a conflict's outcome names the entries it was contested with",
+            cites: &["112", "203"],
+            run: a_conflict_names_its_entries::<H>,
+        },
+        Scenario {
+            name: "merge queue: read-entry gives an entry by its id until it is decided",
+            cites: &["203"],
+            run: read_entry_until_decided::<H>,
+        },
+        Scenario {
             name: "merge queue: step drives the base's queue one round, or says it moves on its own",
             cites: &["125", "124"],
             run: step_drives_a_round::<H>,
@@ -435,7 +452,10 @@ fn a_conflict_names_the_files<H: MergeQueueHarness>(harness: &H) -> Outcome {
     decided(harness, &place)?;
     match the_one_outcome(harness, &place, &submission)? {
         SubmissionOutcome::Conflict {
-            files, base, words, ..
+            files,
+            base,
+            words,
+            with,
         } => {
             ensure!(
                 files.iter().any(|file| file == "work.rs"),
@@ -443,9 +463,102 @@ fn a_conflict_names_the_files<H: MergeQueueHarness>(harness: &H) -> Outcome {
             );
             ensure!(!base.0.is_empty(), "no base revision named");
             ensure!(!words.trim().is_empty(), "no words");
+            ensure!(
+                with.is_empty(),
+                "a conflict with the base itself named the entries {with:?}"
+            );
         }
         other => return Err(format!("a conflicting submission came to {other:?}")),
     }
+    Ok(())
+}
+
+/// That `with` names the entry `ahead` by its id and what submitted it.
+fn names_the_entry(with: &[Contester], ahead: &Submission, of: &str) -> Outcome {
+    ensure!(
+        with.iter()
+            .any(|entry| entry.id == ahead.id && !entry.from.trim().is_empty()),
+        "{of} named {with:?}, not the entry #{} ahead with what submitted it",
+        ahead.id
+    );
+    Ok(())
+}
+
+/// A submission formed behind an entry it conflicts with: its outcome and
+/// its record name that entry by its id and what submitted it
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+fn a_conflict_names_its_entries<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let ahead = harness.will_conflict_with_entry_ahead(&place, "ahead.rs");
+    let head = harness
+        .branch_head(&place.repository, &place.branch)
+        .ok_or("the place's branch is gone")?;
+    let submission = submitted(harness, &place, &head)?;
+    decided(harness, &place)?;
+    match the_one_outcome(harness, &place, &submission)? {
+        SubmissionOutcome::Conflict { files, with, .. } => {
+            ensure!(
+                files.iter().any(|file| file == "ahead.rs"),
+                "the files contested {files:?}"
+            );
+            names_the_entry(&with, &ahead, "the outcome")?;
+        }
+        other => return Err(format!("a submission behind an entry came to {other:?}")),
+    }
+    let record = found(
+        harness
+            .seam()
+            .read_submission(&place.repository, &place.branch),
+    )?;
+    match record.state {
+        SubmissionState::Conflict { with, .. } => names_the_entry(&with, &ahead, "the record"),
+        other => Err(format!("the record of the submission read {other:?}")),
+    }
+}
+
+/// read-entry of a submission by its id, before and after it is decided,
+/// and of an id no entry holds
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+fn read_entry_until_decided<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    let submission = submitted(harness, &place, &head)?;
+    let read = |id: &str| {
+        harness
+            .seam()
+            .read_entry(&place.repository, &place.base, id)
+    };
+    match read(&submission.id) {
+        SubmissionRead::Found { submission: entry } => {
+            ensure_eq!(entry.id, submission.id, "the entry read");
+            ensure_eq!(entry.branch, place.branch, "the entry's branch");
+            ensure!(
+                entry.state.open(),
+                "the entry read {entry:?} before a round"
+            );
+        }
+        other => return Err(format!("read-entry of an open entry gave {other:?}")),
+    }
+    decided(harness, &place)?;
+    let landed = found(
+        harness
+            .seam()
+            .read_submission(&place.repository, &place.branch),
+    )?;
+    ensure!(
+        matches!(landed.state, SubmissionState::Landed { .. }),
+        "the submission came to {landed:?}"
+    );
+    match read(&submission.id) {
+        SubmissionRead::Found { submission: entry } => {
+            ensure_eq!(entry.state, landed.state, "the entry read once landed")
+        }
+        other => return Err(format!("read-entry of a landed entry gave {other:?}")),
+    }
+    ensure_eq!(
+        read("987654321"),
+        SubmissionRead::None,
+        "read-entry of an id no entry holds"
+    );
     Ok(())
 }
 

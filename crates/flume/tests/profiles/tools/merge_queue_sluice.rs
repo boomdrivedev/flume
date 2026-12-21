@@ -485,6 +485,32 @@ impl MergeQueueHarness for Harness {
         self.on_main(file, "the base's own\n");
     }
 
+    /// `bolt/ahead`, cut from main, changing `file`, submitted to main
+    /// from a worktree of its own and held under test, and the place's
+    /// branch changing `file` too, so the place's submission forms behind
+    /// it in conflict with it alone
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    fn will_conflict_with_entry_ahead(&self, place: &PlaceRef, file: &str) -> Submission {
+        self.hold();
+        let ahead = Harness::worktree(&self.repository, "bolt/ahead", "bolt--ahead", file);
+        let entry = self.sluice(
+            Path::new(&ahead.location),
+            &["submit", "main", "--no-wait", "--json"],
+        );
+        assert!(entry["id"].is_u64(), "bolt/ahead's submission: {entry}");
+        let location = Path::new(&place.location);
+        fs::write(location.join(file), format!("{}\n", place.branch)).expect("the work written");
+        git(location, &["add", file]);
+        git(location, &["commit", "--quiet", "-m", file]);
+        Submission {
+            id: entry["id"].to_string(),
+            branch: ahead.branch,
+            target: "main".into(),
+            state: SubmissionState::Waiting,
+            request: None,
+        }
+    }
+
     fn will_hold(&self) {
         self.hold();
     }

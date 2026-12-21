@@ -1266,6 +1266,83 @@ fn landed_id(queue: &FakeMergeQueue) -> String {
 }
 
 #[test]
+fn the_fake_merge_queue_names_a_conflicts_entries_and_reads_one_by_its_id() {
+    // seam-fakes: a conflict contested by an entry ahead.
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    git.set_branch("/r", "bolt/a", &base);
+    git.commit("/r", "bolt/a", &["README.md"]);
+    let ahead = queue.hand_submission("/r", "bolt/a", "main", SubmissionState::Waiting);
+    queue.plan_entry(&ahead.id, Plan::Hold);
+    let entry = Contester {
+        id: ahead.id.clone(),
+        from: "bolt/a".into(),
+    };
+    let at = PlaceRef {
+        location: "/r/places/bolt--b".into(),
+        branch: "bolt/b".into(),
+        ..place_ref()
+    };
+    git.set_branch("/r", "bolt/b", &base);
+    let head = worktree(git.commit("/r", "bolt/b", &["README.md"]));
+    queue.plan_submits(vec![Plan::ConflictWith(
+        vec!["README.md".into()],
+        format!("conflict on main: README.md with #{}", ahead.id),
+        vec![entry.clone()],
+    )]);
+    submitted(queue.submit(&at, &head));
+    queue.run_round("/r", "main");
+    let SubmissionRead::Found { submission } = queue.read_submission("/r", "bolt/b").read else {
+        panic!("bolt/b's record");
+    };
+    match submission.state {
+        SubmissionState::Conflict { files, with, .. } => {
+            assert_eq!(files, vec!["README.md".to_string()]);
+            assert_eq!(with, vec![entry.clone()], "the record names the entry");
+        }
+        other => panic!("bolt/b came to {other:?}"),
+    }
+    match outcomes(queue.inbox(&at)).as_slice() {
+        [SubmissionOutcome::Conflict { files, with, .. }] => {
+            assert_eq!(files, &vec!["README.md".to_string()]);
+            assert_eq!(with, &vec![entry.clone()], "the outcome names the entry");
+        }
+        other => panic!("bolt/b's outcomes {other:?}"),
+    }
+    match queue.read_entry("/r", "main", &ahead.id) {
+        SubmissionRead::Found { submission } => {
+            assert_eq!(submission.branch, "bolt/a");
+            assert!(submission.state.open(), "{:?}", submission.state);
+        }
+        other => panic!("the entry ahead read {other:?}"),
+    }
+    queue.decide("/r", "bolt/a", Plan::Land);
+    let landed = git.branch_head("/r", "main").expect("main");
+    assert_eq!(
+        queue.read_entry("/r", "main", &ahead.id),
+        SubmissionRead::Found {
+            submission: Submission {
+                state: SubmissionState::Landed { commit: landed },
+                ..ahead.clone()
+            }
+        }
+    );
+    assert_eq!(queue.read_entry("/r", "main", "999"), SubmissionRead::None);
+    let reads: Vec<String> = queue
+        .log
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("read_entry"))
+        .collect();
+    let named = format!("read_entry #{} of main", ahead.id);
+    assert_eq!(
+        reads,
+        vec![named.clone(), named, "read_entry #999 of main".to_string()]
+    );
+}
+
+#[test]
 fn the_merge_queues_outcomes_are_planned() {
     let git = FakeGit::new();
     let base = git.init("/r", "main");
