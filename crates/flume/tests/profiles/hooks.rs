@@ -266,6 +266,21 @@ impl Host {
         )
     }
 
+    /// The start under `agent` run as its printed line runs it, under
+    /// `flume ack leased`: its lease written renewed, as the holder writes
+    /// it before its command starts, so its watch hears it living
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn hold_lease(&self, agent: &Agent) {
+        hold_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+    }
+
+    /// The start's command ended with 0 where its session ends, as
+    /// `flume ack leased` writes its lease ended at its command's exit, so
+    /// its watch hears it exited.
+    pub fn end_lease(&self, agent: &Agent) {
+        end_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+    }
+
     /// Every file under the state directory and its text.
     pub fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
         let mut found = vec![];
@@ -307,6 +322,54 @@ impl Agent {
         }
         env
     }
+}
+
+/// Where `flume ack leased` keeps the lease of the start of `place` whose
+/// identity is written `identity`, in the place's own folder in `store`:
+/// the identity read from the place's held state.
+pub fn lease_of(store: &StateDir, place: &str, identity: &str) -> PathBuf {
+    fn find(value: &Value, written: &str) -> Option<Identity> {
+        match value {
+            Value::Object(fields) => fields
+                .get("identity")
+                .and_then(|found| serde_json::from_value::<Identity>(found.clone()).ok())
+                .filter(|found| found.to_string() == written)
+                .or_else(|| fields.values().find_map(|field| find(field, written))),
+            Value::Array(items) => items.iter().find_map(|item| find(item, written)),
+            _ => None,
+        }
+    }
+    let id = PlaceId::new(place);
+    let read = store.read(&id).expect("the place's held state");
+    let document = serde_json::to_value(&read.document).expect("the held state as JSON");
+    let start = find(&document, identity)
+        .unwrap_or_else(|| panic!("no start under {identity} in {document}"));
+    flume::profiles::terminal::printed::lease_path(&store.folder(&id), &start)
+}
+
+/// The lease at `path` written renewed now, lasting the holder's sixty
+/// seconds, as `flume ack leased` writes it before its command starts.
+pub fn hold_lease(path: &Path) {
+    let at = now();
+    write_lease(
+        path,
+        &json!({
+            "renewed": at,
+            "until": at + flume::profiles::terminal::printed::LEASE_FOR,
+            "renewals": 0,
+        }),
+    );
+}
+
+/// The lease at `path` ended with 0, as `flume ack leased` writes it at
+/// its command's exit.
+pub fn end_lease(path: &Path) {
+    write_lease(path, &json!({ "ended": 0 }));
+}
+
+fn write_lease(path: &Path, lease: &Value) {
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the lease's folder");
+    std::fs::write(path, format!("{lease}\n")).expect("the lease");
 }
 
 /// The event Claude Code names for the word `flume hook` takes.
@@ -1421,10 +1484,12 @@ struct Carried {
 /// A fill-first pool of two accounts whose configuration homes are
 /// scratch folders, the second's `projects` a link to the first's: the
 /// fix's code agent under work-1 acks in `SESSION`, its transcript in
-/// work-1's home, and takes its prompt; its turn fails at the session
-/// limit and its session ends; a settle reads it spent, and the stage's
-/// start under work-2 resumes that session
-/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// work-1's home, and takes its prompt, each start run under its lease as
+/// its printed line runs it; its turn fails at the session limit and its
+/// session ends, and its lease with it; a settle reads it exited and
+/// spent, and the stage's start under work-2 resumes that session
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another;
+/// an-agent-lives-until-its-machine-sends-its-exit).
 fn carried(host: &Host) -> Carried {
     let first = host.path("home-1");
     let second = host.path("home-2");
@@ -1445,6 +1510,7 @@ fn carried(host: &Host) -> Carried {
     );
     host.world.host.set_host_pool(Some("work"));
     let stopped = host.launch("fix");
+    host.hold_lease(&stopped);
     let folder = first.join("projects").join(
         stopped
             .place
@@ -1490,6 +1556,7 @@ fn carried(host: &Host) -> Carried {
         json!({ "reason": "other", "transcript_path": transcript }),
         &env,
     );
+    host.end_lease(&stopped);
     host.settle(&stopped.place);
     let status = host.agent_status(&stopped.place);
     assert_eq!(
@@ -1499,6 +1566,7 @@ fn carried(host: &Host) -> Carried {
     );
     let agent = host.agent(&stopped.place);
     assert_ne!(agent.identity, stopped.identity, "{status}");
+    host.hold_lease(&agent);
     let printed = status["printed"].as_str().unwrap_or_default();
     assert!(
         printed.contains(&format!("--resume {SESSION}")),
@@ -1535,12 +1603,15 @@ fn the_stop_check_sends_back_then_lets_the_stop_through() {
     // with words naming commits and `flume needs`
     // (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
     // It commits; the next stop is let through, and once its session
-    // ended a settle ends the code stage at its deliverable and starts the
-    // next (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
+    // ended, and the lease its printed line holds with it, a settle ends
+    // the code stage at its deliverable and starts the next
+    // (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows;
+    // an-agent-lives-until-its-machine-sends-its-exit).
     // That the stop asks flume host to settle is hooks_claude's
     // the_stop_asks_flume_host_and_leaves_no_process.
     let host = Host::new("stop");
     let agent = host.launch("fix");
+    host.hold_lease(&agent);
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
     host.hook(
         &agent,
@@ -1563,6 +1634,7 @@ fn the_stop_check_sends_back_then_lets_the_stop_through() {
         "session-end",
         json!({ "reason": "prompt_input_exit" }),
     );
+    host.end_lease(&agent);
     host.settle(&agent.place);
     let status = host.status(&agent.place);
     let place = &status["places"][0];
