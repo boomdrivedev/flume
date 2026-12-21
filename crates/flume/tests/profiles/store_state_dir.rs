@@ -769,7 +769,6 @@ fn notes_of(position: u64) -> HostDocument {
                 name: "cache".into(),
                 stem: "cache".into(),
                 base: "main".into(),
-                stream: "east".into(),
                 priority: 3,
                 recipients: vec!["ops".into()],
                 intent: None,

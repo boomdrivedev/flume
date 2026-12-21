@@ -25,7 +25,7 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "sent notes: An origin kept after the tidy: study--cache launched in acme on main in the stream east at priority 3 with the recipient ops, the fake claim store naming its origin elaboration:acme/study--cache, and the place later dropped and tidied, the drive's notes hold the origin with the claims profile, the repository's folder, the place, study, cache, main, east, 3 and ops",
+            name: "sent notes: An origin kept after the tidy: study--cache launched in acme on main in the stream east at priority 3 with the recipient ops, the fake claim store naming its origin elaboration:acme/study--cache, and the place later dropped and tidied, the drive's notes hold the origin with the claims profile, the repository's folder, the place, study, cache, main, 3 and ops, and no stream",
             cites: &["2"],
             run: an_origin_kept_after_the_tidy,
         },
@@ -80,8 +80,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_sends,
         },
         Scenario {
-            name: "sent notes: The place launched for a send: ada's send in entry 3712 notes a version of elaboration:acme/study--cache, kept with main, east, priority 3 and the recipient ops, and the repository's study is now at version 2, and a place of study@2 is launched in acme on main in east at priority 3 with the recipient ops and no holds, and status gives it the earlier place study--cache, its origin and entry 3712",
-            cites: &["203"],
+            name: "sent notes: The place launched for a send: ada's send in entry 3712 notes a version of elaboration:acme/study--cache, which ran in east by its launch and is kept with main, priority 3 and the recipient ops, the host's selector for study giving talks, and the repository's study is now at version 2, and a place of study@2 is launched in acme on main in talks, from host-kind, and not in east, at priority 3 with the recipient ops and no holds, and status gives it the earlier place study--cache, its origin and entry 3712",
+            cites: &["143", "203"],
             run: the_place_launched_for_a_send,
         },
         Scenario {
@@ -207,8 +207,9 @@ fn dropped_and_tidied(world: &World, id: &PlaceId) -> Outcome {
 }
 
 /// The origin `ORIGIN` as the drive `local`'s notes keep it, with what
-/// launching its kind again needs: the place `id` on `base`, of `study` in
-/// `east` at priority 3 with the recipient `ops`.
+/// launching its kind again needs: the place `id` on `base`, of `study` at
+/// priority 3 with the recipient `ops`, and no stream, though the place
+/// ran in `east` by its launch.
 fn kept_as(world: &World, id: &PlaceId, name: &str, base: &str) -> Outcome {
     let notes = notes_of(world, "local");
     ensure_eq!(
@@ -230,13 +231,19 @@ fn kept_as(world: &World, id: &PlaceId, name: &str, base: &str) -> Outcome {
             name: name.into(),
             stem: name.into(),
             base: base.into(),
-            stream: "east".into(),
             priority: 3,
             recipients: vec!["ops".into()],
             intent: None,
             launched_at: kept.launched_at,
         },
-        "the origin kept: its profile, repository, place, kind's source and name, declaration, name, stem, base, stream, priority, recipients and intent"
+        "the origin kept: its profile, repository, place, kind's source and name, declaration, name, stem, base, priority, recipients and intent"
+    );
+    let written = serde_json::to_value(HostDocument::Notes(notes.clone()))
+        .map_err(|error| error.to_string())?;
+    ensure!(
+        written["origins"][ORIGIN].get("stream").is_none(),
+        "the origin kept holds a stream: {}",
+        written["origins"][ORIGIN]
     );
     Ok(())
 }
@@ -389,7 +396,6 @@ pub fn keep_on(world: &World, drive: &str, origin: &str, name: &str) {
             name: name.into(),
             stem: name.into(),
             base: "main".into(),
-            stream: "east".into(),
             priority: 3,
             recipients: vec!["ops".into()],
             intent: None,
@@ -668,10 +674,24 @@ fn held_for_notes(world: &World, name: &str) -> Result<HeldState, String> {
     })
 }
 
+/// sent-notes' "The place launched for a send": the earlier place runs in
+/// `east` by its launch, and the host's selector for `study` gives
+/// `talks`, which the new place takes.
 fn the_place_launched_for_a_send(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
+    stream_on(&world, "talks", None, 0);
+    world.host.name_stream(None, Some("study"), Some("talks"));
     let earlier = launched_study(&world, "cache", "main")?;
+    ensure_eq!(
+        world.held(&earlier).map(|held| held.place.stream),
+        Some(StreamHeld {
+            name: "east".into(),
+            from: StreamFrom::Launch,
+            selector: None,
+        }),
+        "the earlier place's stream"
+    );
     let mut again = study(&["narrative", "decision"]);
     again.version = 2;
     world.kinds.set_kinds(REPOSITORY, vec![again]);
@@ -684,7 +704,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
             place.kind_from.as_ref().map(|from| from.identity.version),
             place.repository.as_str(),
             place.base.as_str(),
-            place.stream.name.as_str(),
+            place.stream.clone(),
             held.priority,
             place.recipients.clone(),
             place.drive.as_str(),
@@ -694,7 +714,14 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
             Some(2),
             REPOSITORY,
             "main",
-            "east",
+            StreamHeld {
+                name: "talks".into(),
+                from: StreamFrom::HostKind,
+                selector: Some(SelectorMatch {
+                    repository: None,
+                    kind: Some("study".into()),
+                }),
+            },
             3,
             vec!["ops".to_string()],
             "local"
