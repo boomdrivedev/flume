@@ -690,6 +690,15 @@ impl Engine {
             return false;
         };
         let place_of = self.fix_place_of(&read.state);
+        // A base place's failure counts toward its kind's bound at the
+        // base's revision the host's copy holds as it is read
+        // (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+        let onto = match (&verdict, onto) {
+            (Verdict::Failed { .. }, None) if base_place(&read.state.place.kind) => {
+                self.base_as_held(&read.state.place)
+            }
+            (_, onto) => onto,
+        };
         let mut unended = false;
         let back = self.update(id, |held| {
             if matches!(verdict, Verdict::Failed { .. } | Verdict::Conflict { .. })

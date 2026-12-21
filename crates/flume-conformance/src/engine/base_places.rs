@@ -213,12 +213,17 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_fix_dropped,
         },
         Scenario {
-            name: "base places: a forecast conflict read once its kind's bound of 1 fix is spent launches nothing, and the base place waits on its caller with the merge queue's words and the bound spent, stalled after six minutes and delivered to ops once",
+            name: "base places: a forecast conflict read at main's revision once its kind's bound of 1 fix is spent against it, mend--spring-1 dropped and a change landed on train/spring, launches nothing, and the base place waits on its caller with the merge queue's words and the bound spent, stalled after six minutes and delivered to ops once",
             cites: &["23", "43", "130", "203"],
             run: the_bound_spent,
         },
         Scenario {
-            name: "base places: a base place whose kind gives no bound runs flume's default for a stage's, two fixes, and a third conflict launches nothing",
+            name: "base places: once the bound of 1 is spent against main's revision, main moving and the forecast conflicting there, the next settle launches mend--spring-2, which holds main's new revision as the one it was launched against",
+            cites: &["23", "203"],
+            run: a_newer_revision_starts_a_new_count,
+        },
+        Scenario {
+            name: "base places: a base place whose kind gives no bound runs flume's default for a stage's, two fixes against one revision of main, and a third conflict there launches nothing",
             cites: &["23", "58", "203"],
             run: the_bound_left_out,
         },
@@ -2097,12 +2102,46 @@ fn main_moves_against(world: &World) -> Result<Revision, String> {
     Ok(onto)
 }
 
+/// A conflict of `train/spring` forecast at its head with main where it
+/// stands, read by a settle of every place: main's revision.
+fn head_moves_against(world: &World) -> Result<Revision, String> {
+    let (_, onto) = forecast_conflict(world, &[])?;
+    world.engine().settle(None);
+    Ok(onto)
+}
+
+/// `train--spring` with a bound of 1, its one fix launched against main
+/// at its revision and dropped, a change then landed on `train/spring`,
+/// and its new head forecast in conflict with main still there: the base
+/// place and main's revision.
+fn bound_spent_at_one_revision(world: &World) -> Result<(PlaceId, Revision), String> {
+    let spring = spring_mended(world, Some(1))?;
+    let onto = main_moves_against(world)?;
+    let one = mend_fix(1);
+    ensure!(
+        world.held(&one).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    ensure_eq!(
+        fix_held(world, &spring, 1)?.onto,
+        Some(onto.clone()),
+        "the revision mend--spring-1 was launched against"
+    );
+    if let Some(reason) = world.engine().drop_place(&one, true).refusal() {
+        return Err(format!("the drop of mend--spring-1 was refused: {reason}"));
+    }
+    world.commit("train/spring", &["work.rs"]);
+    ensure_eq!(
+        head_moves_against(world)?,
+        onto,
+        "main's revision forecast again"
+    );
+    Ok((spring, onto))
+}
+
 fn the_bound_spent(_: &()) -> Outcome {
     let world = World::new();
-    let spring = spring_mended(&world, Some(1))?;
-    main_moves_against(&world)?;
-    mend_lands(&world, 1)?;
-    let onto = main_moves_against(&world)?;
+    let (spring, onto) = bound_spent_at_one_revision(&world)?;
     ensure!(
         world.held(&mend_fix(2)).is_none(),
         "a fix was launched past the bound"
@@ -2127,18 +2166,47 @@ fn the_bound_spent(_: &()) -> Outcome {
     Ok(())
 }
 
+fn a_newer_revision_starts_a_new_count(_: &()) -> Outcome {
+    let world = World::new();
+    let (spring, spent) = bound_spent_at_one_revision(&world)?;
+    ensure!(
+        world.held(&mend_fix(2)).is_none(),
+        "a fix was launched past the bound"
+    );
+    let moved = main_moves_against(&world)?;
+    ensure!(moved != spent, "main did not move");
+    ensure!(
+        world.held(&mend_fix(2)).is_some(),
+        "mend--spring-2 was not launched once main moved"
+    );
+    ensure_eq!(
+        fix_held(&world, &spring, 2)?.onto,
+        Some(moved),
+        "the revision mend--spring-2 was launched against"
+    );
+    Ok(())
+}
+
 fn the_bound_left_out(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
+    let onto = main_moves_against(&world)?;
     for number in 1..=2 {
-        main_moves_against(&world)?;
+        if number > 1 {
+            head_moves_against(&world)?;
+        }
         ensure!(
             world.held(&mend_fix(number)).is_some(),
             "mend--spring-{number} was not launched"
         );
+        ensure_eq!(
+            fix_held(&world, &spring, number)?.onto,
+            Some(onto.clone()),
+            format!("the revision mend--spring-{number} was launched against")
+        );
         mend_lands(&world, number)?;
     }
-    main_moves_against(&world)?;
+    head_moves_against(&world)?;
     ensure!(
         world.held(&mend_fix(3)).is_none(),
         "a third fix was launched"

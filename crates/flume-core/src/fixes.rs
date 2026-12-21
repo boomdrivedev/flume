@@ -29,7 +29,10 @@ use crate::{Engine, Step};
 use flume_seams::*;
 
 /// What launches a base place's fix: its cause, what was found as the
-/// base place's wait gives it, and the fix's brief.
+/// base place's wait gives it, the fix's brief, and the base's revision
+/// it was found against, which the fix holds and the kind's bound counts
+/// by, none where it was unread
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Found {
     pub cause: FixCause,
@@ -38,6 +41,7 @@ pub(crate) struct Found {
     /// One line saying what the fix is for, a blank line, and the merge
     /// queue's words whole.
     pub brief: String,
+    pub onto: Option<Revision>,
 }
 
 impl Found {
@@ -57,12 +61,14 @@ impl Found {
             },
             said: format!("the merge queue forecast a conflict with its base: {words}"),
             brief: brief(&forecast_line(place, onto, files), words),
+            onto: Some(onto.clone()),
         }
     }
 
     /// The failed or conflicting submission `submission` of `place`, as
-    /// its verdict gives it, a conflict at the base's revision `onto`
-    /// where it is known; none for any other verdict.
+    /// its verdict gives it, at the base's revision `onto` where it is
+    /// known: the revision a conflict was tested against, or the one the
+    /// host's copy held as a failure was read; none for any other verdict.
     pub(crate) fn submission(
         place: &PlaceRecord,
         submission: &str,
@@ -76,6 +82,7 @@ impl Found {
                 },
                 said: format!("the submission failed: {words}"),
                 brief: brief(&failed_line(place), words),
+                onto: onto.cloned(),
             }),
             Verdict::Conflict { files, words } => Some(Found {
                 cause: FixCause::Conflicted {
@@ -83,6 +90,7 @@ impl Found {
                 },
                 said: format!("the submission conflicted with its base: {words}"),
                 brief: brief(&conflicted_line(place, onto, files), words),
+                onto: onto.cloned(),
             }),
             _ => None,
         }
@@ -108,6 +116,7 @@ impl Found {
                 },
                 said: format!("take {take} of {base} failed: {words}"),
                 brief: brief(&take_failed_line(place, onto), words),
+                onto: onto.cloned(),
             }),
             Verdict::Conflict { files, words } => Some(Found {
                 cause: FixCause::TakeConflicted {
@@ -115,18 +124,26 @@ impl Found {
                 },
                 said: format!("take {take} of {base} conflicted: {words}"),
                 brief: brief(&take_conflicted_line(place, onto, files), words),
+                onto: onto.cloned(),
             }),
             _ => None,
         }
     }
 
     /// What found the fix `cause` names, read again from the base place's
-    /// held state for a fix written and never launched: the forecast it
-    /// holds where it is that cause's, else the submission's verdict, or
-    /// the take's for a take's cause; the merge queue's words none where
-    /// none of them holds them now.
-    fn again(held: &HeldState, cause: &FixCause) -> Found {
+    /// held state for a fix written and never launched, or a take's fix
+    /// that waited for the places on its branch: the forecast it holds
+    /// where it is that cause's, else the submission's verdict, or the
+    /// take's for a take's cause, at the revision the fix of that cause
+    /// holds, else the take's or the forecast's; the merge queue's words
+    /// none where none of them holds them now.
+    pub(crate) fn again(held: &HeldState, cause: &FixCause) -> Found {
         let place = &held.place;
+        let held_onto = held
+            .fixes
+            .iter()
+            .find(|fix| fix.cause == *cause)
+            .and_then(|fix| fix.onto.clone());
         match cause {
             FixCause::TakeConflicted { submission } | FixCause::TakeFailed { submission } => {
                 let take = &held.take;
@@ -143,18 +160,15 @@ impl Found {
                         words: String::new(),
                     },
                 };
-                Found::take(
-                    place,
-                    take.takes,
-                    submission,
-                    &verdict,
-                    take.revision.as_ref(),
+                let onto = held_onto.or_else(|| take.revision.clone());
+                Found::take(place, take.takes, submission, &verdict, onto.as_ref()).unwrap_or_else(
+                    || Found {
+                        cause: cause.clone(),
+                        said: String::new(),
+                        brief: String::new(),
+                        onto,
+                    },
                 )
-                .unwrap_or_else(|| Found {
-                    cause: cause.clone(),
-                    said: String::new(),
-                    brief: String::new(),
-                })
             }
             FixCause::Forecast { head, onto } => {
                 match held.forecast.as_ref().map(|at| &at.forecast) {
@@ -184,11 +198,14 @@ impl Found {
                         words: String::new(),
                     },
                 };
-                Found::submission(place, submission, &verdict, None).unwrap_or_else(|| Found {
-                    cause: cause.clone(),
-                    said: String::new(),
-                    brief: String::new(),
-                })
+                Found::submission(place, submission, &verdict, held_onto.as_ref()).unwrap_or_else(
+                    || Found {
+                        cause: cause.clone(),
+                        said: String::new(),
+                        brief: String::new(),
+                        onto: held_onto.clone(),
+                    },
+                )
             }
         }
     }
@@ -290,12 +307,15 @@ pub fn cause_words(cause: &FixCause) -> &'static str {
 /// The fix `found` launches decided in the base place's held state, in the
 /// write that holds what found it: nothing where a fix of the same cause
 /// was launched, or one is live, which leaves the base place waiting on
-/// it; past the kind's bound, `limit` where it gives none, the base place
-/// waits on its caller with what was found and the bound spent; and
-/// otherwise the fix written live, its number the next from 1, named
-/// `<name>-<n>`, at the place `place_of` gives that name, with its cause
-/// and `now`, the base place's wait cleared. Gives the fix's number to
-/// launch.
+/// it; past the kind's bound, `limit` where it gives none, counted among
+/// the fixes launched against the base's revision `found` holds, every
+/// fix where it holds none, the base place waits on its caller with what
+/// was found and the bound spent; and otherwise the fix written live, its
+/// number the next from 1, named `<name>-<n>`, at the place `place_of`
+/// gives that name, with its cause, `now` and the revision it was launched
+/// against, the base place's wait cleared. Gives the fix's number to
+/// launch
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 pub(crate) fn decide(
     held: &mut HeldState,
     found: &Found,
@@ -310,7 +330,12 @@ pub(crate) fn decide(
         return None;
     }
     let allowed = held.place.kind.fix_limit.unwrap_or(limit);
-    let count = u32::try_from(held.fixes.len()).unwrap_or(u32::MAX);
+    let against = held
+        .fixes
+        .iter()
+        .filter(|fix| found.onto.is_none() || fix.onto == found.onto)
+        .count();
+    let count = u32::try_from(against).unwrap_or(u32::MAX);
     if count >= allowed {
         let spent = match count {
             1 => "Its kind's 1 fix was launched, as many as it allows".to_string(),
@@ -319,7 +344,9 @@ pub(crate) fn decide(
         held.submission.waiting = Some(format!("{}. {spent}", found.said));
         return None;
     }
-    let number = count + 1;
+    let number = u32::try_from(held.fixes.len())
+        .unwrap_or(u32::MAX)
+        .saturating_add(1);
     let name = format!("{}-{number}", held.place.name);
     held.fixes.push(BaseFix {
         number,
@@ -327,8 +354,8 @@ pub(crate) fn decide(
         name,
         cause: found.cause.clone(),
         launched: now,
+        onto: found.onto.clone(),
         ended: FixEnded::Live,
-        onto: None,
     });
     held.submission.waiting = None;
     Some(number)
@@ -354,6 +381,19 @@ impl Engine {
                 .as_ref()
                 .and_then(|place| place.location(&repository, &short).ok())
                 .map_or_else(|| PlaceId::new(short), PlaceId::new)
+        }
+    }
+
+    /// The revision of `place`'s base as the host's copy holds it, with no
+    /// call to a remote: the merge queue's where it lands the base, else
+    /// git's head of the base; none where it cannot be read
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn base_as_held(&self, place: &PlaceRecord) -> Option<Revision> {
+        let queue = self.bound(place).ok().and_then(|bound| bound.merge_queue)?;
+        match queue.base_held(&place.repository, &place.base) {
+            BaseRevision::At { revision } => Some(revision),
+            BaseRevision::Unlanded => self.history.head(&place.repository, &place.base),
+            BaseRevision::Refused { .. } => None,
         }
     }
 
@@ -518,6 +558,65 @@ mod tests {
         place.branch = "train/spring".into();
         place.base = "main".into();
         place
+    }
+
+    #[test]
+    fn the_bound_counts_the_fixes_against_one_revision() {
+        // A kind's bound of 1: one fix launched against c0ffee spends it
+        // there, a newer revision starts a new count, and a found with no
+        // revision counts every fix
+        // (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+        let mut held = crate::telemetry::tests::held();
+        held.place = spring();
+        held.place.kind.fix_limit = Some(1);
+        let place_of = |name: &str| PlaceId::new(format!("/r/places/mend--{name}"));
+        let at = |head: &str, onto: &str| {
+            Found::forecast(
+                &spring(),
+                &Revision::new(head),
+                &Revision::new(onto),
+                &["README.md".into()],
+                "would conflict: README.md with main",
+            )
+        };
+        assert_eq!(
+            decide(&mut held, &at("aaa", "c0ffee"), 2, 10, &place_of),
+            Some(1)
+        );
+        assert_eq!(held.fixes[0].onto, Some(Revision::new("c0ffee")));
+        held.fixes[0].ended = FixEnded::Dropped;
+        assert_eq!(
+            decide(&mut held, &at("bbb", "c0ffee"), 2, 20, &place_of),
+            None,
+            "the bound spent against c0ffee"
+        );
+        let waiting = held.submission.waiting.clone().unwrap_or_default();
+        assert!(
+            waiting.contains("Its kind's 1 fix was launched, as many as it allows"),
+            "{waiting}"
+        );
+        assert_eq!(
+            decide(&mut held, &at("bbb", "d00d"), 2, 30, &place_of),
+            Some(2),
+            "a newer revision starts a new count"
+        );
+        assert_eq!(held.fixes[1].onto, Some(Revision::new("d00d")));
+        assert_eq!(held.fixes[1].name, "spring-2");
+        held.fixes[1].ended = FixEnded::Dropped;
+        let unread = Found {
+            onto: None,
+            ..at("ccc", "e5e5")
+        };
+        held.place.kind.fix_limit = Some(2);
+        assert_eq!(
+            decide(&mut held, &unread, 2, 40, &place_of),
+            None,
+            "a found with no revision counts every fix"
+        );
+        assert_eq!(
+            decide(&mut held, &at("ccc", "e5e5"), 2, 50, &place_of),
+            Some(3)
+        );
     }
 
     #[test]
