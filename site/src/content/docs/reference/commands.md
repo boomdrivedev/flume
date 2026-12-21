@@ -851,6 +851,27 @@ until it ends, and no more places settle at once than
 [`[host] max_settles`](/reference/configuration/) gives, eight by
 default.
 
+flume host keeps the record of the newest version that has run as it,
+`resident/newest` in flume's state folder. Once it holds its lock, a
+flume host older than the record by SemVer precedence starts no
+resident, and so does one of no version while the record is there, and
+one where the record does not read. It writes why in one line to its
+standard error, its time in UTC, then `flume host: starts no resident:`
+and the words, naming the newer version and the record's file, which
+you remove to run the older flume on purpose. It binds no socket and
+exits 1. Otherwise it raises the record to its own version, never
+lowering it, and marks its run in `resident/run` while it runs. A flume
+host of no version writes no record.
+
+flume host writes one line of why it ends: its time in UTC, then
+`flume host: ends: ` and why, `signal SIGTERM` or `signal SIGINT`, or
+`error: ` and the words of what ended it, such as a store of the host
+that did not open, which `flume host` also prints as
+`refused: <words>`. It then removes `resident/run`. A run that ended
+with no line, as one killed by SIGKILL does, leaves its mark, and the
+next start writes first that the last run, of its version or of no
+version, with its process id and its start time, ended with no line.
+
 It serves status on a socket of its own, `host-<key>.sock` in
 `/tmp/flume-<uid>`, or in `$FLUME_USER_SCRATCH` where set, the key the
 first 10 hex digits of the SHA-1 of flume's state folder. Each line is
@@ -1785,22 +1806,24 @@ recipient reports to the run's address. flume's Claude Code plugin runs
 it as its `flume` server.
 
 At each tool call, before it runs the call, the server reads the host's
-release from flume host's hello, the version flume host names first on
-its socket. A server whose release is older than the host's refuses
-each call, marked an error: the refusal names both releases and says to
+version from flume host's hello, the version flume host names first on
+its socket. Versions compare by SemVer precedence, a prerelease below
+its release, so `0.48.0-pre.2` is older than `0.48.0` and newer than
+`0.48.0-pre.1`. A server whose version is older than the host's refuses
+each call, marked an error: the refusal names both versions and says to
 reconnect the server or start a new session, and the server reads and
 writes nothing of the host's state. A server of no version, a build
 with no `flume.version` beside it such as a build of main or of a
-place, counts older than every release: while the host's hello names a
-release, it refuses each call so, calling itself a flume of no version
+place, counts older than every version: while the host's hello names a
+version, it refuses each call so, calling itself a flume of no version
 and naming its revision. Reconnecting the server, or starting a new
-session, starts the host's release. Starting the session and listing
-the tools read no release, so an older server still lists its tools. A
-server of the host's release or a newer one answers each call as above,
+session, starts the host's version. Starting the session and listing
+the tools read no version, so an older server still lists its tools. A
+server of the host's version or a newer one answers each call as above,
 and so does every server, of a version or none, where the host's hello
-names no release (an empty version, `0.0.0`, or a version that is not
-three parts of digits) or where no flume host answers, each tool then
-refusing as it does.
+names no version (an empty version, or text that is no SemVer version
+with no build metadata, such as `dev` or `0.47.0+build.1`) or where no
+flume host answers, each tool then refusing as it does.
 
 ## Run by agents
 

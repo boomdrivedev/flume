@@ -1723,6 +1723,8 @@ mod tests {
         let sync = sync_of(SyncHealth::Cloud(health::CloudSync {
             connected: true,
             waiting: 2,
+            caught_up: false,
+            heads: health::Heads::default(),
             last_error: Some(health::SyncFailure {
                 words: "the cloud refused the push".into(),
                 at,

@@ -27,6 +27,21 @@
 //! names, and each drive that a held place's document names
 //! (each-tool-keeps-its-own-store-for-each-drive,
 //! flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+//! flume host's run is weir-resident's [`ResidentRun`], as every
+//! resident's of the family is. Once it holds its lock, flume host starts
+//! its run against the record of the newest version that has run as
+//! flume host, `resident/newest` in flume's state folder: a flume older
+//! than the record, by SemVer precedence, or of no version while the
+//! record is there, starts no resident and says why in one line, naming
+//! the record. Otherwise it raises the record to its own version and
+//! marks its run in `resident/run`
+//! (an-older-client-never-ends-a-newer-resident). No ask on its socket
+//! ends flume host or has it start again in place, so no client, an older
+//! one among them, ever ends it. It ends its run with one line of why it
+//! ends, the signal or the error, once its tasks have stopped and its
+//! socket is gone, and a start after a run that wrote no such line says
+//! so (a-resident-writes-why-it-ends).
+//!
 //! flume host takes its lock, opens each store, and only then binds its
 //! socket. So no ask reaches flume host before its stores are open. When
 //! the store of `local` does not open, flume host does not start, and the
@@ -79,7 +94,8 @@ use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
 use weir_resident::children::Children;
-use weir_resident::tasks::Tasks;
+use weir_resident::run::{Run as ResidentRun, StartError, Why};
+use weir_resident::tasks::{Clock, Tasks};
 
 /// The most threads in flume host's blocking pool, where the calls of the
 /// core run. The number is tokio's own bound.
@@ -2049,61 +2065,134 @@ pub async fn children(
     Ok((children, Arc::new(move || over(calls.clone()))))
 }
 
+/// The name flume host's run goes by in its log, before each of its
+/// lines (a-resident-writes-why-it-ends).
+pub const RESIDENT: &str = "flume host";
+
+/// Why `flume host` did not run, or ended on an error: its words, which
+/// `flume host` prints as `refused: <words>`, or a start that
+/// weir-resident refused, whose one line in the log says why
+/// (an-older-client-never-ends-a-newer-resident).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The words of what kept flume host from running, or ended it.
+    Words(String),
+    /// The record of the newest version that has run as flume host names
+    /// a newer version, or does not read: flume host started no resident,
+    /// and its log has said why.
+    StartsNoResident,
+}
+
 /// `flume host`: the host's resident over its own core and the merge
-/// queue's subscription. It takes its lock, owns its [`children`], then
-/// serves as [`serves`] starts it, until a SIGTERM or a SIGINT. It runs on
-/// weir-resident's runtime. Every task runs on one [`Tasks`], and the
-/// calls of the core run on its blocking pool, bounded by [`BLOCKING`]
+/// queue's subscription. It takes its lock, then starts its run, as
+/// weir-resident's [`ResidentRun`] starts a resident's: it starts no resident
+/// where the record of the newest version that has run as flume host,
+/// `resident/newest` in flume's state folder, names a newer version than
+/// its own or does not read, its log saying why in one line; else it
+/// raises the record to its own version and marks its run in
+/// `resident/run` (an-older-client-never-ends-a-newer-resident). It then
+/// owns its [`children`] and serves as [`serves`] starts it, until a
+/// SIGTERM or a SIGINT. It runs on weir-resident's runtime. Every task
+/// runs on one [`Tasks`], and the calls of the core run on its blocking
+/// pool, bounded by [`BLOCKING`]
 /// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock).
-/// Each core it builds is `over` its children. Otherwise it answers the
-/// words that kept it from running.
-pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<(), String> {
-    let state = crate::host::config::flume_state()?;
-    let _lock = lock(&state)?;
-    let folders = weir_resident::store::Folders {
-        data: crate::host::config::flume_data()?,
-        state: state.clone(),
+/// Each core it builds is `over` its children. Once its tasks have
+/// stopped and its socket is gone, it ends its run with the one line of
+/// why it ends, the signal or the error, and removes the mark
+/// (a-resident-writes-why-it-ends). Its log is its standard error, where
+/// each of its lines goes. Otherwise it answers what kept it from running.
+pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<(), Refused> {
+    let state = crate::host::config::flume_state().map_err(Refused::Words)?;
+    let _lock = lock(&state).map_err(Refused::Words)?;
+    let run = ResidentRun::start(
+        &state,
+        RESIDENT,
+        crate::version::word(),
+        Clock::system(),
+        Box::new(std::io::stderr()),
+    )
+    .map_err(|error| match error {
+        StartError::Refused(_) => Refused::StartsNoResident,
+        error => Refused::Words(error.to_string()),
+    })?;
+    let (ran, socket) = hosted(over, queue, every, &state);
+    if let Some(socket) = socket {
+        let _ = std::fs::remove_file(&socket);
+    }
+    let why = match &ran {
+        Ok(signal) => Why::Signal(*signal),
+        Err(words) => Why::Error(words.clone()),
     };
-    let socket = crate::served::socket()?;
-    // The host's attachments. The host's key signs the sync of each store.
-    // The credential store gives the key only when a sync asks for a token.
-    let accounts = crate::host::attach::Accounts::of_host()?;
-    let runtime = weir_resident::tasks::runtime(BLOCKING)
-        .map_err(|error| format!("building flume host's runtime: {error}"))?;
-    let ran = runtime.block_on(async {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut terminate = signal(SignalKind::terminate())
-            .map_err(|error| format!("listening for SIGTERM: {error}"))?;
-        let mut interrupt = signal(SignalKind::interrupt())
-            .map_err(|error| format!("listening for SIGINT: {error}"))?;
-        let tasks = Tasks::new();
-        let (children, build) = match children(over, &state, &tasks).await {
-            Ok(owned) => owned,
-            Err(why) => {
+    let ended = run.end(why);
+    match (ran, ended) {
+        (Ok(_), Ok(())) => Ok(()),
+        (Ok(_), Err(end)) => Err(Refused::Words(end.to_string())),
+        (Err(words), Ok(())) => Err(Refused::Words(words)),
+        (Err(words), Err(end)) => Err(Refused::Words(format!("{words}; and {end}"))),
+    }
+}
+
+/// flume host's run once it has started: it owns its children of flume's
+/// state folder `state` and serves, until a SIGTERM or a SIGINT, whose
+/// number it gives once its tasks have stopped; else the words of what
+/// ended it. It gives the path of its socket beside them, where it read
+/// one, so that the run's end comes once the socket is gone.
+fn hosted<Q: Subscribes>(
+    over: BuildOver,
+    queue: Q,
+    every: Seconds,
+    state: &std::path::Path,
+) -> (Result<i32, String>, Option<std::path::PathBuf>) {
+    let folders = match crate::host::config::flume_data() {
+        Ok(data) => weir_resident::store::Folders {
+            data,
+            state: state.to_path_buf(),
+        },
+        Err(why) => return (Err(why), None),
+    };
+    let socket = match crate::served::socket() {
+        Ok(socket) => socket,
+        Err(why) => return (Err(why), None),
+    };
+    let ran = (|| {
+        // The host's attachments. The host's key signs the sync of each
+        // store. The credential store gives the key only when a sync asks
+        // for a token.
+        let accounts = crate::host::attach::Accounts::of_host()?;
+        let runtime = weir_resident::tasks::runtime(BLOCKING)
+            .map_err(|error| format!("building flume host's runtime: {error}"))?;
+        runtime.block_on(async {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut terminate = signal(SignalKind::terminate())
+                .map_err(|error| format!("listening for SIGTERM: {error}"))?;
+            let mut interrupt = signal(SignalKind::interrupt())
+                .map_err(|error| format!("listening for SIGINT: {error}"))?;
+            let tasks = Tasks::new();
+            let (children, build) = match children(over, state, &tasks).await {
+                Ok(owned) => owned,
+                Err(why) => {
+                    tasks.stop().await;
+                    return Err(why);
+                }
+            };
+            let lines: Say = Arc::new(|line| eprintln!("{line}"));
+            let checkouts = crate::host::keeping_of_host(Arc::new(children.clone()));
+            let served = serves(
+                build, queue, every, &folders, &socket, accounts, checkouts, &tasks, lines,
+            );
+            if let Err(why) = served.await {
                 tasks.stop().await;
                 return Err(why);
             }
-        };
-        let lines: Say = Arc::new(|line| eprintln!("{line}"));
-        let say = subject(lines.clone());
-        let checkouts = crate::host::keeping_of_host(Arc::new(children.clone()));
-        let served = serves(
-            build, queue, every, &folders, &socket, accounts, checkouts, &tasks, lines,
-        );
-        if let Err(why) = served.await {
+            let signal = tokio::select! {
+                _ = terminate.recv() => libc::SIGTERM,
+                _ = interrupt.recv() => libc::SIGINT,
+            };
             tasks.stop().await;
-            return Err(why);
-        }
-        tokio::select! {
-            _ = terminate.recv() => {}
-            _ = interrupt.recv() => {}
-        }
-        tasks.stop().await;
-        say("stopped");
-        Ok(())
-    });
-    let _ = std::fs::remove_file(&socket);
-    ran
+            Ok(signal)
+        })
+    })();
+    (ran, Some(socket))
 }
 
 #[cfg(test)]
