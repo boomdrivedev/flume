@@ -100,17 +100,27 @@ folder, and the attach SHALL be refused as a file that was not written.
 
 Once the cloud attaches the host, the command SHALL write that account's
 `host.toml` whole: the attach's line, the host's id, its account, the
-cloud's origin and each drive that the cloud gave. It SHALL keep each
-top-level key of a tool's own that the account's earlier `host.toml`
-held, and SHALL copy no key from another account's file. It SHALL write
-no other file and start no process
+cloud's origin and each drive that the cloud gave, with its stores. It
+SHALL keep each top-level key of a tool's own that the account's earlier
+`host.toml` held, and SHALL copy no key from another account's file. It
+SHALL write no other file and start no process
 (flume-host-attach-writes-only-host-toml;
 a-hosts-attachment-is-host-toml-alone).
 
 #### Scenario: A first attach
 
-- **WHEN** an attach runs on a scratch host with no attachment, and the cloud answers with the host, the account `acct-1` and the drive `atlas`
+- **WHEN** an attach runs on a scratch host with no attachment, and the cloud answers with the host, the account `acct-1` and the drives `atlas` and `bare`
 - **THEN** `accounts/acct-1/host.toml` begins with the attach's line and names the host's id, `acct-1`, the cloud's origin and `atlas`, it is the one file under the scratch host's folders, and the key that the cloud took is kept under its path
+
+#### Scenario: Each drive's stores
+
+- **WHEN** the unit test `writes_each_drives_stores` runs an attach whose cloud answers the drive `atlas` with the stores `flume`, `notes` and `timber`, and the drive `bare` with none
+- **THEN** the account's `host.toml` gives `atlas` `stores = ["flume", "notes", "timber"]` and `bare` `stores = []`, and weir reads each of those stores as syncing for `atlas` and none for `bare`
+
+#### Scenario: Each drive's stores, through weir's call
+
+- **WHEN** the integration test `an_attach_writes_each_drives_stores_through_weirs_call` runs the attach through weir's own call against a stand-in for the Worker on the loopback, whose answer gives the drive `atlas` the stores `flume`, `notes` and `timber`, and the drive `bare` none
+- **THEN** weir posts the attach to `/host/v3/attach`, and the account's `host.toml` gives `atlas` `stores = ["flume", "notes", "timber"]` and `bare` `stores = []`, which weir reads as syncing each of those stores for `atlas` and none for `bare`
 
 #### Scenario: An attach again keeps a tool's key
 
