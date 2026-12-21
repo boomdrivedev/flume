@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 223,
+  "branch": "bolt/flume-keeps-the-residents-version-rule",
+  "head": "e9e01fb111a07714deec231fbe7fa038316256ef",
+  "from": {
+    "agent": "fix/flume-keeps-the-residents-version-rule-1",
+    "worktree": "fix/flume-keeps-the-residents-version-rule-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flume-keeps-the-residents-version-rule-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T22:32:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5438d51bec130b38fed5e3d489d18abd92d83c37",
+    "on": "195ed76502f2fe1b5159f983c0e6758f284cdf9b",
+    "submissions": [
+      223
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b668f6d5fc854bdc5a9705f8ceceff40a5d6daec",
+  "drive": "local",
+  "under_test_ms": 163000,
+  "runs_with_no_outcome": 4,
+  "span": "00-8091345e55ebfabd76fe989b21936517-d04f92b3ae74c3db-01"
+}

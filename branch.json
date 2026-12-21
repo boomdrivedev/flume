@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-keeps-the-residents-version-rule",
+  "log": "sluice/log@1",
+  "base": "b668f6d5fc854bdc5a9705f8ceceff40a5d6daec",
+  "verified": true,
+  "covered_by": {
+    "at": "b668f6d5fc854bdc5a9705f8ceceff40a5d6daec",
+    "result": "passed",
+    "ran": 5,
+    "replayed": 0
+  },
+  "window": 4,
+  "next_place": 9,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "b668f6d5fc854bdc5a9705f8ceceff40a5d6daec",
+  "made_from": "main",
+  "kept": "2026-12-21T22:36:07Z"
+}

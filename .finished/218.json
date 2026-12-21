@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 218,
+  "branch": "bolt/flume-keeps-the-residents-version-rule",
+  "head": "f076d88602a62daedc5b9f5965b3e3dccc7a28e5",
+  "from": {
+    "agent": "change/flume-keeps-the-residents-version-rule-and-end-log-through-weir-resident",
+    "worktree": "change/flume-keeps-the-residents-version-rule-and-end-log-through-weir-resident",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-keeps-the-residents-version-rule-and-end-log-through-weir-resident",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T17:44:23Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e070462d089d6c72244d91a3e20d50176cef2f63",
+    "on": "563df65511e1d83013912b54146c05a9bd53df2f",
+    "submissions": [
+      218
+    ]
+  },
+  "result": "passed",
+  "landed_as": "195ed76502f2fe1b5159f983c0e6758f284cdf9b",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 3884000,
+  "span": "00-eaab9e1c19c6eab1e6fb00b762ea221b-3cb7032ff3301ba3-01"
+}
