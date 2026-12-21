@@ -7,10 +7,10 @@
 //! stage's end keeps only what was reported at that moment.
 
 use crate::{
-    is_address, Binding, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom, KindIdentity,
-    KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness,
-    RepositoryName, Revision, Seconds, Secret, SessionHeld, Settings, Stage, StopKind, StreamHeld,
-    Unsettled, Verdict,
+    is_address, Binding, Contester, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom,
+    KindIdentity, KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt,
+    Readiness, RepositoryName, Revision, Seconds, Secret, SessionHeld, Settings, Stage, StopKind,
+    StreamHeld, Unsettled, Verdict,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -103,6 +103,13 @@ pub struct HeldState {
     /// written before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<BaseFix>,
+    /// For a base place whose take's, forecast's or submission's conflict
+    /// named entries still in the merge queue, its wait on them, read and
+    /// ended by one step of the settle. None while it waits on no entry,
+    /// for any other place, and in a held state written before
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contested: Option<ContestedHeld>,
     /// The place's trace and its own span, named at its launch, or at the
     /// first write of a document written before. None until then
     /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
@@ -177,8 +184,14 @@ pub struct HoldHeld {
 /// submit, never read as this take; its outcome, or its refusal at
 /// submit; and the merge queue's words for a landing the forge refused,
 /// which keeps the take open
-/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands). It
-/// is a fact of the place's document alone.
+/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands);
+/// whether the base place follows every take of its branch, whoever made
+/// it, which its launch sets and a held state written before reads as
+/// not (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask);
+/// and whether the fix of its conflicting or failed take waits for the
+/// places on its branch, decided at the first settle that finds none
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+/// It is a fact of the place's document alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TakeHeld {
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -199,6 +212,10 @@ pub struct TakeHeld {
     pub verdict: Option<Verdict>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fix_waits: bool,
 }
 
 impl TakeHeld {
@@ -495,8 +512,11 @@ pub enum FixEnded {
 }
 
 /// One fix flume launched for a base place: its number from 1, its
-/// place's name, its place, why, when it was written to be launched, and
-/// how it ended.
+/// place's name, its place, why, when it was written to be launched, the
+/// base's revision it was launched against, none where it was unread and
+/// in a fix written before, and how it ended. The kind's bound counts the
+/// fixes against one revision
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BaseFix {
     pub number: u32,
@@ -504,8 +524,33 @@ pub struct BaseFix {
     pub place: PlaceId,
     pub cause: FixCause,
     pub launched: Seconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
     #[serde(flatten)]
     pub ended: FixEnded,
+}
+
+/// A base place's wait on the entries its conflict named, still in the
+/// merge queue: what found the conflict, as a fix's cause names it; the
+/// branch whose queue holds the entries, the base for a submission or a
+/// forecast, the base place's own branch for a take; the entries, as the
+/// conflict named them; the base's revision tested against, where the
+/// merge queue gave one; the merge queue's files and words, for the fix's
+/// brief; and since when it waits
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+/// each-wait-on-an-agent-or-the-merge-queue-is-a-record).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContestedHeld {
+    pub cause: FixCause,
+    pub queue: String,
+    pub with: Vec<Contester>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub words: String,
+    pub since: Seconds,
 }
 
 /// The kind a base place's fixes run as, as its launch resolved the name

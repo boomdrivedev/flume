@@ -608,6 +608,7 @@ fn held() -> HeldState {
         }),
         stall_after: 30 * 60,
         fixes: vec![],
+        contested: None,
         trace: None,
         waits: vec![],
         forecast: None,
@@ -7141,6 +7142,7 @@ fn base_with_fixes() -> HeldState {
         cause,
         launched: 1_700_000_000 + u64::from(number),
         ended,
+        onto: None,
     };
     held.fixes = vec![
         fix(
@@ -7253,6 +7255,85 @@ fn a_held_state_written_before_base_places_fixes() {
 }
 
 #[test]
+fn a_base_places_wait_on_its_entries_round_trips() {
+    // A held state waiting on an entry its conflict named, a fix holding
+    // the base's revision it was launched against and a take followed
+    // each read back as written; a held state written before reads
+    // waiting on no entry, its fixes holding no revision and following no
+    // take (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    let mut waits = base_with_fixes();
+    waits.contested = Some(ContestedHeld {
+        cause: FixCause::Conflicted {
+            submission: "1206".into(),
+        },
+        queue: "main".into(),
+        with: vec![Contester {
+            id: "1205".into(),
+            from: "bolt/x".into(),
+        }],
+        onto: Some(Revision::new("0eb530f9")),
+        files: vec!["README.md".into()],
+        words: "conflict on main: README.md with #1205".into(),
+        since: 1_700_002_000,
+    });
+    waits.fixes[3].onto = Some(Revision::new("c0ffee"));
+    waits.take = TakeHeld {
+        takes: 2,
+        revision: Some(Revision::new("d00d")),
+        id: Some("9".into()),
+        verdict: Some(Verdict::Conflict {
+            files: vec!["README.md".into()],
+            words: "README.md conflicts".into(),
+        }),
+        follows: true,
+        fix_waits: true,
+        ..TakeHeld::default()
+    };
+    round_trips(waits.clone());
+    let json = serde_json::to_value(&waits).expect("held state as JSON");
+    assert_eq!(json["contested"]["queue"], "main", "{json}");
+    assert_eq!(json["contested"]["with"][0]["id"], "1205", "{json}");
+    assert_eq!(json["contested"]["onto"], "0eb530f9", "{json}");
+    assert_eq!(
+        json["contested"]["cause"],
+        serde_json::json!({"conflicted": {"submission": "1206"}})
+    );
+    assert_eq!(json["fixes"][3]["onto"], "c0ffee", "{json}");
+    assert!(json["fixes"][0].get("onto").is_none(), "{json}");
+    assert_eq!(json["take"]["follows"], true, "{json}");
+    assert_eq!(json["take"]["fix_waits"], true, "{json}");
+    let bare = ContestedHeld {
+        onto: None,
+        files: vec![],
+        words: String::new(),
+        ..waits.contested.clone().expect("the wait")
+    };
+    round_trips(bare.clone());
+    let json = serde_json::to_value(&bare).expect("written");
+    for field in ["onto", "files", "words"] {
+        assert!(json.get(field).is_none(), "{field} written: {json}");
+    }
+
+    let before = serde_json::to_value(base_with_fixes()).expect("held state as JSON");
+    assert!(
+        before.get("contested").is_none(),
+        "contested written: {before}"
+    );
+    for fix in before["fixes"].as_array().expect("fixes") {
+        assert!(fix.get("onto").is_none(), "onto written: {fix}");
+    }
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.contested, None);
+    assert!(read.fixes.iter().all(|fix| fix.onto.is_none()));
+    assert!(!read.take.follows && !read.take.fix_waits);
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "nothing of a wait on entries written where none is held"
+    );
+}
+
+#[test]
 fn a_take_its_fixes_and_its_end_round_trip() {
     // A held state with an open take, one with a landed take, a fix of
     // each take cause and an end of a take each read back as written, and
@@ -7268,6 +7349,8 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         before: Some("3".into()),
         verdict: None,
         held: None,
+        follows: false,
+        fix_waits: false,
     };
     assert!(open.take.open());
     round_trips(open.clone());
@@ -7323,6 +7406,7 @@ fn a_take_its_fixes_and_its_end_round_trip() {
             cause: cause.clone(),
             launched: 1_700_001_100,
             ended: FixEnded::Live,
+            onto: None,
         });
         round_trips(fixed);
         round_trips(FixOf {

@@ -1997,6 +1997,7 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
             },
             launched: now,
             ended: FixEnded::Live,
+            onto: None,
         });
         flume_core::Step::Write(())
     });

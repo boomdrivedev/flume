@@ -488,6 +488,21 @@ pub trait MergeQueue: Send + Sync {
             })
     }
 
+    /// The entry `id` of `branch`'s queue, one a conflict named, with its
+    /// state, whoever made it: none where the merge queue holds no such
+    /// entry, or that it could not be read. It reads that entry alone,
+    /// never the queue around it, and moves nothing
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    /// A profile that cannot read an entry by its id could not read it,
+    /// saying so.
+    fn read_entry(&self, _repository: &str, branch: &str, id: &str) -> SubmissionRead {
+        SubmissionRead::CouldNotRead {
+            reason: format!(
+                "its merge queue profile cannot read an entry by its id, so #{id} of {branch} is unread"
+            ),
+        }
+    }
+
     /// One round of `base`'s queue, so it moves when nothing else drives
     /// it.
     fn step(&self, repository: &str, base: &str) -> Stepped;
@@ -674,6 +689,20 @@ mod tests {
         }
         fn checks(&self, _place: &PlaceRef) -> String {
             "checks".into()
+        }
+    }
+
+    #[test]
+    fn a_merge_queue_that_keeps_the_seams_default_reads_no_entry() {
+        match Required.read_entry("r1", "main", "1205") {
+            SubmissionRead::CouldNotRead { reason } => {
+                assert!(reason.contains("#1205 of main"), "{reason}");
+                assert!(
+                    reason.contains("cannot read an entry by its id"),
+                    "{reason}"
+                );
+            }
+            other => panic!("the seam's default read {other:?}"),
         }
     }
 

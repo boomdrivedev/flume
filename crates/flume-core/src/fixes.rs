@@ -328,6 +328,7 @@ pub(crate) fn decide(
         cause: found.cause.clone(),
         launched: now,
         ended: FixEnded::Live,
+        onto: None,
     });
     held.submission.waiting = None;
     Some(number)

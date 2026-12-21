@@ -745,6 +745,7 @@ fn place_status() -> PlaceStatus {
                 ended: FixEnded::Landed {
                     commit: Revision::new("abc123"),
                 },
+                onto: None,
             },
             BaseFix {
                 number: 2,
@@ -757,6 +758,7 @@ fn place_status() -> PlaceStatus {
                 ended: FixEnded::Refused {
                     reason: "the branch mend/spring-2 already exists".into(),
                 },
+                onto: None,
             },
         ],
         fix_of: Some(FixOf {

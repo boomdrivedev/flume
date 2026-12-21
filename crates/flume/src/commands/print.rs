@@ -6490,6 +6490,7 @@ mod tests {
                 ended: FixEnded::Landed {
                     commit: flume_seams::Revision::new("abc123"),
                 },
+                onto: None,
             }],
             ..a_place()
         };

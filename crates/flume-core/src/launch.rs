@@ -1262,6 +1262,7 @@ impl Engine {
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),
             fixes: vec![],
+            contested: None,
             forecast: None,
             trace: None,
             waits: vec![],
