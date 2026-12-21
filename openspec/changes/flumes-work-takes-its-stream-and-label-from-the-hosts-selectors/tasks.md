@@ -17,7 +17,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 ## 3. No record of another place decides a stream
 
 - [x] 3.1 The engine scenarios `a_talk_of_a_base_intent_a_fix_started`, `a_talk_after_one_launched_into_build` and `a_talk_within_the_hour_after_a_tidy` in `crates/flume-conformance/src/engine/streams.rs` give the host `build` and `talks` and the selectors `match = { kind = "research" }` with `stream = "talks"` and `match = { repository = "/r" }` with `stream = "build"`, and hold the `streams` delta's scenarios of the same names, each citing 143 and 147 (design 4). Their `stream` checks give each place's `from` and `selector`. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 3.2 The module comment of `crates/flume-core/src/launch.rs` and `stream_of`'s say that a place flume launches for another place, a fix or a place for notes, takes its stream by the same order, and that no launch copies an origin's stream. Check: `sluice exec <base> -- moon run core:lint`.
+- [x] 3.2 The module comment of `crates/flume-core/src/launch.rs` and `stream_of`'s say that a place flume launches for another place, a fix or a place for notes, takes its stream by the same order, and that no launch copies an origin's stream. Check: `sluice exec <base> -- moon run core:lint`.
 
 ## 4. Status names each start a stream's count holds
 
