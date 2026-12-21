@@ -5,9 +5,14 @@
 //! sluice host's answer, whose `version` names its release, and asks one
 //! thing. A read, `overview`, `status`, `inbox` or `forecast`, names the
 //! folder the profile's commands run in, and its `output`'s `stdout` is
-//! what the command prints. A `submit`, a place's from its worktree, a base place's
-//! by name or a take, names its folder, its branch, its head where it has
-//! one, its drive, `no_wait` and `json`, and no `caller`; sluice host
+//! what the command prints. A `confirm` of an outcome's key names the
+//! place's folder as its folder and worktree, as `sluice confirm <key>
+//! --json` run there asks it; sluice host takes it as a change, so it
+//! answers `stderr` lines while it waits and makes it, one in each ten
+//! seconds, then its `output`, read as the command's. A `submit`, a
+//! place's from its worktree, a base place's by name or a take, names its
+//! folder, its branch, its head where it has one, its drive, `no_wait` and
+//! `json`, and no `caller`; sluice host
 //! answers `stdout` and `stderr` lines while it runs, then `submitted`,
 //! whose `output` is read as a command's. A `claim` of a place's worktree
 //! for flume host's socket, and its `release-claim`, are answered `ok`
@@ -143,12 +148,14 @@ impl Host {
         }
     }
 
-    /// `ask`, a `refresh`, asked on the connection: each line read until
-    /// its `output` or an `error`, the `stdout` and `stderr` lines sluice
-    /// host sends while it fetches passed over, and its `output` given as
-    /// a read's is given
+    /// `ask`, a change sluice host answers with an `output`, a `refresh`
+    /// or a `confirm`, asked on the connection: each line read until its
+    /// `output` or an `error`, the `stdout` and `stderr` lines sluice host
+    /// sends while it makes the change passed over, and its `output` given
+    /// as a read's is given. Each line is waited for within [`WITHIN`], and
+    /// the whole answer is not bounded
     /// (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
-    pub fn refreshed(mut self, ask: &Value) -> Result<Output, String> {
+    pub fn changed(mut self, ask: &Value) -> Result<Output, String> {
         self.send(ask)?;
         loop {
             let answer = self.next("its answer")?;
@@ -266,6 +273,24 @@ pub fn release_claim(worktree: &str, socket: &Path) -> Value {
 /// its caller where one is set.
 pub fn inbox(folder: &str, agent: Option<&str>) -> Value {
     let mut ask = json!({ "ask": "inbox", "folder": folder, "worktree": folder, "json": true });
+    if let Some(agent) = agent {
+        ask["caller"] = json!({ "SLUICE_AGENT": agent });
+    }
+    ask
+}
+
+/// The ask that confirms the outcome under `key` for the place at
+/// `folder`, as `sluice confirm <key> --json` run there asks it: its
+/// worktree the folder itself, and `agent`, the `SLUICE_AGENT` the
+/// command would carry, as its caller where one is set.
+pub fn confirm(folder: &str, key: &str, agent: Option<&str>) -> Value {
+    let mut ask = json!({
+        "ask": "confirm",
+        "folder": folder,
+        "worktree": folder,
+        "keys": [key],
+        "json": true,
+    });
     if let Some(agent) = agent {
         ask["caller"] = json!({ "SLUICE_AGENT": agent });
     }
