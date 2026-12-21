@@ -717,14 +717,24 @@ impl Host {
     }
 
     /// Waits, at most `within`, until the host's flume host says a settle
-    /// of `place` in the place's own task ended more than `after` times,
-    /// as its own settle does once the watch on an agent's exit wakes it
+    /// of `place` in the place's own task ended more than `after` times
+    /// and `moved` reads the place's state moved on, as its own settle
+    /// leaves it once the watch on an agent's exit wakes it
     /// (an-agent-lives-until-its-machine-sends-its-exit). That settle's
-    /// steps of the place's base are then taken. Panics with what flume
+    /// steps of the place's base are then taken. It reads only what flume
+    /// host says and what its settle leaves, at each read, and runs no
+    /// command that settles the place, since flume host passes over a
+    /// place whose settle another command runs. Panics with what flume
     /// host said where `within` passes first.
-    fn until_flume_host_settled(&self, place: &str, after: usize, within: Duration) {
+    fn until_flume_host_settled(
+        &self,
+        place: &str,
+        after: usize,
+        moved: impl Fn() -> bool,
+        within: Duration,
+    ) {
         let until = std::time::Instant::now() + within;
-        while self.flume_host_settles_of(place) <= after {
+        while self.flume_host_settles_of(place) <= after || !moved() {
             assert!(
                 std::time::Instant::now() < until,
                 "flume host settled {place} no more within {within:?}: {}",
@@ -853,9 +863,13 @@ fn a_watch_over_a_scratch_repository() {
     // its bound, when that settle began and when it ended, and says the
     // places where something is pending settle
     // (a-settle-reads-only-the-places-where-something-is-pending). flume
-    // host hears the code agent's exit too and settles by itself, stepping
-    // the base, so the steps are counted, and the caller's watch begins,
-    // only once that settle has ended
+    // host hears the code agent's exit and settles the place by itself,
+    // submitting it and stepping the base, so the test runs no settle of
+    // the place while that settle runs, as flume host passes over a place
+    // whose settle another command runs (settling's "flume host settles
+    // each pending place in its own task"). The steps are counted, and the
+    // caller's watch begins, only once flume host says that settle ended
+    // and the place is submitted
     // (an-agent-lives-until-its-machine-sends-its-exit).
     let host = Host::new("settle-every");
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
@@ -875,15 +889,13 @@ fn a_watch_over_a_scratch_repository() {
     commit_in(&place, "code.txt");
     let settles = host.flume_host_settles_of(&place);
     host.end_agent(&place, "code", 1);
-    let settled = host.stand_in(&repository.dir, &["settle", &place, "--json"], &env);
-    assert_eq!(settled.code, 0, "{}", settled.text);
     let record = || std::fs::read_to_string(host.scratch.path("queue.log")).unwrap_or_default();
-    assert!(
-        record().lines().any(|line| line == "submit fix/one"),
-        "the place was not submitted: {}",
-        record()
+    host.until_flume_host_settled(
+        &place,
+        settles,
+        || record().lines().any(|line| line == "submit fix/one"),
+        Duration::from_secs(30),
     );
-    host.until_flume_host_settled(&place, settles, Duration::from_secs(30));
     let steps = || {
         record()
             .lines()
