@@ -1098,6 +1098,15 @@ gives a stream in the order above is the place's, wherever it stands in
 the file, so a kind's selector comes before its repository's. No record
 of another place chooses it: a later place of an intent runs where the
 launch and the selectors say, whatever stream an earlier one ran in.
+A place flume launches for another place takes its stream by the same
+order, its launch naming none: a base place's landing fix by the
+selectors for its own repository and kind, else its base place's
+drive's stream ([its fixes](/guides/merge-queue/#its-fixes)), and a
+place for the notes sent on an earlier place's work by those for its
+repository and kind, else its drive's
+([notes sent from the book](/guides/kinds/#notes-sent-from-the-book)).
+Neither takes the stream of the place it serves, and an edit of the
+selectors moves no place that stands.
 
 Status names a stream or a label a selector gave by the selector, its
 match as TOML writes it:
@@ -1975,8 +1984,13 @@ threshold, and each account with its agents running, bound, spent time,
 reading, and what holds it past its threshold ([a pool's
 accounts](#a-pools-accounts-and-their-readings)). A stream gives each
 label as `label <name>: owed <n>, reserved <m>`, with its agents
-running and its stages waiting, and a stage waiting gives its label. A
-stream that states no bound says `what its labels are owed is passed
+running and its stages waiting, and a stage waiting gives its label.
+Under each label it names the starts that label runs, each as `<place>
+<stage>:<start>`, then each label a start ran under that the stream
+gives no share, as `label <name>, which the stream gives no share`, and
+the starts of no label under `no label`. Every agent the stream's count
+holds is named there once, so its number always comes with as many
+starts. A stream that states no bound says `what its labels are owed is passed
 over: it states no bound`. A stream whose labels or
 multiplexer refuse its starts says `it starts no stage:` with why, and
 one whose terminal app names no profile says `it opens no view:`, its
@@ -1992,8 +2006,14 @@ pin, or, where it was not taken, each key it may not set or its fault:
     it names the session work-design for the kind research (from managed)
     it names the session work-review for the stage release.review (from local)
     multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the host's), title "Work Agents" (the stream's title)
-    label construction: owed 2, reserved 0, 4 agents running, 0 waiting
+    label construction: owed 2, reserved 0, 3 agents running, 0 waiting
+      /home/you/.local/share/flume/places/f5f5e14159a8/change--csv-export code:1
+      /home/you/.local/share/flume/places/f5f5e14159a8/change--pdf-export code:2
+      /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-parse code:1
     label operation: owed 2, reserved 1, 1 agents running, 1 waiting
+      /home/you/.local/share/flume/places/f5f5e14159a8/deploy--canary code:1
+    no label: 1 agents running
+      /home/you/.local/share/flume/places/f5f5e14159a8/research--caching talk:1
     waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, short of the stream work's room, at its bound of 5
   the host's local layer is taken, setting:
     streams.work.kinds.release.stages.review.session = "work-review"
