@@ -47,10 +47,12 @@
 //! outcome to the request, so read-submission reads it, and the inbox only
 //! where it is still pending for the place. inbox is sluice host's `inbox`
 //! read on its socket, as `sluice inbox --json` in the place asks it,
-//! starting no sluice command while sluice host answers
-//! (flume-reads-sluices-records-on-sluice-hosts-socket), and `sluice inbox
-//! --json` in the place where it gives no answer, which starts sluice host
-//! on a bare install (the-service-manager-starts-each-resident). It hands
+//! starting no sluice command
+//! (flume-reads-sluices-records-on-sluice-hosts-socket;
+//! residents-ask-each-other-by-socket); where sluice host gives no answer,
+//! the inbox could not be read, in the socket's words, and the next settle
+//! asks again, since the host's service manager starts sluice host and
+//! flume starts none (the-service-manager-starts-each-resident). It hands
 //! over each outcome owed to it again until it is confirmed, never
 //! `--confirm`, which would confirm it before flume acted on it, or confirm
 //! one the profile then drops
@@ -70,11 +72,16 @@
 //! words naming it, rather than dropped unsaid. When sluice could not read
 //! a branch's records it answers the others' outcomes with that branch in
 //! its `unread`, exiting as a failure: the inbox passes that branch over
-//! with its words, whose outcomes sluice leaves pending. confirm is `sluice
-//! confirm <key> --json` in the place, run once flume has acted on the
-//! outcome; exit 0, confirmed now or before, and exit 1, nothing owed under
-//! the key, are each confirmed, since sluice hands nothing over under it
-//! again, and any other exit sluice unread in its words, the outcome left
+//! with its words, whose outcomes sluice leaves pending. confirm is one
+//! `confirm` ask on sluice host's socket, as `sluice confirm <key> --json`
+//! in the place asks it, asked once flume has acted on the outcome and
+//! starting no sluice command (residents-ask-each-other-by-socket); sluice
+//! host takes it as a change, so each line it sends is waited for within
+//! its bound and the whole answer is not
+//! (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change);
+//! code 0, confirmed now or before, and code 1, nothing owed under the key,
+//! are each confirmed, since sluice hands nothing over under it again, and
+//! any other answer, or none, sluice unread in its words, the outcome left
 //! owed for the next inbox. read-submission asks sluice host's socket,
 //! never a sluice command, for the repository's `overview` and for `status
 //! <base> --all` of each branch the overview names, once for every branch
@@ -101,8 +108,8 @@
 //! command and answers that the base's queue moves on its own, whichever
 //! way runs it, sluice's host process, a daemon on this host or another, or
 //! a forge's jobs, since sluice keeps one contract with flume for every
-//! way; a submit starts sluice's host process as it takes the entry in, and
-//! the inbox starts it again where work waits and none runs, so the profile
+//! way; the host's service manager starts sluice's host process, and the
+//! profile starts none (the-service-manager-starts-each-resident), so it
 //! runs no `sluice step`, `run`, `daemon` or `wait`. The base lives at
 //! `<remote>/<base>` where `.config/sluice.toml` lands it on a remote, and
 //! at the local base otherwise
@@ -381,13 +388,6 @@ impl Sluice {
         self
     }
 
-    /// sluice run in `dir` with `args`: whether it succeeded, its output
-    /// and its errors, or why it could not run.
-    fn run(&self, dir: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
-        let (code, stdout, stderr) = self.exited(dir, args)?;
-        Ok((code == Some(0), stdout, stderr))
-    }
-
     /// sluice run in `dir` with `args`: its exit code, none where a
     /// signal ended it, its output and its errors, or why it could not
     /// run.
@@ -468,6 +468,19 @@ impl Sluice {
         let socket = subscription::socket_from(|name| self.var(name))
             .map_err(|reason| format!("sluice {read}: {reason}"))?;
         ask::ask(&socket, ask).map_err(|reason| format!("sluice {read}: {reason}"))
+    }
+
+    /// sluice host's output for `ask`, a change asked on its socket, each
+    /// line it sends while it makes the change waited for within its bound
+    /// and the whole answer not bounded, or the words saying why it gave
+    /// none
+    /// (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+    fn host_changed(&self, ask: &Value) -> Result<ask::Output, String> {
+        let change = ask["ask"].as_str().unwrap_or_default().to_string();
+        subscription::socket_from(|name| self.var(name))
+            .and_then(|socket| ask::Host::hello(&socket))
+            .and_then(|host| host.changed(ask))
+            .map_err(|reason| format!("sluice {change}: {reason}"))
     }
 
     /// The socket sluice host answers on, as sluice would find it, or why
@@ -1296,21 +1309,18 @@ impl MergeQueue for Sluice {
         // one the profile then drops
         // (flume-confirms-an-outcome-only-once-it-acted-on-it). It is asked
         // of sluice host on its socket, as `sluice inbox --json` in the
-        // place asks it, starting no sluice command while sluice host
-        // answers (flume-reads-sluices-records-on-sluice-hosts-socket;
-        // residents-ask-each-other-by-socket). When it gives no answer,
-        // `sluice inbox --json` runs in the place, which starts sluice host
-        // on a bare install, as sluice's commands do, and refuses where a
-        // service manager owns it (the-service-manager-starts-each-resident).
+        // place asks it, and never as a sluice command
+        // (flume-reads-sluices-records-on-sluice-hosts-socket;
+        // residents-ask-each-other-by-socket). When sluice host gives no
+        // answer, the inbox could not be read, in the socket's words, and
+        // the next settle asks again; the host's service manager starts
+        // sluice host, and flume starts none
+        // (the-service-manager-starts-each-resident).
         let args = ["inbox", "--json"];
         let agent = self.var("SLUICE_AGENT");
         let ask = ask::inbox(&place.location, agent.as_deref().and_then(|a| a.to_str()));
-        let read = match self.host_output(&ask) {
-            Ok(output) => Ok((output.code == 0, output.stdout, output.stderr)),
-            Err(_) => self.run(Path::new(&place.location), &args),
-        };
-        let (success, stdout, stderr) = match read {
-            Ok(output) => output,
+        let (success, stdout, stderr) = match self.host_output(&ask) {
+            Ok(output) => (output.code == 0, output.stdout, output.stderr),
             Err(reason) => return Inbox::CouldNotRead { reason },
         };
         let answer = serde_json::from_str::<Value>(stdout.trim()).ok();
@@ -1368,12 +1378,27 @@ impl MergeQueue for Sluice {
         }
     }
 
+    /// One `confirm` ask on sluice host's socket, as `sluice confirm
+    /// <key> --json` in the place asks it, and never a sluice command
+    /// (residents-ask-each-other-by-socket). sluice host takes it as a
+    /// change, so each line it sends is waited for within its bound and
+    /// the whole answer is not
+    /// (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+    /// Code 0, confirmed now or before, and code 1, nothing owed under the
+    /// key, are each confirmed; any other answer, and no answer, leave the
+    /// outcome owed for the next inbox in their words.
     fn confirm(&self, place: &PlaceRef, key: &str) -> Confirmed {
         let args = ["confirm", key, "--json"];
-        match self.exited(Path::new(&place.location), &args) {
-            Ok((Some(0 | 1), _, _)) => Confirmed::Confirmed,
-            Ok((_, stdout, stderr)) => Confirmed::CouldNotRead {
-                reason: words(&args, &stdout, &stderr),
+        let agent = self.var("SLUICE_AGENT");
+        let ask = ask::confirm(
+            &place.location,
+            key,
+            agent.as_deref().and_then(|a| a.to_str()),
+        );
+        match self.host_changed(&ask) {
+            Ok(output) if matches!(output.code, 0 | 1) => Confirmed::Confirmed,
+            Ok(output) => Confirmed::CouldNotRead {
+                reason: words(&args, &output.stdout, &output.stderr),
             },
             Err(reason) => Confirmed::CouldNotRead { reason },
         }
@@ -2454,37 +2479,165 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn the_inbox_runs_sluice_inbox_where_no_sluice_host_answers() {
-        // the-service-manager-starts-each-resident: with no sluice host on
-        // its socket, the inbox is `sluice inbox --json` in the place,
-        // which starts one on a bare install. The seam's `sluice` is no
-        // program at all, so the words are of the command that could not
-        // run, not of the socket.
-        let dir = std::env::temp_dir().join(format!("fsl-no-host-{}", std::process::id()));
+    /// The seam over a socket no sluice host answers on, under a scratch
+    /// folder of its own named for `test`, its `sluice` no program at all
+    /// and each sluice command it starts logged by [`Answers`]; the place
+    /// `fix/one` onto main under that folder, and the folder.
+    fn with_no_host(test: &str) -> (Sluice, PlaceRef, std::sync::Arc<Answers>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("fsl-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let state = dir.join("state");
         std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
+        let ran = std::sync::Arc::new(Answers::default());
         let seam = Sluice {
             program: dir.join("no-sluice"),
             ..Sluice::new()
         }
+        .with_runs(ran.clone())
         .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
         .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()));
-        let place = PlaceRef {
-            repository: dir.join("repository").to_string_lossy().into_owned(),
-            location: dir.to_string_lossy().into_owned(),
-            branch: "fix/one".into(),
-            base: "main".into(),
-            drive: "local".into(),
-        };
+        let place = a_place(&dir.join("places/fix--one"));
+        (seam, place, ran, dir)
+    }
+
+    #[test]
+    fn an_inbox_no_sluice_host_answers_could_not_be_read_and_starts_no_sluice() {
+        // residents-ask-each-other-by-socket: with no sluice host on its
+        // socket, the inbox could not be read, in the socket's words, and
+        // the next settle asks again; flume starts no sluice command, and
+        // so no sluice host, which is the service manager's to start
+        // (the-service-manager-starts-each-resident).
+        let (seam, place, ran, dir) = with_no_host("no-host-inbox");
         let Inbox::CouldNotRead { reason } = seam.inbox(&place) else {
-            panic!("an inbox read with no sluice host and no sluice");
+            panic!("an inbox read with no sluice host");
         };
         assert!(
-            reason.starts_with("sluice could not be run"),
-            "the command was run: {reason}"
+            reason.starts_with("sluice inbox: sluice host answers on no socket at "),
+            "the inbox's words: {reason}"
         );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_inbox_sluice_host_leaves_unanswered_could_not_be_read_and_starts_no_sluice() {
+        // A sluice host that takes the ask and closes the connection with
+        // no answer: the inbox could not be read, in those words, and no
+        // sluice command is started for it.
+        fn unanswered(_: &Value) -> Vec<Value> {
+            vec![]
+        }
+        let (seam, host, ran) = StandInHost::new(Some("0.129.0"), unanswered);
+        let Inbox::CouldNotRead { reason } = seam.inbox(&host.place()) else {
+            panic!("an inbox sluice host did not answer");
+        };
+        assert_eq!(
+            reason,
+            "sluice inbox: sluice host closed the connection before its answer"
+        );
+        assert_eq!(host.asks().len(), 1, "the asks: {:?}", host.asks());
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    /// The `confirm` ask of `key` that `sluice confirm <key> --json` in
+    /// the place at `location` makes, its caller `SLUICE_AGENT=fix--one`.
+    fn confirm_ask(location: &str, key: &str) -> Value {
+        serde_json::json!({
+            "ask": "confirm",
+            "folder": location,
+            "worktree": location,
+            "keys": [key],
+            "json": true,
+            "caller": {"SLUICE_AGENT": "fix--one"},
+        })
+    }
+
+    /// A confirm answered as sluice host answers a change once it waited:
+    /// a line saying where it stands, then its `output`, code 0, the
+    /// document `sluice confirm --json` prints.
+    fn confirmed_after_a_line(ask: &Value) -> Vec<Value> {
+        match ask["ask"].as_str() {
+            Some("confirm") => vec![
+                serde_json::json!({ "stderr": "waiting: sluice host makes the confirmation once the pass in flight and the changes asked before it on this repository end (10s since it was asked)" }),
+                serde_json::json!({ "output": {
+                    "stdout": "{\"confirmed\":[{\"key\":\"6:landed\",\"branch\":\"main\",\"first\":true}]}\n",
+                    "code": 0,
+                } }),
+            ],
+            _ => vec![serde_json::json!({ "error": "the stand-in answers no other ask" })],
+        }
+    }
+
+    #[test]
+    fn a_confirm_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice() {
+        // residents-ask-each-other-by-socket: an outcome flume acted on is
+        // confirmed by one `confirm` ask on sluice host's socket, as
+        // `sluice confirm <key> --json` in the place asks it, never by a
+        // sluice command. sluice host takes it as a change, and the line it
+        // sends while it waits is passed over
+        // (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+        let (seam, host, ran) = StandInHost::new(Some("0.129.0"), confirmed_after_a_line);
+        let seam = seam.with_env("SLUICE_AGENT", Some("fix--one"));
+        let place = host.place();
+        assert_eq!(seam.confirm(&place, "6:landed"), Confirmed::Confirmed);
+        assert_eq!(
+            host.asks(),
+            vec![confirm_ask(&place.location, "6:landed")],
+            "the asks"
+        );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    #[test]
+    fn a_confirm_reads_nothing_owed_as_confirmed_and_a_refusal_in_sluices_words() {
+        // Code 1, nothing owed under the key, is confirmed, since sluice
+        // hands nothing over under it again; any other code leaves the
+        // outcome owed in sluice's words, and no sluice command runs.
+        fn nothing_owed(_: &Value) -> Vec<Value> {
+            vec![serde_json::json!({ "output": {
+                "stdout": "{\"error\":{\"kind\":\"not-found\",\"message\":\"nothing is owed under 6:landed\",\"next\":[]}}\n",
+                "code": 1,
+            } })]
+        }
+        fn on_no_branch(_: &Value) -> Vec<Value> {
+            vec![serde_json::json!({ "output": {
+                "stdout": "{\"error\":{\"kind\":\"refused\",\"message\":\"this folder is on no branch, so it is owed nothing to confirm\",\"next\":[]}}\n",
+                "code": 2,
+            } })]
+        }
+        let (seam, host, ran) = StandInHost::new(Some("0.129.0"), nothing_owed);
+        assert_eq!(
+            seam.confirm(&host.place(), "6:landed"),
+            Confirmed::Confirmed
+        );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+        let (seam, host, ran) = StandInHost::new(Some("0.129.0"), on_no_branch);
+        assert_eq!(
+            seam.confirm(&host.place(), "6:landed"),
+            Confirmed::CouldNotRead {
+                reason:
+                    "sluice confirm: this folder is on no branch, so it is owed nothing to confirm"
+                        .into(),
+            }
+        );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+    }
+
+    #[test]
+    fn a_confirm_no_sluice_host_answers_leaves_the_outcome_owed_and_starts_no_sluice() {
+        // With no sluice host on its socket, the confirm could not be
+        // made, in the socket's words, so the outcome stays owed for the
+        // next inbox (flume-confirms-an-outcome-only-once-it-acted-on-it),
+        // and no sluice command is started for it.
+        let (seam, place, ran, dir) = with_no_host("no-host-confirm");
+        let Confirmed::CouldNotRead { reason } = seam.confirm(&place, "6:landed") else {
+            panic!("a confirm with no sluice host");
+        };
+        assert!(
+            reason.starts_with("sluice confirm: sluice host answers on no socket at "),
+            "the confirm's words: {reason}"
+        );
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
