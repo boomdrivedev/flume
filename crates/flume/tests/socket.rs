@@ -1969,10 +1969,30 @@ fn cores(world: &Arc<World>) -> Build {
 
 impl ScratchHost {
     /// Reads the capacity of cores over `world` and holds a socket for each
-    /// account, as flume host does, until the host stops; and the sender
-    /// that moves as a settle moves `changed`.
+    /// account, as flume host does, until the host stops, a flume whose
+    /// package names no version; and the sender that moves as a settle
+    /// moves `changed`.
     fn carry(&self, world: &Arc<World>) -> (watch::Sender<u64>, JoinHandle<()>) {
+        let (changed, carried, _) = self.carry_as(world, None);
+        (changed, carried)
+    }
+
+    /// Reads the capacity of cores over `world` and holds a socket for each
+    /// account, as flume host does, until the host stops, flume's own
+    /// version `own`; the sender that moves as a settle moves `changed`,
+    /// and the channel of the host's versions that every socket follows.
+    fn carry_as(
+        &self,
+        world: &Arc<World>,
+        own: Option<&str>,
+    ) -> (
+        watch::Sender<u64>,
+        JoinHandle<()>,
+        watch::Receiver<Option<socket::SentVersions>>,
+    ) {
         let (changed, changes) = watch::channel(0u64);
+        let versions = socket::HostVersions::of(own.map(str::to_string));
+        let follow = versions.follow();
         let (build, accounts, repositories, follows, tasks, say) = (
             cores(world),
             self.accounts.clone(),
@@ -1982,9 +2002,18 @@ impl ScratchHost {
             self.say(),
         );
         let carried = self.tasks.spawn(move |_| {
-            socket::carry(build, accounts, repositories, follows, changes, tasks, say)
+            socket::carry(
+                build,
+                versions,
+                accounts,
+                repositories,
+                follows,
+                changes,
+                tasks,
+                say,
+            )
         });
-        (changed, carried)
+        (changed, carried, follow)
     }
 }
 
@@ -4304,4 +4333,79 @@ fn the_hosts_versions_are_the_sets_and_each_tools() {
         assert_eq!(args["set"], given, "{case}");
         assert_eq!(tools_of(&args), owned_tools(&tools), "{case}");
     }
+}
+
+/// The host's versions that the channel `follow` holds: their id and their
+/// args, none where it holds none.
+fn versions_held(
+    follow: &watch::Receiver<Option<socket::SentVersions>>,
+) -> Option<(String, Value)> {
+    follow.borrow().as_ref().map(|sent| {
+        assert_eq!(
+            frame_fails_as(&sent.frame, "v5", "Versions"),
+            Vec::<String>::new(),
+            "{}",
+            sent.frame
+        );
+        let value: Value = serde_json::from_str(&sent.frame).expect("a frame");
+        assert_eq!(value["id"], sent.id.as_str(), "the frame's id");
+        (sent.id.clone(), value["args"].clone())
+    })
+}
+
+/// The task flume host's resident starts reads the host's set with the
+/// capacity at each reading, and forms the host's versions into a channel
+/// of their own: at the first reading, again under a new id after the
+/// set changes and a settle, and under the same id after a settle that
+/// changes no version
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_resident_reads_the_hosts_versions_at_each_change() {
+    let world = Arc::new(a_host_and_its_streams());
+    world
+        .host
+        .set_set_versions(Some(a_set("0.55.4", &[("sluice", "0.125.0")])));
+    let host = ScratchHost::new("versions");
+    let (changed, _carried, follow) = host.carry_as(&world, Some("0.51.4"));
+    let (first, args) = until("the first versions", Duration::from_secs(5), || {
+        versions_held(&follow)
+    })
+    .await;
+    assert_eq!(args["set"], "0.55.4");
+    assert_eq!(
+        tools_of(&args),
+        owned_tools(&[("flume", "0.51.4"), ("sluice", "0.125.0")])
+    );
+
+    world
+        .host
+        .set_set_versions(Some(a_set("0.56.0", &[("sluice", "0.126.0")])));
+    settle(&changed);
+    let (moved, args) = until(
+        "the versions after the set moved",
+        Duration::from_secs(5),
+        || versions_held(&follow).filter(|(id, _)| *id != first),
+    )
+    .await;
+    assert_eq!(args["set"], "0.56.0");
+    assert_eq!(
+        tools_of(&args),
+        owned_tools(&[("flume", "0.51.4"), ("sluice", "0.126.0")])
+    );
+
+    let mut watching = follow.clone();
+    watching.borrow_and_update();
+    settle(&changed);
+    pass(Duration::from_secs(5)).await;
+    assert!(
+        !watching.has_changed().expect("the channel stands"),
+        "the channel moved for a settle that changes no version"
+    );
+    assert_eq!(
+        versions_held(&follow).map(|(id, _)| id),
+        Some(moved),
+        "the same id"
+    );
+    host.stop().await;
 }

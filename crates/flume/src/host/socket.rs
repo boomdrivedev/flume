@@ -934,6 +934,71 @@ impl Capacities {
     }
 }
 
+/// The host's versions as each socket sends them: the id and the frame of
+/// their `v5.Versions`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentVersions {
+    pub id: String,
+    pub frame: String,
+}
+
+/// The host's versions that each socket follows: flume's own version, the
+/// one its package names, the args of the `v5.Versions` last formed, and
+/// the channel that holds them as they are sent, under their id. The
+/// channel is the host's, so it keeps the last versions and their id
+/// across each socket's connections
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions).
+pub struct HostVersions {
+    own: Option<String>,
+    last: Option<Value>,
+    sender: watch::Sender<Option<SentVersions>>,
+}
+
+impl HostVersions {
+    /// No versions formed yet, flume's own version `own`, none where its
+    /// package names none
+    /// (a-tool-reads-its-version-from-the-package-that-installed-it).
+    pub fn of(own: Option<String>) -> HostVersions {
+        HostVersions {
+            own,
+            last: None,
+            sender: watch::Sender::new(None),
+        }
+    }
+
+    /// The channel each socket follows.
+    pub fn follow(&self) -> watch::Receiver<Option<SentVersions>> {
+        self.sender.subscribe()
+    }
+
+    /// Forms the host's versions of `set`, the set as a reading of the
+    /// host's configuration gives it, and flume's own version
+    /// ([`versions`]). Versions that differ from those formed before go
+    /// into the channel under a new id, a random UUID of version 4; where
+    /// no tool is left to name, the channel holds none. Versions the same
+    /// as those before keep their id and move nothing. Gives whether the
+    /// channel moved. flume host compares only its own readings, to find a
+    /// change.
+    pub fn read(&mut self, set: Option<&SetVersions>) -> bool {
+        let formed = versions(set, self.own.as_deref());
+        let args = formed.as_ref().map(|versions| {
+            serde_json::to_value(versions)
+                .unwrap_or_else(|error| unreachable!("versions always write as JSON: {error}"))
+        });
+        if args == self.last {
+            return false;
+        }
+        let sent = formed.map(|versions| {
+            let id = uuid::Uuid::new_v4().to_string();
+            let frame = versions_frame(&id, &versions);
+            SentVersions { id, frame }
+        });
+        self.sender.send_replace(sent);
+        self.last = args;
+        true
+    }
+}
+
 /// The modification time of an account's `host.toml` that flume host
 /// knows as its own: the file's when [`carry`] started its socket, then
 /// the one each write of its socket left, shared between the two so that
@@ -1668,10 +1733,23 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// start and at each move of `changed`, which moves after each settle, at
 /// each commit a store takes and at each event in flume's state folder, it
 /// reads the capacity from a core `build` builds, through [`Tasks::core`],
-/// and the accounts folder of `accounts`. For each `host.toml` there it
+/// and the accounts folder of `accounts`. In the same call of the core as
+/// the capacity it reads the host's set, of which and of flume's own
+/// version, the one `versions` was given, it forms the host's
+/// `v5.Versions` at each reading, into the channel of `versions` that
+/// every account's socket follows: under a new id where they differ from
+/// those before, keeping their id and moving nothing where they are the
+/// same, and none where no tool is left to name
+/// ([`HostVersions::read`];
+/// flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// flume-reads-the-sets-versions-from-its-managed-layers-set-table,
+/// a-tool-reads-its-version-from-the-package-that-installed-it). So a
+/// switch of the set that does not start flume host again still reaches
+/// the cloud at its next reading. For each `host.toml` there it
 /// holds one socket, [`hold`], in a scope of its own under the stop token
-/// of `tasks`, each carrying the same capacity, following the same
-/// `repositories` and handing each drive's follows to the same `follows`. A file that goes stops its socket's scope; a file
+/// of `tasks`, each carrying the same capacity and the same versions,
+/// following the same `repositories` and handing each drive's follows to
+/// the same `follows`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
 /// refusal stopped it, and flume host's own write of its drives or their
 /// registered repositories, whose time its socket keeps ([`Written`]),
@@ -1681,8 +1759,10 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// nothing reads a key. Each capacity that leaves a stream out is said in
 /// one line, and a capacity or a folder that cannot be read is said once
 /// while its words stand.
+#[allow(clippy::too_many_arguments)]
 pub async fn carry(
     build: Build,
+    mut versions: HostVersions,
     accounts: Accounts,
     repositories: Arc<Repositories>,
     follows: Follows,
@@ -1699,9 +1779,11 @@ pub async fn carry(
     loop {
         changed.borrow_and_update();
         let built = build.clone();
-        let read = crate::resident::core(&tasks, move || built().map(|core| core.capacity()))
-            .await
-            .and_then(|read| read);
+        let read = crate::resident::core(&tasks, move || {
+            built().map(|core| (core.capacity(), core.set_versions()))
+        })
+        .await
+        .and_then(|read| read);
         let ended: BTreeSet<PathBuf> = held
             .iter()
             .filter(|(_, holding)| holding.socket.is_finished())
@@ -1739,7 +1821,8 @@ pub async fn carry(
             }
             unread = words;
         }
-        if let Ok(capacity) = read {
+        if let Ok((capacity, set)) = read {
+            versions.read(set.as_ref());
             if let Some(left_out) = capacities.read(capacity) {
                 if !left_out.is_empty() {
                     say(&line(
