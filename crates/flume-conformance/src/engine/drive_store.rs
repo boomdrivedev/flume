@@ -434,10 +434,11 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
 /// answer gives of the place, by its `store_id`, so a reader of `flume
 /// status` and of the store can hold the two alike: each stage with a run
 /// for each of its starts, and each run's ends from status's ends of its
-/// stage and start whose state ends a run, in order; its stream, its
+/// stage and start whose state ends a run, in order; its stream now, its
 /// priority, and each stage that waits for room while the place is making
-/// or live, as an open wait; none for a place status gives no `store_id`. Status gives no time and no run's id, so
-/// those stay blank here and out of [`agreeing`]. The facts come with the
+/// or live, as an open wait; none for a place status gives no `store_id`.
+/// Status gives no time, no run's id and no launch's stream, so those stay
+/// blank here and out of [`agreeing`]. The facts come with the
 /// drive status gives the place, whose store holds it
 /// (a-place-is-named-in-flumes-store-by-its-trace,
 /// a-places-drive-is-the-one-its-launch-names).
@@ -453,10 +454,11 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         branch: status.branch.clone(),
         base: status.base.clone(),
         launched_at: String::new(),
-        stream: Some(status.stream.name.clone()),
+        stream: None,
         priority: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
+    facts.stream = Some(status.stream.name.clone());
     facts.ended = drive::ended_of_phase(&status.phase);
     facts.priority = Some(status.priority);
     if matches!(status.phase, Phase::Making { .. } | Phase::Live) {
@@ -587,8 +589,8 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, its runs' ids, its launch's priority, and its questions'
-/// ids and moves, which status does not give; no question of a wait that
+/// but its times, its runs' ids, its launch's stream and priority, and its
+/// questions' ids and moves, which status does not give; no question of a wait that
 /// moved on, which the store keeps with no move and status, which gives
 /// the move the place waits on now, does not; no hold that ended, which the
 /// store keeps with its end and status gives no more once an act ended it;
@@ -617,6 +619,7 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         }
     }
     facts.launch.launched_at.clear();
+    facts.launch.stream = None;
     facts.launch.priority = None;
     facts.waits.retain(|wait| wait.ended_at.is_none());
     for wait in &mut facts.waits {
@@ -655,6 +658,7 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
 /// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
 fn unstreamed(mut facts: PlaceFacts) -> PlaceFacts {
     facts.launch.stream = None;
+    facts.stream = None;
     facts.priority = None;
     facts.waits.clear();
     facts
@@ -3256,7 +3260,7 @@ fn status_waits(world: &World, name: &str) -> Result<Streamed, String> {
         .find(|(_, facts)| facts.launch.name == name)
         .ok_or_else(|| format!("status gives no place {name}"))?;
     Ok((
-        facts.launch.stream,
+        facts.stream,
         facts.priority,
         facts.waits.into_iter().map(|wait| wait.stage).collect(),
     ))
