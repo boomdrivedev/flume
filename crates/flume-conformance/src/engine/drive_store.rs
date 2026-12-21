@@ -314,6 +314,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["7", "46", "56", "70", "102"],
             run: through_a_waiting_places_life,
         },
+        Scenario {
+            name: "drive store: status and the store agree on a fix launched in work at each step of a live control's move of it to personal, both giving it personal once the move is done, and the store's launch of it keeping work",
+            cites: &["70", "143", "102"],
+            run: through_a_move_over_the_fakes,
+        },
     ]
 }
 
@@ -3315,6 +3320,70 @@ fn through_a_waiting_places_life(_: &()) -> Outcome {
         named(&world.drive, "two")?.waits.len(),
         1,
         "the store's waits of two, the one ended"
+    );
+    Ok(())
+}
+
+/// drive-stores' "Through a move over the fakes": on a host declaring
+/// `work` and `personal` whose store speaks versions 1, 2 and 3, a fix
+/// launched in `work` and then moved by a live control to `personal`,
+/// status and the store agree at each step, the store brought into line
+/// after each; once the move is done both give the fix `personal`, and the
+/// store's launch of it keeps `work`
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+/// the-cloud-learns-flumes-status-from-flumes-store).
+fn through_a_move_over_the_fakes(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    world.host.set_stream("work", Some(Stream::default()));
+    world.host.set_stream("personal", Some(Stream::default()));
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    kept_and_agreeing(&world, "once the fix runs in work")?;
+    ensure_eq!(
+        status_waits(&world, "one")?.0,
+        Some("work".to_string()),
+        "the fix's stream as status gives it before the move"
+    );
+    let place = world
+        .held(&id)
+        .and_then(|held| held.trace.map(|trace| trace.trace))
+        .ok_or("the fix names no trace")?;
+    let moved = ControlFacts {
+        id: "ctl-move".into(),
+        act: ControlActFacts::Move {
+            place,
+            stream: "personal".into(),
+        },
+        at: "2026-12-11T09:00:00Z".into(),
+        answers: vec![],
+    };
+    world.drive.commit(&[moved.asked_event()])?;
+    kept_and_agreeing(&world, "once the move is asked")?;
+    let done = world.engine().answer_controls(LOCAL_DRIVE, None)?;
+    ensure_eq!(
+        done.answered
+            .iter()
+            .map(|(id, answer)| (id.as_str(), answer.done))
+            .collect::<Vec<_>>(),
+        vec![("ctl-move", true)],
+        "the move answered"
+    );
+    kept_and_agreeing(&world, "once the move is done")?;
+    ensure_eq!(
+        status_waits(&world, "one")?.0,
+        Some("personal".to_string()),
+        "the fix's stream as status gives it after the move"
+    );
+    let stored = named(&world.drive, "one")?;
+    ensure_eq!(
+        (stored.launch.stream.as_deref(), stored.stream.as_deref()),
+        (Some("work"), Some("personal")),
+        "the store's launch's stream and the fix's stream after the move"
     );
     Ok(())
 }
