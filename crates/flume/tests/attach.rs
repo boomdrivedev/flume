@@ -40,7 +40,7 @@ impl KeyStore for Memory {
 }
 
 /// The stores that the stand-in's cloud keeps for the drive `atlas`.
-const ATLAS_STORES: [&str; 3] = ["flume", "millpond", "timber"];
+const ATLAS_STORES: [&str; 3] = ["flume", "notes", "timber"];
 
 /// A stand-in for the cloud's Worker: it takes one request on the loopback
 /// and answers it as the Worker answers an attach, the host named by the
@@ -108,8 +108,8 @@ fn worker() -> (String, JoinHandle<(String, Value)>) {
 
 /// host-attachment's "Each drive's stores, through weir's call": an attach
 /// whose Worker answers the drive `atlas` with the stores `flume`,
-/// `millpond` and `timber`, and the drive `bare` with none, writes
-/// `stores = ["flume", "millpond", "timber"]` for `atlas` and
+/// `notes` and `timber`, and the drive `bare` with none, writes
+/// `stores = ["flume", "notes", "timber"]` for `atlas` and
 /// `stores = []` for `bare` into the account's host.toml, which weir reads
 /// as syncing each of those stores for `atlas` and none for `bare`
 /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
@@ -154,7 +154,7 @@ fn an_attach_writes_each_drives_stores_through_weirs_call() {
     assert_eq!(tables.len(), 2, "{text}");
     assert_eq!(
         stores("atlas"),
-        [r#"stores = ["flume", "millpond", "timber"]"#],
+        [r#"stores = ["flume", "notes", "timber"]"#],
         "{text}"
     );
     assert_eq!(stores("bare"), ["stores = []"], "{text}");

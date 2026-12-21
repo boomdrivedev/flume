@@ -944,7 +944,7 @@ pub(crate) mod tests {
     const ACCT_2: Told = Told::Attach("acct-2");
 
     /// The stores that the fake's cloud keeps for the drive `atlas`.
-    const ATLAS_STORES: [&str; 3] = ["flume", "millpond", "timber"];
+    const ATLAS_STORES: [&str; 3] = ["flume", "notes", "timber"];
 
     /// An attachment of the account `account` at the fake's cloud, of the
     /// host `host`, naming each of `drives`, each with flume's store among
@@ -1393,7 +1393,7 @@ pub(crate) mod tests {
         assert_eq!(stores("drv-7a21"), Some(vec![]));
         let text = host.text("acct-1");
         assert!(
-            text.contains(r#"stores = ["flume", "millpond", "timber"]"#),
+            text.contains(r#"stores = ["flume", "notes", "timber"]"#),
             "{text}"
         );
         assert!(text.contains("stores = []"), "{text}");

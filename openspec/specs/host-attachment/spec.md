@@ -114,13 +114,13 @@ a-hosts-attachment-is-host-toml-alone).
 
 #### Scenario: Each drive's stores
 
-- **WHEN** the unit test `writes_each_drives_stores` runs an attach whose cloud answers the drive `atlas` with the stores `flume`, `millpond` and `timber`, and the drive `bare` with none
-- **THEN** the account's `host.toml` gives `atlas` `stores = ["flume", "millpond", "timber"]` and `bare` `stores = []`, and weir reads each of those stores as syncing for `atlas` and none for `bare`
+- **WHEN** the unit test `writes_each_drives_stores` runs an attach whose cloud answers the drive `atlas` with the stores `flume`, `notes` and `timber`, and the drive `bare` with none
+- **THEN** the account's `host.toml` gives `atlas` `stores = ["flume", "notes", "timber"]` and `bare` `stores = []`, and weir reads each of those stores as syncing for `atlas` and none for `bare`
 
 #### Scenario: Each drive's stores, through weir's call
 
-- **WHEN** the integration test `an_attach_writes_each_drives_stores_through_weirs_call` runs the attach through weir's own call against a stand-in for the Worker on the loopback, whose answer gives the drive `atlas` the stores `flume`, `millpond` and `timber`, and the drive `bare` none
-- **THEN** weir posts the attach to `/host/v3/attach`, and the account's `host.toml` gives `atlas` `stores = ["flume", "millpond", "timber"]` and `bare` `stores = []`, which weir reads as syncing each of those stores for `atlas` and none for `bare`
+- **WHEN** the integration test `an_attach_writes_each_drives_stores_through_weirs_call` runs the attach through weir's own call against a stand-in for the Worker on the loopback, whose answer gives the drive `atlas` the stores `flume`, `notes` and `timber`, and the drive `bare` none
+- **THEN** weir posts the attach to `/host/v3/attach`, and the account's `host.toml` gives `atlas` `stores = ["flume", "notes", "timber"]` and `bare` `stores = []`, which weir reads as syncing each of those stores for `atlas` and none for `bare`
 
 #### Scenario: An attach again keeps a tool's key
 
