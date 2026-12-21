@@ -173,6 +173,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_conflicting_submission_launches_mend,
         },
         Scenario {
+            name: "base places: a submission in conflict on README.md with the waiting entry of bolt/ahead launches no fix over two settles and asks no forecast, and the base place holds the wait on that entry, queued on main, since the settle that read the conflict",
+            cites: &["203", "210"],
+            run: a_submission_in_conflict_with_an_entry_ahead,
+        },
+        Scenario {
+            name: "base places: a forecast in conflict on README.md with the waiting entry of bolt/ahead is held with the wait on that entry by the first settle, which launches nothing, and the second asks no forecast",
+            cites: &["203", "210"],
+            run: a_forecast_in_conflict_with_an_entry_ahead,
+        },
+        Scenario {
             name: "base places: a forecast in conflict only with an entry queued ahead launches nothing, and once the entry lands and the forecast conflicts with main, the next settle launches mend--spring-1",
             cites: &["203", "210", "46"],
             run: a_conflict_with_an_entry_queued_ahead,
@@ -1597,14 +1607,15 @@ fn conflict_words(with: &str, onto: &Revision) -> String {
 /// where it meets main itself: the head and the revision.
 pub(crate) fn forecast_conflict(
     world: &World,
-    with: &[&str],
+    with: &[Contester],
 ) -> Result<(Revision, Revision), String> {
     let head = world
         .git
         .branch_head(REPOSITORY, "train/spring")
         .ok_or("no train/spring")?;
     let onto = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
-    let met = with.first().copied().unwrap_or("main");
+    let named: Vec<String> = with.iter().map(Contester::named).collect();
+    let met = named.first().cloned().unwrap_or_else(|| "main".into());
     world.queue.answer_forecast(
         REPOSITORY,
         "train/spring",
@@ -1612,12 +1623,49 @@ pub(crate) fn forecast_conflict(
             head: head.clone(),
             onto: onto.clone(),
             files: vec!["README.md".into()],
-            with: with.iter().map(|entry| entry.to_string()).collect(),
-            words: conflict_words(met, &onto),
-            entries: vec![],
+            with: named,
+            words: conflict_words(&met, &onto),
+            entries: with.to_vec(),
         },
     );
     Ok((head, onto))
+}
+
+/// A submission of `bolt/ahead`, changing `README.md`, to main, held
+/// waiting in the fake merge queue through every round until decided: the
+/// entry a conflict of `train/spring` is contested with, and the entry as
+/// a conflict names it.
+fn bolt_ahead(world: &World) -> Result<(Submission, Contester), String> {
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.git.set_branch(REPOSITORY, "bolt/ahead", &main);
+    world.commit("bolt/ahead", &["README.md"]);
+    let ahead =
+        world
+            .queue
+            .hand_submission(REPOSITORY, "bolt/ahead", "main", SubmissionState::Waiting);
+    world.queue.plan_entry(&ahead.id, flume_fakes::Plan::Hold);
+    let entry = Contester {
+        id: ahead.id.clone(),
+        from: "bolt/ahead".into(),
+    };
+    Ok((ahead, entry))
+}
+
+/// `train--spring`'s next submission planned in conflict on `README.md`
+/// with `entry`, queued ahead of it.
+fn conflicts_with(world: &World, entry: &Contester) {
+    world
+        .queue
+        .plan_submits(vec![flume_fakes::Plan::ConflictWith(
+            vec!["README.md".into()],
+            format!("conflict on main: README.md with {}", entry.named()),
+            vec![entry.clone()],
+        )]);
+}
+
+/// The wait `train--spring` holds on the entries its conflict named.
+fn contested(world: &World, spring: &PlaceId) -> Result<Option<ContestedHeld>, String> {
+    Ok(world.held(spring).ok_or("train--spring is gone")?.contested)
 }
 
 /// The fake merge queue forecasting `train/spring` clear onto main.
@@ -1731,7 +1779,8 @@ fn a_conflicting_submission_launches_mend(_: &()) -> Outcome {
 fn a_conflict_with_an_entry_queued_ahead(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
-    forecast_conflict(&world, &["#7"])?;
+    let (_, entry) = bolt_ahead(&world)?;
+    forecast_conflict(&world, std::slice::from_ref(&entry))?;
     world.engine().settle(None);
     ensure!(
         world.held(&mend_fix(1)).is_none(),
@@ -1741,17 +1790,103 @@ fn a_conflict_with_an_entry_queued_ahead(_: &()) -> Outcome {
     ensure!(
         matches!(
             held.forecast.map(|held| held.forecast),
-            Some(Forecast::Conflict { with, .. }) if with == vec!["#7".to_string()]
+            Some(Forecast::Conflict { entries, .. }) if entries == vec![entry.clone()]
         ),
-        "the forecast held is no conflict with #7"
+        "the forecast held is no conflict with {}",
+        entry.named()
     );
     ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
-    world.commit("main", &["README.md"]);
-    forecast_conflict(&world, &[])?;
+    ensure_eq!(
+        held.contested.map(|wait| wait.with),
+        Some(vec![entry]),
+        "the wait on the entry"
+    );
+    Ok(())
+}
+
+fn a_submission_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let (ahead, entry) = bolt_ahead(&world)?;
+    conflicts_with(&world, &entry);
+    retry_submission(&world, &spring)?;
+    let forecasts_before = forecasts(&world).len();
+    let read_at = world.host.now();
+    world.engine().settle(None);
+    world.host.advance(60);
     world.engine().settle(None);
     ensure!(
-        world.held(&mend_fix(1)).is_some(),
-        "mend--spring-1 was not launched"
+        world.held(&mend_fix(1)).is_none(),
+        "a fix was launched for a conflict with an entry ahead"
+    );
+    ensure_eq!(
+        forecasts(&world).len(),
+        forecasts_before,
+        "forecasts while it waits on the entry"
+    );
+    let submission = world
+        .held(&spring)
+        .ok_or("train--spring is gone")?
+        .submission
+        .id
+        .ok_or("no submission held")?;
+    ensure_eq!(
+        contested(&world, &spring)?,
+        Some(ContestedHeld {
+            cause: FixCause::Conflicted { submission },
+            queue: "main".into(),
+            with: vec![entry.clone()],
+            onto: world.git.branch_head(REPOSITORY, "main"),
+            files: vec!["README.md".into()],
+            words: format!(
+                "conflict on main: README.md with {}\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: {}.\nThe entries it was contested with: {}.",
+                entry.named(),
+                world.git.branch_head(REPOSITORY, "main").ok_or("no main")?,
+                entry.named()
+            ),
+            since: read_at,
+        }),
+        "the wait on the entry"
+    );
+    ensure!(ahead.state.open(), "the entry ahead read {:?}", ahead.state);
+    Ok(())
+}
+
+fn a_forecast_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let (_, entry) = bolt_ahead(&world)?;
+    let (head, onto) = forecast_conflict(&world, std::slice::from_ref(&entry))?;
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure!(
+        matches!(
+            held.forecast,
+            Some(ForecastHeld {
+                forecast: Forecast::Conflict { .. },
+                ..
+            })
+        ),
+        "the forecast held: {:?}",
+        held.forecast
+    );
+    ensure_eq!(
+        held.contested
+            .map(|wait| (wait.cause, wait.queue, wait.with)),
+        Some((
+            FixCause::Forecast { head, onto },
+            "main".to_string(),
+            vec![entry]
+        )),
+        "the wait on the entry"
+    );
+    ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
+    let before = forecasts(&world).len();
+    world.engine().settle(None);
+    ensure_eq!(
+        forecasts(&world).len(),
+        before,
+        "forecasts while it waits on the entry"
     );
     Ok(())
 }

@@ -623,7 +623,7 @@ impl Engine {
     /// it is counted once toward the kind's bound and never sends back
     /// over the fix round's agent (every-act-of-flume-is-safe-to-repeat).
     pub(crate) fn verdict(&self, id: &PlaceId, verdict: Verdict) {
-        self.verdict_at(id, verdict, None, || {});
+        self.verdict_at(id, verdict, None, vec![], || {});
     }
 
     /// Acts on an outcome of the place's submission as
@@ -644,8 +644,8 @@ impl Engine {
         outcome: SubmissionOutcome,
         confirm: impl FnOnce(),
     ) -> bool {
-        let onto = match &outcome {
-            SubmissionOutcome::Conflict { base, .. } => Some(base.clone()),
+        let (onto, with) = match &outcome {
+            SubmissionOutcome::Conflict { base, with, .. } => (Some(base.clone()), with.clone()),
             SubmissionOutcome::Held { words } => {
                 let held = self.hold_landing(id, words).is_some();
                 if held {
@@ -653,12 +653,12 @@ impl Engine {
                 }
                 return held;
             }
-            _ => None,
+            _ => (None, vec![]),
         };
         let Some(verdict) = verdict_of(outcome) else {
             return false;
         };
-        self.verdict_at(id, verdict, onto, confirm)
+        self.verdict_at(id, verdict, onto, with, confirm)
     }
 
     /// Acts on a verdict, a conflict's at `onto` where it is known; a
@@ -666,6 +666,9 @@ impl Engine {
     /// launches that fix as a conflict with its base does, decided in the
     /// write that holds the verdict, so it is acted on once
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    /// A base place's conflict that names the entries `with` it was
+    /// contested with holds its wait on them in that write and launches
+    /// nothing, the wait read at once after.
     /// True once the place's state holds it, written now or before; false
     /// where the place is gone or its state could not be written.
     ///
@@ -682,6 +685,7 @@ impl Engine {
         id: &PlaceId,
         verdict: Verdict,
         onto: Option<Revision>,
+        with: Vec<Contester>,
         confirm: impl FnOnce(),
     ) -> bool {
         let limit = self.defaults.send_backs;
@@ -761,6 +765,19 @@ impl Engine {
             }
             if base_place(&held.place.kind) {
                 let submission = held.submission.id.clone().unwrap_or_default();
+                if let (Verdict::Conflict { files, words }, false) = (&verdict, with.is_empty()) {
+                    held.contested = Some(ContestedHeld {
+                        cause: FixCause::Conflicted { submission },
+                        queue: held.place.base.clone(),
+                        with: with.clone(),
+                        onto: onto.clone(),
+                        files: files.clone(),
+                        words: words.clone(),
+                        since: now,
+                    });
+                    held.submission.waiting = None;
+                    return Step::Write(Some(After::Contested));
+                }
                 let found = Found::submission(&held.place, &submission, &verdict, onto.as_ref());
                 if let (Some(_), Some(found)) = (&held.place.fixes_as, found) {
                     held.submission.waiting = Some(found.said.clone());
@@ -784,7 +801,7 @@ impl Engine {
                 self.start_stage(id, target, Some(words));
             }
             Some(After::Fix(number, found)) => self.launch_fix(id, number, Some(&found)),
-            None => {}
+            Some(After::Contested) | None => {}
         }
         true
     }
@@ -1143,9 +1160,10 @@ fn fix_round(
 /// An outcome as the answer reports it: the merge queue removes nothing
 /// of a place. A conflict's words name the files contested and the base's
 /// revision the merge queue tested against, which the fix round's agent
-/// merges into the place's branch and commits before anything else; flume
-/// merges nothing itself (flume-never-commits-merges-rebases-or-lands). A
-/// held outcome decides nothing, and reaches no verdict.
+/// merges into the place's branch and commits before anything else, and
+/// each entry it was contested with where the merge queue names one;
+/// flume merges nothing itself (flume-never-commits-merges-rebases-or-lands).
+/// A held outcome decides nothing, and reaches no verdict.
 fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
     Some(match outcome {
         SubmissionOutcome::Landed { commit } => Verdict::Landed {
@@ -1156,11 +1174,15 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
         SubmissionOutcome::Failed { words } => Verdict::Failed { words },
         SubmissionOutcome::Held { .. } => return None,
         SubmissionOutcome::Conflict {
-            files, base, words, ..
+            files,
+            base,
+            words,
+            with,
         } => {
             let words = format!(
-                "{words}\n\nThe files contested: {}.\nThe base's revision the merge queue tested against: {base}.",
-                files.join(", ")
+                "{words}\n\nThe files contested: {}.\nThe base's revision the merge queue tested against: {base}.{}",
+                files.join(", "),
+                crate::take::entries_line(&with)
             );
             Verdict::Conflict { files, words }
         }
@@ -1168,9 +1190,11 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
 }
 
 /// What follows a verdict's write: the place's fix round started at a
-/// stage with the words, or a base place's fix launched by its number for
-/// what found it.
+/// stage with the words, a base place's fix launched by its number for
+/// what found it, or a base place's wait on the entries its conflict
+/// named read.
 enum After {
     Back(usize, String),
     Fix(u32, Found),
+    Contested,
 }

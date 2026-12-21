@@ -397,6 +397,11 @@ enum Taken {
     Held(String),
     /// Refused at its submit, with the merge queue's words.
     Refused(String),
+    /// In conflict with the entries the merge queue names, still in its
+    /// queue or not: its verdict, the base's revision it was found at
+    /// where it says, and those entries, which the base place waits on
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    Contested(Verdict, Option<Revision>, Vec<Contester>),
 }
 
 impl Taken {
@@ -420,8 +425,17 @@ impl Taken {
                 None,
             ),
             SubmissionState::Conflict {
-                files, base, words, ..
-            } => Taken::Decided(conflict(files, base.as_ref(), words), base.clone()),
+                files,
+                base,
+                words,
+                with,
+            } => {
+                let verdict = conflict(files, base.as_ref(), words, with);
+                match with.is_empty() {
+                    true => Taken::Decided(verdict, base.clone()),
+                    false => Taken::Contested(verdict, base.clone(), with.clone()),
+                }
+            }
             SubmissionState::Withdrawn => Taken::Decided(Verdict::Withdrawn, None),
             SubmissionState::Held { words } => Taken::Held(words.clone()),
         })
@@ -442,8 +456,17 @@ impl From<SubmissionOutcome> for Taken {
             ),
             SubmissionOutcome::Failed { words } => Taken::Decided(Verdict::Failed { words }, None),
             SubmissionOutcome::Conflict {
-                files, base, words, ..
-            } => Taken::Decided(conflict(&files, Some(&base), &words), Some(base)),
+                files,
+                base,
+                words,
+                with,
+            } => {
+                let verdict = conflict(&files, Some(&base), &words, &with);
+                match with.is_empty() {
+                    true => Taken::Decided(verdict, Some(base)),
+                    false => Taken::Contested(verdict, Some(base), with),
+                }
+            }
             SubmissionOutcome::Held { words } => Taken::Held(words),
         }
     }
@@ -451,14 +474,31 @@ impl From<SubmissionOutcome> for Taken {
 
 /// A take in conflict as its verdict holds it: the merge queue's words,
 /// then the files contested and the base's revision it was found at where
-/// it says, which the fix merges into the branch.
-fn conflict(files: &[String], base: Option<&Revision>, words: &str) -> Verdict {
+/// it says, which the fix merges into the branch, and each entry it was
+/// contested with where the merge queue names one.
+fn conflict(files: &[String], base: Option<&Revision>, words: &str, with: &[Contester]) -> Verdict {
     let at = base
         .map(|base| format!("\nThe base's revision the merge queue took: {base}."))
         .unwrap_or_default();
     Verdict::Conflict {
         files: files.to_vec(),
-        words: format!("{words}\n\nThe files contested: {}.{at}", files.join(", ")),
+        words: format!(
+            "{words}\n\nThe files contested: {}.{at}{}",
+            files.join(", "),
+            entries_line(with)
+        ),
+    }
+}
+
+/// The line a conflict's words gain naming each entry it was contested
+/// with, none where it names none.
+pub(crate) fn entries_line(with: &[Contester]) -> String {
+    match with.is_empty() {
+        true => String::new(),
+        false => format!(
+            "\nThe entries it was contested with: {}.",
+            crate::launch::and_list(with.iter().map(Contester::named).collect())
+        ),
     }
 }
 
@@ -480,13 +520,14 @@ fn hold_outcome(
     place_of: &dyn Fn(&str) -> PlaceId,
     busy: bool,
 ) -> Option<(u32, Found)> {
-    let (verdict, onto) = match outcome {
+    let (verdict, onto, with) = match outcome {
         Taken::Held(words) => {
             held.take.held = Some(words);
             return None;
         }
-        Taken::Refused(reason) => (Verdict::Refused { reason }, None),
-        Taken::Decided(verdict, onto) => (verdict, onto),
+        Taken::Refused(reason) => (Verdict::Refused { reason }, None, vec![]),
+        Taken::Decided(verdict, onto) => (verdict, onto, vec![]),
+        Taken::Contested(verdict, onto, with) => (verdict, onto, with),
     };
     held.take.held = None;
     held.take.verdict = Some(verdict.clone());
@@ -496,6 +537,21 @@ fn hold_outcome(
     let take = &held.take;
     let onto = onto.or_else(|| take.revision.clone());
     let submission = take.id.clone().unwrap_or_default();
+    // A conflict that names entries in the branch's own queue waits on
+    // them, and launches nothing in this write
+    // (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    if let (Verdict::Conflict { files, words }, false) = (&verdict, with.is_empty()) {
+        held.contested = Some(ContestedHeld {
+            cause: FixCause::TakeConflicted { submission },
+            queue: held.place.branch.clone(),
+            with,
+            onto,
+            files: files.clone(),
+            words: words.clone(),
+            since: now,
+        });
+        return None;
+    }
     let found = Found::take(
         &held.place,
         take.takes,
