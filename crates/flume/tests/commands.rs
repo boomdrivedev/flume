@@ -2765,12 +2765,14 @@ fn store_asks_flume_host() {
     let person = host.flume(&repository.dir, &["store"], &[]);
     assert_eq!(person.code, 0, "{}", person.text);
     assert_eq!(person.json(), stores);
+    // A store that only the host holds lies in flume's data folder
+    // (a-history-that-only-its-host-holds-lives-in-the-data-folder).
     assert!(
-        host.state().join("stores/flume_local").is_dir(),
+        host.data().join("stores/flume_local").is_dir(),
         "flume host keeps no store's folder"
     );
     assert!(
-        host.state().join("stores/flume_host").is_dir(),
+        host.data().join("stores/flume_host").is_dir(),
         "flume host keeps no folder of its store of the host"
     );
 }
@@ -2820,6 +2822,7 @@ fn two_drives_places_go_to_their_own_stores() {
             drives: vec![weir_attach::Drive {
                 id: "drv-a".into(),
                 name: None,
+                stores: vec!["flume".into()],
             }],
             tools: toml::Table::new(),
         },
@@ -2998,7 +3001,7 @@ fn store_with_no_flume_host_is_refused() {
                     "{reason}"
                 );
                 assert!(
-                    !host.state().join("stores").exists(),
+                    !host.state().join("stores").exists() && !host.data().join("stores").exists(),
                     "a store's folder was made"
                 );
             })

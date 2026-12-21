@@ -191,10 +191,14 @@ flume fetches for itself, its fetcher `git` or none named, the call
 goes. Status lists each refused act under the place's `refused_acts`.
 
 **The stop check.** When the agent is about to go quiet, the Stop hook
-asks flume whether the stage's deliverable exists. It may be missing
-while the agent has no background work running and no question open.
-Then the hook blocks the stop with words naming the deliverable, each
-declared thing with no line in `made.jsonl`, and the way to stop short.
+asks flume whether the stage's deliverable exists, made since the
+stage's last ask. It may be missing while the agent has no background
+work running and no question open. Then the hook blocks the stop with
+words naming the deliverable as owed since the stage started, or since
+the answer the agent took with the branch's head then, each file that
+git tracks and that differs from the head where the deliverable is
+`commits`, to commit or restore, each declared thing with no line in
+`made.jsonl`, and the way to stop short.
 Otherwise it asks `flume host` on its socket to settle the place, and
 starts no process. `flume host` waits up to sixty seconds for the agent
 to be quiet and then moves the place on. Where no `flume host` answers,

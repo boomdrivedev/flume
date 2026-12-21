@@ -400,7 +400,7 @@ impl Engine {
         force: bool,
         answering: &Answering,
     ) -> Answer {
-        self.settle_attended();
+        self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
@@ -512,6 +512,7 @@ impl Engine {
                     words,
                     act: Act::Retry,
                     handed: false,
+                    asks: false,
                 };
                 match self.claim_answer(place, key, answering, MESSAGE_BOUND, &taking) {
                     Ok(claimed) => Some(claimed),
@@ -1305,7 +1306,7 @@ impl Engine {
         bound: Option<Seconds>,
         answering: &Answering,
     ) -> Answer {
-        self.settle_attended();
+        self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
@@ -1835,6 +1836,14 @@ pub(crate) struct Claimed<'a> {
     claim: AnswerClaim,
 }
 
+impl Claimed<'_> {
+    /// The ask the answer makes, as its take holds it; none for an answer
+    /// a fresh agent carries.
+    pub(crate) fn ask(&self) -> Option<&Ask> {
+        self.claim.ask.as_ref()
+    }
+}
+
 impl Drop for Claimed<'_> {
     fn drop(&mut self) {
         let Claimed {
@@ -1862,12 +1871,16 @@ impl Drop for Claimed<'_> {
 }
 
 /// What an answer takes its stop-short with: its words, the act they
-/// come by, and whether they are handed to the session of the agent kept
-/// open, rather than carried by a fresh agent or a resume.
+/// come by, whether they are handed to the session of the agent kept
+/// open, rather than carried by a fresh agent or a resume, and whether
+/// they make an ask, as an answer handed to the agent kept open or one
+/// that resumes a hibernated stage does, and one a fresh agent carries
+/// does not (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
 pub(crate) struct Taking<'a> {
     pub words: &'a str,
     pub act: Act,
     pub handed: bool,
+    pub asks: bool,
 }
 
 impl Engine {
@@ -1878,10 +1891,13 @@ impl Engine {
     /// refused otherwise, as [`keyed`] refuses, or naming the answer being
     /// taken, who gives it, since when and when its take lapses, with
     /// nothing typed. The take names this host and this command, and the
-    /// answer's words, before any word is typed; a take whose command
-    /// ended on this host, or that lapsed, is settled first
+    /// answer's words, before any word is typed, and, for an answer that
+    /// `taking` says asks, the ask it makes, read before that write; a take
+    /// whose command ended on this host, or that lapsed, is settled first
     /// ([`Engine::settle_takes`]). So a stop-short takes one answer
-    /// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+    /// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open),
+    /// and a commit its agent makes once it takes the answer counts
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub(crate) fn claim_answer(
         &self,
         place: &PlaceId,
@@ -1891,6 +1907,18 @@ impl Engine {
         taking: &Taking,
     ) -> Result<Claimed<'_>, String> {
         self.settle_takes(place);
+        let read = self.store.read(place);
+        let ask = read.as_ref().filter(|_| taking.asks).and_then(|read| {
+            let EndKey::Stage { stage, .. } = key else {
+                return None;
+            };
+            let index = read
+                .state
+                .stages
+                .iter()
+                .position(|held| held.name == *stage)?;
+            Some(self.ask_now(&read.state, index))
+        });
         let now = self.host.now();
         let machine = self.host.machine();
         let claim = AnswerClaim {
@@ -1904,11 +1932,9 @@ impl Engine {
             act: Some(taking.act),
             handed: taking.handed,
             sent: None,
+            ask,
         };
-        let on_branch = self
-            .store
-            .read(place)
-            .and_then(|read| self.on_branch_count(&read.state));
+        let on_branch = read.and_then(|read| self.on_branch_count(&read.state));
         let claimed = self.update(place, |held| {
             if let Err(reason) = keyed(held, on_branch, place, key, None, true) {
                 return Step::Keep(Err(reason));

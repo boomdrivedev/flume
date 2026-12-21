@@ -395,7 +395,7 @@ An ask that names a drive whose store is not open SHALL make flume host read the
 
 ### Requirement: The store of a drive syncs through its account's host.toml
 
-flume host SHALL open the store of a drive other than `local` with the first `host.toml`, in the order of the accounts' ids, that reads and names the drive, so weir-resident syncs it with the cloud at that file's origin. A drive that no file names SHALL open with no backend. The drive `local` SHALL read no file (`a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it`, `a-store-syncs-with-its-object-while-host-toml-names-its-drive`).
+flume host SHALL open the store of a drive other than `local` with the first `host.toml`, by the accounts' ids, that reads and names the drive. It syncs with the cloud at that file's origin where the file lists flume's store among the drive's stores, and else has no backend, as weir-resident gives it. The drive `local` SHALL read no file (`a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it`, `a-store-syncs-with-its-object-while-host-toml-names-its-drive`).
 
 #### Scenario: Two accounts
 
@@ -406,6 +406,11 @@ flume host SHALL open the store of a drive other than `local` with the first `ho
 
 - **WHEN** the same unit test gives a `host.toml` that does not read beside one that reads and names another drive, and asks the opening of a drive that neither names
 - **THEN** the opening is refused, its words naming the file that does not read
+
+#### Scenario: A drive whose file lists not flume's store
+
+- **WHEN** the unit test `a_drives_store_syncs_only_where_its_drive_lists_flumes_store` gives one account's `host.toml` naming a drive whose stores are `flume` and `timber`, one whose stores are `timber` alone, and one with none
+- **THEN** the first drive's opening takes the file with the cloud at its origin as its backend, and each other drive's takes the file with no backend
 
 ### Requirement: One run reads each store once
 
@@ -676,7 +681,7 @@ flume host SHALL keep one store of the host, `flume_host`, which belongs to no d
 #### Scenario: The store of the host on an attached host
 
 - **WHEN** the unit test `the_store_of_the_host_reads_no_host_toml` leads flume host's stores in weir-resident's kit with an account's `host.toml` that names the drive `d1`, beside a `host.toml` that does not read, and commits a message's `v4.Delivery` to the store of the host
-- **THEN** the store of the host is open with no backend, its folder is `stores/flume_host/` of the state folder, it holds the delivery, the store of `d1` syncs with the cloud at the first file's origin, and `d1`'s store holds no event of the message
+- **THEN** the store of the host is open with no backend, its folder is `stores/flume_host/` of the data folder, it holds the delivery, the store of `d1` syncs with the cloud at the first file's origin, and `d1`'s store holds no event of the message
 
 ### Requirement: flume host serves no drive named host
 

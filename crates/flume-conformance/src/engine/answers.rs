@@ -446,6 +446,7 @@ fn place_status() -> PlaceStatus {
                 act: Some(Act::Retry),
                 handed: true,
                 sent: Some(131),
+                ask: None,
             },
         }),
         waits_on_session: Some(SessionWait {

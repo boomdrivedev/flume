@@ -201,20 +201,35 @@ not given (record 0059).
 - **WHEN** `sh scripts/install.sh` runs in `site/` with `FLUME_SITE_PACKAGES` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
 
-### Requirement: main's gate builds the site's archive on the pool
+### Requirement: Every gate builds the site's archive on the pool
 
-`.config/sluice.toml` SHALL require `site:release` of `main` on
-`linux-x64` alone, which the pool `forge` runs by
-`.github/workflows/sluice.yml`. `site:release` SHALL install the
-packages `site/bun.lock` locks for the build, frozen, with the pool's
-network, build the site, and pack `dist/` as `site/site.tar.gz`, the
-output of timber's component `site`
+`.config/sluice.toml` SHALL require `site:release` of `main` and of
+`bolt/*` on `linux-x64` alone, which the pool `forge` runs by
+`.github/workflows/sluice.yml`
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
+`site:release` SHALL install the packages `site/bun.lock` locks for the
+build, frozen, with the pool's network, build the site, and pack
+`dist/` as `site/site.tar.gz`, the output of timber's component `site`
 (`a-site-is-a-component-that-timber-publishes-and-applies`).
 
-#### Scenario: A candidate of main that changes the site
+#### Scenario: A candidate of main or of a bolt that changes the site
 
-- **WHEN** main's gate tests a candidate whose change touches `site/`
+- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
 - **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the run job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
+
+### Requirement: Cheap checks run on the hosts and the pool's on proto
+
+`.config/sluice.toml`'s `[place]` SHALL run `#check-static`,
+`#check-fast` and `nix:*` on the hosts, and `site:release` in the pool
+`forge` alone, as the person ruled on 2026-12-20: "Cheap on the host;
+Linux and heavy tests on GitHub's pool"
+(`a-policy-lists-where-a-check-may-run`). `forge` SHALL name the setup
+`proto` alone (`a-pool-names-the-setup-of-its-machines`).
+
+#### Scenario: Where a candidate's checks run
+
+- **WHEN** main's gate or a bolt's tests a candidate
+- **THEN** the hosts run `#check-static`, `#check-fast` and main's `nix:build`, and the pool `forge`, set up by proto, runs `site:release`
 
 ### Requirement: The gate checks the commits' messages with the hook's convco
 

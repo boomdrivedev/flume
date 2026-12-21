@@ -388,6 +388,7 @@ fn held() -> HeldState {
                 at: 3,
                 head: Revision::new("c1"),
                 made_from: 1,
+                boom: Some(BoomEntry::Read { entry: 40 }),
             }),
             start: Some(StartHeld {
                 command: false,
@@ -508,6 +509,14 @@ fn held() -> HeldState {
                     at: 3,
                     head: Revision::new("c1"),
                     made_from: 1,
+                    boom: Some(BoomEntry::Read { entry: 40 }),
+                }),
+                boom: Some(BoomEntry::Read { entry: 42 }),
+                asked: Some(Ask {
+                    at: 9,
+                    head: Revision::new("c3"),
+                    made_from: 3,
+                    boom: Some(BoomEntry::Read { entry: 44 }),
                 }),
                 span: None,
                 asking_since: None,
@@ -1211,6 +1220,59 @@ fn a_moves_words() {
 #[test]
 fn a_held_state() {
     round_trips(held());
+    // A start's last ask of each Boom entry, its stage's count holding
+    // one, and an answer's take holding its ask, each read back as
+    // written.
+    let mut unread = held();
+    if let Some(start) = unread.stages[0].start.as_mut() {
+        start.boom = None;
+        start.asked = Some(Ask {
+            at: 9,
+            head: Revision::new("c3"),
+            made_from: 3,
+            boom: Some(BoomEntry::Unread {
+                reason: "the store cannot be opened".into(),
+            }),
+        });
+    }
+    round_trips(unread.clone());
+    let json = serde_json::to_value(&unread).expect("held state as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["asked"]["boom"],
+        serde_json::json!({ "unread": { "reason": "the store cannot be opened" } })
+    );
+    assert_eq!(
+        json["stages"][0]["counts"]["boom"],
+        serde_json::json!({ "read": { "entry": 40 } })
+    );
+    assert!(json["stages"][0]["start"].get("boom").is_none());
+    let mut taking = held();
+    if let Some(end) = taking.ends.first_mut() {
+        end.claim = Some(AnswerClaim {
+            by: Some("east/ops".into()),
+            key: None,
+            at: 500,
+            until: 1400,
+            host: Some("deneb".into()),
+            process: Some("4242@100.000000".into()),
+            words: Some("Use the second.".into()),
+            act: Some(Act::Retry),
+            handed: true,
+            sent: None,
+            ask: Some(Ask {
+                at: 500,
+                head: Revision::new("c2"),
+                made_from: 2,
+                boom: None,
+            }),
+        });
+    }
+    round_trips(taking.clone());
+    let json = serde_json::to_value(&taking).expect("held state as JSON");
+    assert_eq!(
+        json["ends"][0]["claim"]["ask"],
+        serde_json::json!({ "at": 500, "head": "c2", "made_from": 2 })
+    );
     // The address the launch read from its clone's origin reads back; a
     // document written before flume kept one reads with none, and writes
     // none.
@@ -3659,6 +3721,7 @@ fn an_answer_being_taken() {
         act: Some(Act::Retry),
         handed: true,
         sent: Some(510),
+        ask: None,
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");

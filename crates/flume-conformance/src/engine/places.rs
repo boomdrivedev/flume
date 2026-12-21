@@ -95,9 +95,12 @@ fn only_readiness_teardown_and_agents(_: &()) -> Outcome {
         .filter(|call| call.contains(&id.0))
         .map(|call| call.split(' ').next().unwrap_or_default().to_string())
         .collect();
+    // The first read is code's commit's tree, which flume reads in its own
+    // process (a-deliverable-counts-only-when-made-since-its-stages-last-ask),
+    // the second the tidy's.
     ensure_eq!(
         run_in_place,
-        vec!["make", "ready", "read", "remove"],
+        vec!["make", "ready", "read", "read", "remove"],
         "what flume ran in the place"
     );
     let opened = world.terminal.log.of("open");

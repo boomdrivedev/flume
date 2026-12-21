@@ -102,12 +102,20 @@ impl Engine {
             words,
             act,
             handed: true,
+            asks: true,
         };
-        let _claimed =
+        let claimed =
             match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND), &taking) {
                 Ok(claimed) => claimed,
                 Err(reason) => return Answer::refused(reason),
             };
+        let ask = match claimed.ask() {
+            Some(ask) => ask.clone(),
+            None => match self.store.read(id) {
+                Some(read) => self.ask_now(&read.state, kept.index),
+                None => return Answer::refused(format!("no place {id} stands on this host")),
+            },
+        };
         let handed = match self.hand(
             id,
             &kept.start,
@@ -128,7 +136,7 @@ impl Engine {
         };
         let recorded = self
             .update(id, |held| {
-                if !kept.carry_on(held, answer.clone()) {
+                if !kept.carry_on(held, answer.clone(), ask.clone()) {
                     return Step::Keep(false);
                 }
                 take_move(held, answering.made.as_ref());
@@ -459,7 +467,7 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
 /// the time its agent is kept open until, as one read of its held state
 /// gives it.
 pub(crate) struct Kept {
-    index: usize,
+    pub(crate) index: usize,
     stage: String,
     start: StartHeld,
     end: StageEnd,
@@ -507,10 +515,11 @@ impl Kept {
 
     /// Records `answer`, which the agent took while it was kept open, on
     /// the stop-short it stopped with, and carries the stage on under the
-    /// same start, begun again, its quiet and its limit read afresh, each
-    /// hold on the stage ended: false, nothing changed, where the place
-    /// moved on or the stop-short holds an answer.
-    pub(crate) fn carry_on(&self, held: &mut HeldState, answer: AnswerHeld) -> bool {
+    /// same start, begun again, its quiet and its limit read afresh, its
+    /// last ask moved to `ask`, each hold on the stage ended: false,
+    /// nothing changed, where the place moved on or the stop-short holds an
+    /// answer (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    pub(crate) fn carry_on(&self, held: &mut HeldState, answer: AnswerHeld, ask: Ask) -> bool {
         let Some(end) = self.end_in(held) else {
             return false;
         };
@@ -549,6 +558,7 @@ impl Kept {
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
             start.answered += 1;
+            start.asked = Some(ask);
             start.first_quiet = None;
             start.past_limit = false;
             start.unread_since = None;
