@@ -252,9 +252,12 @@ pub async fn run<S: Settles, Q: Subscribes>(
             _ = sleep_until(backstop) => {}
             _ = exits.notified() => {}
             _ = heard.notified() => {
+                // An exit heard while the merge queue's changes gather
+                // ends the gather: its settle reads those changes too.
                 tokio::select! {
                     _ = stop.cancelled() => break,
                     _ = sleep(GATHER) => {}
+                    _ = exits.notified() => {}
                 }
             }
         }
@@ -2334,6 +2337,36 @@ mod tests {
         );
         sleep(Duration::from_secs(3)).await;
         assert_eq!(settles.count(), 4, "the backstop a minute after it");
+        stop.cancel();
+        handle.await.unwrap();
+    }
+
+    /// The settling spec's scenario "An exit heard", whatever flume host
+    /// last heard of its merge queue: an exit heard while a change of the
+    /// merge queue gathers settles within a second of its wake, and that
+    /// settle is the change's too.
+    #[tokio::test(start_paused = true)]
+    async fn an_exit_heard_while_a_change_gathers_settles_within_a_second() {
+        let settles = Counted::new(&["/repository"]);
+        let queue = Driven::default();
+        let (stop, handle) = started(settles.clone(), queue.clone());
+        sleep(Duration::from_secs(30)).await;
+        assert_eq!(settles.count(), 1, "the settle at once");
+        queue.hear();
+        sleep(Duration::from_millis(100)).await;
+        settles.exit();
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            settles.count(),
+            2,
+            "a settle within a second of the exit, not at the gather's end"
+        );
+        sleep(GATHER * 2).await;
+        assert_eq!(
+            settles.count(),
+            2,
+            "no settle for the change the exit's settle read"
+        );
         stop.cancel();
         handle.await.unwrap();
     }
