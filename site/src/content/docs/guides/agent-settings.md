@@ -1996,9 +1996,21 @@ multiplexer refuse its starts says `it starts no stage:` with why, and
 one whose terminal app names no profile says `it opens no view:`, its
 stages starting as before. A table for a kind or a stage that refuses
 the starts that read it says `it starts no stage that reads <table>:`
-with the refusal ([a stream's sessions](#a-streams-sessions)). Then comes the
-local layer, with each value it set and each key passed over with its
-pin, or, where it was not taken, each key it may not set or its fault:
+with the refusal ([a stream's sessions](#a-streams-sessions)). Last
+come the stream's stages that wait to start: each waiting for room as
+`waiting for room:`, in the order they would start, then each stage of
+its live places that waits on its caller's word as `waiting on its
+caller:`, the earliest first. Each gives `waits:` and the one reason
+that holds it, the first of these: a hold, on its caller's word, with
+the hold's words; its place's readiness, which failed and waits on its
+caller's retry, with the step; its conversation, which a process still
+runs; a pause of the stream for its drive; room, under the stream's
+bound, past its other labels' reserved share or under the host's
+bound, with that bound; an account, none of its pool usable, with the
+soonest time one is free; else its turn, with how many stages ahead of
+it can start. Then comes the local layer, with each value it set and
+each key passed over with its pin, or, where it was not taken, each
+key it may not set or its fault:
 
 ```text
   stream work, priority 30: 5 agents running of 5, room for 0
@@ -2014,7 +2026,8 @@ pin, or, where it was not taken, each key it may not set or its fault:
       /home/you/.local/share/flume/places/f5f5e14159a8/deploy--canary code:1
     no label: 1 agents running
       /home/you/.local/share/flume/places/f5f5e14159a8/research--caching talk:1
-    waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, short of the stream work's room, at its bound of 5
+    waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, waits: room, the stream work at its bound of 5
+    waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: a hold, on its caller's word: wait for the schema change
   the host's local layer is taken, setting:
     streams.work.kinds.release.stages.review.session = "work-review"
     streams.work.priority = 30
@@ -2070,7 +2083,8 @@ reset:
 
 A stage waiting for an account of its pool names the soonest time an
 account of the pool is back, neither spent nor past its threshold:
-`short of a usable account of the pool work, the soonest back at
-1793304000`.
+`waits: an account, none of the pool work usable, the soonest free at
+1793304000`. Room comes before an account: a stage on a full host whose
+pool has none usable waits on the host's room.
 
 The [state reference](/reference/state/) lists the JSON fields.
