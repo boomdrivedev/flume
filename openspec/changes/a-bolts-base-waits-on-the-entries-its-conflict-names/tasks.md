@@ -31,7 +31,7 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 ## 5. Status
 
 - [x] 5.1 `PlaceStatus` gains `contested`, a base place's alone. While it stands, `list::waits_on` gives `merge_queue` and `base_waiting_on` gives no wait on the caller, so nothing is stalled. Each fix in status gives `onto` (design 9). The engine scenarios `waiting_on_an_entry_ahead`, `contested_left_out_of_other_places` and `a_fixs_revision` in `crates/flume-conformance/src/engine/place_status.rs` hold the place-status delta's scenarios. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 5.2 The person's form prints `waits on #<id> (<from>), queued on <branch>, since <time>` for a base place's `contested`, the entries joined as a list, and counts the fixes at the newest fix's revision, `<n> of <limit> fixes at <revision>` (design 9). The unit test `a_base_place_waiting_on_an_entry_in_the_persons_form` holds the place-status delta's scenario, and `a_fix_landed_in_the_persons_form` gives `1 of 2 fixes at` its fix's revision. Check: `devenv shell -- cargo test -p flume --lib commands::print`.
+- [x] 5.2 The person's form prints `waits on #<id> (<from>), queued on <branch>, since <time>` for a base place's `contested`, the entries joined as a list, and counts the fixes at the newest fix's revision, `<n> of <limit> fixes at <revision>` (design 9). The unit test `a_base_place_waiting_on_an_entry_in_the_persons_form` holds the place-status delta's scenario, and `a_fix_landed_in_the_persons_form` gives `1 of 2 fixes at` its fix's revision. Check: `devenv shell -- cargo test -p flume --lib commands::print`.
 
 ## 6. The pages and the specs
 
