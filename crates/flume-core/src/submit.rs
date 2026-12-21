@@ -1016,7 +1016,12 @@ fn recorded(
         SubmissionState::Failed { words } => Some(SubmissionOutcome::Failed {
             words: words.clone(),
         }),
-        SubmissionState::Conflict { files, base, words } => {
+        SubmissionState::Conflict {
+            files,
+            base,
+            words,
+            with,
+        } => {
             let base = match base {
                 Some(base) => base.clone(),
                 None => match queue.base_held(&place.repository, &place.base) {
@@ -1028,6 +1033,7 @@ fn recorded(
                 files: files.clone(),
                 base,
                 words: words.clone(),
+                with: with.clone(),
             })
         }
         SubmissionState::Waiting
@@ -1140,7 +1146,9 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
         },
         SubmissionOutcome::Failed { words } => Verdict::Failed { words },
         SubmissionOutcome::Held { .. } => return None,
-        SubmissionOutcome::Conflict { files, base, words } => {
+        SubmissionOutcome::Conflict {
+            files, base, words, ..
+        } => {
             let words = format!(
                 "{words}\n\nThe files contested: {}.\nThe base's revision the merge queue tested against: {base}.",
                 files.join(", ")

@@ -1589,6 +1589,7 @@ pub(crate) fn forecast_conflict(
             files: vec!["README.md".into()],
             with: with.iter().map(|entry| entry.to_string()).collect(),
             words: conflict_words(met, &onto),
+            entries: vec![],
         },
     );
     Ok((head, onto))

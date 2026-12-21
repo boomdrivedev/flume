@@ -1001,6 +1001,7 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
             files,
             with,
             words,
+            ..
         } => {
             assert_eq!(at, head, "the head forecast");
             assert_eq!(onto, main, "main's new revision");
@@ -1254,7 +1255,9 @@ fn a_take_in_conflict_over_a_scratch_repository() {
     let decided = read_until_taken(&harness.seam, &repository, "train/a", "main");
     assert_eq!(decided.id, take.id, "the take read from train/a's records");
     match decided.state {
-        SubmissionState::Conflict { files, base, words } => {
+        SubmissionState::Conflict {
+            files, base, words, ..
+        } => {
             assert_eq!(files, vec!["README.md".to_string()], "the files contested");
             assert_eq!(
                 base,
@@ -1662,6 +1665,7 @@ fn a_conflicts_base_revision_and_words_are_sluices() {
                     files,
                     base: tested,
                     words,
+                    ..
                 },
             ..
         }] => {
@@ -1708,7 +1712,9 @@ fn a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal() {
     assert_eq!(record["state"], "conflict", "{record}");
     let Submitted::Decided {
         submission,
-        outcome: SubmissionOutcome::Conflict { files, base, words },
+        outcome: SubmissionOutcome::Conflict {
+            files, base, words, ..
+        },
         key: Some(key),
     } = answer
     else {

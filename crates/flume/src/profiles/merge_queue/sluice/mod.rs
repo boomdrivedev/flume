@@ -414,6 +414,7 @@ impl Sluice {
                 files,
                 base: tested,
                 words,
+                with,
             } => {
                 let base = match tested {
                     Some(base) => base,
@@ -432,7 +433,12 @@ impl Sluice {
                         }
                     },
                 };
-                Ok(SubmissionOutcome::Conflict { files, base, words })
+                Ok(SubmissionOutcome::Conflict {
+                    files,
+                    base,
+                    words,
+                    with,
+                })
             }
             other => Err(format!("sluice gave a submission undecided: {other:?}")),
         }
@@ -675,6 +681,7 @@ fn forecast_of(
                 files,
                 with,
                 words,
+                entries: vec![],
             }
         }
         _ => unread(),
@@ -901,6 +908,7 @@ fn state(record: &Value) -> Result<SubmissionState, String> {
                 .and_then(|tested| text(tested, "on"))
                 .map(Revision::new),
             words: said(record),
+            with: vec![],
         },
         "withdrawn" => SubmissionState::Withdrawn,
         // 152: held, the forge having refused its landing.
@@ -2197,6 +2205,7 @@ mod tests {
                 files: vec!["README.md".into()],
                 with: vec![],
                 words: "would conflict: README.md with main\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: c0ffee.".into(),
+                entries: vec![],
             }
         );
     }

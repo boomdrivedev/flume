@@ -723,8 +723,14 @@ impl FakeMergeQueue {
                         files: files.clone(),
                         base: Some(base.clone()),
                         words: words.clone(),
+                        with: vec![],
                     },
-                    Some(SubmissionOutcome::Conflict { files, base, words }),
+                    Some(SubmissionOutcome::Conflict {
+                        files,
+                        base,
+                        words,
+                        with: vec![],
+                    }),
                 )
             }
             Plan::Withdraw => (SubmissionState::Withdrawn, None),
@@ -797,10 +803,16 @@ impl FakeMergeQueue {
                     files: files.clone(),
                     base: Some(base.clone()),
                     words: words.clone(),
+                    with: vec![],
                 },
                 None,
             );
-            let outcome = SubmissionOutcome::Conflict { files, base, words };
+            let outcome = SubmissionOutcome::Conflict {
+                files,
+                base,
+                words,
+                with: vec![],
+            };
             // Owed to the place it came from until it confirms it; a
             // submission by name has no place to owe it to.
             let key = match location {
@@ -1163,6 +1175,7 @@ impl MergeQueue for FakeMergeQueue {
                         files: files.clone(),
                         base: Some(revision.clone()),
                         words: words.clone(),
+                        with: vec![],
                     }
                 }
                 Plan::Withdraw => SubmissionState::Withdrawn,

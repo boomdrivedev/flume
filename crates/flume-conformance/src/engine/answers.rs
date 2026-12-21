@@ -729,6 +729,7 @@ fn place_status() -> PlaceStatus {
                 files: vec!["README.md".into()],
                 with: vec!["#7".into()],
                 words: "would conflict: README.md with #7".into(),
+                entries: vec![],
             },
         }),
         fixes: vec![

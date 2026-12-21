@@ -33,6 +33,29 @@ pub enum Verdict {
     },
 }
 
+/// An entry a conflict names as contesting it: its id in the merge
+/// queue, and what submitted it in the merge queue's words, the branch,
+/// else the worktree it came from, empty where the merge queue says
+/// neither
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contester {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+}
+
+impl Contester {
+    /// The entry as words name it: `#<id> (<from>)`, or `#<id>` where
+    /// the merge queue says nothing of what submitted it.
+    pub fn named(&self) -> String {
+        match self.from.is_empty() {
+            true => format!("#{}", self.id),
+            false => format!("#{} ({})", self.id, self.from),
+        }
+    }
+}
+
 /// A submission's state as the merge queue records it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,14 +68,17 @@ pub enum SubmissionState {
     Failed {
         words: String,
     },
-    /// It conflicted with its base, naming the files contested, and the
+    /// It conflicted with its base, naming the files contested, the
     /// base's revision it was tested against when the merge queue
-    /// records one.
+    /// records one, and each entry it was contested with, none where it
+    /// met the base itself.
     Conflict {
         files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base: Option<Revision>,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<Contester>,
     },
     Withdrawn,
     /// The forge refused its landing, which the merge queue holds, with
@@ -134,11 +160,15 @@ pub enum SubmissionOutcome {
         words: String,
     },
     /// The files contested, the base's revision the merge queue tested
-    /// against, and its words.
+    /// against, its words, and each entry it was contested with, none
+    /// where it met the base itself
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
     Conflict {
         files: Vec<String>,
         base: Revision,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<Contester>,
     },
     /// The forge refused the submission's landing, which the merge queue
     /// holds, with the merge queue's words. It is no decided outcome: it
@@ -358,8 +388,11 @@ pub enum Forecast {
     /// ahead of it.
     Clear { head: Revision, onto: Revision },
     /// It does not: the files contested, the base's revision, each entry
-    /// ahead it meets, none where it meets the base itself, and the merge
-    /// queue's words.
+    /// ahead it meets as words name it, none where it meets the base
+    /// itself, the merge queue's words, and each of those entries by its
+    /// id and what submitted it, which the engine decides on. A forecast
+    /// held before names no entry by its id
+    /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     Conflict {
         head: Revision,
         onto: Revision,
@@ -367,6 +400,8 @@ pub enum Forecast {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         with: Vec<String>,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<Contester>,
     },
     /// The merge queue could not form it, and why.
     CouldNotRead { reason: String },

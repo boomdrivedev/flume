@@ -434,7 +434,9 @@ fn a_conflict_names_the_files<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let submission = submitted(harness, &place, &head)?;
     decided(harness, &place)?;
     match the_one_outcome(harness, &place, &submission)? {
-        SubmissionOutcome::Conflict { files, base, words } => {
+        SubmissionOutcome::Conflict {
+            files, base, words, ..
+        } => {
             ensure!(
                 files.iter().any(|file| file == "work.rs"),
                 "the files contested {files:?}"
@@ -832,6 +834,7 @@ fn clear_then_in_conflict<H: MergeQueueHarness>(harness: &H) -> Outcome {
             files,
             with,
             words,
+            ..
         } => {
             ensure_eq!(at, head, "the head forecast");
             ensure_eq!(onto, moved, "the base's revision forecast onto");

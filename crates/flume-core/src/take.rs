@@ -304,9 +304,9 @@ impl Taken {
                 },
                 None,
             ),
-            SubmissionState::Conflict { files, base, words } => {
-                Taken::Decided(conflict(files, base.as_ref(), words), base.clone())
-            }
+            SubmissionState::Conflict {
+                files, base, words, ..
+            } => Taken::Decided(conflict(files, base.as_ref(), words), base.clone()),
             SubmissionState::Withdrawn => Taken::Decided(Verdict::Withdrawn, None),
             SubmissionState::Held { words } => Taken::Held(words.clone()),
         })
@@ -326,9 +326,9 @@ impl From<SubmissionOutcome> for Taken {
                 None,
             ),
             SubmissionOutcome::Failed { words } => Taken::Decided(Verdict::Failed { words }, None),
-            SubmissionOutcome::Conflict { files, base, words } => {
-                Taken::Decided(conflict(&files, Some(&base), &words), Some(base))
-            }
+            SubmissionOutcome::Conflict {
+                files, base, words, ..
+            } => Taken::Decided(conflict(&files, Some(&base), &words), Some(base)),
             SubmissionOutcome::Held { words } => Taken::Held(words),
         }
     }

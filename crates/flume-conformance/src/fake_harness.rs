@@ -1493,6 +1493,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
                 files: vec![file.into()],
                 with: vec![],
                 words: format!("would conflict: {file} with {base}"),
+                entries: vec![],
             },
         );
         moved

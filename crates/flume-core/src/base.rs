@@ -205,6 +205,7 @@ impl Engine {
                 files,
                 with,
                 words,
+                ..
             } if with.is_empty() => Some(Found::forecast(place, head, onto, files, words)),
             _ => None,
         };

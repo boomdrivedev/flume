@@ -1293,7 +1293,8 @@ fn the_merge_queues_outcomes_are_planned() {
             SubmissionOutcome::Conflict {
                 files: vec!["a".into()],
                 base: base.clone(),
-                words: "conflicts with main".into()
+                words: "conflicts with main".into(),
+                with: vec![],
             },
         ],
         "a withdrawal is never in the inbox"
@@ -1585,7 +1586,8 @@ fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
         SubmissionOutcome::Conflict {
             files: vec!["a".into()],
             base,
-            words: "conflict on main: a with #1".into()
+            words: "conflict on main: a with #1".into(),
+            with: vec![],
         }
     );
     assert!(matches!(
@@ -1663,6 +1665,7 @@ fn the_fake_merge_queue_scripts_a_forecast() {
         files: vec!["README.md".into()],
         with: vec!["#7".into()],
         words: "would conflict: README.md with #7".into(),
+        entries: vec![],
     };
     queue.answer_forecast("/r", "train/x", conflict.clone());
     assert_eq!(queue.forecast("/r", "train/x", "main"), conflict);
@@ -1782,6 +1785,7 @@ fn the_fake_merge_queue_scripts_a_take() {
             files: vec!["README.md".into()],
             base: Some(again.clone()),
             words: "README.md conflicts".into(),
+            with: vec![],
         }
     );
     submitted(queue.take(&bolt, &again));

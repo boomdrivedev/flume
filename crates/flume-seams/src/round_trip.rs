@@ -6014,11 +6014,13 @@ fn a_submission_and_its_outcomes() {
             files: vec!["src/lib.rs".into()],
             base: None,
             words: "conflicts".into(),
+            with: vec![],
         },
         SubmissionState::Conflict {
             files: vec!["src/lib.rs".into()],
             base: Some(Revision::new("c8")),
             words: "conflicts".into(),
+            with: vec![],
         },
         SubmissionState::Withdrawn,
     ] {
@@ -6164,6 +6166,7 @@ fn submit_holds_no_wait() {
             files: vec!["src/lib.rs".into()],
             base: Revision::new("c8"),
             words: "conflict on main: src/lib.rs with #6".into(),
+            with: vec![],
         },
         key: Some("7:conflict".into()),
     });
@@ -6268,6 +6271,7 @@ fn the_inbox_and_its_outcomes() {
             files: vec!["src/lib.rs".into(), "Cargo.lock".into()],
             base: Revision::new("c8"),
             words: "conflicts with main at c8".into(),
+            with: vec![],
         },
     ];
     for outcome in &outcomes {
@@ -6968,6 +6972,7 @@ fn a_forecast_clear_in_conflict_or_unread() {
         files: vec!["README.md".into()],
         with: vec![],
         words: "would conflict: README.md with main".into(),
+        entries: vec![],
     });
     round_trips(Forecast::Conflict {
         head: Revision::new("aaa111"),
@@ -6975,10 +6980,97 @@ fn a_forecast_clear_in_conflict_or_unread() {
         files: vec!["README.md".into()],
         with: vec!["#7".into()],
         words: "would conflict: README.md with #7".into(),
+        entries: vec![],
     });
     round_trips(Forecast::CouldNotRead {
         reason: "the reader's document is torn".into(),
     });
+}
+
+#[test]
+fn a_conflicts_entries_round_trip() {
+    // A conflict's state and outcome naming two entries, and a forecast
+    // naming one, each read back as written; a conflict written before
+    // names none (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    let ahead = Contester {
+        id: "1205".into(),
+        from: "bolt/x".into(),
+    };
+    let bare = Contester {
+        id: "1204".into(),
+        from: String::new(),
+    };
+    assert_eq!(ahead.named(), "#1205 (bolt/x)");
+    assert_eq!(bare.named(), "#1204");
+    let state = SubmissionState::Conflict {
+        files: vec!["README.md".into()],
+        base: Some(Revision::new("c0ffee")),
+        words: "conflict on main: README.md with #1205, #1204".into(),
+        with: vec![ahead.clone(), bare.clone()],
+    };
+    round_trips(state.clone());
+    let json = serde_json::to_value(&state).expect("written");
+    assert_eq!(
+        json["conflict"]["with"],
+        serde_json::json!([{"id": "1205", "from": "bolt/x"}, {"id": "1204"}]),
+        "{json}"
+    );
+    let outcome = SubmissionOutcome::Conflict {
+        files: vec!["README.md".into()],
+        base: Revision::new("c0ffee"),
+        words: "conflict on main: README.md with #1205, #1204".into(),
+        with: vec![ahead.clone(), bare],
+    };
+    round_trips(outcome);
+    let forecast = Forecast::Conflict {
+        head: Revision::new("aaa111"),
+        onto: Revision::new("c0ffee"),
+        files: vec!["README.md".into()],
+        with: vec![ahead.named()],
+        words: "would conflict: README.md with #1205 (bolt/x)".into(),
+        entries: vec![ahead],
+    };
+    round_trips(forecast.clone());
+    let json = serde_json::to_value(&forecast).expect("written");
+    assert_eq!(
+        json["conflict"]["with"],
+        serde_json::json!(["#1205 (bolt/x)"])
+    );
+    assert_eq!(json["conflict"]["entries"][0]["id"], "1205", "{json}");
+
+    let before = serde_json::json!({"conflict": {
+        "files": ["README.md"], "base": "c0ffee", "words": "conflicts"
+    }});
+    let SubmissionState::Conflict { with, .. } =
+        serde_json::from_value::<SubmissionState>(before.clone()).expect("a state written before")
+    else {
+        panic!("a conflict");
+    };
+    assert!(with.is_empty(), "a state written before names no entry");
+    let SubmissionOutcome::Conflict { with, .. } =
+        serde_json::from_value::<SubmissionOutcome>(before).expect("an outcome written before")
+    else {
+        panic!("a conflict");
+    };
+    assert!(with.is_empty(), "an outcome written before names no entry");
+    let before = serde_json::json!({"conflict": {
+        "head": "aaa111", "onto": "c0ffee", "files": ["README.md"],
+        "with": ["#7"], "words": "would conflict: README.md with #7"
+    }});
+    let read: Forecast = serde_json::from_value(before.clone()).expect("a forecast held before");
+    let Forecast::Conflict { with, entries, .. } = &read else {
+        panic!("a conflict");
+    };
+    assert_eq!(with, &vec!["#7".to_string()]);
+    assert!(
+        entries.is_empty(),
+        "a forecast held before names no entry by its id"
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "a forecast held before is written back as it was"
+    );
 }
 
 #[test]
@@ -7039,6 +7131,7 @@ fn base_with_fixes() -> HeldState {
             files: vec!["README.md".into()],
             with: vec![],
             words: "would conflict: README.md with main".into(),
+            entries: vec![],
         },
     });
     let fix = |number: u32, cause: FixCause, ended: FixEnded| BaseFix {
