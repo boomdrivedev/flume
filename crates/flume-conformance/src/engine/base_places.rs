@@ -1839,8 +1839,13 @@ fn a_conflict_with_an_entry_queued_ahead(_: &()) -> Outcome {
     ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
     ensure_eq!(
         held.contested.map(|wait| wait.with),
-        Some(vec![entry]),
+        Some(vec![entry.clone()]),
         "the wait on the entry"
+    );
+    ensure_eq!(
+        world.status(&spring)?.contested.map(|wait| wait.with),
+        Some(vec![entry]),
+        "status's wait on the entry"
     );
     world
         .queue
@@ -1912,13 +1917,28 @@ fn a_submission_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
         "the wait on the entry"
     );
     ensure!(ahead.state.open(), "the entry ahead read {:?}", ahead.state);
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.waits_on,
+        Some(flume_core::WaitsOn::MergeQueue),
+        "whom it waits on"
+    );
+    ensure_eq!(
+        status
+            .contested
+            .map(|wait| (wait.with, wait.queue, wait.since)),
+        Some((vec![entry], "main".to_string(), read_at)),
+        "status's wait on the entry"
+    );
     Ok(())
 }
 
 /// `train--spring`'s submission retried and found in conflict on
 /// `README.md` with the waiting entry of `bolt/ahead`, read by a settle of
 /// every place: the base place, the entry, and the submission's id.
-fn conflicted_with_bolt_ahead(world: &World) -> Result<(PlaceId, Submission, String), String> {
+pub(crate) fn conflicted_with_bolt_ahead(
+    world: &World,
+) -> Result<(PlaceId, Submission, String), String> {
     let spring = spring_mended(world, None)?;
     let (ahead, entry) = bolt_ahead(world)?;
     conflicts_with(world, &entry);
@@ -2087,6 +2107,11 @@ fn a_retry_while_it_waits_on_an_entry(_: &()) -> Outcome {
         contested(&world, &spring)?,
         None,
         "the wait after the retry"
+    );
+    ensure_eq!(
+        world.status(&spring)?.contested,
+        None,
+        "status's contested after the retry"
     );
     Ok(())
 }

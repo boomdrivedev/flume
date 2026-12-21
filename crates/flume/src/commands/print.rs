@@ -5765,6 +5765,7 @@ mod tests {
             checkouts: vec![],
             take: None,
             copies: None,
+            contested: None,
         }
     }
 
