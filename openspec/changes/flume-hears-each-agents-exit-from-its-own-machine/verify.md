@@ -1,68 +1,57 @@
 # Verify
 
-This is the verify stage of `flume-hears-each-agents-exit-from-its-own-machine`. It ran on `change/flume-hears-each-agents-exit-from-its-own-machine` at `971ce28`. That head holds task 8.5 (`0e3d934`) and the merge of `bolt/flume-follows-each-agent-by-one-observation` at `ae8c3dc`. The bolt stood at `ae8c3dc` when the checks ran.
+This is the verify stage of `flume-hears-each-agents-exit-from-its-own-machine`. It ran on `change/flume-hears-each-agents-exit-from-its-own-machine` at `3185ebc`. That head holds task 8.6 (`3185ebc`), task 8.5 (`0e3d934`) and the merge of `bolt/flume-follows-each-agent-by-one-observation` at `ae8c3dc`. The bolt stood at `ae8c3dc` when the checks ran.
 
-**Verdict: not archived.** One test of the gate fails: `a_watch_over_a_scratch_repository`, the test of tasks 8.3 and 8.5. It waits for the line `settled <place> in its own task`, and flume host does not say that line within the test's 30 s. OpenSpec reads every task done and validates the change. The change goes back to its apply stage.
+**Verdict: archived.** The gate's checks pass, OpenSpec reads every task done and validates the change, and the work meets each requirement and scenario of the eleven deltas.
 
 ## The checks
 
-`sluice exec bolt/flume-follows-each-agent-by-one-observation` ran once with no command, and it failed. It ran the checks that the worktree's own changes affect since `ae8c3dc`. moon ran 29 tasks: 28 completed (3 from its cache), and 1 failed, `flume:test`. sluice recorded 25 results for `971ce28`. It left out `site:release`, which runs only in `forge`. sluice's sandbox refused moon's lookups on the network and bun's writes to its own cache. That caused no failure.
+`sluice exec bolt/flume-follows-each-agent-by-one-observation` ran once with no command, and it passed (exit 0). It ran the checks that the worktree's own changes affect since `ae8c3dc`. moon ran 29 tasks, and all of them completed, 17 from the cache. sluice reported `passed: 28 tasks (17 replayed)` and recorded 11 results for `3185ebc`. It left out `site:release`, which runs only in `forge`. moon skipped the install of the dependencies because it had no network ("No internet connection"). That caused no failure.
 
 | Task | Outcome |
 |---|---|
-| `seams:format`, `seams:lint`, `seams:test` (185 unit tests) | pass |
+| `seams:lint`, `seams:test` (185 unit tests) | pass |
 | `fakes:format`, `fakes:lint`, `fakes:test` (101 and 5 tests) | pass |
-| `core:format`, `core:lint`, `core:test` (161 unit tests) | pass |
-| `conformance:format`, `conformance:lint`, `conformance:coverage`, `conformance:calls` | pass |
-| `conformance:test`: `the_engine_passes_its_scenarios` and `the_fake_terminal_passes_the_terminal_scenarios` among them | pass |
-| `flume:format`, `flume:lint`, `flume:calls` | pass |
-| `flume:test` | **fail**, in the `commands` binary: 41 passed, 1 failed |
+| `core:lint`, `core:test` (161 unit tests) | pass |
+| `conformance:lint`, `conformance:coverage`, `conformance:calls`, `conformance:test` | pass |
+| `flume:lint`, `flume:calls` | pass |
+| `flume:test`: all 17 binaries, the library's 732 unit tests, `commands` 42, `profiles` 325 | pass |
 | `plugin-claude:format`, `plugin-claude:typecheck`, `plugin-claude:test` | pass |
 | `nix:typecheck`, `nix:test` | pass |
 | `root:format`, `root:fence`, `root:targets`, `root:changes` | pass |
 | `site:install`, `site:build` | pass |
 
-### The failure
+The earlier verify at `971ce28` failed on `a_watch_over_a_scratch_repository`. Task 8.6 changed that test so that it runs no `flume settle` of the place of its own. It waits for flume host's own settle at the code agent's exit, and for the holding queue's `submit fix/one`. The test passes in this gate. So `cargo test` reached the binaries after `commands`, and `drive_workspaces`, `dropped`, `host`, `profiles`, `scratch`, `socket`, `telemetry` and `views` all pass.
 
-```
----- a_watch_over_a_scratch_repository stdout ----
-thread 'a_watch_over_a_scratch_repository' (67769881) panicked at crates/flume/tests/commands.rs:728:13:
-flume host settled /private/tmp/sluice-501/65bbd268bb/f6f787c63d/flume-test-settle-every-56357-44/home/.local/share/flume/places/5cb149120aeb/fix--one no more within 30s: flume host: flume of revision 971ce286b6405fb70fa05b4ade438c1b632e7f2e keeps watch over the host, settling at each change its merge queue's subscription hears and at least every 3600 seconds, and serves status on /private/tmp/sluice-501/65bbd268bb/f6f787c63d/fr-56357-20/host-1d62b5925a.sock
-flume host: began the settles of 1 place(s) where something was pending, each in its own task, and passed over 0 whose settle still runs
+The change's own tests pass in this gate:
 
-failures:
-    a_watch_over_a_scratch_repository
+- The seams: `an_observation_round_trips`, `a_start_written_with_a_live_flag_reads_its_observation`, `a_terminal_that_keeps_the_seams_default_keeps_no_watch` and `each_part_reads_back_from_its_word`.
+- The fakes: `the_fake_terminal_sends_each_watched_exit` and `a_new_fake_agent_builds_its_default_parts`.
+- The core: `a_rounds_wait_that_writes_an_exit_drops_its_watch`, and the `observe`, `settle` and `telemetry` unit tests.
+- The conformance suites: `the_engine_passes_its_scenarios` (with `engine/observations.rs`) and `the_fake_terminal_passes_the_terminal_scenarios`.
+- flume host: `flume_host_arms_each_live_start_before_its_first_settle`, `an_exit_heard_settles_within_a_second`, `an_exit_heard_while_a_change_gathers_settles_within_a_second`, `an_exit_heard_while_a_moved_follow_gathers_settles_within_a_second` and `a_watch_over_a_scratch_repository`.
+- The exit notice: `an_exit_notice_hears_its_process_end`, `an_exit_notice_on_an_ended_process_is_gone` and `an_exit_notice_on_another_start_time_is_gone`.
+- The terminal profiles: `no_herdr_call_names_another_machine`, `a_rex_watch_on_another_machines_server_is_out_of_reach`, `a_rex_watch_signals_its_waits_group_only_while_its_wait_is_unreaped`, `the_printed_command_prints_the_launchers_line` and `the_printed_commands_watch_reads_its_lease`.
+- The lease: `a_lease_is_renewed_while_its_command_runs`, `a_lease_whose_command_cannot_run_ends_at_once`, `a_leased_command_holds_and_ends_its_lease`, `a_leased_command_holds_its_lease_through_an_interrupt` and `a_leased_command_with_another_secret_runs_nothing`.
+- The agent profiles and status: `claude_code_builds_every_part`, `the_common_profile_builds_no_part`, `status_gives_an_agents_observation`, and the Claude Code hook tests under `profiles` (task 7.5) and `plugin-claude:test` (task 7.4).
 
-test result: FAILED. 41 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.84s
-error: test failed, to rerun pass `-p flume --test commands`
-```
-
-flume host began the settle of one place in its own task. It never said `settled <place> in its own task`, so `until_flume_host_settled` (`crates/flume/tests/commands.rs:725`) waited out its 30 s.
-
-This report reads the cause from the code. It did not run the test again. `Watch::begin` (`crates/flume/src/resident.rs:338`) says the line only where `settle_beside` returns `Some`. `settle_beside` (`crates/flume-core/src/settle.rs:166`) takes the place's settle lock with `settling(id, false)`. That call does not wait, so it returns `None` while another command holds the lock. The test runs `flume settle <place>` at once after `end_agent` (`commands.rs:878`). That command can hold the place's lock while flume host's task, woken by the same exit, comes to its turn. Then the task passes the place over and says nothing. The count in `began the settles … passed over 0` does not show this pass-over, because `Watch::settle` counts only the settles that still run when it begins them. Where flume host's settle is passed over, the test can never see the line. So the test does not hold as task 8.5 wrote it.
-
-cargo stopped `flume:test` at the failed binary. The binaries after `commands` did not run in the gate: `drive_workspaces`, `dropped`, `host`, `profiles`, `scratch`, `socket`, `telemetry` and `views`. The Claude Code hook tests of task 7.5 and the printed profile's tests of task 7.2 are among them.
-
-These tests of the change ran in the gate and passed:
-
-- The resident's tests: `an_exit_heard_settles_within_a_second`, `an_exit_heard_while_a_change_gathers_settles_within_a_second`, `an_exit_heard_while_a_moved_follow_gathers_settles_within_a_second` and `flume_host_arms_each_live_start_before_its_first_settle`.
-- The `ack leased` end-to-end tests: `a_leased_command_holds_and_ends_its_lease`, `a_leased_command_holds_its_lease_through_an_interrupt` and `a_leased_command_with_another_secret_runs_nothing`.
-- `status_gives_an_agents_observation`, `no_herdr_call_names_another_machine`, `a_rex_watch_on_another_machines_server_is_out_of_reach` and `a_rex_watch_signals_its_waits_group_only_while_its_wait_is_unreaped`.
+The tools tests of tasks 5.3 and 6.2 run against the pinned herdr and Rex, in the `check-tools` layer. No gate runs that layer, so this stage did not run it.
 
 ## OpenSpec
 
-- `openspec instructions apply --change flume-hears-each-agents-exit-from-its-own-machine --json`: `state` `all_done`, with 32 of 32 tasks ticked.
+- `openspec instructions apply --change flume-hears-each-agents-exit-from-its-own-machine --json`: `state` `all_done`, with 33 of 33 tasks ticked.
 - `openspec validate flume-hears-each-agents-exit-from-its-own-machine --strict`: `Change 'flume-hears-each-agents-exit-from-its-own-machine' is valid`.
 - `root:changes` in the gate: pass.
 
 ## The work against the specs
 
-The eleven deltas hold 42 requirements and 85 scenarios. Every test that a scenario names exists in the tree. The four other snake-case words of the deltas are names of fields and words, not tests: `child_exited`, `last_exit`, `own_settings` and `restore_error`.
+The eleven deltas hold 42 requirements and 85 scenarios: 20 requirements added and 22 modified.
 
-- **The base's specs at `ae8c3dc` and the deltas do not overlap.** At `ae8c3dc` the bolt's `place-status`, `seam-contracts` and `seam-fakes` specs have requirements that the bolt only added, about a base place's wait on the entries its conflict names. None of them is a requirement that this change's deltas modify. So the archive would keep them.
-- **Task 8.5 steps the place's base before it says the line.** A place's own settle takes the step of its base once for each watch's settle, through the `stepped` set it shares (`crates/flume-core/src/submit.rs:324`). So the line, where flume host says it, comes after flume host's step of `main`, as task 8.5 intends.
-- **Task 8.5 does not hold its check.** `a_watch_over_a_scratch_repository` fails in the gate, as the failure above says. The work for the apply stage: make the test wait for an end of flume host's own settle at the code agent's exit that it always sees. Where a command's settle of the place passes flume host's settle over, either flume host says that it passed the place over, or the test does not run its own `settle` while flume host's runs. Then `a_watch_over_a_scratch_repository` passes, and the binaries after `commands` run in the gate.
+- **Each test that a scenario names exists in the tree, and each one ran in the gate and passed.** The tools tests are the exception, as the checks above say. The other snake-case words of the deltas are names of fields, not tests: `child_exited`, `last_exit`, `own_settings` and `restore_error`. `last_words`, `on_quiet`, `own_work` and `send_back` name functions that the tree already holds.
+- **The agent-observation scenarios each have their test.** Each engine scenario is in `crates/flume-conformance/src/engine/observations.rs`, and each test's doc comment names the scenario that it holds. "A round's wait on an agent that exited" is held by the unit test `a_rounds_wait_that_writes_an_exit_drops_its_watch`, and "Records written with the flag" by `a_start_written_with_a_live_flag_reads_its_observation`.
+- **The archive keeps what the base's specs added.** Each requirement that a delta modifies is in the specs at `ae8c3dc`. "flume host settles each pending place in its own task", which the bolt added to `settling`, is a requirement of its own that no delta changes. The delta's "flume host keeps watch over the host" keeps the base's four scenarios. It changes only two things: a settle at each exit that a start's watch hears, and a stop that ends every watch with the subscription. The bolt's requirements in `place-status`, `seam-contracts` and `seam-fakes`, about a base place's wait on the entries its conflict names, are not among the ones that the deltas modify.
+- **Task 8.6 meets settling's "flume host settles each pending place in its own task".** The test now leaves the place's settle to flume host alone, so flume host never passes the place over. `until_flume_host_settled` reads only what flume host says and what the queue records. flume host says nothing new.
 
 ## The archive
 
-No archive. The gate fails, so the change stays under `openspec/changes/`.
+`openspec archive flume-hears-each-agents-exit-from-its-own-machine --yes` applies the eleven deltas to `openspec/specs/` and moves the change under `openspec/changes/archive/`.
