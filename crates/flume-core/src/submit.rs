@@ -437,6 +437,11 @@ impl Engine {
             held.submission.verdict = None;
             held.submission.waiting = None;
             held.submission.landing_refused = false;
+            // A caller's retry while a base place waits on the entries its
+            // conflict named ends the wait: the new submission's outcome
+            // decides anew
+            // (a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry).
+            held.contested = None;
             Step::Write(Some((held.place.clone(), prior)))
         });
         let Some(Some((place, prior))) = claimed else {

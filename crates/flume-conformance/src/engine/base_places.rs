@@ -178,6 +178,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_submission_in_conflict_with_an_entry_ahead,
         },
         Scenario {
+            name: "base places: a caller's retry of train--spring's submission while it waits on the entry of bolt/ahead its conflict named submits train/spring by name, and the wait ends",
+            cites: &["111", "203"],
+            run: a_retry_while_it_waits_on_an_entry,
+        },
+        Scenario {
             name: "base places: a forecast in conflict on README.md with the waiting entry of bolt/ahead is held with the wait on that entry by the first settle, which launches nothing, and the second asks no forecast",
             cites: &["203", "210"],
             run: a_forecast_in_conflict_with_an_entry_ahead,
@@ -2063,6 +2068,25 @@ fn a_conflict_with_an_entry_that_leaves_the_queue_unlanded(_: &()) -> Outcome {
         logged(&world, "submit train/spring named"),
         submits + 1,
         "submits of train/spring by name once the caller retried"
+    );
+    Ok(())
+}
+
+fn a_retry_while_it_waits_on_an_entry(_: &()) -> Outcome {
+    let world = World::new();
+    let (spring, _, _) = conflicted_with_bolt_ahead(&world)?;
+    let submits = logged(&world, "submit train/spring named");
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    retry_submission(&world, &spring)?;
+    ensure_eq!(
+        logged(&world, "submit train/spring named"),
+        submits + 1,
+        "submits of train/spring by name once the caller retried"
+    );
+    ensure_eq!(
+        contested(&world, &spring)?,
+        None,
+        "the wait after the retry"
     );
     Ok(())
 }
