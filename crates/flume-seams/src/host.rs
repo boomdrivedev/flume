@@ -562,8 +562,9 @@ impl RepositoryName {
 pub enum StreamFrom {
     /// The launch named it.
     Launch,
-    /// The intent's affinity stands in it
-    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+    /// The intent's affinity stood in it, as an earlier version wrote:
+    /// no launch of this version gives it, and a held state that holds it
+    /// reads as written (an-upgrade-of-flume-or-sluice-starts-with-no-state).
     Intent,
     /// The host's selector for the repository and kind.
     HostRepositoryKind,

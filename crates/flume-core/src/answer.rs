@@ -955,11 +955,13 @@ impl MoveStatus {
         }
     }
 
-    /// The move as a person reads it, an intent's for the program whose
-    /// account moved where it names one, off an account past its
-    /// threshold with the window that held it and its end, with whether a
-    /// stage's conversation went with it where its agent stopped at its
-    /// account's usage limit.
+    /// The move as a person reads it: a stage's, or an intent's, which
+    /// only an earlier version wrote, for the program whose account moved
+    /// where it names one, as that version wrote it
+    /// (an-upgrade-of-flume-or-sluice-starts-with-no-state); off an
+    /// account past its threshold with the window that held it and its
+    /// end, with whether a stage's conversation went with it where its
+    /// agent stopped at its account's usage limit.
     pub fn words(&self) -> String {
         let moved = &self.moved;
         let what = match &moved.on {
@@ -2122,8 +2124,9 @@ pub struct AgentStatus {
     pub stage: String,
     pub program: String,
     pub settings: AgentSettings,
-    /// The account it runs under, and whether the affinity or the
-    /// strategy chose it; none where it runs under no account.
+    /// The account it runs under, and whether its conversation or the
+    /// strategy chose it, as its start recorded; none where it runs under
+    /// no account.
     pub account: Option<AccountHeld>,
     pub state: AgentState,
     /// Whether the agent said it started under its start's identity.
