@@ -7003,6 +7003,7 @@ mod tests {
                 act: Some(Act::Retry),
                 handed: true,
                 sent: Some(4001),
+                ask: None,
             },
         };
         let stall = EndStatus {

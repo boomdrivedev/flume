@@ -321,6 +321,7 @@ fn entered(stage: &mut StageHeld, start: u32, at: Seconds, head: &Revision, made
             at,
             head: head.clone(),
             made_from,
+            boom: None,
         });
     }
 }
@@ -1263,6 +1264,7 @@ impl Engine {
                         at: now,
                         head: head.clone(),
                         made_from,
+                        boom: None,
                     },
                 ),
             };
@@ -1318,6 +1320,8 @@ impl Engine {
                 handing: None,
                 messages: vec![],
                 counts,
+                boom: None,
+                asked: None,
                 span: None,
                 asking_since: None,
                 waiting_read: None,
@@ -1473,6 +1477,7 @@ impl Engine {
                     at: now,
                     head: head.clone(),
                     made_from,
+                    boom: None,
                 },
             );
             stage.state = StageState::Starting;
@@ -1519,6 +1524,8 @@ impl Engine {
                 handing: None,
                 messages: vec![],
                 counts,
+                boom: None,
+                asked: None,
                 span: None,
                 asking_since: None,
                 waiting_read: None,

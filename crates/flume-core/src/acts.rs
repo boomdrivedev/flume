@@ -1826,6 +1826,7 @@ impl Engine {
             act: Some(taking.act),
             handed: taking.handed,
             sent: None,
+            ask: None,
         };
         let on_branch = self
             .store

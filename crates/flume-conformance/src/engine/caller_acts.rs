@@ -1275,6 +1275,7 @@ fn take_by_ops(at: Seconds, host: &str, process: &str, sent: Option<Seconds>) ->
         act: Some(Act::Retry),
         handed: true,
         sent,
+        ask: None,
     }
 }
 
