@@ -10,7 +10,7 @@ beside the words that name them (112, 203, 210; sluice 65).
 
 #### Scenario: A conflict with an entry ahead
 
-- **WHEN** the merge queue seam's scenario "a conflict's outcome names the entries it was contested with" runs over a profile whose record finds a submission in conflict with an entry ahead of it, and over one whose submission meets the base itself
+- **WHEN** the merge queue seam's scenario "a conflict's outcome names the entries it was contested with" submits a place behind another branch's entry, held open ahead of it, that changes a file the place's branch changes too, and the scenario "a conflict's outcome names the files contested and the base tested against" submits a place whose work meets the base itself
 - **THEN** the first outcome and its record name that entry by its id and what submitted it, and the second names none (112, 203)
 
 ### Requirement: The merge queue's read-entry
@@ -44,5 +44,5 @@ revision and following no take (61, 203, 212).
 
 #### Scenario: Round trips
 
-- **WHEN** `round_trip.rs` writes a conflict's state and outcome naming two entries, a forecast naming one, a held state waiting on an entry, a fix holding its revision and a take followed, and reads each back, and reads a held state written before this change
-- **THEN** each reads as written, and the held state written before reads waiting on no entry, its fixes holding no revision, and following no take (61)
+- **WHEN** `round_trip.rs`'s test `a_conflicts_entries_round_trip` writes a conflict's state and outcome naming two entries and a forecast naming one, and its test `a_base_places_wait_on_its_entries_round_trips` a held state waiting on an entry, a fix holding its revision and a take followed, each reading them back and reading what was written before this change
+- **THEN** each reads as written; a conflict and a forecast written before name no entry, and a held state written before reads waiting on no entry, its fixes holding no revision, and following no take (61)

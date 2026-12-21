@@ -36,4 +36,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 ## 6. The pages and the specs
 
 - [x] 6.1 `site/src/content/docs/guides/merge-queue.md` says that a conflict naming an entry waits on it, then takes the revision that holds it or waits on your retry; that flume reads every take, sluice's own after a landing among them, and that a take's fix waits for the places on the branch; and that the bound counts against one revision of the base. `reference/state.md` gives `contested`, each fix's `onto`, and the take's `follows`. Check: `sluice exec <base> -- moon run site:build`.
-- [ ] 6.2 The deltas `base-places`, `place-status`, `seam-contracts`, `seam-fakes` and `merge-queue-profile` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 6.2 The deltas `base-places`, `place-status`, `seam-contracts`, `seam-fakes` and `merge-queue-profile` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.

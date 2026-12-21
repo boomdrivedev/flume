@@ -82,7 +82,7 @@ core.36; sluice 65).
 
 #### Scenario: The brief of a fix after a named entry landed
 
-- **WHEN** `train--spring`'s submission conflicted on `README.md` with the entry of `bolt/ahead`, which then landed on `main`, and `main` stands at `d00d`, which holds it
+- **WHEN** the unit test `a_fix_after_a_named_entry_landed_names_it_and_its_revision` words the fix of `train--spring`'s submission that conflicted on `README.md` with the entry of `bolt/ahead`, which then landed on `main`, `main` standing at `d00d`, which holds it
 - **THEN** the brief's first line asks `mend--spring-1` to take `main` at `d00d` into `train/spring`, naming the entry by its id with `bolt/ahead` and that `main` holds it at `d00d`, resolving `README.md`, before anything else, and the merge queue's words follow, naming the entry (203; sluice 65)
 
 ### Requirement: A base place's fixes count toward its kind's bound
