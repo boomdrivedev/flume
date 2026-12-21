@@ -801,7 +801,8 @@ impl Engine {
                 self.start_stage(id, target, Some(words));
             }
             Some(After::Fix(number, found)) => self.launch_fix(id, number, Some(&found)),
-            Some(After::Contested) | None => {}
+            Some(After::Contested) => self.contested(id),
+            None => {}
         }
         true
     }

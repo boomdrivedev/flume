@@ -172,6 +172,7 @@ impl Engine {
         if let Some(Some((number, found))) = fix {
             self.launch_fix(place, number, Some(&found));
         }
+        self.contested(place);
         self.acted(Act::Take, place)
     }
 
@@ -265,6 +266,7 @@ impl Engine {
         if let Some(Some((number, found))) = fix {
             self.launch_fix(id, number, Some(&found));
         }
+        self.contested(id);
     }
 
     /// The fix of a base place's conflicting or failed take that waited

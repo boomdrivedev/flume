@@ -265,6 +265,9 @@ impl Engine {
         if let (Some(Some(number)), Some(found)) = (number, &found) {
             self.launch_fix(id, number, Some(found));
         }
+        if contested.is_some() {
+            self.contested(id);
+        }
     }
 
     /// The head of a base place's branch where the merge queue says it

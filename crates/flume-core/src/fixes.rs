@@ -23,7 +23,26 @@
 //! whose place does not stand is one not yet launched. flume decides
 //! nothing of what a fix does: its kind decides, and the merge queue's
 //! words.
+//!
+//! flume acts on the entries the merge queue's conflict names, read whole
+//! (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with,
+//! flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now). A
+//! conflict that names no entry met the base itself, and its fix takes the
+//! base at once. One that names entries has the base place wait on them,
+//! on the place, whichever of a submission, a take or a forecast found
+//! it. Each settle reads each named entry by its id, and nothing else of
+//! the queue, while no fix, take or place on its branch may move the
+//! branch. Once each is decided and one landed, the fix takes the base at
+//! the revision the host's copy holds each landing at, its brief naming
+//! the entries and that revision; where the branch's head holds it
+//! already, no fix runs and the base place waits on its caller's retry.
+//! Where none landed, the base place waits on its caller, and a forecast's
+//! wait ends, so the next settle forecasts again. flume submits nothing on
+//! its own
+//! (a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry,
+//! a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 
+use crate::base::base_place;
 use crate::launch::and_list;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -127,6 +146,34 @@ impl Found {
                 onto: onto.cloned(),
             }),
             _ => None,
+        }
+    }
+
+    /// The fix of a conflict whose wait on the entries it named ended with
+    /// `landed` among them on the base: it takes the base at `onto`, the
+    /// revision the host's copy holds each landing at, its cause what
+    /// found the conflict, its brief naming those entries and that
+    /// revision over the merge queue's words
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    pub(crate) fn landed(
+        place: &PlaceRecord,
+        wait: &ContestedHeld,
+        onto: &Revision,
+        landed: &[Contester],
+    ) -> Found {
+        let entries = entries_named(landed);
+        let what = found_by(&wait.cause);
+        Found {
+            cause: wait.cause.clone(),
+            said: format!(
+                "{what} conflicted with {entries}, which {} holds at {onto}: {}",
+                place.base, wait.words
+            ),
+            brief: brief(
+                &landed_line(place, &wait.cause, onto, &wait.files, &entries),
+                &wait.words,
+            ),
+            onto: Some(onto.clone()),
         }
     }
 
@@ -255,6 +302,40 @@ pub(crate) fn conflicted_line(
     )
 }
 
+/// The first line of the fix of a conflict, found by what `cause` names,
+/// whose entries `entries` have landed on the base since: take the base in
+/// at `onto`, the revision that holds them, resolving the files contested,
+/// before anything else.
+pub(crate) fn landed_line(
+    place: &PlaceRecord,
+    cause: &FixCause,
+    onto: &Revision,
+    files: &[String],
+    entries: &str,
+) -> String {
+    let what = found_by(cause);
+    format!(
+        "Take {base} at {onto} into {branch}: {what} conflicted on {} with {entries}, which {base} holds at {onto}. Merge that revision in and commit it, resolving the files contested, before anything else.",
+        files_named(files),
+        base = place.base,
+        branch = place.branch,
+    )
+}
+
+/// What found a conflict, as the words of its wait's end name it.
+fn found_by(cause: &FixCause) -> &'static str {
+    match cause {
+        FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. } => "its take",
+        FixCause::Forecast { .. } => "its forecast",
+        FixCause::Conflicted { .. } | FixCause::Failed { .. } => "its submission",
+    }
+}
+
+/// The entries a conflict named, as a sentence names them.
+pub(crate) fn entries_named(entries: &[Contester]) -> String {
+    and_list(entries.iter().map(Contester::named).collect())
+}
+
 /// The first line of a failed submission's fix.
 pub(crate) fn failed_line(place: &PlaceRecord) -> String {
     format!(
@@ -381,6 +462,143 @@ impl Engine {
                 .as_ref()
                 .and_then(|place| place.location(&repository, &short).ok())
                 .map_or_else(|| PlaceId::new(short), PlaceId::new)
+        }
+    }
+
+    /// The settle's read of a base place's wait on the entries its
+    /// conflict named, at each settle after its take is read and before
+    /// its forecast, and at once as the wait is held: nothing while a fix
+    /// of its is live, a take of its branch is open or a place on its
+    /// branch is being made or live, since each may move its branch; and
+    /// otherwise each named entry read by its id from the merge queue's
+    /// queue that holds it, with no call to a remote, nothing written
+    /// while one is still in the queue or could not be read. Once each is
+    /// decided: where one landed, the base's revision as the host's copy
+    /// holds it, once it holds each landing on the base, taken by the fix
+    /// its kind names, decided by compare-and-set in the write that ends
+    /// the wait, or no fix where the branch's head holds that revision
+    /// already, the base place then waiting on its caller's retry; where
+    /// none landed, the base place waiting on its caller, a forecast's
+    /// wait ending with no words
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+    /// a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn contested(&self, id: &PlaceId) {
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        let held = read.state;
+        let place = &held.place;
+        let Some(wait) = held.contested.clone() else {
+            return;
+        };
+        if held.phase != Phase::Live || !base_place(&place.kind) {
+            return;
+        }
+        if self.live_fix(id, &held) || held.take.open() || !self.on_branch(place).is_empty() {
+            return;
+        }
+        let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
+            return;
+        };
+        let mut landed = vec![];
+        let mut commits = vec![];
+        for entry in &wait.with {
+            match queue.read_entry(&place.repository, &wait.queue, &entry.id) {
+                SubmissionRead::Found { submission } => match submission.state {
+                    SubmissionState::Landed { commit } => {
+                        landed.push(entry.clone());
+                        commits.push(commit);
+                    }
+                    // Each has left the queue unlanded.
+                    SubmissionState::Failed { .. }
+                    | SubmissionState::Conflict { .. }
+                    | SubmissionState::Withdrawn => {}
+                    SubmissionState::Waiting
+                    | SubmissionState::UnderTest
+                    | SubmissionState::Held { .. } => return,
+                },
+                // A record the merge queue no longer keeps has left it.
+                SubmissionRead::None => {}
+                SubmissionRead::CouldNotRead { .. } => return,
+            }
+        }
+        let what = found_by(&wait.cause);
+        if landed.is_empty() {
+            let words = match &wait.cause {
+                FixCause::Forecast { .. } => None,
+                FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. } => Some(format!(
+                    "take {} of {} conflicted with {}, which left the merge queue unlanded: {}",
+                    held.take.takes,
+                    place.base,
+                    entries_named(&wait.with),
+                    wait.words
+                )),
+                FixCause::Conflicted { .. } | FixCause::Failed { .. } => Some(format!(
+                    "{what} conflicted with {}, which left the merge queue unlanded, so it waits on its caller's retry of its submission: {}",
+                    entries_named(&wait.with),
+                    wait.words
+                )),
+            };
+            self.update(id, |held| {
+                if held.phase != Phase::Live || held.contested.as_ref() != Some(&wait) {
+                    return Step::Keep(());
+                }
+                held.contested = None;
+                if let Some(words) = &words {
+                    held.submission.waiting = Some(words.clone());
+                }
+                Step::Write(())
+            });
+            return;
+        }
+        let Some(revision) = self.base_as_held(place) else {
+            return;
+        };
+        // A wait on the base's queue takes the base once the host's copy
+        // holds each landing; a take's wait is on the branch's own queue,
+        // whose landings are on the branch.
+        if wait.queue == place.base
+            && commits.iter().any(|commit| {
+                self.history
+                    .holds_since(&place.repository, commit, &revision)
+            })
+        {
+            return;
+        }
+        let Ok(head) = self.base_place_held(place, queue.as_ref()) else {
+            return;
+        };
+        let holds = !self
+            .history
+            .holds_since(&place.repository, &revision, &head);
+        let found = Found::landed(place, &wait, &revision, &landed);
+        let limit = self.defaults.send_backs;
+        let now = self.host.now();
+        let place_of = self.fix_place_of(&held);
+        let number = self.update(id, |held| {
+            if held.phase != Phase::Live || held.contested.as_ref() != Some(&wait) {
+                return Step::Keep(None);
+            }
+            held.contested = None;
+            if holds {
+                held.submission.waiting = Some(format!(
+                    "{what} conflicted with {}, which {} holds at {revision}, and {} holds that revision already, so it waits on its caller's retry: {}",
+                    entries_named(&landed),
+                    held.place.base,
+                    held.place.branch,
+                    wait.words
+                ));
+                return Step::Write(None);
+            }
+            held.submission.waiting = Some(found.said.clone());
+            if held.place.fixes_as.is_none() {
+                return Step::Write(None);
+            }
+            Step::Write(decide(held, &found, limit, now, &place_of))
+        });
+        if let Some(Some(number)) = number {
+            self.launch_fix(id, number, Some(&found));
         }
     }
 
@@ -617,6 +835,65 @@ mod tests {
             decide(&mut held, &at("ccc", "e5e5"), 2, 50, &place_of),
             Some(3)
         );
+    }
+
+    #[test]
+    fn a_fix_after_a_named_entry_landed_names_it_and_its_revision() {
+        // base-places' "The brief of a fix after a named entry landed".
+        let entry = Contester {
+            id: "1205".into(),
+            from: "bolt/ahead".into(),
+        };
+        let words = "conflict on main: README.md with #1205 (bolt/ahead)\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: c0ffee.\nThe entries it was contested with: #1205 (bolt/ahead).";
+        let wait = ContestedHeld {
+            cause: FixCause::Conflicted {
+                submission: "1206".into(),
+            },
+            queue: "main".into(),
+            with: vec![entry.clone()],
+            onto: Some(Revision::new("c0ffee")),
+            files: vec!["README.md".into()],
+            words: words.into(),
+            since: 10,
+        };
+        let d00d = Revision::new("d00d");
+        let found = Found::landed(&spring(), &wait, &d00d, std::slice::from_ref(&entry));
+        let (line, after) = found.brief.split_once("\n\n").expect("a line and words");
+        assert_eq!(
+            line,
+            "Take main at d00d into train/spring: its submission conflicted on README.md with #1205 (bolt/ahead), which main holds at d00d. Merge that revision in and commit it, resolving the files contested, before anything else."
+        );
+        assert_eq!(after, words, "the merge queue's words whole");
+        assert_eq!(found.cause, wait.cause);
+        assert_eq!(found.onto, Some(d00d.clone()));
+        assert!(
+            found.said.contains("#1205 (bolt/ahead)") && found.said.contains("d00d"),
+            "{}",
+            found.said
+        );
+        for (cause, what) in [
+            (
+                FixCause::TakeConflicted {
+                    submission: "9".into(),
+                },
+                "its take",
+            ),
+            (
+                FixCause::Forecast {
+                    head: Revision::new("aaa111"),
+                    onto: Revision::new("c0ffee"),
+                },
+                "its forecast",
+            ),
+        ] {
+            let line = landed_line(&spring(), &cause, &d00d, &wait.files, &entry.named());
+            assert!(
+                line.starts_with(&format!(
+                    "Take main at d00d into train/spring: {what} conflicted on README.md with #1205 (bolt/ahead), which main holds at d00d."
+                )),
+                "{line}"
+            );
+        }
     }
 
     #[test]

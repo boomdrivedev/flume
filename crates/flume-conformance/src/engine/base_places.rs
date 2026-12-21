@@ -183,7 +183,27 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_forecast_in_conflict_with_an_entry_ahead,
         },
         Scenario {
-            name: "base places: a forecast in conflict only with an entry queued ahead launches nothing, and once the entry lands and the forecast conflicts with main, the next settle launches mend--spring-1",
+            name: "base places: a conflicting submission whose named entry of bolt/ahead main already holds reads the entry by its id and launches mend--spring-1 in the settle that reads it, its brief naming the entry and main's revision it takes",
+            cites: &["203", "112"],
+            run: a_conflict_whose_named_entry_the_base_already_holds,
+        },
+        Scenario {
+            name: "base places: the case of 2026-12-19, a submission in conflict with the waiting entry of bolt/ahead, which then lands on main: the next settle launches mend--spring-1, its cause the conflicting submission, at main's revision that holds the entry, its brief naming the entry, and the fetcher asked no head",
+            cites: &["203", "212"],
+            run: a_conflict_with_an_entry_that_then_lands,
+        },
+        Scenario {
+            name: "base places: a submission in conflict with the waiting entry of bolt/ahead, which lands on main and is taken into train/spring before the next settle, launches no fix, and the base place waits on its caller's retry",
+            cites: &["203", "212"],
+            run: the_branch_holds_it_already,
+        },
+        Scenario {
+            name: "base places: a submission in conflict with the waiting entry of bolt/ahead, which the merge queue then withdraws, launches no fix and submits nothing over ten settles; the base place waits on its caller's retry with words naming the entry and that it left the queue unlanded, and the retry submits train/spring by name",
+            cites: &["111", "203"],
+            run: a_conflict_with_an_entry_that_leaves_the_queue_unlanded,
+        },
+        Scenario {
+            name: "base places: a forecast in conflict with the waiting entry of bolt/ahead launches nothing and holds the wait on it, and once the entry lands on main the next settle launches mend--spring-1, taking main at the revision that holds it",
             cites: &["203", "210", "46"],
             run: a_conflict_with_an_entry_queued_ahead,
         },
@@ -1663,6 +1683,17 @@ fn conflicts_with(world: &World, entry: &Contester) {
         )]);
 }
 
+/// How many calls of the fake merge queue were `line` whole.
+fn logged(world: &World, line: &str) -> usize {
+    world
+        .queue
+        .log
+        .calls()
+        .iter()
+        .filter(|call| call.as_str() == line)
+        .count()
+}
+
 /// The wait `train--spring` holds on the entries its conflict named.
 fn contested(world: &World, spring: &PlaceId) -> Result<Option<ContestedHeld>, String> {
     Ok(world.held(spring).ok_or("train--spring is gone")?.contested)
@@ -1773,6 +1804,11 @@ fn a_conflicting_submission_launches_mend(_: &()) -> Outcome {
         words.contains("README.md") && words.contains(&tested.to_string()),
         "the merge queue's words name neither README.md nor {tested}: {words}"
     );
+    ensure_eq!(
+        world.queue.log.count("read_entry"),
+        0,
+        "entries read for a conflict naming none"
+    );
     Ok(())
 }
 
@@ -1801,6 +1837,20 @@ fn a_conflict_with_an_entry_queued_ahead(_: &()) -> Outcome {
         Some(vec![entry]),
         "the wait on the entry"
     );
+    world
+        .queue
+        .decide(REPOSITORY, "bolt/ahead", flume_fakes::Plan::Land);
+    let holds = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched once the entry landed"
+    );
+    ensure_eq!(
+        fix_held(&world, &spring, 1)?.onto,
+        Some(holds),
+        "the revision of main mend--spring-1 takes"
+    );
     Ok(())
 }
 
@@ -1812,9 +1862,17 @@ fn a_submission_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
     retry_submission(&world, &spring)?;
     let forecasts_before = forecasts(&world).len();
     let read_at = world.host.now();
-    world.engine().settle(None);
-    world.host.advance(60);
-    world.engine().settle(None);
+    let named = format!("read_entry #{} of main", ahead.id);
+    for settle in 1..=2 {
+        let before = logged(&world, &named);
+        world.engine().settle(None);
+        ensure!(
+            logged(&world, &named) > before,
+            "settle {settle} read no entry #{} of main",
+            ahead.id
+        );
+        world.host.advance(60);
+    }
     ensure!(
         world.held(&mend_fix(1)).is_none(),
         "a fix was launched for a conflict with an entry ahead"
@@ -1852,10 +1910,167 @@ fn a_submission_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
     Ok(())
 }
 
+/// `train--spring`'s submission retried and found in conflict on
+/// `README.md` with the waiting entry of `bolt/ahead`, read by a settle of
+/// every place: the base place, the entry, and the submission's id.
+fn conflicted_with_bolt_ahead(world: &World) -> Result<(PlaceId, Submission, String), String> {
+    let spring = spring_mended(world, None)?;
+    let (ahead, entry) = bolt_ahead(world)?;
+    conflicts_with(world, &entry);
+    retry_submission(world, &spring)?;
+    world.engine().settle(None);
+    let submission = world
+        .held(&spring)
+        .ok_or("train--spring is gone")?
+        .submission
+        .id
+        .ok_or("no submission held")?;
+    ensure!(
+        contested(world, &spring)?.is_some(),
+        "train--spring holds no wait on the entry"
+    );
+    Ok((spring, ahead, submission))
+}
+
+fn a_conflict_whose_named_entry_the_base_already_holds(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.git.set_branch(REPOSITORY, "bolt/ahead", &main);
+    world.commit("bolt/ahead", &["README.md"]);
+    world.queue.hand_landing(REPOSITORY, "bolt/ahead", "main");
+    let landed = world.queue.submissions(REPOSITORY, "bolt/ahead")[0].clone();
+    let entry = Contester {
+        id: landed.id.clone(),
+        from: "bolt/ahead".into(),
+    };
+    conflicts_with(&world, &entry);
+    retry_submission(&world, &spring)?;
+    let holds = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.engine().settle(None);
+    ensure!(
+        logged(&world, &format!("read_entry #{} of main", landed.id)) > 0,
+        "the entry was not read by its id"
+    );
+    let brief = brief_of(&world, &mend_fix(1))?;
+    let line = brief.lines().next().unwrap_or_default();
+    ensure!(
+        line.starts_with(&format!("Take main at {holds} into train/spring: "))
+            && line.contains(&entry.named()),
+        "the brief's first line names neither the entry nor main at {holds}: {line}"
+    );
+    ensure_eq!(
+        contested(&world, &spring)?,
+        None,
+        "the wait after the fix was launched"
+    );
+    Ok(())
+}
+
+fn a_conflict_with_an_entry_that_then_lands(_: &()) -> Outcome {
+    // The case of 2026-12-19: #1206 of a bolt's base conflicted with
+    // #1205, queued ahead of it, which then landed.
+    let world = World::new();
+    let (spring, _, submission) = conflicted_with_bolt_ahead(&world)?;
+    ensure!(
+        world.held(&mend_fix(1)).is_none(),
+        "a fix was launched while the entry waits"
+    );
+    world
+        .queue
+        .decide(REPOSITORY, "bolt/ahead", flume_fakes::Plan::Land);
+    let holds = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    let heads = world.fetcher.log.count("head");
+    world.engine().settle(None);
+    let fix = fix_held(&world, &spring, 1)?;
+    ensure_eq!(
+        (fix.cause, fix.onto),
+        (FixCause::Conflicted { submission }, Some(holds.clone())),
+        "mend--spring-1's cause and the revision it was launched against"
+    );
+    let brief = brief_of(&world, &mend_fix(1))?;
+    let line = brief.lines().next().unwrap_or_default();
+    ensure!(
+        line.starts_with(&format!("Take main at {holds} into train/spring: "))
+            && line.contains("bolt/ahead"),
+        "the brief's first line: {line}"
+    );
+    ensure_eq!(
+        world.fetcher.log.count("head"),
+        heads,
+        "heads the fetcher was asked"
+    );
+    Ok(())
+}
+
+fn the_branch_holds_it_already(_: &()) -> Outcome {
+    let world = World::new();
+    let (spring, _, _) = conflicted_with_bolt_ahead(&world)?;
+    world
+        .queue
+        .decide(REPOSITORY, "bolt/ahead", flume_fakes::Plan::Land);
+    let holds = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    let taken = world.git.merge(REPOSITORY, "train/spring", &holds);
+    world.queue.hand_submission(
+        REPOSITORY,
+        "main",
+        "train/spring",
+        SubmissionState::Landed { commit: taken },
+    );
+    world.engine().settle(None);
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_none(),
+        "a fix was launched for a revision the branch holds"
+    );
+    ensure_eq!(contested(&world, &spring)?, None, "the wait");
+    let words = waiting_words(&world, &spring)?;
+    ensure!(
+        words.contains("bolt/ahead") && words.contains(&holds.to_string()),
+        "the words of its wait on its caller's retry: {words}"
+    );
+    Ok(())
+}
+
+fn a_conflict_with_an_entry_that_leaves_the_queue_unlanded(_: &()) -> Outcome {
+    // The case of 2026-12-19, had #1205 left the queue unlanded.
+    let world = World::new();
+    let (spring, ahead, _) = conflicted_with_bolt_ahead(&world)?;
+    world
+        .queue
+        .decide(REPOSITORY, "bolt/ahead", flume_fakes::Plan::Withdraw);
+    let submits = logged(&world, "submit train/spring named");
+    for _ in 0..10 {
+        world.engine().settle(None);
+    }
+    ensure!(
+        world.held(&mend_fix(1)).is_none(),
+        "a fix was launched for an entry that left the queue"
+    );
+    ensure_eq!(
+        logged(&world, "submit train/spring named"),
+        submits,
+        "submits of train/spring over ten settles"
+    );
+    let words = waiting_words(&world, &spring)?;
+    ensure!(
+        words.contains(&format!("#{}", ahead.id))
+            && words.contains("left the merge queue unlanded"),
+        "the words of its wait on its caller's retry: {words}"
+    );
+    retry_submission(&world, &spring)?;
+    ensure_eq!(
+        logged(&world, "submit train/spring named"),
+        submits + 1,
+        "submits of train/spring by name once the caller retried"
+    );
+    Ok(())
+}
+
 fn a_forecast_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
-    let (_, entry) = bolt_ahead(&world)?;
+    let (ahead, entry) = bolt_ahead(&world)?;
     let (head, onto) = forecast_conflict(&world, std::slice::from_ref(&entry))?;
     world.engine().settle(None);
     let held = world.held(&spring).ok_or("train--spring is gone")?;
@@ -1882,11 +2097,18 @@ fn a_forecast_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
     );
     ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
     let before = forecasts(&world).len();
+    let named = format!("read_entry #{} of main", ahead.id);
+    let reads = logged(&world, &named);
     world.engine().settle(None);
     ensure_eq!(
         forecasts(&world).len(),
         before,
         "forecasts while it waits on the entry"
+    );
+    ensure!(
+        logged(&world, &named) > reads,
+        "the second settle read no entry #{} of main",
+        ahead.id
     );
     Ok(())
 }

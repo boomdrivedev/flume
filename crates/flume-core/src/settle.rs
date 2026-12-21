@@ -274,7 +274,8 @@ impl Engine {
         Tidied::default()
     }
 
-    /// Settles one place, a base place forecast once its steps are taken,
+    /// Settles one place, a base place's take, its wait on the entries its
+    /// conflict named and its forecast read once its steps are taken,
     /// then starts what waits for room on the host, and gives what its
     /// tidy did.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
@@ -301,6 +302,7 @@ impl Engine {
             self.end_live_holds(id);
         }
         self.collect_take(id);
+        self.contested(id);
         self.forecast_base(id);
         self.stall(id);
         self.hand_batches(Some(id));
