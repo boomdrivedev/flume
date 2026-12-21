@@ -123,7 +123,7 @@ A live control that flume's store holds SHALL reach the place it names through f
 #### Scenario: A move end to end
 
 - **WHEN** the end-to-end test `a_live_control_moves_a_place_through_flume_host` launches a fix in `work` on a scratch host whose configuration declares `work` and `personal`, and commits a `LiveControlAsked` that moves it to `personal` through flume host's `commit` ask
-- **THEN** one `flume store --json` read after the commit gives the control answered done and the place's `stream` `personal`, its launch's `work`, and `flume status --json` gives the place's stream `personal` from `move`
+- **THEN** one `flume store --json` read after the commit gives the control answered done and the place's `stream` `personal`, its launch holding none, since flume host's store speaks no version 3, and `flume status --json` gives the place's stream `personal` from `move`
 
 ## REMOVED Requirements
 
