@@ -516,6 +516,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "70"],
             run: a_waiting_stage_gives_its_queues_want,
         },
+        Scenario {
+            name: "status: A brief and parameters: a fix launched with a brief of two lines and parameters gives its brief whole and its params as the file in the place's own folder, and a fix launched with neither gives neither",
+            cites: &["56"],
+            run: status_gives_the_input,
+        },
     ]
 }
 
@@ -4748,5 +4753,47 @@ fn a_waiting_stage_gives_its_queues_want(_: &()) -> Outcome {
         "each stage's waits"
     );
     ensure!(entry.since.is_some(), "its entry gives no since");
+    Ok(())
+}
+
+fn status_gives_the_input(_: &()) -> Outcome {
+    let world = World::new();
+    // The repository's fix, whose stages ask for no brief, so a fix
+    // launched with none is taken.
+    let mut fix = crate::fake_harness::flumes_own()
+        .into_iter()
+        .find(|kind| kind.name == "fix")
+        .ok_or("flume's own kinds hold no fix")?;
+    for stage in &mut fix.stages {
+        stage.prompt = stage.prompt.replace("{{brief}}", "");
+    }
+    world.kinds.set_kinds(REPOSITORY, vec![fix]);
+    let brief = "Mend the parser.\nIt drops the last field.";
+    launched(&world.engine.launch(&Launch {
+        params: Some("{\"ticket\": 7}".into()),
+        ..launch("fix", "given", Some(brief))
+    }))?;
+    launched(&world.engine.launch(&launch("fix", "bare", None)))?;
+    let given = World::id("fix", "given");
+    let bare = World::id("fix", "bare");
+    let status = world.status(&given)?;
+    ensure_eq!(
+        (status.brief, status.params),
+        (
+            Some(brief.to_string()),
+            Some(format!(
+                "{}/{}",
+                world.store.folder(&given),
+                flume_core::PARAMS_FILE
+            ))
+        ),
+        "the first fix's brief and parameters"
+    );
+    let status = world.status(&bare)?;
+    ensure_eq!(
+        (status.brief, status.params),
+        (None, None),
+        "the second fix's brief and parameters"
+    );
     Ok(())
 }

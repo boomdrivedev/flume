@@ -210,6 +210,8 @@ fn place_status() -> PlaceStatus {
         base: "main".into(),
         base_from: Some(BaseFrom::Origin),
         mark: Some("team-a".into()),
+        brief: Some("Mend the parser.\n\nIt drops a field.".into()),
+        params: Some("/d/places/1/fix--one/params".into()),
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
@@ -1937,6 +1939,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].base",
             "status.places[].base_from",
             "status.places[].branch",
+            "status.places[].brief",
             "status.places[].cannot_read",
             "status.places[].clues",
             "status.places[].clues.display_agent",
@@ -2036,6 +2039,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].lands",
             "status.places[].mark",
             "status.places[].name",
+            "status.places[].params",
             "status.places[].phase",
             "status.places[].phase.over",
             "status.places[].phase.over.kept",

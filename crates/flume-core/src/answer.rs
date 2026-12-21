@@ -509,6 +509,16 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_from: Option<BaseFrom>,
     pub mark: Option<String>,
+    /// The place's brief whole, as its launch kept it, the caller's and
+    /// never its kind's; none where the launch gave none
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
+    /// The file in the place's own folder that holds its launch's
+    /// parameters, which flume never reads; none where the launch gave
+    /// none (a-launch-carries-parameters-that-flume-never-reads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.

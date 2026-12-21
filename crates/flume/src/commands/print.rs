@@ -519,6 +519,18 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if !facts.is_empty() {
         lines.push(format!("  {}", facts.join(", ")));
     }
+    // Its input: the brief's first line, which status gives whole, and the
+    // file of its parameters, which flume never reads
+    // (a-launch-carries-parameters-that-flume-never-reads).
+    if let Some(brief) = &place.brief {
+        lines.push(format!(
+            "  brief: {}",
+            brief.lines().next().unwrap_or_default()
+        ));
+    }
+    if let Some(params) = &place.params {
+        lines.push(format!("  parameters: {params}"));
+    }
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
     // The origin its stages that propose name each claim with
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
@@ -5811,6 +5823,8 @@ mod tests {
             base: "main".into(),
             base_from: None,
             mark: None,
+            brief: None,
+            params: None,
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
@@ -7672,6 +7686,36 @@ mod tests {
         assert_eq!(
             stream_line(&stream, None, &intent),
             "  stream vpp (from drive), intent of /r on main"
+        );
+    }
+
+    /// place-status's "The input in the person's form": a place whose
+    /// brief has two lines and whose parameters lie in a file gives the
+    /// brief's first line and the file.
+    #[test]
+    fn a_places_input_lines() {
+        let place = PlaceStatus {
+            brief: Some("Mend the parser.\nIt drops the last field.".into()),
+            params: Some("/d/places/1/fix--one/params".into()),
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        for line in [
+            "  brief: Mend the parser.",
+            "  parameters: /d/places/1/fix--one/params",
+        ] {
+            assert!(lines.contains(&line.to_string()), "{lines:?}");
+        }
+        assert!(
+            !lines.iter().any(|line| line.contains("It drops")),
+            "{lines:?}"
+        );
+        let bare = place_lines(&a_place());
+        assert!(
+            !bare
+                .iter()
+                .any(|line| line.starts_with("  brief:") || line.starts_with("  parameters:")),
+            "{bare:?}"
         );
     }
 
