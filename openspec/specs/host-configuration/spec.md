@@ -42,11 +42,11 @@ write either file (32, C.7; core.16).
 
 The local layer SHALL set only a stream's `agents`, `priority`,
 `points`, `pace`, `session` and `multiplexer`, the `session` a stream
-names for a kind and for a kind's stage, a label's `owed` and
-`reserved`, each selector's `stream` and `label`, and a kind's agents
-table; a local file setting any other key, unreadable, or setting a
-value its key refuses, SHALL not be taken at all, the managed layer read
-alone (C.7, 199).
+names for a kind and for a kind's stage, a label's `owed` and `reserved`, the `stream` and
+`label` a repository's kind or a kind is given, the `stream` a
+repository is given, and a kind's agents table; a local file setting any
+other key, unreadable, or setting a value its key refuses, SHALL not be
+taken at all, the managed layer read alone (C.7, 199).
 
 #### Scenario: A local file that sets a pool
 
@@ -65,7 +65,7 @@ alone (C.7, 199).
 
 #### Scenario: A stream only the local layer names
 
-- **WHEN** the local layer gives `[streams.nightly]` one agent and a selector of `match = { kind = "chore" }` with `stream = "nightly"`, and the managed layer gives `[host] pool = "personal"`
+- **WHEN** the local layer gives `[streams.nightly]` one agent and `[kinds.chore] stream = "nightly"`, and the managed layer gives `[host] pool = "personal"`
 - **THEN** the host declares `nightly` with one agent from the local layer and the pool `personal` from the host's, and a chore runs in it (143, C.7)
 
 #### Scenario: A stream's multiplexer set locally
@@ -114,7 +114,7 @@ the pin, as any fault of the managed layer does (C.7).
 
 #### Scenario: A table pinned
 
-- **WHEN** the managed layer pins `"streams.work"`, and the local layer gives `work` three agents and the session `office`, and a selector of `match = { kind = "fix" }` with `stream = "work"`
+- **WHEN** the managed layer pins `"streams.work"`, and the local layer gives `work` three agents and the session `office`, and `[kinds.fix] stream = "work"`
 - **THEN** both of work's keys are passed over and the fix's stream is taken (C.7)
 
 #### Scenario: A pin of nothing the local layer sets
@@ -169,18 +169,18 @@ C.7; record 0055).
 
 #### Scenario: The address's table
 
-- **WHEN** the managed layer gives `[repos."acme/acme".kinds.fix.agents] model = "haiku"` and `[repos."acme/acme".agents] keep_open = "2h"`, and the repository at `/r` has the address `acme/acme`
-- **THEN** a fix's agents in `/r` take the model `haiku` and `keep_open` `2h`, each from `host-repository` (32, 143)
+- **WHEN** the managed layer gives `[repos."acme/acme"] stream = "work"`, `[repos."acme/acme".kinds.fix] label = "operation"`, `[repos."acme/acme".kinds.fix.agents] model = "haiku"` and `[repos."acme/acme".agents] keep_open = "2h"`, and the repository at `/r` has the address `acme/acme`
+- **THEN** the host names `work` for a fix in `/r` from `host-repository`, gives it the label `operation` from `host-repository-kind`, and its settings give the kind's model `haiku` and every kind's `keep_open` `2h` (32, 143, 180)
 
 #### Scenario: A repository with no address
 
-- **WHEN** the managed layer gives `[repos."/r".agents] keep_open = "1h"` and `[repos."acme/acme".agents] keep_open = "2h"`, and the repository at `/r` has no address
-- **THEN** a fix's agents in `/r` take `keep_open` `1h`, from `host-repository` (143)
+- **WHEN** the managed layer gives `[repos."/r"] stream = "work"` and `[repos."acme/acme"] stream = "personal"`, and the repository at `/r` has no address
+- **THEN** the host names `work` for it from `host-repository` (143)
 
 #### Scenario: Matched exactly
 
-- **WHEN** the managed layer gives `[repos."Acme/acme".agents] keep_open = "1h"` and `[repos."acme/*".agents] keep_open = "2h"`, and the repository at `/r` has the address `acme/acme`
-- **THEN** a fix's agents in `/r` take neither table's `keep_open` (143)
+- **WHEN** the managed layer gives `[repos."Acme/acme"] stream = "work"` and `[repos."acme/*"] stream = "personal"`, and the repository at `/r` has the address `acme/acme`
+- **THEN** the host names no stream for it (143)
 
 ### Requirement: The address's table stands whole, else the folder's
 
@@ -191,29 +191,24 @@ reads as it did (143; record 0055).
 
 #### Scenario: A folder's table where no table names the address
 
-- **WHEN** the managed layer gives `[repos."~/Code/acme".agents] keep_open = "1h"` and no table under `acme/acme`, and the repository in `~/Code/acme` has the address `acme/acme`
-- **THEN** a fix's agents in it take `keep_open` `1h`, from `host-repository`, so a file written by folder reads as it did (143; record 0055)
+- **WHEN** the managed layer gives `[repos."~/Code/acme"] stream = "work"` and no table under `acme/acme`, and the repository in `~/Code/acme` has the address `acme/acme`
+- **THEN** the host names `work` for it from `host-repository`, so a file written by folder reads as it did (143; record 0055)
 
 #### Scenario: The address's table whole over the folder's
 
-- **WHEN** the managed layer gives `[repos."acme/acme".agents] keep_open = "2h"` and `[repos."/r".kinds.fix.agents] model = "haiku"`, and the repository at `/r` has the address `acme/acme`
-- **THEN** a fix's agents in `/r` take `keep_open` `2h` from `host-repository` and not `haiku`, the folder's table not read (143)
+- **WHEN** the managed layer gives `[repos."acme/acme"] stream = "work"` and `[repos."/r".kinds.fix] stream = "personal"`, and the repository at `/r` has the address `acme/acme`
+- **THEN** the host names `work` for a fix in `/r` from `host-repository`, the folder's table not read (143)
 
 ### Requirement: The local layer finds an address's table by its key
 
 The local layer SHALL set a key of a managed table named by an address
-under the same key, and a selector's key by the same match, and a pin
-SHALL name such a key as it names any other (C.7; core.45).
+under the same key, and a pin SHALL name such a key as it names any
+other (C.7; core.45).
 
 #### Scenario: An address's stream set locally
 
-- **WHEN** the managed layer gives a selector of `match = { repository = "acme/acme" }` with `stream = "work"` and the local layer gives one of the same match with `stream = "personal"`, and then the managed layer also gives `[host] pin = ["selectors"]`
-- **THEN** the host gives the repository whose address is `acme/acme` `personal` from the local layer, and with the pin `work` from the managed layer, status naming the selector `{ repository = "acme/acme" }` passed over (C.7; core.45)
-
-#### Scenario: An address's setting set locally
-
-- **WHEN** the managed layer gives `[repos."acme/acme".agents] keep_open = "2h"` and the local layer gives `[repos."acme/acme".agents] keep_open = "30m"`, and then the managed layer also gives `[host] pin = ["repos.\"acme/acme\".agents.keep_open"]`
-- **THEN** a fix's agents in the repository whose address is `acme/acme` take `30m` from the local layer, and with the pin `2h` from the managed layer, status naming the key passed over (C.7; core.45)
+- **WHEN** the managed layer gives `[repos."acme/acme"] stream = "work"` and the local layer gives `[repos."acme/acme"] stream = "personal"`, and then the managed layer also gives `[host] pin = ["repos.\"acme/acme\".stream"]`
+- **THEN** the host names `personal` from the local layer for the repository whose address is `acme/acme`, and with the pin `work` from the managed layer, status naming the key passed over (C.7; core.45)
 
 ### Requirement: The managed layer's telemetry table
 
