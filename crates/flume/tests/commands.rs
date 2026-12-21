@@ -1104,8 +1104,10 @@ fn status_over_mcp() {
 fn a_flume_reads_its_version_beside_its_executable() {
     // A copy of the built flume beside a `flume.version` of 9.8.7 answers
     // `initialize` naming 9.8.7, run directly and through a link in
-    // another folder; a copy beside no `flume.version`, and beside one of
-    // 9.8, names none (a-tool-reads-its-version-from-the-package-that-installed-it).
+    // another folder; a copy beside one of the prerelease 0.45.3-pre.2
+    // names it, as weir-resident reads a version; a copy beside no
+    // `flume.version`, and beside one of 9.8, names none
+    // (a-tool-reads-its-version-from-the-package-that-installed-it).
     let host = Host::new("version");
     let served = |flume: &Path| -> Value {
         let mut child = host
@@ -1143,6 +1145,11 @@ fn a_flume_reads_its_version_beside_its_executable() {
     std::fs::create_dir_all(&bin).expect("the link's folder");
     std::os::unix::fs::symlink(&flume, bin.join("flume")).expect("the link");
     assert_eq!(served(&bin.join("flume")), "9.8.7", "run through a link");
+
+    let prerelease = copy("prerelease");
+    std::fs::write(prerelease.with_file_name("flume.version"), "0.45.3-pre.2\n")
+        .expect("the version");
+    assert_eq!(served(&prerelease), "0.45.3-pre.2", "a prerelease");
 
     let bare = copy("bare");
     assert_eq!(served(&bare), "", "no flume.version");
