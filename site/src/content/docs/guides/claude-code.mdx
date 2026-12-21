@@ -119,7 +119,7 @@ own](#a-session-of-your-own)).
 | PostToolUse | clears the asking mark once the question it marks is answered |
 | Stop | the **stop check**, then a settle once the agent is quiet |
 | StopFailure | the agent's **last words**: why its turn failed, with the failure's error and when the hook ran, then a settle at once. A turn that failed at its account's usage limit marks the account spent, and the settle moves its stage ([a spent account](/guides/agent-settings/#a-spent-account)) |
-| SessionEnd | marks the agent's session ended |
+| SessionEnd | marks the agent's session ended, a record of Claude Code's own that flume reads nothing of: the agent's exit is its terminal's watch's ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)) |
 
 A subagent's hooks take no ack, and the guard refuses its commands as
 its agent's.
@@ -403,7 +403,7 @@ the part registers no clock and runs nothing.
 | `working` | herdr reads it working |
 | `waiting` | herdr reads it idle or done |
 | `asking` | herdr reads it blocked and the plugin left the asking mark |
-| `stopped` | its pane is gone, or herdr lists no agent in it with the shell in front, or its session ended |
+| `stopped` | its pane is gone, or herdr lists no agent in it with the shell in front. Read so before its watch hears its exit, it is read neither quiet nor ended |
 | `unknown` | flume cannot read it, as under the printed command |
 
 with `started`, `asking` and `own_work`, whether background shells or

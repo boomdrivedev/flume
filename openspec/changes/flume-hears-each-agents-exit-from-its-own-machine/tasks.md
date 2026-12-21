@@ -102,7 +102,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 9. The site and the specs
 
-- [ ] 9.1 The site's pages say how flume hears an agent's exit and give `ack leased`:
+- [x] 9.1 The site's pages say how flume hears an agent's exit and give `ack leased`:
   - `site/src/content/docs/guides/places-and-herdr.mdx`: "It ended", and the watch of herdr and Rex;
   - `site/src/content/docs/guides/claude-code.mdx`: the SessionEnd row, which flume reads nothing of, and `stopped`;
   - `site/src/content/docs/reference/state.md`: a start's `named` and `observed`, and no `live`;
