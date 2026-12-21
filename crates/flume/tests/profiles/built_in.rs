@@ -929,6 +929,20 @@ fn the_modules_files_read_whole() {
             attributes: BTreeMap::from([("deployment.environment".into(), "lab".into())]),
         })
     );
+
+    // `[set]` as set, its version and each tool's, as the set's module
+    // writes them (host-module's "A set rendered and read";
+    // flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    assert_eq!(
+        config.set,
+        Some(SetVersions {
+            version: "0.55.4".into(),
+            tools: BTreeMap::from([
+                ("boom".into(), "0.38.0".into()),
+                ("sluice".into(), "0.125.0".into()),
+            ]),
+        })
+    );
 }
 
 /// The host user's home, as `~` is read.
