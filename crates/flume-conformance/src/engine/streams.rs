@@ -13,7 +13,8 @@
 //! configuration moves its repository to another
 //! (a-launch-fixes-what-its-place-runs). A place's intent is its launch's
 //! name, else its repository and base. Status gives each stream's agents
-//! running, bound, room and queue.
+//! running, each live start they count with its label, bound, room and
+//! queue.
 
 use super::account_pools::{account, account_of, fix_of, on, pool};
 use super::launching::{attached_to, naming};
@@ -91,6 +92,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "streams: a research place launched fifteen minutes after its base intent's last place, a fix in build, landed and was tidied runs in talks by the host's selector for research",
             cites: &["143", "147"],
             run: a_talk_within_the_hour_after_a_tidy,
+        },
+        Scenario {
+            name: "streams: a stream running six agents, two of them deploys labelled operation by the host's selector for deploy and four research places of no label, gives the six starts in status, two under operation and four under no label, and its number is six",
+            cites: &["56", "70", "180"],
+            run: a_streams_count_lists_its_starts,
+        },
+        Scenario {
+            name: "streams: three fixes whose code ended short for quiet, one let go at its time and held, one stopped while kept open and held, and one let go and dropped, hold no start in their stream's list; a stop of each held one finds no live agent, and the stream counts its one live fix alone",
+            cites: &["43", "56", "70"],
+            run: quiet_ends_hold_nothing,
         },
         Scenario {
             name: "streams: a place of an attached drive named vpp runs in vpp, from drive, and a place naming no drive in default, status giving each with where it came from",
@@ -742,6 +753,198 @@ fn a_talk_within_the_hour_after_a_tidy(_: &()) -> Outcome {
         selected("talks", None, Some("research")),
         "the talk's stream"
     );
+    Ok(())
+}
+
+/// The stream `name` as the host's part of status gives it.
+fn stream_status(world: &World, name: &str) -> Result<flume_core::StreamStatus, String> {
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered no status".into());
+    };
+    host.streams
+        .into_iter()
+        .find(|stream| stream.name == name)
+        .ok_or_else(|| format!("status gives no stream {name}"))
+}
+
+/// The first start of the stage `stage` of the place `kind--name`, under
+/// `label`, as a stream's list gives it.
+fn start_of(kind: &str, name: &str, stage: &str, label: Option<&str>) -> flume_core::StreamStart {
+    flume_core::StreamStart {
+        place: World::id(kind, name),
+        stage: stage.into(),
+        start: 1,
+        label: label.map(str::to_string),
+    }
+}
+
+/// streams' "A stream's count lists its starts": `work`, of six agents,
+/// owing `operation` one; two deploys, labelled `operation` by the host's
+/// selector of `match = { kind = "deploy" }`, and four research places,
+/// of no label, each running.
+fn a_streams_count_lists_its_starts(_: &()) -> Outcome {
+    use super::labels::{labelled_kinds, placed, shared};
+    let world = World::new();
+    labelled_kinds(&world);
+    shared(&world, "work", Some(6), &[("operation", 1, 0)]);
+    let mut expected = vec![];
+    for name in ["a", "b"] {
+        placed(&world, "work", "deploy", name, 0)?;
+        expected.push(start_of("deploy", name, "work", Some("operation")));
+    }
+    for name in ["c", "d", "e", "f"] {
+        placed(&world, "work", "research", name, 0)?;
+        expected.push(start_of("research", name, "work", None));
+    }
+    let work = stream_status(&world, "work")?;
+    let mut starts = work.starts.clone();
+    starts.sort_by(|a, b| a.place.0.cmp(&b.place.0));
+    expected.sort_by(|a, b| a.place.0.cmp(&b.place.0));
+    ensure_eq!(starts, expected, "the stream's starts");
+    ensure_eq!(
+        (work.running, work.room),
+        (6, Some(0)),
+        "the stream's agents running and its room"
+    );
+    ensure_eq!(
+        usize::try_from(work.running).ok(),
+        Some(work.starts.len()),
+        "the stream's number against its list"
+    );
+    let operation = work
+        .labels
+        .iter()
+        .find(|label| label.name == "operation")
+        .ok_or("status gives no label operation")?;
+    let under = |label: Option<&str>| {
+        work.starts
+            .iter()
+            .filter(|start| start.label.as_deref() == label)
+            .count()
+    };
+    ensure_eq!(
+        (operation.running, under(Some("operation")), under(None)),
+        (2, 2, 4),
+        "operation's agents running, its starts listed and those of no label"
+    );
+    let json = serde_json::to_value(&work).map_err(|error| error.to_string())?;
+    let listed = json["starts"]
+        .as_array()
+        .ok_or("the JSON form gives no starts")?;
+    ensure_eq!(listed.len(), 6, "the JSON form's starts");
+    ensure!(
+        listed
+            .iter()
+            .filter(|start| start.get("label").is_none())
+            .count()
+            == 4,
+        "the JSON form gives a label to a start of none: {listed:?}"
+    );
+    Ok(())
+}
+
+/// A fix `name` in `work` answering to ops, its code begun, its agent's
+/// last words set.
+fn quiet_fix(world: &World, name: &str) -> Result<PlaceId, String> {
+    let mut given = launch("fix", name, Some("mend it"));
+    given.recipients = vec!["ops".into()];
+    given.stream = Some("work".into());
+    launched(&world.engine.launch(&given))?;
+    let id = World::id("fix", name);
+    world.settle(&id);
+    world.agent.set_last_words(
+        &World::identity("fix", name, "code", 1),
+        "I wait on nothing",
+    );
+    Ok(id)
+}
+
+/// Whether the place `id` holds a live start.
+fn live(world: &World, id: &PlaceId) -> bool {
+    world.held(id).is_some_and(|held| {
+        held.stages
+            .iter()
+            .any(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+    })
+}
+
+/// streams' "Quiet ends hold nothing", a guard: three fixes whose code
+/// ends short for quiet, each agent kept open an hour for its answer.
+/// `one`'s is let go when its hour passes and the place is then held;
+/// `two`'s is stopped while kept open and the place is then held;
+/// `three`'s is let go when its hour passes and the place is then
+/// dropped. A fourth fix works on. No ended agent is in the stream's
+/// list, a stop finds no live agent in either held place, and the stream
+/// counts the fourth alone.
+fn quiet_ends_hold_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    world.host.set_stream(
+        "work",
+        Some(Stream {
+            agents: Some(6),
+            ..Stream::default()
+        }),
+    );
+    let quiet: Vec<PlaceId> = ["one", "two", "three"]
+        .into_iter()
+        .map(|name| quiet_fix(&world, name))
+        .collect::<Result<_, _>>()?;
+    let working = quiet_fix(&world, "four")?;
+    let four = World::identity("fix", "four", "code", 1);
+    world.terminal.set_state(&four, AgentState::Working);
+    world.host.advance(31 * 60);
+    world.engine().settle(None);
+    for id in &quiet {
+        ensure_eq!(
+            world.stage_state(id, "code"),
+            Some(StageState::EndedShort),
+            format!("{id}'s code")
+        );
+        ensure!(live(&world, id), "{id}'s agent is not kept open");
+    }
+    ensure_eq!(
+        stream_status(&world, "work")?.running,
+        4,
+        "the stream's agents while three are kept open"
+    );
+    let stopped = world.engine.stop(&quiet[1], false);
+    ensure!(stopped.refusal().is_none(), "the stop of two: {stopped:?}");
+    world.host.advance(61 * 60);
+    world.terminal.set_state(&four, AgentState::Working);
+    world.engine().settle(None);
+    for id in &quiet {
+        ensure!(!live(&world, id), "{id}'s agent is still live");
+    }
+    for id in &quiet[..2] {
+        let held = world.engine.hold(id, HoldOn::Waiting, "wait", None, None);
+        ensure!(held.refusal().is_none(), "the hold of {id}: {held:?}");
+    }
+    let dropped = world.engine.drop_place(&quiet[2], false);
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop of three: {dropped:?}"
+    );
+    world.engine().settle(None);
+    ensure!(live(&world, &working), "four's agent is not live");
+    let work = stream_status(&world, "work")?;
+    ensure_eq!(
+        (work.running, work.starts.clone()),
+        (1, vec![start_of("fix", "four", "code", None)]),
+        "the stream's agents and its list"
+    );
+    for id in &quiet[..2] {
+        let reason = refused(&world.engine.stop(id, false))?;
+        ensure!(
+            reason.contains("no live agent"),
+            "the stop of {id} found an agent: {reason}"
+        );
+        ensure!(
+            world.status(id)?.agent.is_none(),
+            "status gives {id} an agent"
+        );
+    }
     Ok(())
 }
 
