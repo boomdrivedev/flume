@@ -1753,6 +1753,7 @@ impl Engine {
                 name: name.clone(),
                 from: StreamFrom::Launch,
                 selector: None,
+                control: None,
             },
             None => self
                 .host
@@ -1765,12 +1766,14 @@ impl Engine {
                             name,
                             from: StreamFrom::Drive,
                             selector: None,
+                            control: None,
                         })
                 })
                 .unwrap_or_else(|| StreamHeld {
                     name: DEFAULT_STREAM.into(),
                     from: StreamFrom::Default,
                     selector: None,
+                    control: None,
                 }),
         };
         if self.host_streams().contains_key(&stream.name) {

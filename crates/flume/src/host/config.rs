@@ -799,6 +799,7 @@ impl HostConfig {
                     Step::Repository => StreamFrom::HostRepository,
                 },
                 selector: Some(selected.selector),
+                control: None,
             })
     }
 
@@ -3748,6 +3749,7 @@ label = "inception"
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
                 selector: Some(matching(Some("~/Code/acme"), None)),
+                control: None,
             }
         );
         let pool = config.pool_for(&stream.name).unwrap();
@@ -3872,6 +3874,7 @@ label = "inception"
                 name: name.into(),
                 from,
                 selector: Some(at),
+                control: None,
             })
         };
         let label = |name: &str, from, at| {
@@ -4075,6 +4078,7 @@ label = "inception"
                 name: "boomdrive-talks".into(),
                 from: StreamFrom::HostRepositoryKind,
                 selector: Some(matching(Some("boomdrivedev/blueprints"), Some("research"))),
+                control: None,
             })
         );
         let none = HostConfig::parse("[streams.work]\nagents = 2\n").unwrap();
@@ -5447,6 +5451,7 @@ label = "inception"
                 name: "nightly".into(),
                 from: StreamFrom::HostKind,
                 selector: Some(matching(None, Some("chore"))),
+                control: None,
             })
         );
         assert_eq!(
@@ -6406,6 +6411,7 @@ label = "inception"
                 name: "personal".into(),
                 from: StreamFrom::HostKind,
                 selector: Some(fix.clone()),
+                control: None,
             })
         );
         assert_eq!(
@@ -6432,6 +6438,7 @@ label = "inception"
                 name: "nightly".into(),
                 from: StreamFrom::HostRepository,
                 selector: Some(matching(Some("/r"), None)),
+                control: None,
             })
         );
         assert_eq!(

@@ -480,6 +480,7 @@ fn place_status() -> PlaceStatus {
             name: "work".into(),
             from: StreamFrom::HostRepository,
             selector: None,
+            control: None,
         },
         label: Some(LabelHeld {
             name: "construction".into(),

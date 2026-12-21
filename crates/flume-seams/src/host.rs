@@ -578,6 +578,9 @@ pub enum StreamFrom {
     Drive,
     /// Nothing named one.
     Default,
+    /// A live control's move gave it, after the launch
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    Move,
 }
 
 /// A drive that an attachment of the host names: its id, and its name
@@ -589,10 +592,11 @@ pub struct AttachedDrive {
     pub name: Option<String>,
 }
 
-/// A stream by its name, where it came from, and the match of the
-/// selector that gave it, none where no selector did, left out of the
-/// JSON where none and read as none where a record holds none, as one an
-/// earlier release wrote does
+/// A stream by its name, where it came from, the match of the selector
+/// that gave it, none where no selector did, and the id of the live
+/// control whose move gave it, none where no move did. Each is left out of
+/// the JSON where none and read as none where a record holds none, as one
+/// an earlier release wrote does
 /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamHeld {
@@ -600,6 +604,8 @@ pub struct StreamHeld {
     pub from: StreamFrom,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selector: Option<SelectorMatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
 }
 
 /// Where a stage's pool came from: its stream's `pool`, or the host's

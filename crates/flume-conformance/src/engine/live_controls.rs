@@ -868,6 +868,7 @@ fn a_move_is_answered_not_done(_: &()) -> Outcome {
             name: "work".into(),
             from: StreamFrom::Launch,
             selector: None,
+            control: None,
         },
         "the change's stream"
     );
@@ -926,6 +927,7 @@ fn a_live_controls_move_keeps_the_launchs_stream(_: &()) -> Outcome {
             repository: Some(REPOSITORY.into()),
             kind: None,
         }),
+        control: None,
     };
     ensure_eq!(
         world.status(&id)?.stream,

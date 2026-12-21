@@ -5792,6 +5792,7 @@ mod tests {
                 name: "default".into(),
                 from: StreamFrom::Default,
                 selector: None,
+                control: None,
             },
             label: None,
             intent: IntentKey::Launch {
@@ -7525,6 +7526,7 @@ mod tests {
             name: "work".into(),
             from: StreamFrom::Drive,
             selector: None,
+            control: None,
         };
         let intent = IntentKey::Launch {
             name: "ship".into(),
@@ -7561,6 +7563,7 @@ mod tests {
                 repository: Some("/r".into()),
                 kind: Some("research".into()),
             }),
+            control: None,
         };
         let label = LabelHeld {
             name: "inception".into(),
@@ -7583,6 +7586,7 @@ mod tests {
             name: "work".into(),
             from: StreamFrom::Launch,
             selector: None,
+            control: None,
         };
         let own = LabelHeld {
             name: "operation".into(),
@@ -7605,6 +7609,7 @@ mod tests {
             name: "vpp".into(),
             from: StreamFrom::Drive,
             selector: None,
+            control: None,
         };
         let intent = IntentKey::Base {
             repository: "/r".into(),
