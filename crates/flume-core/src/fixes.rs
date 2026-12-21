@@ -14,9 +14,13 @@
 //! among them, counts toward its kind's bound, which is flume's default
 //! for a stage's when the kind gives none. Past the bound, the base place
 //! waits on its caller with what was found. A fix is its base place's: it
-//! runs on its branch, of the identity its launch resolved, named
-//! `<base place's name>-<n>`, in its stream, at its priority, serving the
-//! intent its launch named, and delivering to its recipients. Its brief
+//! runs on its branch and in its drive, of the identity its launch
+//! resolved, named `<base place's name>-<n>`, at its priority, serving the
+//! intent its launch named, and delivering to its recipients. Its launch
+//! names no stream: the fix takes its stream by the host's order, the
+//! selectors for its own repository and kind, else its drive's own, else
+//! `default`, never its base place's
+//! (each-place-runs-in-one-stream-that-the-host-declares). Its brief
 //! is one line saying what it is for, over the merge queue's words whole.
 //! The fix's own settle writes how it ended onto its base place before it
 //! is tidied. So a fix's end is never lost, and every fix written live
@@ -376,11 +380,13 @@ impl Engine {
 
     /// Launches the base place `base`'s fix `number`, written live onto
     /// it, inside the settle, as `wake.rs` launches a role's run: of the
-    /// identity its launch resolved, on its branch, named as written, in
-    /// its stream at its priority, serving the intent its launch named,
+    /// identity its launch resolved, on its branch and in its drive, named
+    /// as written, at its priority, serving the intent its launch named,
     /// delivering to its recipients, with its stall bound and nothing else
     /// of its own, its brief what `found` found, or what the base place
-    /// holds of its cause where none is given. A launch refused because
+    /// holds of its cause where none is given. It names no stream, so the
+    /// fix takes its stream by the host's order for its own repository and
+    /// kind and its drive, as any launch does. A launch refused because
     /// the fix's place now stands takes that place as the fix; any other
     /// refusal is held on the fix with its words, counting toward the
     /// bound, and the base place waits on its caller with them.
@@ -414,7 +420,7 @@ impl Engine {
             priority: held.priority,
             recipients: place.recipients.clone(),
             stall_after: Some(held.stall_after),
-            stream: Some(place.stream.name.clone()),
+            drive: Some(place.drive.clone()),
             intent: match &place.intent {
                 IntentKey::Launch { name, .. } => Some(name.clone()),
                 IntentKey::Base { .. } => None,
