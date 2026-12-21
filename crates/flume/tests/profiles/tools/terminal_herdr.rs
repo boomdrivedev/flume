@@ -473,6 +473,10 @@ impl TestServer {
         if let Some(config) = &self.config {
             command.env("HERDR_CONFIG_PATH", config);
         }
+        // In a process group of its own, as the profile starts a session's
+        // server, so a signal herdr sends its own group never reaches the
+        // test.
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let child = command
             .env("PATH", path)
             .env("HOME", self.scratch.path("home"))
@@ -2735,6 +2739,9 @@ fn a_pane_herdr_could_not_bring_back_reads_stopped() {
     let who = identity(1);
     let place = server.place("fix--one");
     let pane = opened_in(&server, &profile, &place, &who, &server.command(&[]));
+    // A watch armed while the agent runs keeps its process in its record.
+    let (wake, _) = counted_wake();
+    assert_eq!(profile.watch(&who, wake).heard(), Heard::Nothing);
     server.stop();
     fs::remove_dir_all(&place.location).expect("the place removed");
     server.run();
@@ -2747,6 +2754,105 @@ fn a_pane_herdr_could_not_bring_back_reads_stopped() {
         profile.state(&who),
         AgentState::Stopped,
         "the unrestored pane"
+    );
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        profile.watch(&who, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "the watch on the process it watched before the restart"
+    );
+}
+
+/// A wake that counts its calls, and the count.
+fn counted_wake() -> (Wake, Arc<std::sync::atomic::AtomicUsize>) {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = count.clone();
+    (
+        Arc::new(move || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }),
+        count,
+    )
+}
+
+/// Waits up to `within` for `count` to reach one.
+fn woken_within(count: &std::sync::atomic::AtomicUsize, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while count.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// The terminal-profiles spec's scenario "An agent's program exits": amp
+/// watched by its process's exit notice, heard within a second of its end.
+#[test]
+fn herdrs_watch_hears_its_agents_exit() {
+    let server = TestServer::start("herdr-watch");
+    let profile = server.profile();
+    let who = identity(1);
+    opened_through_a_launcher(&server, &profile, &who);
+    server.within("amp did not run", || pid_of(&server, "amp").is_some());
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "the watch while amp runs");
+    let amp = pid_of(&server, "amp").expect("amp's process");
+    // SAFETY: a signal to the stand-in the test started, by its id.
+    unsafe {
+        libc::kill(amp as libc::pid_t, libc::SIGTERM);
+    }
+    assert!(
+        woken_within(&woken, Duration::from_secs(1)),
+        "the wake within a second of amp's end"
+    );
+    assert_eq!(watch.heard(), Heard::Exited { exit: Exit::Ended });
+    assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1, "wakes");
+}
+
+/// The terminal-profiles spec's scenarios "A pane closed" and "A pane
+/// already gone": an agent whose record, written before, names no program
+/// is watched by its pane's exit.
+#[test]
+fn herdrs_watch_hears_its_pane_where_it_reads_no_process() {
+    let server = TestServer::start("herdr-pane-watch");
+    let profile = server.profile();
+    let who = identity(1);
+    let pane = opened(&server, &profile, &who, &server.command(&[]));
+    let record = server
+        .scratch
+        .path("records")
+        .join(format!("{}.json", who.to_string().replace('/', "%")));
+    let mut written: Value =
+        serde_json::from_str(&fs::read_to_string(&record).expect("the agent's record"))
+            .expect("the record's JSON");
+    for field in ["program", "pid", "started"] {
+        written
+            .as_object_mut()
+            .expect("the record's fields")
+            .remove(field);
+    }
+    fs::write(&record, written.to_string()).expect("the record written as before");
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(
+        watch.heard(),
+        Heard::Nothing,
+        "the watch while its pane stands"
+    );
+    server.herdr(&["pane", "close", &pane.id]);
+    assert!(
+        woken_within(&woken, Duration::from_secs(5)),
+        "the wake once its pane closed"
+    );
+    assert_eq!(watch.heard(), Heard::Exited { exit: Exit::Ended });
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        profile.watch(&who, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "a watch armed once its pane is gone"
     );
 }
 
@@ -4149,7 +4255,10 @@ impl SessionHome {
             "{}:/usr/bin:/bin",
             program.parent().expect("herdr's folder").display()
         );
-        let child = Command::new(&program)
+        let mut command = Command::new(&program);
+        // In a process group of its own, as the profile starts it.
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let child = command
             .args(["--session", name, "server"])
             .env_clear()
             .env("PATH", path)
