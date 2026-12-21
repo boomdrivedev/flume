@@ -1,9 +1,9 @@
 use crate::{lock, FakeGit, Gate, Log};
 use flume_seams::{
-    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
-    LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision, Stepped, Submission,
-    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
-    WorktreeReleased,
+    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, Contester, CopiesRead,
+    Forecast, Inbox, LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, Revision,
+    Stepped, Submission, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted,
+    WorktreeClaimed, WorktreeReleased,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -24,6 +24,11 @@ pub enum Plan {
     Fail(String),
     /// It conflicts with its base on the files named, with the words.
     Conflict(Vec<String>, String),
+    /// It conflicts on the files named, with the words, contested by the
+    /// entries named, queued ahead of it, which its record and its
+    /// outcome name
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    ConflictWith(Vec<String>, String, Vec<Contester>),
     /// Submit finds it in conflict with its base as it takes it in, on
     /// the files named, and answers with the outcome and its key, which
     /// it keeps owed to the place, so an inbox gives it too until the
@@ -110,6 +115,13 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// base lives in the host's own branch. It says where a base lives with
 /// no call, logged as `base_lives <repository> <base>`, and fetches
 /// nothing (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+///
+/// A submission planned in conflict with entries ahead of it names them
+/// on its record and its outcome, at the round that decides it, or a
+/// take's at its submit. It reads one entry of a branch's queue by its
+/// id, whoever made it, logged as `read_entry #<id> of <branch>`, none
+/// where no submission to that branch holds the id
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
 ///
 /// It forecasts a branch against its base as a test scripts it, each
 /// answer standing until scripted again, or else clear at the base's
@@ -451,6 +463,17 @@ impl FakeMergeQueue {
         Self::record(&mut queue, repository, branch, target, state, None)
     }
 
+    /// The submission `id`, a hand's among them, decided by `plan` at the
+    /// round that next reaches it; `Plan::Hold` keeps it open through
+    /// every round until it is decided.
+    pub fn plan_entry(&self, id: &str, plan: Plan) {
+        lock(&self.state)
+            .plans
+            .entry(id.into())
+            .or_insert((Plan::Land, None))
+            .0 = plan;
+    }
+
     /// A hand's submission of `branch` to `target` that lands.
     pub fn hand_landing(&self, repository: &str, branch: &str, target: &str) -> Revision {
         let head = self.git.branch_head(repository, branch).expect("branch");
@@ -738,7 +761,11 @@ impl FakeMergeQueue {
                 },
                 Some(SubmissionOutcome::Failed { words }),
             ),
-            Plan::Conflict(files, words) => {
+            Plan::Conflict(files, words) | Plan::ConflictWith(files, words, _) => {
+                let with = match plan.made() {
+                    Plan::ConflictWith(_, _, with) => with.clone(),
+                    _ => vec![],
+                };
                 let base = taken.clone().unwrap_or_else(|| {
                     self.git
                         .branch_head(repository, &submission.target)
@@ -749,8 +776,14 @@ impl FakeMergeQueue {
                         files: files.clone(),
                         base: Some(base.clone()),
                         words: words.clone(),
+                        with: with.clone(),
                     },
-                    Some(SubmissionOutcome::Conflict { files, base, words }),
+                    Some(SubmissionOutcome::Conflict {
+                        files,
+                        base,
+                        words,
+                        with,
+                    }),
                 )
             }
             Plan::Withdraw => (SubmissionState::Withdrawn, None),
@@ -823,10 +856,16 @@ impl FakeMergeQueue {
                     files: files.clone(),
                     base: Some(base.clone()),
                     words: words.clone(),
+                    with: vec![],
                 },
                 None,
             );
-            let outcome = SubmissionOutcome::Conflict { files, base, words };
+            let outcome = SubmissionOutcome::Conflict {
+                files,
+                base,
+                words,
+                with: vec![],
+            };
             // Owed to the place it came from until it confirms it; a
             // submission by name has no place to owe it to.
             let key = match location {
@@ -1009,6 +1048,36 @@ impl MergeQueue for FakeMergeQueue {
                 }
             })
             .collect()
+    }
+
+    /// The entry `id` among the submissions to `branch`, whoever made it,
+    /// a take into it among them, logged as `read_entry #<id> of
+    /// <branch>`; none where no submission to `branch` holds that id.
+    fn read_entry(&self, repository: &str, branch: &str, id: &str) -> SubmissionRead {
+        self.log.push(format!("read_entry #{id} of {branch}"));
+        let queue = lock(&self.state);
+        if let Some(reason) = &queue.unreadable {
+            return SubmissionRead::CouldNotRead {
+                reason: reason.clone(),
+            };
+        }
+        if let Some(words) = queue
+            .refused
+            .get(&(repository.to_string(), branch.to_string()))
+        {
+            return SubmissionRead::CouldNotRead {
+                reason: format!("{branch}: {words}"),
+            };
+        }
+        queue
+            .submissions
+            .iter()
+            .filter(|((at, _), _)| at == repository)
+            .flat_map(|(_, all)| all.iter())
+            .find(|submission| submission.target == branch && submission.id == id)
+            .map_or(SubmissionRead::None, |submission| SubmissionRead::Found {
+                submission: submission.clone(),
+            })
     }
 
     fn step(&self, repository: &str, base: &str) -> Stepped {
@@ -1197,8 +1266,15 @@ impl MergeQueue for FakeMergeQueue {
                         files: files.clone(),
                         base: Some(revision.clone()),
                         words: words.clone(),
+                        with: vec![],
                     }
                 }
+                Plan::ConflictWith(files, words, with) => SubmissionState::Conflict {
+                    files: files.clone(),
+                    base: Some(revision.clone()),
+                    words: words.clone(),
+                    with: with.clone(),
+                },
                 Plan::Withdraw => SubmissionState::Withdrawn,
                 Plan::Held { words, recorded } => SubmissionState::Held {
                     words: if *recorded {

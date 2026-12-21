@@ -197,7 +197,8 @@ fn landed_or_dropped(phase: &Phase) -> bool {
 /// caller, or its session where that stage waits while a process runs the
 /// conversation its start would carry, as the last settle read it, asking
 /// no agent program; the merge queue where it is `submitted`, or it is a
-/// base place whose take is open; and nobody for an agent's own question
+/// base place whose take is open or that waits on the entries its
+/// conflict named; and nobody for an agent's own question
 /// in its pane. Status gives the same
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) -> Option<WaitsOn> {
@@ -215,7 +216,9 @@ pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) 
         .any(|stage| stage.state == StageState::WaitingForRoom)
     {
         Some(WaitsOn::Host)
-    } else if state == "submitted" || (base_place(&held.place.kind) && held.take.open()) {
+    } else if state == "submitted"
+        || (base_place(&held.place.kind) && (held.take.open() || held.contested.is_some()))
+    {
         Some(WaitsOn::MergeQueue)
     } else {
         None

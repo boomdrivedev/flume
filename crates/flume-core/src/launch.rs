@@ -1262,13 +1262,20 @@ impl Engine {
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),
             fixes: vec![],
+            contested: None,
             forecast: None,
             trace: None,
             waits: vec![],
             chart,
             done_moves: vec![],
             done_controls: vec![],
-            take: TakeHeld::default(),
+            // A base place follows every take of its branch from its
+            // launch
+            // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+            take: TakeHeld {
+                follows: crate::base::base_place(&kind),
+                ..TakeHeld::default()
+            },
             start_holds: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked

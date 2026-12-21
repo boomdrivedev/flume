@@ -364,12 +364,35 @@ delivering to its recipients. Its brief is one line saying what it's for
 over sluice's words. For a conflict, that line asks it to merge the
 revision of `main` sluice names into the branch first, resolving the
 files contested; for a failure, to make the branch pass the checks that
-failed. A forecast that conflicts only with work queued ahead launches
-nothing, and the next settle forecasts again.
+failed.
+
+A conflict that names an entry still queued, one submitted ahead of
+the branch, isn't a conflict with `main` itself, so flume doesn't take
+`main` in at once. The base place waits on that entry instead, whether a
+forecast, a submission or a take found the conflict. While it waits,
+flume launches no fix and forecasts nothing. Status gives the wait: each
+entry, the branch it's queued on and since when, as `waits on #1205
+(bolt/x), queued on main`. Each settle reads each entry by its id from
+sluice's record, and nothing else of the queue:
+
+- Once an entry lands, the fix takes the revision of `main` that holds
+  it, as the host's copy holds it. Its brief names the entry and that
+  revision. Where the branch holds that revision already, as after
+  sluice's own take of the landing, no fix runs, and the base place
+  waits on you to retry its submission.
+- Once every entry has left the queue and none landed, the base place
+  waits on you to retry its submission, with words naming each entry.
+  flume submits nothing on its own. A forecast's wait just ends, and the
+  next settle forecasts again.
+
+A retry of the submission while the base place waits is taken, and ends
+the wait.
 
 flume runs one fix at a time and acts on each forecast and each
-submission once. Every fix counts toward the kind's bound, a launch
-flume could not make among them. Past the bound, or once you drop a
+submission once. Each fix holds the revision of `main` it was launched
+against, and the kind's bound counts the fixes against one revision, a
+launch flume could not make among them: a newer revision of `main`
+starts a new count. Past the bound at that revision, or once you drop a
 fix, the base place waits on you with sluice's words: launch a fix of
 your own with `--base train/spring`, or drop the base place. Once a fix
 lands, the next forecast decides. Where it's clear, the base place
@@ -403,8 +426,11 @@ sluice submit train/spring --head main --drive local --no-wait --json
 sluice forms the merge of `main` onto the branch, runs the branch's
 checks and lands it, as it lands any submission. flume waits on none of
 it: the answer names the take, its number, the revision of `main` it
-took and that it's open. Each settle after it reads the take from
-sluice's record of `train/spring`, never an inbox, and acts on it once:
+took and that it's open. sluice also takes each landing on `main` into
+`train/spring` on its own. flume reads every take of the branch,
+yours and sluice's alike: each settle reads the newest from sluice's
+record of `train/spring`, never an inbox, counts a take it hasn't seen
+as the next, and acts on each once:
 
 - A take that lands brings the work of `main` onto the branch, and the
   base place goes on as before.
@@ -412,12 +438,15 @@ sluice's record of `train/spring`, never an inbox, and acts on it once:
   as a conflicting or failed submission does. Its brief asks it to merge
   `main` into the branch first, resolving the files contested, or to
   make the branch pass the checks that failed. Where the kind names no
-  fix, the base place waits on you with sluice's words.
+  fix, the base place waits on you with sluice's words. While a place on
+  the branch is being made or is live, as a take can conflict while a
+  change works, the fix waits, and the first settle that finds none
+  launches it.
 - A take sluice refuses or withdraws leaves the base place as it was.
 
 A take that doesn't land reaches the place's recipients as an end of
-its own, keyed `take/<n>`. While a take is open, flume forecasts
-nothing of the branch, a retry of the base place's submission is
+its own, keyed `take/<n>`. While a take is open, yours or sluice's,
+flume forecasts nothing of the branch, a retry of the base place's submission is
 refused naming the take, and the base place waits on the merge queue
 rather than on you. Asking again while one is open answers that take.
 The ask is refused for a place that is no base place, while the base

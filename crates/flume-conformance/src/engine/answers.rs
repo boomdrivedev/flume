@@ -728,8 +728,12 @@ fn place_status() -> PlaceStatus {
                 head: Revision::new("aaa111"),
                 onto: Revision::new("c0ffee"),
                 files: vec!["README.md".into()],
-                with: vec!["#7".into()],
-                words: "would conflict: README.md with #7".into(),
+                with: vec!["#7 (bolt/x)".into()],
+                words: "would conflict: README.md with #7 (bolt/x)".into(),
+                entries: vec![Contester {
+                    id: "7".into(),
+                    from: "bolt/x".into(),
+                }],
             },
         }),
         fixes: vec![
@@ -745,6 +749,7 @@ fn place_status() -> PlaceStatus {
                 ended: FixEnded::Landed {
                     commit: Revision::new("abc123"),
                 },
+                onto: Some(Revision::new("beef00")),
             },
             BaseFix {
                 number: 2,
@@ -757,6 +762,7 @@ fn place_status() -> PlaceStatus {
                 ended: FixEnded::Refused {
                     reason: "the branch mend/spring-2 already exists".into(),
                 },
+                onto: None,
             },
         ],
         fix_of: Some(FixOf {
@@ -779,6 +785,20 @@ fn place_status() -> PlaceStatus {
             state: TakeState::Landed {
                 commit: Revision::new("e1e1"),
             },
+        }),
+        contested: Some(ContestedHeld {
+            cause: FixCause::Conflicted {
+                submission: "1206".into(),
+            },
+            queue: "main".into(),
+            with: vec![Contester {
+                id: "1205".into(),
+                from: "bolt/x".into(),
+            }],
+            onto: Some(Revision::new("0eb530f9")),
+            files: vec!["README.md".into()],
+            words: "conflict on main: README.md with #1205 (bolt/x)".into(),
+            since: 1_700_000_950,
         }),
         copies: Some(copies()),
     }
@@ -2122,6 +2142,18 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].take.revision",
             "status.places[].take.state",
             "status.places[].take.submission",
+            "status.places[].contested",
+            "status.places[].contested.cause",
+            "status.places[].contested.cause.conflicted",
+            "status.places[].contested.cause.conflicted.submission",
+            "status.places[].contested.queue",
+            "status.places[].contested.with",
+            "status.places[].contested.with[].id",
+            "status.places[].contested.with[].from",
+            "status.places[].contested.onto",
+            "status.places[].contested.files",
+            "status.places[].contested.words",
+            "status.places[].contested.since",
             "status.places[].tasks",
             "status.places[].tasks[].group",
             "status.places[].tasks[].text",
@@ -2213,6 +2245,9 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].forecast.forecast.conflict.onto",
             "status.places[].forecast.forecast.conflict.with",
             "status.places[].forecast.forecast.conflict.words",
+            "status.places[].forecast.forecast.conflict.entries",
+            "status.places[].forecast.forecast.conflict.entries[].id",
+            "status.places[].forecast.forecast.conflict.entries[].from",
             "status.places[].fixes",
             "status.places[].fixes[].cause",
             "status.places[].fixes[].cause.failed",
@@ -2225,6 +2260,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].fixes[].launched",
             "status.places[].fixes[].name",
             "status.places[].fixes[].number",
+            "status.places[].fixes[].onto",
             "status.places[].fixes[].place",
             "status.places[].fixes[].reason",
             "status.places[].fix_of",

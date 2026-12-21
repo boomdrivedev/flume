@@ -421,7 +421,8 @@ impl Engine {
         })
     }
 
-    /// Settles one place, a base place forecast once its steps are taken,
+    /// Settles one place, a base place's take, its wait on the entries its
+    /// conflict named and its forecast read once its steps are taken,
     /// then starts what waits for room on the host, and gives what its
     /// tidy did. It holds the host's lock over the place's settle while it
     /// runs, so it waits for a settle of the place another task or command
@@ -452,6 +453,7 @@ impl Engine {
             self.end_live_holds(id);
         }
         self.collect_take(id);
+        self.contested(id);
         self.forecast_base(id);
         self.stall(id);
         self.hand_batches(Some(id));
