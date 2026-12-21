@@ -354,7 +354,7 @@ impl Engine {
         force: bool,
         answering: &Answering,
     ) -> Answer {
-        self.settle_attended();
+        self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
@@ -1248,7 +1248,7 @@ impl Engine {
         bound: Option<Seconds>,
         answering: &Answering,
     ) -> Answer {
-        self.settle_attended();
+        self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
