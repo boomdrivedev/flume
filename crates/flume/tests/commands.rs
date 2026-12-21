@@ -1157,6 +1157,243 @@ fn a_flume_reads_its_version_beside_its_executable() {
     assert_eq!(served(&bare), "", "a flume.version of 9.8");
 }
 
+/// A copy of the built flume in the folder `folder` of `host`'s scratch,
+/// beside a `flume.version` that holds `version` and a line break, or
+/// beside none.
+fn flume_copy(host: &Host, folder: &str, version: Option<&str>) -> PathBuf {
+    let package = host.scratch.path(folder);
+    std::fs::create_dir_all(&package).expect("the package's folder");
+    let flume = package.join("flume");
+    std::fs::copy(env!("CARGO_BIN_EXE_flume"), &flume).expect("the binary copied");
+    if let Some(version) = version {
+        std::fs::write(package.join("flume.version"), format!("{version}\n")).expect("the version");
+    }
+    flume
+}
+
+/// `flume host --every 1h` of the program `flume` in `host`'s
+/// environment.
+fn flume_host_of(host: &Host, flume: &Path) -> Command {
+    let mut command = host.command(flume, &host.scratch.root, &[]);
+    command.args(["host", "--every", common::flume_host::EVERY]);
+    command
+}
+
+/// flume host of the program `flume`, served through weir-resident's kit
+/// in `host`'s environment until it is stopped, the folder of its socket
+/// `user` made again, since each served flume host takes it away at its
+/// end.
+fn flume_host_served(host: &Host, user: &Path, flume: &Path) -> common::flume_host::FlumeHost {
+    std::fs::create_dir_all(user).expect("the folder of flume host's socket");
+    common::flume_host::FlumeHost::serve(
+        flume_host_of(host, flume),
+        user.to_path_buf(),
+        weir_resident::kit::LIMIT,
+    )
+}
+
+/// What a flume host that is to end by itself did, run to its end through
+/// weir-resident's kit within the kit's limit, as a run that does not end
+/// fails its test (a-leaked-child-fails-its-test): its exit code, what it
+/// printed and what it said on its error stream, its log.
+struct HostEnded {
+    code: Option<i32>,
+    text: String,
+    log: String,
+}
+
+/// `command` run to its end through weir-resident's kit.
+fn host_ended(command: Command) -> HostEnded {
+    use weir_resident::children::Call;
+    use weir_resident::kit::{self, Setup};
+    kit::run(Setup::default(), |kit| async move {
+        let children = kit.children().await;
+        let ended = children
+            .output(Call::new("flume host", command).with_limit(kit::LIMIT))
+            .await
+            .expect("flume host runs");
+        assert!(ended.stopped.is_none(), "flume host ran to its limit");
+        HostEnded {
+            code: ended.status.and_then(|status| status.code()),
+            text: String::from_utf8_lossy(&ended.stdout).into_owned(),
+            log: String::from_utf8_lossy(&ended.stderr).into_owned(),
+        }
+    })
+}
+
+/// The words of a line of a resident's run after its time, where the line
+/// starts with that time in UTC to the second and a space, as
+/// `2026-12-12T05:53:31Z ` (a-resident-writes-why-it-ends).
+fn after_its_time(line: &str) -> Option<&str> {
+    let (at, words) = line.split_once(' ')?;
+    let form = "dddd-dd-ddTdd:dd:ddZ";
+    (at.len() == form.len()
+        && at.bytes().zip(form.bytes()).all(|(byte, of)| match of {
+            b'd' => byte.is_ascii_digit(),
+            of => byte == of,
+        }))
+    .then_some(words)
+}
+
+/// Whether anything answers on flume host's socket in `host`'s
+/// environment, the folder of the socket `user`.
+fn answers_on_its_socket(host: &Host, user: &Path) -> bool {
+    let state = host.scratch.path("state").into_os_string();
+    let user = user.as_os_str().to_os_string();
+    let socket = flume::served::socket_from(|name| match name {
+        "XDG_STATE_HOME" => Some(state.clone()),
+        "FLUME_USER_SCRATCH" => Some(user.clone()),
+        _ => None,
+    })
+    .expect("flume host's socket's path");
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
+#[test]
+fn an_older_flume_starts_no_flume_host() {
+    // flume host keeps the record of the newest version that has run as
+    // it, `resident/newest` in flume's state folder, through
+    // weir-resident's run: a flume host of no version writes none, and
+    // each of a version raises it, a prerelease below its release
+    // (the versioning spec's "A newer version, then a prerelease of it").
+    // Then a flume older than the record, of a version, a prerelease or
+    // none, starts no flume host: it says why in one line naming the
+    // record's version and file, binds no socket and exits non-zero
+    // ("An older version, a prerelease and no version"); and so does one
+    // whose record does not read ("A record that does not read")
+    // (an-older-client-never-ends-a-newer-resident,
+    // a-tool-reads-its-version-from-the-package-that-installed-it).
+    let user = common::resident::user_scratch();
+    let host = Host::with_no_flume_host("older", &user);
+    let record = host.state().join("resident").join("newest");
+    let newest = || std::fs::read_to_string(&record).ok();
+    let none = flume_copy(&host, "none", None);
+    let prerelease = flume_copy(&host, "prerelease", Some("2.0.0-pre.1"));
+    let two = flume_copy(&host, "two", Some("2.0.0"));
+    let one = flume_copy(&host, "one", Some("1.0.0"));
+
+    flume_host_served(&host, &user, &none).stop();
+    assert_eq!(
+        newest(),
+        None,
+        "a flume host of no version writes no record"
+    );
+    flume_host_served(&host, &user, &prerelease).stop();
+    let raised = newest().expect("the record of 2.0.0-pre.1");
+    assert!(
+        raised.starts_with("format: weir-newest/1\n")
+            && raised.contains("\nversion: 2.0.0-pre.1\n"),
+        "{raised}"
+    );
+    flume_host_served(&host, &user, &two).stop();
+    let raised = newest().expect("the record of 2.0.0");
+    assert!(raised.contains("\nversion: 2.0.0\n"), "{raised}");
+
+    for (flume, own) in [
+        (&one, "1.0.0"),
+        (&prerelease, "2.0.0-pre.1"),
+        (&none, "no version"),
+    ] {
+        let ended = host_ended(flume_host_of(&host, flume));
+        assert_eq!(ended.code, Some(1), "{own}: {}{}", ended.text, ended.log);
+        assert_eq!(ended.text, "", "{own}: the log alone says why");
+        let line = ended.log.lines().last().unwrap_or_default();
+        let words = after_its_time(line).unwrap_or_else(|| panic!("{own}: {line}"));
+        assert!(
+            words.starts_with("flume host: starts no resident: ")
+                && words.contains("older than 2.0.0")
+                && words.contains(&record.display().to_string()),
+            "{own}: {line}"
+        );
+        assert!(
+            !answers_on_its_socket(&host, &user),
+            "{own}: its socket answers"
+        );
+        assert_eq!(
+            newest().as_deref(),
+            Some(raised.as_str()),
+            "{own}: the record is as it was"
+        );
+    }
+
+    std::fs::write(&record, "version: 2.0.0\n").expect("a record of no format line");
+    let ended = host_ended(flume_host_of(&host, &two));
+    assert_eq!(ended.code, Some(1), "{}{}", ended.text, ended.log);
+    let line = ended.log.lines().last().unwrap_or_default();
+    assert!(
+        line.contains("starts no resident: ")
+            && line.contains(&format!("the record {} does not read", record.display())),
+        "{line}"
+    );
+    assert!(!answers_on_its_socket(&host, &user), "its socket answers");
+}
+
+#[test]
+fn flume_host_writes_why_it_ends() {
+    // flume host ends its run through weir-resident's: its log's last line
+    // is its time in UTC and why it ends, the signal or the error, and its
+    // mark `resident/run` goes, with no `stopped` line (the command-line
+    // spec's "Ended by its service manager" and "Ended by an error"); a
+    // run killed with no line leaves its mark, and the next start says so
+    // first ("A run killed with no line") (a-resident-writes-why-it-ends).
+    let user = common::resident::user_scratch();
+    let host = Host::with_no_flume_host("ends", &user);
+    let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+    let mark = host.state().join("resident").join("run");
+
+    let log = flume_host_served(&host, &user, flume).stop();
+    let last = log.lines().last().unwrap_or_default();
+    assert_eq!(
+        after_its_time(last),
+        Some("flume host: ends: signal SIGTERM"),
+        "{log}"
+    );
+    assert!(
+        !log.lines()
+            .any(|line| line.trim_end().ends_with("flume host: stopped")),
+        "{log}"
+    );
+    assert!(!mark.exists(), "the mark stays after a SIGTERM");
+
+    let killed = flume_host_served(&host, &user, flume);
+    let pid = killed.pid();
+    let log = killed.kill();
+    assert!(!log.contains(": ends: "), "a killed run wrote why: {log}");
+    assert!(mark.exists(), "a killed run's mark goes");
+    let again = flume_host_served(&host, &user, flume);
+    let log = again.stop();
+    let last_run = log
+        .lines()
+        .position(|line| {
+            line.contains(&format!("the last run, of no version, pid {pid}, "))
+                && line.contains("ended with no line")
+        })
+        .unwrap_or_else(|| panic!("no line for the last run: {log}"));
+    let serves = log
+        .lines()
+        .position(|line| line.contains("serves status on"))
+        .unwrap_or_else(|| panic!("no line that serves: {log}"));
+    assert!(last_run < serves, "{log}");
+    assert!(!mark.exists(), "the mark stays after a SIGTERM");
+
+    let data = host.data();
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.parent().expect("the data folder's parent"))
+        .expect("the data folder's parent");
+    std::fs::write(&data, "").expect("a data folder that is a file");
+    let ended = host_ended(flume_host_of(&host, flume));
+    assert_eq!(ended.code, Some(1), "{}{}", ended.text, ended.log);
+    let last = ended.log.lines().last().unwrap_or_default();
+    let words = after_its_time(last).unwrap_or_else(|| panic!("{}", ended.log));
+    assert!(
+        words.starts_with("flume host: ends: error: ") && words.contains("flume_host"),
+        "{}",
+        ended.log
+    );
+    assert!(ended.text.starts_with("refused: "), "{}", ended.text);
+    assert!(!mark.exists(), "the mark stays after an error");
+}
+
 /// A host holding the fix named one, launched under the printed command
 /// over a scratch repository, its code agent not yet said started; the
 /// repository and the place's location.
