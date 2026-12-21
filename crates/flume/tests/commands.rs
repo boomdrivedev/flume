@@ -696,6 +696,30 @@ impl Host {
         std::fs::create_dir_all(lease.parent().expect("a folder")).expect("the lease's folder");
         std::fs::write(lease, "{\"ended\":0}\n").expect("the lease");
     }
+
+    /// Waits, at most `within`, until the host's flume host says it
+    /// settled a place where something was pending, as its own settle
+    /// does once the watch on an agent's exit wakes it
+    /// (an-agent-lives-until-its-machine-sends-its-exit). Panics with what
+    /// flume host said where `within` passes first.
+    fn until_flume_host_settled(&self, within: Duration) {
+        let said = || {
+            self.flume_host
+                .borrow()
+                .as_ref()
+                .map(common::flume_host::FlumeHost::said)
+                .unwrap_or_default()
+        };
+        let until = std::time::Instant::now() + within;
+        while !said().contains("flume host: settled 1 place(s) where something was pending") {
+            assert!(
+                std::time::Instant::now() < until,
+                "flume host settled no place within {within:?}: {}",
+                said()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 /// A scratch repository bound to `git-worktree` and the merge queue
@@ -815,7 +839,11 @@ fn a_watch_over_a_scratch_repository() {
     // submitted place's base once, and status gives the host's watch with
     // its bound, when that settle began and when it ended, and says the
     // places where something is pending settle
-    // (a-settle-reads-only-the-places-where-something-is-pending).
+    // (a-settle-reads-only-the-places-where-something-is-pending). flume
+    // host hears the code agent's exit too and settles by itself, stepping
+    // the base, so the steps are counted, and the caller's watch begins,
+    // only once that settle has ended
+    // (an-agent-lives-until-its-machine-sends-its-exit).
     let host = Host::new("settle-every");
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
     let kinds = kinds_file(&host, true);
@@ -841,6 +869,7 @@ fn a_watch_over_a_scratch_repository() {
         "the place was not submitted: {}",
         record()
     );
+    host.until_flume_host_settled(Duration::from_secs(30));
     let steps = || {
         record()
             .lines()
