@@ -21,7 +21,10 @@ pub const DEFAULT_STREAM: &str = "default";
 /// its bound on agents running, none when it states none and the host's
 /// bound alone holds it; its priority among streams, zero when it gives
 /// none; the pool its agents' accounts come from, none when the host's
-/// own pool stands; the terminal session its agents open in, none when it
+/// own pool stands; the whole percentage of a window past which an
+/// account of that pool takes no new start of its agents, none when it
+/// states none and its pool's alone holds
+/// (a-stream-may-hold-its-own-threshold-below-its-pools); the terminal session its agents open in, none when it
 /// names none and its name, or the terminal's own for the default stream,
 /// stands; the sessions it names for kinds and their stages, by the
 /// kind's name, none when it names none; its labels' shares of its
@@ -38,6 +41,8 @@ pub struct Stream {
     pub priority: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -322,12 +327,15 @@ impl Strategy {
 
 /// An account of a pool: its name, the agent program it runs, the
 /// environment that signs that program in, each value as the
-/// configuration wrote it, and how many agents run on it at once, none
-/// when it states none. Its environment is an agent's whole environment
-/// beyond the login environment
-/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). It
-/// names no reading: its reading is what its program reports in a
-/// session flume started, kept in the account's own document
+/// configuration wrote it, how many agents run on it at once, none when
+/// it states none, and its `usage`, the path of the host's own reading of
+/// it as the configuration wrote it, its `~` and `$VAR` read only when
+/// the reading is asked, none when it names none. Its environment is an
+/// agent's whole environment beyond the login environment
+/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). Its
+/// reading is what its program reports in a session flume started, kept
+/// in the account's own document, or the host's reading where that is
+/// newer
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
@@ -337,11 +345,25 @@ pub struct Account {
     pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agents: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<String>,
+}
+
+/// The host's own reading of an account, as the file its `usage` names
+/// holds it: when the host read the account's allowance, by the host's
+/// clock, and each of its usage windows. flume reads it and never writes
+/// or keeps it
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started,
+/// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostUsage {
+    pub read_at: Seconds,
+    pub windows: Vec<UsageWindow>,
 }
 
 /// A pool of accounts, in order, the strategy by which one is chosen at
 /// each start, and the whole percentage of a window past which an account
-/// takes no new start, none when the pool states none and 90 holds
+/// takes no new start, none when the pool states none and 100 holds
 /// (an-account-past-its-threshold-takes-no-new-start).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {
@@ -512,8 +534,21 @@ pub enum StreamFrom {
     HostRepository,
     /// The host's configuration for the kind.
     HostKind,
+    /// The place's drive's own stream, where an attachment of the host
+    /// names the drive
+    /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own).
+    Drive,
     /// Nothing named one.
     Default,
+}
+
+/// A drive that an attachment of the host names: its id, and its name
+/// where the attachment gives one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedDrive {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A stream by its name and where it came from.
@@ -943,13 +978,19 @@ pub fn stream_of(address: &str) -> &str {
 /// program after, and the scope they make; none of either where the host
 /// has no scope, and then the start's secret in its environment alone
 /// marks what it started
-/// (every-process-of-a-stages-agent-ends-with-the-agent).
+/// (every-process-of-a-stages-agent-ends-with-the-agent). Where the host
+/// holds its starts in scopes and could make none, `unscoped` says why,
+/// since the start then runs in its terminal's cgroup, which a memory
+/// kill shares (a-memory-kill-ends-only-the-work-it-kills-in); none
+/// otherwise.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartHold {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unscoped: Option<String>,
 }
 
 /// An end of a start's hold: every process of it ended, or what it left,
@@ -992,6 +1033,14 @@ pub trait Host: Send + Sync {
     /// Whether a command of flume's named in held state still lives
     /// (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name).
     fn alive(&self, command: &str) -> bool;
+
+    /// The host's own name, as its machine gives it, which a take on a
+    /// stop-short's answer records, so a command reads whether the take's
+    /// command lives only on the host it was taken on. Empty by default, a
+    /// host that gives none, whose takes no host reads as its own.
+    fn machine(&self) -> String {
+        String::new()
+    }
 
     /// The bound on agents running that the host's configuration states,
     /// every caller's counted together. None when it states none, and
@@ -1093,6 +1142,12 @@ pub trait Host: Send + Sync {
     /// it (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     fn login(&self, name: &str) -> Option<String>;
 
+    /// The host's own reading of an account in the file at `path`, an
+    /// absolute path, as it stands now, read and never written; or why
+    /// there is none, in words that name no path
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    fn usage(&self, path: &str) -> Result<HostUsage, String>;
+
     /// A line written to the host's log, for what fails nothing, as a
     /// clue that failed to show.
     fn log(&self, line: &str);
@@ -1147,12 +1202,29 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// Each drive that an attachment of the host names, by its id, in
-    /// order of the id, as the attachments stand now; none on a host that
-    /// is not attached or whose attachments cannot be read, and none by
-    /// default (a-places-drive-is-the-one-its-launch-names).
-    fn attached_drives(&self) -> Vec<String> {
+    /// Each drive that an attachment of the host names, by its id with
+    /// the name the attachment gives it, in order of the id, as the
+    /// attachments stand now; none on a host that is not attached or whose
+    /// attachments cannot be read, and none by default
+    /// (a-places-drive-is-the-one-its-launch-names). A drive that two
+    /// attachments name takes the name the first gives, in the order of
+    /// the accounts' ids.
+    fn attached_drives(&self) -> Vec<AttachedDrive> {
         Vec::new()
+    }
+
+    /// The folder of the host's one clone of the repository whose address
+    /// is `repository`, `<owner>/<name>`: the folder that holds the clone's
+    /// bare repository under the root of clones that the host's
+    /// configuration names, as it stands now. None where no bare
+    /// repository stands there, where the configuration names no root, and
+    /// by default, a host that keeps no clone. flume finds an offer's
+    /// repository by its address here alone, makes no folder of its own
+    /// and clones nothing
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+    /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    fn clone_of(&self, _repository: &str) -> Option<String> {
+        None
     }
 
     /// The hold of the start whose secret is `secret`: the words its

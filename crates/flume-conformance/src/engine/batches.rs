@@ -508,12 +508,13 @@ fn prompt_of(world: &World, id: &PlaceId, start: u32) -> String {
         .unwrap_or_default()
 }
 
-/// A message to `address` recorded in the store of `local`, as a
-/// message's act records it, waking nothing; its key.
+/// A message to `address` recorded in flume's store of the host, as a
+/// message's act records it, waking nothing; its key
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 fn recorded_message(world: &World, address: &str, words: &str) -> Result<String, String> {
     let key = format!("message/{address}/0a1b2c3d");
     let message = message_words(address, Some("ops"), words);
-    world.record(LOCAL_DRIVE, &key, &message, &[address])?;
+    world.record(HOST_STORE, &key, &message, &[address])?;
     Ok(key)
 }
 

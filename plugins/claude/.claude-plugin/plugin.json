@@ -1,9 +1,8 @@
 {
   "name": "flume",
-  "version": "0.0.0",
   "description": "flume's hooks for the agents it starts, /launch to start a place from a session, the setting-up-flume skill to bind a repository's profiles, and flume's status over MCP.",
   "author": { "name": "agentplot" },
   "repository": "https://github.com/boomdrivedev/flume",
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "keywords": ["agents", "worktrees", "git"]
 }

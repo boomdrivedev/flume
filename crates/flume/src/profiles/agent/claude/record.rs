@@ -29,7 +29,9 @@ pub struct Started {
     /// Claude Code's word for how the session began: startup, resume,
     /// clear, compact or fork.
     pub source: String,
-    /// The version of the plugin whose hook acked.
+    /// The version the manifest of the plugin whose hook acked gives: the
+    /// revision of the binary that wrote it. The field keeps its name, so
+    /// a record an older binary wrote still reads.
     pub plugin_version: String,
     /// The transcript's length in bytes when the start's first started ack
     /// came, 0 where none was written then or in an ack written before.
@@ -270,8 +272,8 @@ impl Record {
         self.write("last-words", words)
     }
 
-    /// The last failed turn, none where none was recorded or it cannot
-    /// be read.
+    /// The agent's latest turn where it failed, none where none was
+    /// recorded since its last prompt was received or it cannot be read.
     pub fn failure(&self) -> Option<Failure> {
         let text = fs::read_to_string(self.file("failure.json")).ok()?;
         serde_json::from_str(&text).ok()
@@ -280,6 +282,15 @@ impl Record {
     pub fn set_failure(&self, failure: &Failure) -> std::io::Result<()> {
         let text = serde_json::to_string(failure).expect("the failure as JSON");
         self.write("failure.json", &text)
+    }
+
+    /// Takes the failed turn out of the record, as a prompt received
+    /// begins another turn; its last words stay.
+    pub fn clear_failure(&self) -> std::io::Result<()> {
+        match fs::remove_file(self.file("failure.json")) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 
     /// The windows the program last reported, as `flume hook usage` kept

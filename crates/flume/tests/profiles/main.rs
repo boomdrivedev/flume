@@ -15,6 +15,7 @@ mod claims_boom;
 mod drive_livestore;
 mod hooks;
 mod hooks_claude;
+mod inbox_millpond;
 mod kinds_weir;
 mod merge_queue_sluice_documents;
 mod place_git_worktree;

@@ -2,25 +2,47 @@
 # flake, each holding its own checks (each-part-is-a-moon-project); the
 # root holds what spans the tree.
 # A branch's policy requires checks by tag (.config/sluice.toml):
-#   check-static  each project's format, lint and typecheck tasks, which
-#                 run no test and build nothing, the flake's evaluation
-#                 against no store among them, and events' schema-generated,
-#                 which runs no test and builds only the program that runs
-#                 weir's check of the generated Rust: the one tag every
-#                 branch of every boomdrive kit requires, for the projects
-#                 a candidate affects (the user, 2026-12-03)
-# Each check is tagged with its layer too, which agents and people run by
-# hand and no branch requires:
+#   check-static  every check that reads only what a change declares,
+#                 with no key and no network, which runs no test
+#                 (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer):
+#                 each project's format, lint and typecheck tasks, the
+#                 flake's evaluation against no store among them; events'
+#                 and host-socket's schema-generated, each of which builds
+#                 only the program that runs weir's check of the generated
+#                 Rust; root:fence, which fails where a file the fence does
+#                 not list runs git's fetch, ls-remote, pull or remote
+#                 update; and each other task whose comment names that
+#                 claim, the root's reads of the gate's policy and the
+#                 tasks (layers, targets), of timber's policy and the
+#                 workflows (release), of the manifests (versions,
+#                 marketplace), of the specs and the open changes, and of
+#                 the commits' messages, the plugins' manifests and the
+#                 conformance suite's clause coverage; and the count of
+#                 the calls to a remote under load, conformance:calls and
+#                 flume:calls (a-host-fetches-only-for-an-act-even-under-load),
+#                 which every branch requires, for the projects a
+#                 candidate affects
+# Each check is tagged with its layer too. Every branch requires the fast
+# layer beside check-static (the person, 2026-12-18), and the slow layers,
+# check-tools and check-live, are for agents and people to run by hand,
+# and no branch requires one (the user, 2026-12-03):
 #   check-fast    the site's build; each crate's format,
 #                 lint and tests over the fakes, and every profile over
 #                 real git and files on scratch repositories; the plugin's
 #                 hooks against the built binary; the herdr plugin's
 #                 manifest, its lint and its scripts against stand-in
 #                 herdr and flume; the conformance suite's clause
-#                 coverage; the root's format, toolchain, specs,
+#                 coverage; the root's format, lint (the licence of each
+#                 crate the workspace's build resolves) and its cases,
+#                 toolchain, specs,
 #                 changes and their check's cases, hooks, layers,
-#                 target folders and versions; the flake's format, lint, evaluation and
-#                 tests. CI runs it on Linux and macOS
+#                 target folders, versions, the commits' messages and
+#                 timber's policy and the workflows; the flake's format,
+#                 lint, evaluation and tests. A task tagged devenv beside
+#                 it runs a tool or reads a variable that only the devenv
+#                 shell gives, so it runs in a host's devenv shell and on
+#                 no pool set up by proto alone (root:layers holds devenv
+#                 beside check-fast alone)
 #   check-tools   the sluice and herdr profiles against the pinned tools,
 #                 the herdr plugin linked into the pinned herdr, and the
 #                 walkthroughs with a stand-in agent program

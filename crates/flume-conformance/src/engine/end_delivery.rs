@@ -21,6 +21,7 @@
 use super::caller_waits::{asks_in_east, construct_asks};
 use super::carried_conversations::{talk, talking};
 use super::role_waking::answerer_behind;
+use super::selected::V4_HANDOVER;
 use super::settling::{clear_seams, deliver_fix, seams_asked, write_change};
 use super::stage_runs::east_and_west;
 use super::world::*;
@@ -38,6 +39,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivery_and_its_record,
         },
         Scenario {
+            name: "end delivery: a delivery whose agent's last words begin with a line starting partial: is a delivery like any other, its notice to ops naming code delivered alone and status giving no partial field on its end",
+            cites: &["43", "95"],
+            run: a_delivery_whose_last_words_begin_partial,
+        },
+        Scenario {
             name: "end delivery: An idle agent's stage ends short with one notice: code quiet past its limit with nothing delivered ends short in flume's words, ops gets one notice naming the retry that clears it, no agent is ended, and that retry starts code afresh",
             cites: &["41", "43", "44", "49", "198"],
             run: an_idle_agents_stage_ends_short_with_one_notice,
@@ -51,6 +57,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "end delivery: An agent read before its limit is not reported unread: a fix's code agent unread for 20 minutes, then read waiting, settled again and again until 45 minutes from its beginning, gives ops no notice and its place no end",
             cites: &["31", "43", "44", "118"],
             run: an_agent_read_before_its_limit_is_not_reported_unread,
+        },
+        Scenario {
+            name: "end delivery: An agent waiting on its own work past its limit is reported once: a fix's code agent that delivered its commits and waits on its own work, a background task it named, settled again and again for an hour, gives ops one notice past its 30-minute working limit naming the task, none short of it and no second at later settles, its stage neither ended nor stuck and no agent ended",
+            cites: &["31", "43", "44", "118"],
+            run: an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once,
+        },
+        Scenario {
+            name: "end delivery: Own work that ends before the limit is not reported: a fix's code agent that works 40 minutes, waits on its own work for 20 and is then read with none, settled again and again, gives ops no notice and its place no end, its limit counted from its wait",
+            cites: &["31", "43", "44", "118"],
+            run: own_work_that_ends_before_the_limit_is_not_reported,
         },
         Scenario {
             name: "end delivery: a place settled again sends no second notice",
@@ -203,7 +219,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_named_places_end_after_another_places,
         },
         Scenario {
-            name: "end delivery: an inbox with --confirm naming no place, a message and a later end owed to east/planner past its position and a delivery to another between them, gives both, names none left owed and moves the position to the end's number",
+            name: "end delivery: an inbox with --confirm naming no place, a message owed to east/planner in the store of the host past its position there, and an end owed to it in the store of local after a delivery to another, gives both, names none left owed, and moves its position in the store of the host to the message's number and its position in the store of local to the end's number",
             cites: &["43"],
             run: every_owed_delivery_given,
         },
@@ -520,6 +536,43 @@ fn a_delivery_and_its_record(_: &()) -> Outcome {
     Ok(())
 }
 
+/// A delivery is all its place's name says, so flume reads no part of one
+/// from its agent's words: a fix's code agent whose last words begin with
+/// a line starting `partial:` delivers, the one notice to ops names `code
+/// delivered` alone, and status gives no `partial` field, on the stage's
+/// end or on the end recorded. The person, 2026-12-18, of a chore that
+/// landed with a part left: "It seems unambiguous to me".
+fn a_delivery_whose_last_words_begin_partial(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_for_ops(&world, "part")?;
+    world.agent.set_last_words(
+        &World::identity("fix", "part", "code", 1),
+        "partial: b.rs is left, since docs/b.md does not exist\n\nI made a.rs.",
+    );
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        vec![world.confirming(&delivered("part"), "ops")],
+        "the notices to ops"
+    );
+    let status = world.status(&id)?;
+    ensure!(
+        matches!(status.ends.first().map(|end| &end.end.of),
+            Some(EndOf::Stage { stage, state: StageState::Delivered, .. }) if stage == "code"),
+        "the end recorded: {:?}",
+        status.ends
+    );
+    let written = serde_json::to_string(&status).map_err(|error| error.to_string())?;
+    ensure!(
+        !written.contains("\"partial\"") && !written.contains("b.rs is left"),
+        "status gives a part: {written}"
+    );
+    Ok(())
+}
+
 /// An idle agent's stage ends short with one notice, and the retry clears
 /// it: a fix's code agent, with no way to send back, quiet past its
 /// 30-minute limit with nothing delivered, is ended short by the settle
@@ -731,6 +784,138 @@ fn an_agent_read_before_its_limit_is_not_reported_unread(_: &()) -> Outcome {
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
         "code, quiet 25 minutes under its 30-minute limit"
+    );
+    Ok(())
+}
+
+/// An agent that waits on its own work past its stage's working limit,
+/// counted from the wait, is reported once to the place's recipients,
+/// naming each task of it, and is not quiet, so its stage is never ended
+/// and its agent never ended
+/// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said,
+/// a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    let task = OwnTask {
+        id: "b1".into(),
+        description: Some("run the suite".into()),
+        since: Some(world.host.now()),
+    };
+    world.agent.set_own_work(&code, Reading::Yes);
+    world.agent.set_own_tasks(&code, vec![task.clone()]);
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    let waiting_from = world.host.now();
+    world.host.advance(29 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops short of the limit"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        0,
+        "the place's ends short of the limit"
+    );
+    world.host.advance(2 * 60);
+    world.settle(&id);
+    let message = notice(
+        "one",
+        "code agent waiting on its own work past its limit: the task b1 (run the suite), so flume neither reads it quiet nor ends it",
+        "own-work/code/1",
+        "flume status fix--one",
+    );
+    let once = vec![world.confirming(&message, "ops")];
+    ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
+    // Settled again and again for the rest of the hour, its own work
+    // running throughout.
+    for _ in 0..6 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        once,
+        "the notices to ops an hour on"
+    );
+    ensure_eq!(
+        ends(&world, &id)?
+            .iter()
+            .map(|end| end.end.of.clone())
+            .collect::<Vec<_>>(),
+        vec![EndOf::OwnWork {
+            stage: "code".into(),
+            start: 1,
+            since: waiting_from,
+            tasks: vec![task],
+        }],
+        "the place's ends an hour on"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code an hour on"
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "agents ended");
+    Ok(())
+}
+
+/// The working limit of an agent waiting on its own work counts from the
+/// wait: an agent that worked past the limit and then waits on its own
+/// work for less than it, and is then read with none, is not reported.
+fn own_work_that_ends_before_the_limit_is_not_reported(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    for _ in 0..4 {
+        world.host.advance(10 * 60);
+        world.settle(&id);
+    }
+    world.agent.set_own_work(&code, Reading::Yes);
+    world.agent.set_own_tasks(
+        &code,
+        vec![OwnTask {
+            id: "b1".into(),
+            description: Some("run the suite".into()),
+            since: Some(world.host.now()),
+        }],
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    for _ in 0..4 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    world.agent.set_own_work(&code, Reading::No);
+    world.agent.set_own_tasks(&code, vec![]);
+    for _ in 0..2 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops 70 minutes on"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        0,
+        "the place's ends 70 minutes on"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, quiet 10 minutes under its 30-minute limit"
     );
     Ok(())
 }
@@ -3036,11 +3221,13 @@ fn a_named_places_end_after_another_places(_: &()) -> Outcome {
     Ok(())
 }
 
-/// Every owed delivery given: a message and, after a delivery to another,
-/// an end owed to `east/planner`, whose position stands before both; its
-/// inbox with `--confirm` naming no place gives both, names none left owed,
-/// and its position stands at the end's number
-/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
+/// Every owed delivery given: a message owed to `east/planner` in the store
+/// of the host, past its position there, and, after a delivery to another,
+/// an end owed to it in the store of `local`; its inbox with `--confirm`
+/// naming no place gives both, names none left owed, and its position in
+/// each store stands at the number of what it confirmed there
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
+/// a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 fn every_owed_delivery_given(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_stream("east", Some(Stream::default()));
@@ -3081,10 +3268,10 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
     let end = world
         .delivery_key("fix--theirs", "stage/code/1/delivered")
         .ok_or("no delivery of the end")?;
-    // The store numbers each event among every event it took, so the
-    // numbers skip; the message lies past the position, the other's
-    // delivery after it, and the end after both
-    // (a-reader-keeps-its-own-position).
+    // Each store numbers each event among every event it took, so the
+    // numbers skip; the fourth message lies past the position in the
+    // store of the host, and the end after the other's delivery in the
+    // store of local (a-reader-keeps-its-own-position).
     let third = number_of(&world, &before[2])?;
     let between = world
         .delivery_key("fix--other", "stage/code/1/delivered")
@@ -3095,16 +3282,27 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
         number_of(&world, &end)?,
     );
     ensure!(
-        third < numbers.0 && numbers.0 < numbers.1 && numbers.1 < numbers.2,
+        third < numbers.0 && numbers.1 < numbers.2,
         "the third message's number {third}, and the fourth's, the other's and the end's: {numbers:?}"
     );
+    let owing = world.owing();
     ensure_eq!(
-        world
-            .owing()
-            .position(LOCAL_DRIVE, "east/planner")
-            .map(|position| position.number),
-        Some(third),
-        "the position before"
+        (
+            owing.deliveries.get(&fourth).map(|d| d.drive.as_str()),
+            owing.deliveries.get(&end).map(|d| d.drive.as_str())
+        ),
+        (Some(HOST_STORE), Some(LOCAL_DRIVE)),
+        "the stores of the message and the end"
+    );
+    ensure_eq!(
+        (
+            owing
+                .position(HOST_STORE, "east/planner")
+                .map(|position| position.number),
+            owing.position(LOCAL_DRIVE, "east/planner")
+        ),
+        (Some(third), None),
+        "the positions before"
     );
     let answer = world.engine().inbox("east/planner", None, true);
     let Answer::Inbox {
@@ -3130,13 +3328,18 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
         "what the inbox gave"
     );
     ensure!(left_owed.is_empty(), "left owed: {left_owed:?}");
+    let owing = world.owing();
     ensure_eq!(
-        world
-            .owing()
-            .position(LOCAL_DRIVE, "east/planner")
-            .map(|position| position.number),
-        Some(numbers.2),
-        "the position after"
+        (
+            owing
+                .position(HOST_STORE, "east/planner")
+                .map(|position| position.number),
+            owing
+                .position(LOCAL_DRIVE, "east/planner")
+                .map(|position| position.number)
+        ),
+        (Some(numbers.0), Some(numbers.2)),
+        "the positions after"
     );
     Ok(())
 }
@@ -3386,7 +3589,7 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
             .commits()
             .iter()
             .any(|(events, taken)| !taken
-                && events.iter().any(|event| event.name() == "v4.Handover")),
+                && events.iter().any(|event| event.name() == V4_HANDOVER)),
         "the hand-over's commit was not refused"
     );
     ensure!(

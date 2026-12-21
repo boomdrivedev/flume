@@ -36,6 +36,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_runs_hold,
         },
         Scenario {
+            name: "agent processes: on a host that holds its starts in scopes and could make none, a fix's code start records why, and status gives its agent that why, in the JSON form as unscoped",
+            cites: &["16", "56"],
+            run: an_agent_the_host_held_in_no_scope,
+        },
+        Scenario {
+            name: "agent processes: on a host with a scope, status gives a fix's code agent no unscoped, its JSON holding none",
+            cites: &["16", "56"],
+            run: an_agent_held_in_its_scope,
+        },
+        Scenario {
             name: "agent processes: once a fix's code stage delivers and its quiet agent is closed at a settle, the host is asked to end the hold of the start's secret after the close",
             cites: &["40"],
             run: a_delivered_stages_agent_closed,
@@ -147,6 +157,7 @@ fn a_host_with_a_scope(_: &()) -> Outcome {
             identity: start.identity.clone(),
             secret: start.secret.clone(),
             scope: Some(format!("hold-{}", start.secret.0)),
+            unscoped: None,
             ended_at: None,
         },
         "the place's record of the hold"
@@ -191,6 +202,55 @@ fn a_runs_hold(_: &()) -> Outcome {
         held_hold(&world, &id, &start.identity)?.scope,
         Some(format!("hold-{}", start.secret.0)),
         "the run's recorded scope"
+    );
+    Ok(())
+}
+
+/// The place-status spec's scenario "An agent the host held in no
+/// scope".
+fn an_agent_the_host_held_in_no_scope(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.scope_fails("no user manager");
+    let (id, start) = code_started(&world, "one")?;
+    let hold = held_hold(&world, &id, &start.identity)?;
+    ensure_eq!(hold.scope, None, "the recorded hold's scope");
+    ensure_eq!(
+        hold.unscoped.as_deref(),
+        Some("no user manager"),
+        "the recorded hold's why"
+    );
+    let status = world.status(&id)?;
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    let agent = status.agent.ok_or("no agent")?;
+    ensure_eq!(
+        agent.unscoped.as_deref(),
+        Some("no user manager"),
+        "the agent's unscoped"
+    );
+    ensure_eq!(
+        json["agent"]["unscoped"].clone(),
+        serde_json::json!("no user manager"),
+        "the agent's unscoped in the JSON form"
+    );
+    Ok(())
+}
+
+/// The place-status spec's scenario "An agent held in its scope".
+fn an_agent_held_in_its_scope(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.has_scope(true);
+    let (id, _) = code_started(&world, "one")?;
+    let status = world.status(&id)?;
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    ensure_eq!(
+        status.agent.ok_or("no agent")?.unscoped,
+        None,
+        "the agent's unscoped"
+    );
+    ensure!(
+        json["agent"].get("unscoped").is_none(),
+        "the agent's JSON holds unscoped: {}",
+        json["agent"]
     );
     Ok(())
 }

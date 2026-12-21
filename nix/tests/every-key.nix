@@ -17,6 +17,11 @@
     terminal_app = "printed";
     view = "terminal";
     pin = [ "streams.work.agents" ];
+    clones = "~/.local/share/boomdrive/repositories";
+    main_checkouts = "~/Code";
+    fetcher = "sluice";
+    inbox = "millpond";
+    sources = [ "drv-a" ];
   };
 
   streams = {
@@ -24,6 +29,7 @@
       agents = 5;
       priority = 10;
       pool = "work";
+      threshold = 60;
       session = "work";
       multiplexer = "printed";
       terminal_app = "printed";

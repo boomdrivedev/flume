@@ -28,12 +28,16 @@ cause is that the tools differ.
 
 ## Specs
 
-**Specs.** `openspec/specs/` changes only through an OpenSpec change: a
-proposal, a delta spec, and tasks, validated with
-`openspec validate --strict` and archived with `openspec archive`, so
-the spec reconciles. This holds for a fix or a chore too. Where the
-work changes a requirement, it carries that change in the same branch.
-Never edit a spec file directly.
+**Specs.** A fix or a chore that changes what a spec under
+`openspec/specs/` states edits that spec's text in the same commit as
+the fix. It writes no OpenSpec change: no proposal, no design, no tasks
+and no archive. An OpenSpec change stays the way a change, new behavior
+designed as one, alters the specs: a proposal, a delta spec and tasks,
+validated with `openspec validate --strict` and archived with
+`openspec archive`, so the spec reconciles. The person ruled so on
+2026-12-18, after a timber fix wrote a whole OpenSpec change for a
+version-rule fix: "It just seems ridiculous to write an OpenSpec change
+for what amounts to one tiny config version fix".
 
 ## Rules
 
@@ -42,8 +46,12 @@ repository keeps none of its own. Before you change a file, read the
 claims that bind it: `boom query --path flume:<file>`, or
 `boom search <words>`. A design or a commit that relies on a claim
 names it. One that departs from a claim names it and says why. A new
-rule or decision is proposed to Boom as a claim, with `boom propose`,
-naming its provenance. A change to one is a new version of the claim
+rule or decision that guides other work in its scope (the whole system,
+a context or this repository) is proposed to Boom as a claim, with
+`boom propose`, naming its provenance; what one change builds stays in
+its OpenSpec change
+(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
+A change to one is a new version of the claim
 that covers it. The claim stays proposed until the person accepts it in
 Boom. Where Boom and the narrative docs disagree, Boom wins.
 
@@ -52,15 +60,20 @@ Boom. Where Boom and the narrative docs disagree, Boom wins.
 Every tool runs through the shell, one command at a time:
 `devenv shell -- <command>`. moon runs the checks
 (`.moon/workspace.yml`). sluice's gate on every branch requires
-`check-static` alone (`.config/sluice.toml`), for the projects a
-candidate affects, and runs no test (the user, 2026-12-03). Each check
-is tagged with its layer too, which agents and people run by hand and no
-branch requires:
+`check-static` and `check-fast` (`.config/sluice.toml`), for the
+projects a candidate affects: the person, 2026-12-18, "Agents shouldn't
+be running by hand. They need to be part of the merge sluice gate and
+then they could run by hand using `sluice exec`". The slow layers,
+`check-tools` and `check-live`, stay out of every gate (the user,
+2026-12-03: "we do not want the slow tests running anywhere"). Every
+test's git reads the fence of `tests/git-fence.gitconfig` as its global
+configuration, so it reaches only the remotes the tests make. Each check
+is tagged with its layer too:
 
 | tag | what | who runs it |
 |---|---|---|
-| `check-static` | each project's format and lint, the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, and `events:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, which runs no test and writes nothing): each task named `format`, `lint`, `typecheck` or `schema-generated`, which keeps its layer's tag beside it (`root:layers`) | every branch's gate |
-| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), toolchain, specs, open changes and their check's cases, commit hooks, layers, target folders and versions, every file that carries flume's version giving the workspace's | by hand, and CI on Linux and macOS |
+| `check-static` | every check that reads only what a change declares, with no key and no network (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`): each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, and flume-host-socket's from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`), the root's reads of the declarations, `root:layers`, `root:targets`, `root:versions`, `root:release`, `root:marketplace`, `root:specs`, `root:changes` and `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`, and `conformance:calls` and `flume:calls` (the count of the calls to a remote under load, over the fakes and over real git): each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls`, and each other whose comment names that claim, keeping its layer's tag beside it (`root:layers`) | every branch's gate |
+| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses) and its cases, toolchain, specs, open changes and their check's cases, commit hooks, the commits' messages since the last release (convco), layers, target folders, that no file of the tree carries flume's version and that check's cases, and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
 | `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`) | by hand |
 | `check-live` | the walkthroughs with the pinned Claude Code under herdr (`crates/flume/tests/profiles/live/`) | by hand in the devenv shell, outside sluice, `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN=<token> devenv shell -- moon run flume:live`, the token a test account's from `claude setup-token` |
 
@@ -71,15 +84,15 @@ branch's checks. `sluice exec <base>` runs the gate's checks, which a
 change's verify stage runs once and no task of a change runs
 (`one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify`);
 while iterating, `sluice exec <base> -- moon run
-<project>:<task>`, and a layer by hand, `sluice exec <base> -- moon run
-:#check-fast`. A task line names the base the same way, `sluice exec <base>
+<project>:<task>`, and a slow layer by hand, `sluice exec <base> -- moon
+run :#check-tools`. A task line names the base the same way, `sluice exec <base>
 -- moon run <project>:<task>`. The projects are those
 `.moon/workspace.yml` lists:
-`events`, `host-socket` (`flume-host-socket`, the schema of flume host's socket), `seams`, `core`, `fakes`, `conformance` and `flume` (the crates under
+`events`, `host-socket` (`flume-host-socket`, the Rust of the pinned schema of flume host's socket), `seams`, `core`, `fakes`, `conformance` and `flume` (the crates under
 `crates/`), `plugin-claude` (`plugins/claude`), `plugin-herdr` (`plugins/herdr`), `nix` (the flake, `nix/`), `site` and `root`. A task's own check runs as the task
 names it, and beside it a quick, narrow call, `cargo check` or one unit
-test, is fine to run directly. `devenv shell -- moon run :#check-static` runs
-the gate's checks, `:#check-fast` the fast layer, `:#check-tools` the tools layer; `site-build` runs the
+test, is fine to run directly. `devenv shell -- moon run :#check-static :#check-fast` runs
+the gate's checks, `:#check-tools` the tools layer; `site-build` runs the
 site's build, `prose` Vale over the pages and the README for their
 writers, which no check runs (`no-task-reads-markdown`), `lint` the workspace's clippy, `disk` what `target/` has grown to, and `moon run
 <crate>:test` one crate's tests (`events`, `host-socket`, `seams`, `core`, `fakes`,
@@ -88,6 +101,39 @@ and takes no argument after `--`; some of a crate's tests run by its
 `test-files`, which is never cached, as
 `moon run flume:test-files -- --test host <test>`. The site's own notes
 are `site/README.md`.
+
+## Workflows
+
+**Workflows.** `.github/workflows` holds three files and no other, which
+`root:release` holds (`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`sluice-runs-in-a-workflow-by-its-own-action`). `timber.yml`, which
+`timber init actions` writes from `.config/timber.toml`, its `registry`
+line alone written by hand, runs one job of one step, timber's action: at
+each push of main it publishes the landing, a version of `flume`, a tag
+`v<version>` and no archive, and of `site`, `site-v<version>` with
+`site.tar.gz`, and follows each into `beta`; at the cloud's dispatch it
+applies an installation, flume's GitHub release or the site's Worker
+`flume-site` at https://flume.boomdrive.dev. `sluice.yml` runs main's
+gate's runs that no host takes, on the pool `forge` of
+`.config/sluice.toml`, by sluice's action: `site:release` on linux-x64,
+whose cache entry timber's push step sends to timber's store, and its
+sign job signs and records each. `sluice-pr.yml` runs a pull request's
+head on the pool's runner. No workflow installs Nix, and no job runs a
+check or builds the site by steps of its own: a check is a moon task the
+gate requires.
+
+## License
+
+**License.** flume is licensed MIT OR Apache-2.0, of which each user
+takes one, `LICENSE-MIT` and `LICENSE-APACHE`, and its copyright line
+names MadSwan LLC; a contribution comes in under the same licenses with
+a Developer Certificate of Origin sign-off on each commit, as
+`CONTRIBUTING.md` says (`each-tool-is-licensed-mit-or-apache-2-0`,
+`each-tools-copyright-line-names-madswan-llc`,
+`a-contribution-comes-in-with-a-dco-sign-off`). `root:lint` reads the
+license of each crate of the workspace's build with cargo-deny against
+`deny.toml`, and fails a crate with none or with one off its list
+(`a-tools-dependencies-leave-its-license-free`).
 
 ## Claude Code
 

@@ -11,11 +11,12 @@ base, its folder, and its worktree and branch removed at its tidy.
 
 The place profile SHALL make a place by `git worktree add -b
 <prefix>/<name> <location> <revision>` at the location it gives the
-place with no hook run, read it by `git status --porcelain=v2` and the
-worktree's lock, remove it by the teardown it was handed and `git
-worktree remove` with no force, and remove its branch by `git branch -D`
-only when `git cherry` against the base names no commit the base lacks;
-every operation all or nothing (78 to 83, C.1).
+place with no hook run, read it in flume's own process with no git
+process, remove it by the teardown it was handed and `git worktree
+remove` with no force, and remove its branch by `git branch -D` only
+when `git cherry` against the base names no commit the base lacks; every
+operation all or nothing (78 to 83, C.1;
+`flumes-reads-start-no-git-process`).
 
 #### Scenario: Seam scenarios over the profile
 
@@ -31,6 +32,11 @@ every operation all or nothing (78 to 83, C.1).
 
 - **WHEN** a dropped place's branch holds a commit whose change its base lacks, and another's commit was cherry-picked onto the base
 - **THEN** the first branch is kept naming the commit, and the second deleted (67, S9)
+
+#### Scenario: A place's work is what git status names
+
+- **WHEN** the test `a_places_work_is_what_git_status_names` reads a table of places, one holding a staged file, one a changed file, one a renamed file, one a deleted file, one a file in conflict, one an untracked file in a new folder and an ignored file, one at a detached head, and one locked with words and one locked with none
+- **THEN** each read gives the branch, the head, the uncommitted and untracked paths that `git status --porcelain=v2 --branch --untracked-files=all` gives in it, never the ignored file, and the lock's words, `locked` where the lock gives none
 
 ### Requirement: Every place is made under flume's own data directory
 
@@ -201,3 +207,19 @@ core.17, core.18).
 
 - **WHEN** git's entry for a place's worktree is gone while the place's folder still holds its files and its `.git` file
 - **THEN** the place reads gone and its remove passes, nothing standing at the location (62; `only_a_folder_flume_made_goes_from_a_places_location`)
+
+### Requirement: A kept branch is taken up by a plain git worktree
+
+The place profile SHALL take up a kept branch by `git worktree add
+<location> <branch>`, with no `-b` and no hook run, only where the
+branch's ref stands at the head it is given, read in flume's own
+process. It SHALL never delete or move the branch: a take-up that fails
+SHALL remove what it made at the location and prune git's record of it,
+the branch left at its head (78, 83;
+`one-live-place-for-each-repository-kind-and-name`,
+`flumes-reads-start-no-git-process`).
+
+#### Scenario: A branch kept by remove-branch taken up at its head
+
+- **WHEN** the test `a_kept_branch_is_taken_up_at_its_head` makes a place over a scratch repository, commits a file in it, removes the place, has remove-branch keep its branch, and then asks take-up at the branch's head and, at another location, at the head's parent
+- **THEN** the first take-up gives a worktree on the branch at its head holding the file, with nothing uncommitted, and the second is refused naming the branch's head, the branch still at that head and nothing at the second location (78, 83)

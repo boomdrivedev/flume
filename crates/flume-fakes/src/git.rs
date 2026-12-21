@@ -1,5 +1,5 @@
 use crate::{lock, Log};
-use flume_seams::{History, OriginBranch, Revision, Touch};
+use flume_seams::{History, OriginBranch, RemoteHead, Revision, Touch, ORIGIN};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -25,13 +25,27 @@ struct GitState {
     /// Each repository's default branch: the branch it was first made
     /// with, unless set.
     defaults: BTreeMap<String, String>,
-    /// Each repository's remote `origin`: the branches it holds, or why a
-    /// fetch of it fails; a repository named here by none has no origin.
-    origins: BTreeMap<String, Result<BTreeMap<String, Revision>, String>>,
+    /// Each repository's remotes by their names, `origin` among them: the
+    /// branches each holds, or why a fetch of it fails; a remote named
+    /// here by none the repository lacks.
+    remotes: BTreeMap<String, BTreeMap<String, Remote>>,
+    /// The repositories whose copy a record leaves naming no default
+    /// branch, as a remote whose `HEAD` names none.
+    unset_default: BTreeSet<String>,
     /// Each repository's `remote.origin.url` as its configuration would
     /// hold it; a repository named here by none has none.
     origin_urls: BTreeMap<String, String>,
+    /// The repositories whose copy names no default branch of `origin`
+    /// until a record of it.
+    unrecorded: BTreeSet<String>,
+    /// The host's copy of each repository's remotes, each branch by the
+    /// repository, the remote and the branch, as the last fetch of it left
+    /// it.
+    copies: BTreeMap<(String, String, String), Revision>,
 }
+
+/// A remote's branches, or why a fetch of it fails.
+type Remote = Result<BTreeMap<String, Revision>, String>;
 
 struct Node {
     parents: Vec<Revision>,
@@ -77,9 +91,100 @@ impl FakeGit {
             .insert(repository.into(), branch.into());
     }
 
-    /// The repository's default branch, if it was made.
+    /// The repository's default branch as its copy names it: the one it
+    /// was made with, and none while its copy names no default branch of
+    /// `origin`.
     pub fn default_branch(&self, repository: &str) -> Option<String> {
-        lock(&self.state).defaults.get(repository).cloned()
+        let state = lock(&self.state);
+        if state.unrecorded.contains(repository) {
+            return None;
+        }
+        state.defaults.get(repository).cloned()
+    }
+
+    /// A branch the repository's copy names, as git's history reads it
+    /// with no process: the branch its own `HEAD` names, the one it was
+    /// made with, whether or not its copy names a default branch of
+    /// `origin`; else the first by name of its branches.
+    pub fn named_branch(&self, repository: &str) -> Option<String> {
+        let state = lock(&self.state);
+        state.defaults.get(repository).cloned().or_else(|| {
+            state
+                .branches
+                .keys()
+                .find(|(named, _)| named == repository)
+                .map(|(_, branch)| branch.clone())
+        })
+    }
+
+    /// The repository's copy made to name no default branch of its
+    /// `origin`, as a repository made by `git init` and a push holds it;
+    /// the repository is given an `origin` holding no branch where it has
+    /// none, and one out of reach stays so.
+    pub fn default_unrecorded(&self, repository: &str) {
+        let mut state = lock(&self.state);
+        state
+            .remotes
+            .entry(repository.into())
+            .or_default()
+            .entry(ORIGIN.into())
+            .or_insert_with(|| Ok(BTreeMap::new()));
+        state.unrecorded.insert(repository.into());
+    }
+
+    /// The repository's default branch recorded in its copy from its
+    /// `origin`, as a fetch of it sets `origin/HEAD`: the one it was made
+    /// with, the copy holding each of origin's branches as the fetch found
+    /// it. Refused, the copy left naming none, where a fetch of `origin`
+    /// fails, with the reason [`FakeGit::origin_fails`] gave and the
+    /// command that records it with no call. A repository with no
+    /// `origin` is answered recorded with no call. A record that finds no
+    /// default branch sets none and is answered recorded, as a fetch that
+    /// sets no `origin/HEAD` is.
+    pub fn record_default_branch(&self, repository: &str) -> Result<(), String> {
+        let mut state = lock(&self.state);
+        let fetched = match Self::remote_of(&state, repository, ORIGIN) {
+            None => return Ok(()),
+            Some(Err(reason)) => {
+                return Err(format!(
+                    "{reason}; `git -C {repository}/.git remote set-head origin <branch>` records it with no call"
+                ))
+            }
+            Some(Ok(branches)) => branches.clone(),
+        };
+        Self::bring_copy(&mut state, repository, ORIGIN, fetched);
+        if !state.unset_default.contains(repository) {
+            state.unrecorded.remove(repository);
+        }
+        Ok(())
+    }
+
+    /// The repository's copy made to keep naming no default branch after
+    /// a record, as a remote whose `HEAD` names none leaves it.
+    pub fn record_sets_none(&self, repository: &str) {
+        lock(&self.state).unset_default.insert(repository.into());
+    }
+
+    fn remote_of<'a>(state: &'a GitState, repository: &str, remote: &str) -> Option<&'a Remote> {
+        state.remotes.get(repository)?.get(remote)
+    }
+
+    /// The host's copy of `remote` brought to `fetched`, as a pruned fetch
+    /// of every branch leaves it.
+    fn bring_copy(
+        state: &mut GitState,
+        repository: &str,
+        remote: &str,
+        fetched: BTreeMap<String, Revision>,
+    ) {
+        state
+            .copies
+            .retain(|(named, of, _), _| named != repository || of != remote);
+        for (branch, revision) in fetched {
+            state
+                .copies
+                .insert((repository.into(), remote.into(), branch), revision);
+        }
     }
 
     /// A commit on `branch` over its head, touching `touches`.
@@ -102,21 +207,50 @@ impl FakeGit {
     /// The repository given a remote `origin` holding no branch, where it
     /// has none.
     pub fn add_origin(&self, repository: &str) {
+        self.add_remote(repository, ORIGIN);
+    }
+
+    /// The repository given a remote `remote` holding no branch, where it
+    /// has none, and one out of reach made to answer.
+    pub fn add_remote(&self, repository: &str, remote: &str) {
         let mut state = lock(&self.state);
-        let origin = state
-            .origins
+        let held = state
+            .remotes
             .entry(repository.into())
+            .or_default()
+            .entry(remote.into())
             .or_insert_with(|| Ok(BTreeMap::new()));
-        if origin.is_err() {
-            *origin = Ok(BTreeMap::new());
+        if held.is_err() {
+            *held = Ok(BTreeMap::new());
         }
     }
 
     /// The repository's `origin` holding `branch` at `revision`, a commit
     /// the repository holds, as a fetch would leave it.
     pub fn set_origin(&self, repository: &str, branch: &str, revision: &Revision) {
-        self.add_origin(repository);
-        if let Some(Ok(branches)) = lock(&self.state).origins.get_mut(repository) {
+        self.set_remote(repository, ORIGIN, branch, revision);
+    }
+
+    /// The repository's `remote` holding `branch` at `revision`, a commit
+    /// the repository holds, the host's copy as a fetch would leave it.
+    pub fn set_remote(&self, repository: &str, remote: &str, branch: &str, revision: &Revision) {
+        self.push_remote(repository, remote, branch, revision);
+        lock(&self.state).copies.insert(
+            (repository.into(), remote.into(), branch.into()),
+            revision.clone(),
+        );
+    }
+
+    /// The repository's `remote` holding `branch` at `revision`, as a push
+    /// from another clone leaves it: the host's copy is left as it was
+    /// until a fetch.
+    pub fn push_remote(&self, repository: &str, remote: &str, branch: &str, revision: &Revision) {
+        self.add_remote(repository, remote);
+        if let Some(Ok(branches)) = lock(&self.state)
+            .remotes
+            .get_mut(repository)
+            .and_then(|remotes| remotes.get_mut(remote))
+        {
             branches.insert(branch.into(), revision.clone());
         }
     }
@@ -141,24 +275,65 @@ impl FakeGit {
 
     /// Every fetch of the repository's `origin` fails with `reason`.
     pub fn origin_fails(&self, repository: &str, reason: &str) {
-        lock(&self.state)
-            .origins
-            .insert(repository.into(), Err(reason.into()));
+        self.remote_fails(repository, ORIGIN, reason);
     }
 
-    /// `branch` as the repository's `origin` holds it.
-    pub fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
-        match lock(&self.state).origins.get(repository) {
-            None => OriginBranch::NoOrigin,
-            Some(Err(reason)) => OriginBranch::Refused {
-                reason: reason.clone(),
+    /// Every fetch of the repository's `remote` fails with `reason`.
+    pub fn remote_fails(&self, repository: &str, remote: &str, reason: &str) {
+        lock(&self.state)
+            .remotes
+            .entry(repository.into())
+            .or_default()
+            .insert(remote.into(), Err(reason.into()));
+    }
+
+    /// `branch` as the repository's `remote` holds it, fetched: the host's
+    /// copy of the remote left as a pruned fetch of every branch found it.
+    pub fn remote_head(&self, repository: &str, remote: &str, branch: &str) -> RemoteHead {
+        let mut state = lock(&self.state);
+        let fetched = match Self::remote_of(&state, repository, remote) {
+            None => return RemoteHead::NoRemote,
+            Some(Err(reason)) => {
+                return RemoteHead::Refused {
+                    reason: reason.clone(),
+                }
+            }
+            Some(Ok(branches)) => branches.clone(),
+        };
+        let head = match fetched.get(branch) {
+            Some(revision) => RemoteHead::At {
+                revision: revision.clone(),
             },
-            Some(Ok(branches)) => match branches.get(branch) {
-                Some(revision) => OriginBranch::At {
-                    revision: revision.clone(),
-                },
-                None => OriginBranch::Lacks,
-            },
+            None => RemoteHead::Lacks,
+        };
+        Self::bring_copy(&mut state, repository, remote, fetched);
+        head
+    }
+
+    /// Whether the repository has a remote `remote`, as its configuration
+    /// holds it.
+    pub fn has_remote(&self, repository: &str, remote: &str) -> bool {
+        Self::remote_of(&lock(&self.state), repository, remote).is_some()
+    }
+
+    /// `branch` of the repository's `remote` as the host's copy holds it,
+    /// with no fetch: as the last fetch of it left it.
+    pub fn remote_held(&self, repository: &str, remote: &str, branch: &str) -> Option<Revision> {
+        lock(&self.state)
+            .copies
+            .get(&(repository.into(), remote.into(), branch.into()))
+            .cloned()
+    }
+
+    /// `branch` at the repository's `origin` as the host's copy holds it,
+    /// with no fetch: as the last fetch of it left it.
+    pub fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {
+        if !self.has_remote(repository, ORIGIN) {
+            return OriginBranch::NoOrigin;
+        }
+        match self.remote_held(repository, ORIGIN, branch) {
+            Some(revision) => OriginBranch::At { revision },
+            None => OriginBranch::Lacks,
         }
     }
 
@@ -357,10 +532,9 @@ impl History for FakeHistory {
         self.git.read_head(repository, branch)
     }
 
-    fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
-        self.log
-            .push(format!("origin_branch {repository} {branch}"));
-        self.git.origin_branch(repository, branch)
+    fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {
+        self.log.push(format!("origin_held {repository} {branch}"));
+        self.git.origin_held(repository, branch)
     }
 
     /// The URL [`FakeGit::set_origin_url`] left; unlogged, since every
@@ -418,9 +592,16 @@ impl History for FakeHistory {
         Some(format!("{repository}/.git"))
     }
 
-    fn default_branch(&self, repository: &str) -> Option<String> {
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
         self.log.push(format!("default_branch {repository}"));
-        self.git.default_branch(repository)
+        self.git
+            .default_branch(repository)
+            .ok_or_else(|| format!("no default branch of {repository} was made"))
+    }
+
+    fn named_branch(&self, repository: &str) -> Option<String> {
+        self.log.push(format!("named_branch {repository}"));
+        self.git.named_branch(repository)
     }
 
     fn valid_branch(&self, name: &str) -> bool {

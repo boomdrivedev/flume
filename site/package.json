@@ -1,6 +1,7 @@
 {
   "name": "flume-site",
   "private": true,
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "astro dev",
@@ -16,6 +17,7 @@
     "starlight-links-validator": "0.27.0"
   },
   "devDependencies": {
-    "playwright": "1.61.1"
+    "playwright": "1.61.1",
+    "wrangler": "4.176.0"
   }
 }

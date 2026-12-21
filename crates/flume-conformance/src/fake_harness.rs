@@ -6,7 +6,9 @@ use crate::seams::{
     change::ChangeHarness,
     claim_store::{ClaimStoreHarness, Made, SendMade, Served},
     drive::DriveStoreHarness,
+    fetcher::FetcherHarness,
     history::HistoryHarness,
+    inbox::InboxHarness,
     kinds::{KindsHarness, SourceDir},
     merge_queue::MergeQueueHarness,
     place::{Pinned, PlaceHarness},
@@ -35,10 +37,24 @@ const REPOSITORY: &str = "/repository";
 /// with the statechart of [`CHANGE_6`], its stages propose, apply and
 /// verify each one agent in `full` sent back at most three times, propose
 /// committing the change only once it archives cleanly into a scratch copy
-/// of the specs
+/// of the specs; then change@7, change@6's statechart text at version 7,
+/// whose prompts ask for the place's checks, `{{checks}}`, verify's to run
+/// them once and propose's and apply's to give no task them, naming no
+/// tool; then change@8, change@7 at version 8 whose apply and verify ask
+/// their caller by a stop that needs an answer; then change@9, change@8 at
+/// version 9 whose propose and apply point to the skill that says which
+/// claims the store holds; then change@10, change@9 at version 10 whose
+/// apply delivers only all its change names or stops short naming each
+/// part it cannot do; then change@11, change@10 at version 11 whose
+/// propose writes tasks that cover all its change names or stops short
+/// naming each part it cannot cover
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
-/// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+/// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
+/// a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
+/// a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
+/// a-rule-two-tools-apply-has-one-owner,
+/// a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -208,6 +224,92 @@ pub fn flumes_own() -> Vec<Kind> {
             ]),
         }),
     });
+    let mut checking = own.last().cloned().expect("the fake's change@6");
+    checking.version = 7;
+    checking.statechart = Some(KindStatechart {
+        title: "Change".into(),
+        text: CHANGE_6.replacen("version = 6", "version = 7", 1),
+        stages: BTreeMap::from([
+            (
+                "main.propose".to_string(),
+                chart_stage(
+                    Deliverable::ChangeWritten,
+                    "Write the change {{change}} through its change tool's own commands, giving each task its own narrowest check and no task {{checks}}, committing it once its strict check passes and it archives cleanly into a scratch copy of the specs.\n\n{{brief}}\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+                ),
+            ),
+            (
+                "main.apply".to_string(),
+                chart_stage(
+                    Deliverable::TasksTicked,
+                    "Build {{change}} as its change tool's apply instructions give it, every task of it, running each task's own check and never {{checks}}, ticking each task once its check passes, and checking the archive again wherever it writes the change's specs.\n\n{{needs}}{{#words}}\n\n{{words}}{{/words}}",
+                ),
+            ),
+            (
+                "main.verify".to_string(),
+                chart_stage(
+                    Deliverable::ChangeArchived,
+                    "Run {{checks}} once, then verify {{change}} against the work, commit the report with the checks' outcome, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+                ),
+            ),
+        ]),
+    });
+    own.push(checking.clone());
+    let mut asking = checking;
+    asking.version = 8;
+    if let Some(chart) = asking.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 8", 1);
+        for (path, before) in [("main.apply", "propose"), ("main.verify", "apply")] {
+            if let Some(stage) = chart.stages.get_mut(path) {
+                stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                    format!(
+                        "{prompt}\n\nA question only your caller can settle needs an answer: stop short with it, never as found work, which goes back to the {before} stage."
+                    )
+                });
+            }
+        }
+    }
+    own.push(asking.clone());
+    let mut guiding = asking;
+    guiding.version = 9;
+    if let Some(chart) = guiding.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 9", 1);
+        for path in ["main.propose", "main.apply"] {
+            if let Some(stage) = chart.stages.get_mut(path) {
+                stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                    format!(
+                        "{prompt}\n\nBefore you propose a claim, load the skill that says which claims the store holds, and follow it."
+                    )
+                });
+            }
+        }
+    }
+    own.push(guiding.clone());
+    let mut whole = guiding;
+    whole.version = 10;
+    if let Some(chart) = whole.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 10", 1);
+        if let Some(stage) = chart.stages.get_mut("main.apply") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nDeliver only when your commits do all the change names; where a part cannot be done, stop short naming it."
+                )
+            });
+        }
+    }
+    own.push(whole.clone());
+    let mut covering = whole;
+    covering.version = 11;
+    if let Some(chart) = covering.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 11", 1);
+        if let Some(stage) = chart.stages.get_mut("main.propose") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nWrite tasks that cover all the change names; where a part cannot be covered, stop short naming it."
+                )
+            });
+        }
+    }
+    own.push(covering);
     own
 }
 
@@ -1331,16 +1433,6 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         remote
     }
 
-    fn fetch_fails(&self, repository: &str, base: &str) {
-        self.queue.set_base(
-            repository,
-            base,
-            BaseRevision::Refused {
-                reason: "the fetch failed".into(),
-            },
-        );
-    }
-
     fn base_unlanded(&self, repository: &str) -> String {
         self.queue
             .set_base(repository, "trial", BaseRevision::Unlanded);
@@ -1502,6 +1594,109 @@ impl crate::seams::claims::ClaimsHarness for FakeClaimsHarness {
     }
 }
 
+/// The fake fetcher over the fake git, on the fake host's clock.
+pub struct FakeFetcherHarness {
+    pub git: Arc<FakeGit>,
+    pub history: FakeHistory,
+    pub fetcher: FakeFetcher,
+}
+
+impl Default for FakeFetcherHarness {
+    fn default() -> Self {
+        let git = FakeGit::new();
+        FakeFetcherHarness {
+            history: FakeHistory::new(git.clone()),
+            fetcher: FakeFetcher::new(git.clone(), Arc::new(FakeHost::default())),
+            git,
+        }
+    }
+}
+
+impl FetcherHarness for FakeFetcherHarness {
+    type Seam = FakeFetcher;
+
+    fn seam(&self) -> &FakeFetcher {
+        &self.fetcher
+    }
+
+    fn repository(&self) -> (String, String, Revision) {
+        let first = self.git.init(REPOSITORY, "main");
+        (REPOSITORY.into(), "main".into(), first)
+    }
+
+    /// origin's branch two commits past the repository's own, pushed from
+    /// elsewhere, the host's copy of it left at the repository's own.
+    fn origin_ahead(&self, repository: &str, branch: &str) -> Revision {
+        let own = self
+            .git
+            .branch_head(repository, branch)
+            .expect("the branch");
+        self.git.set_origin(repository, branch, &own);
+        self.git.set_branch(repository, "origin-copy", &own);
+        self.git.commit(repository, "origin-copy", &["one.rs"]);
+        let ahead = self.git.commit(repository, "origin-copy", &["two.rs"]);
+        self.git.push_remote(repository, ORIGIN, branch, &ahead);
+        ahead
+    }
+
+    fn origin_gone(&self, repository: &str) {
+        self.git
+            .origin_fails(repository, "origin does not appear to be a git repository");
+    }
+
+    fn default_unrecorded(&self, repository: &str) {
+        self.git.default_unrecorded(repository);
+    }
+
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
+        self.history.default_branch(repository)
+    }
+
+    /// The fake fetcher keeps no floor: each ask is answered from the
+    /// fake git.
+    fn floor_later(&self) {}
+
+    fn asked(&self) -> Option<Vec<String>> {
+        Some(
+            self.fetcher
+                .log
+                .calls()
+                .into_iter()
+                .filter(|ask| !ask.starts_with("copies "))
+                .collect(),
+        )
+    }
+}
+
+/// The fake inbox, under which each scenario keeps the follows of
+/// `atlas`.
+#[derive(Default)]
+pub struct FakeInboxHarness {
+    pub inbox: FakeInbox,
+}
+
+impl InboxHarness for FakeInboxHarness {
+    type Seam = FakeInbox;
+
+    fn seam(&self) -> &FakeInbox {
+        &self.inbox
+    }
+
+    fn drive(&self) -> String {
+        "atlas".into()
+    }
+
+    fn refuse_next(&self, drive: &str) -> String {
+        self.inbox
+            .refuse_times(drive, "the store of atlas is held", 1);
+        "the store of atlas is held".into()
+    }
+
+    fn asked(&self) -> Option<Vec<(String, Vec<Follow>)>> {
+        Some(self.inbox.asks())
+    }
+}
+
 pub struct FakeHistoryHarness {
     pub git: Arc<FakeGit>,
     pub history: FakeHistory,
@@ -1553,9 +1748,8 @@ impl HistoryHarness for FakeHistoryHarness {
         ahead
     }
 
-    fn origin_gone(&self, repository: &str) {
-        self.git
-            .origin_fails(repository, "origin does not appear to be a git repository");
+    fn fetched(&self, repository: &str) {
+        self.git.remote_head(repository, ORIGIN, "");
     }
 
     fn origin_named(&self, repository: &str, url: &str) {
@@ -1564,6 +1758,10 @@ impl HistoryHarness for FakeHistoryHarness {
 
     fn origin_removed(&self, repository: &str) {
         self.git.remove_origin_url(repository);
+    }
+
+    fn default_unrecorded(&self, repository: &str) {
+        self.git.default_unrecorded(repository);
     }
 }
 

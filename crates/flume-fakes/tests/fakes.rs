@@ -69,6 +69,15 @@ fn the_host_names_its_commands_and_forgets_them_on_a_restart() {
 }
 
 #[test]
+fn the_host_gives_its_machines_name() {
+    // A take is read as this host's only where the names match.
+    let host = FakeHost::default();
+    assert_eq!(host.machine(), FAKE_MACHINE);
+    host.set_machine("deneb");
+    assert_eq!(host.machine(), "deneb");
+}
+
+#[test]
 fn the_hosts_bound_is_set() {
     let host = FakeHost::default();
     assert_eq!(host.bound(), None);
@@ -1139,6 +1148,32 @@ fn submit_holds_no_wait_and_a_step_decides() {
 }
 
 #[test]
+fn the_fakes_checks_name_the_base_and_log_nothing() {
+    // Forming the checks is no act of the merge queue: the fake names the
+    // base, logs no call and records no submission
+    // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let at = place_ref();
+    assert_eq!(queue.checks(&at), "queue-checks main");
+    assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+    assert_eq!(queue.submissions("/r", "fix/one"), vec![], "its record");
+    assert_eq!(queue.given(), vec![], "the places it was given");
+}
+
+#[test]
+fn the_fake_gives_its_refresh_unless_it_keeps_no_copy() {
+    // Forming the refresh is no act of the merge queue: the fake names
+    // its own command, or none once it keeps no copy, and logs no call
+    // (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let at = place_ref();
+    assert_eq!(queue.refresh(&at), Some("queue-refresh".to_string()));
+    queue.keep_no_copy();
+    assert_eq!(queue.refresh(&at), None, "it keeps no copy");
+    assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+}
+
+#[test]
 fn the_fake_merge_queue_keeps_each_claim_until_its_release() {
     let queue = FakeMergeQueue::new(FakeGit::new());
     let at = place_ref();
@@ -1309,9 +1344,220 @@ fn the_merge_queues_outcomes_are_planned() {
         },
     );
     assert!(matches!(
-        queue.base_revision("/r", "main"),
-        BaseRevision::Refused { .. }
+        queue.base_lives("/r", "main"),
+        BaseLives::Refused { .. }
     ));
+}
+
+/// seam-fakes' "A head, a refusal and a record": the fake fetcher answers
+/// each head from the fake git's remote, bringing the copy up, refuses as
+/// scripted, records a default branch, and logs each ask in order.
+#[test]
+fn the_fake_fetcher_answers_from_the_fake_git() {
+    let git = FakeGit::new();
+    let host = Arc::new(FakeHost::default());
+    let first = git.init("/r", "main");
+    git.set_origin("/r", "main", &first);
+    let second = git.commit("/r", "main", &["a"]);
+    git.push_remote("/r", "origin", "main", &second);
+    let history = FakeHistory::new(git.clone());
+    assert_eq!(
+        history.origin_held("/r", "main"),
+        OriginBranch::At {
+            revision: first.clone()
+        },
+        "the copy lags origin until a fetch"
+    );
+    let fetcher = FakeFetcher::new(git.clone(), host.clone());
+    assert_eq!(
+        fetcher.copies("/r"),
+        CopiesRead::Read { copies: vec![] },
+        "no copy before a fetch"
+    );
+    assert_eq!(
+        fetcher.head("/r", "origin", "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: second.clone()
+        }
+    );
+    assert_eq!(
+        history.origin_held("/r", "main"),
+        OriginBranch::At {
+            revision: second.clone()
+        },
+        "the head brought the copy up"
+    );
+    assert_eq!(
+        fetcher.copies("/r"),
+        CopiesRead::Read {
+            copies: vec![RemoteCopy {
+                remote: "origin".into(),
+                began: Some(rfc3339_of(host.now())),
+                ended: Some(rfc3339_of(host.now())),
+                refused: None,
+            }]
+        },
+        "the copy of the launch's fetch"
+    );
+    fetcher.refuse("/r", "origin", "could not read from remote");
+    assert_eq!(
+        fetcher.head("/r", "origin", "main", HeadFor::Take),
+        RemoteHead::Refused {
+            reason: "could not read from remote".into()
+        }
+    );
+    let CopiesRead::Read { copies } = fetcher.copies("/r") else {
+        panic!("the copies read");
+    };
+    assert_eq!(
+        copies[0].refused.as_deref(),
+        Some("could not read from remote"),
+        "the refusal stands beside the last answered fetch"
+    );
+    fetcher.answer("/r", "origin");
+    assert_eq!(
+        fetcher.head("/r", "origin", "trial", HeadFor::Move),
+        RemoteHead::Lacks
+    );
+    assert_eq!(
+        fetcher.head("/r", "upstream", "main", HeadFor::Submit),
+        RemoteHead::NoRemote
+    );
+    fetcher.log.clear();
+    let head = fetcher.head("/r", "origin", "main", HeadFor::Launch);
+    assert_eq!(
+        head,
+        RemoteHead::At {
+            revision: second.clone()
+        }
+    );
+    fetcher.refuse("/r", "origin", "could not read from remote");
+    assert!(matches!(
+        fetcher.head("/r", "origin", "main", HeadFor::Take),
+        RemoteHead::Refused { .. }
+    ));
+    fetcher.answer("/r", "origin");
+    git.default_unrecorded("/r");
+    assert!(history.default_branch("/r").is_err(), "the copy names none");
+    assert_eq!(fetcher.record_default_branch("/r"), Ok(()));
+    assert_eq!(history.default_branch("/r"), Ok("main".to_string()));
+    assert_eq!(
+        fetcher.log.calls(),
+        vec![
+            "head /r origin main launch",
+            "head /r origin main take",
+            "record_default_branch /r",
+        ]
+    );
+    git.init("/s", "main");
+    assert_eq!(
+        fetcher.record_default_branch("/s"),
+        Ok(()),
+        "a repository with no origin is recorded with no call"
+    );
+    git.default_unrecorded("/t");
+    git.init("/t", "main");
+    git.record_sets_none("/t");
+    assert_eq!(fetcher.record_default_branch("/t"), Ok(()));
+    assert!(
+        history.default_branch("/t").is_err(),
+        "a record that sets no default branch leaves the copy naming none"
+    );
+    git.origin_fails("/t", "origin does not appear to be a git repository");
+    let Err(words) = fetcher.record_default_branch("/t") else {
+        panic!("a record of an origin out of reach is refused");
+    };
+    assert!(
+        words.contains("origin does not appear to be a git repository")
+            && words.contains("remote set-head origin"),
+        "{words}"
+    );
+}
+
+/// seam-contracts' "The fake fetcher's refresh": forming the refresh is no
+/// act of the fetcher, so the fake names its own command, or none once it
+/// fetches for flume itself, and logs no ask
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+#[test]
+fn the_fake_fetcher_gives_its_refresh_unless_flume_fetches_for_itself() {
+    let fetcher = FakeFetcher::new(FakeGit::new(), Arc::new(FakeHost::default()));
+    assert_eq!(fetcher.refresh(), Some("fetcher-refresh".to_string()));
+    fetcher.fetch_for_itself();
+    assert_eq!(fetcher.refresh(), None, "flume fetches for itself");
+    assert_eq!(fetcher.log.calls(), Vec::<String>::new(), "the fake's log");
+}
+
+/// seam-fakes' "A base the fake merge queue scripts": a base scripted at
+/// a revision lives on the fake merge queue's remote, where the fake
+/// fetcher reads its head.
+#[test]
+fn a_base_the_fake_merge_queue_scripts_lives_on_its_remote() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    let fetcher = FakeFetcher::new(git.clone(), Arc::new(FakeHost::default()));
+    assert_eq!(
+        queue.base_lives("/r", "main"),
+        BaseLives::Local,
+        "a base not scripted lives in the host's own branch"
+    );
+    let at = Revision::new("d00d");
+    queue.set_base(
+        "/r",
+        "main",
+        BaseRevision::At {
+            revision: at.clone(),
+        },
+    );
+    assert_eq!(
+        queue.base_lives("/r", "main"),
+        BaseLives::Remote {
+            remote: QUEUE_REMOTE.into()
+        }
+    );
+    assert_eq!(QUEUE_REMOTE, "queue");
+    assert_eq!(
+        fetcher.head("/r", QUEUE_REMOTE, "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: at.clone()
+        }
+    );
+    assert_eq!(
+        queue.base_held("/r", "main"),
+        BaseRevision::At { revision: at },
+        "the held base is the scripted revision"
+    );
+    queue.set_base("/r", "trial", BaseRevision::Unlanded);
+    assert_eq!(queue.base_lives("/r", "trial"), BaseLives::Unlanded);
+    assert_eq!(
+        queue.log.of("base_lives"),
+        vec![
+            "base_lives /r main",
+            "base_lives /r main",
+            "base_lives /r trial"
+        ]
+    );
+}
+
+/// seam-contracts' "A repository's read with no branch": the seam's own
+/// `read_repository`, which the fake keeps, reads the copies, and the
+/// submissions only of a branch asked.
+#[test]
+fn a_repository_is_read_with_its_copies_and_only_the_branches_asked() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    let read = queue.read_repository("/r", &[]);
+    assert_eq!(read.submissions, vec![]);
+    assert_eq!(read.copies, CopiesRead::Read { copies: vec![] });
+    assert_eq!(queue.log.count("read_submission"), 0, "no submission read");
+    assert_eq!(queue.log.count("copies"), 1, "the copies read");
+    let read = queue.read_repository("/r", &["fix/one", "fix/two"]);
+    assert_eq!(read.submissions.len(), 2, "one for each branch");
+    assert_eq!(
+        queue.log.of("read_submission"),
+        vec!["read_submission /r fix/one fix/two"]
+    );
 }
 
 #[test]
@@ -2421,6 +2667,7 @@ fn a_scripted_title() {
         "personal",
         Some(Stream {
             agents: Some(3),
+            threshold: Some(60),
             ..Stream::default()
         }),
     );
@@ -2431,6 +2678,7 @@ fn a_scripted_title() {
     assert_eq!(streams["work"].title.as_deref(), Some("Work Agents"));
     assert_eq!(streams["personal"].title, None);
     assert_eq!(streams["personal"].agents, Some(3));
+    assert_eq!(streams["personal"].threshold, Some(60));
     assert_eq!(streams[DEFAULT_STREAM].title, None);
 }
 
@@ -2558,6 +2806,7 @@ fn a_streams_pool_and_the_hosts() {
             program: "agent".into(),
             env: BTreeMap::from([("AGENT_HOME".into(), "/scratch/work-1".into())]),
             agents: Some(4),
+            usage: None,
         }],
     };
     host.set_pool("work", Some(pool.clone()));
@@ -2595,6 +2844,45 @@ fn a_streams_pool_and_the_hosts() {
     assert_eq!(host.pool("work"), Some(pool));
     host.set_host_pool(None);
     assert_eq!(host.pool_for("default"), None, "read as it stands now");
+}
+
+/// The host's own reading of an account as a test scripts it by its
+/// path, or why there is none; a path no test scripted is a missing file,
+/// and each read is logged with its path
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+#[test]
+fn the_hosts_reading_by_its_path() {
+    let host = FakeHost::default();
+    let read = HostUsage {
+        read_at: 54_000,
+        windows: vec![UsageWindow {
+            name: "7-day".into(),
+            used: 10_000,
+            resets_at: Some(313_200),
+        }],
+    };
+    host.set_usage("/home/user/usage/work-1.json", Ok(read.clone()));
+    host.set_usage(
+        "/home/user/usage/work-2.json",
+        Err("the file is not JSON: expected value".into()),
+    );
+    assert_eq!(host.usage("/home/user/usage/work-1.json"), Ok(read));
+    assert_eq!(
+        host.usage("/home/user/usage/work-2.json"),
+        Err("the file is not JSON: expected value".to_string())
+    );
+    assert_eq!(
+        host.usage("/home/user/usage/work-3.json"),
+        Err("the file is missing".to_string())
+    );
+    assert_eq!(
+        host.log.of("usage"),
+        vec![
+            "usage /home/user/usage/work-1.json",
+            "usage /home/user/usage/work-2.json",
+            "usage /home/user/usage/work-3.json",
+        ]
+    );
 }
 
 /// The stream the host names for a repository and kind, else the
@@ -3683,6 +3971,85 @@ fn the_fake_drive_store_gives_the_moves_with_no_answer() {
     assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
 }
 
+/// The fake drive store gives its live controls from its log in commit
+/// order, each with each host's answer, and holds each commit's answers by
+/// the guard of a repeated commit: a repeat commits nothing, and an answer
+/// of no control refuses its batch (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn the_fake_drive_store_gives_its_live_controls() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let asked = |id: &str, control: serde_json::Value| {
+        flume_seams::Event::read(
+            "v1.LiveControlAsked",
+            serde_json::json!({ "id": id, "control": control, "at": "2026-12-11T09:00:00Z" }),
+        )
+        .expect("a live control")
+    };
+    let answered = |id: &str, done: bool, host: Option<&str>| {
+        flume_seams::Event::read(
+            "v1.LiveControlAnswered",
+            serde_json::json!({
+                "id": id, "done": done, "words": null, "host": host,
+                "at": "2026-12-11T09:01:00Z"
+            }),
+        )
+        .expect("a live control's answer")
+    };
+    store.seed(&[asked(
+        "ctl-2",
+        serde_json::json!({ "act": "pause", "stream": "work" }),
+    )]);
+    assert_eq!(
+        store.commit(&[
+            asked(
+                "ctl-1",
+                serde_json::json!({ "act": "drain", "stream": "work" })
+            ),
+            answered("ctl-2", true, Some("hst-a")),
+            answered("ctl-2", false, Some("hst-a")),
+        ]),
+        Ok(2)
+    );
+    assert_eq!(store.commit(&[answered("ctl-2", true, None)]), Ok(1));
+    let controls = store.controls().expect("the controls");
+    let read: Vec<(&str, &str, Vec<Option<&str>>)> = controls
+        .iter()
+        .map(|control| {
+            (
+                control.id.as_str(),
+                control.act.word(),
+                control
+                    .answers
+                    .iter()
+                    .map(|answer| answer.host.as_deref())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("ctl-2", "pause", vec![Some("hst-a"), None]),
+            ("ctl-1", "drain", vec![]),
+        ],
+        "in commit order, whatever their ids"
+    );
+    assert!(controls[0].answers[0].done);
+
+    let refused = store
+        .commit(&[answered("ctl-1", true, None), answered("ctl-9", true, None)])
+        .expect_err("no control ctl-9");
+    assert!(refused.contains("ctl-9"), "{refused}");
+    assert!(store.controls().expect("the controls")[1]
+        .answers
+        .is_empty());
+    assert_eq!(store.log.count("controls"), 2);
+
+    store.unreadable(Some("the disk is gone"));
+    assert_eq!(store.controls(), Err("the disk is gone".to_string()));
+}
+
 /// seam-fakes' "Two drives' fakes": the fake store of `drv-a` beside that
 /// of `local`, each with its own place's launch, gives its own place
 /// alone, and its commits hold its own event alone.
@@ -3728,6 +4095,46 @@ fn the_fake_stores_give_each_drive_in_order() {
     }
 }
 
+/// seam-contracts' "The store of the host": the fake stores give the
+/// store of `host`, `flume_host`, which takes a message's delivery that the
+/// store of `local` never holds, and the drives read `local` alone
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[test]
+fn the_fake_store_of_the_host_is_no_drive() {
+    let stores = FakeDriveStores::default();
+    let host = stores.store(HOST_STORE);
+    assert_eq!(host.id(), "flume_host");
+    let delivery = flume_seams::Event::read(
+        "v4.Delivery",
+        serde_json::json!({
+            "format": "weir-delivery/3",
+            "key": "message/east/planner/0a1b2c3d",
+            "readers": ["east/planner"],
+            "message": "ops messages east/planner:\nthe nightly job failed",
+            "recorded_at": "2026-12-13T09:20:00Z",
+            "expires_at": "2026-12-20T09:20:00Z"
+        }),
+    )
+    .expect("a delivery");
+    assert_eq!(host.commit(std::slice::from_ref(&delivery)), Ok(1));
+    let given = host.deliveries(0).expect("the store of the host reads");
+    assert_eq!(given.len(), 1);
+    let weir_delivery::Event::Delivery(message) = &given[0].event else {
+        panic!("the store of the host gives no delivery")
+    };
+    assert_eq!(message.key().as_str(), "message/east/planner/0a1b2c3d");
+    assert_eq!(stores.store(LOCAL_DRIVE).deliveries(0), Ok(vec![]));
+    assert_eq!(stores.drives(), Ok(vec!["local".to_string()]));
+    assert_eq!(stores.host().events(), vec![delivery]);
+    let open: Vec<String> = stores
+        .open_stores()
+        .into_iter()
+        .map(|(drive, _)| drive)
+        .collect();
+    assert_eq!(open, ["local"]);
+    assert!(Arc::ptr_eq(&stores.open(HOST_STORE), &stores.host()));
+}
+
 /// seam-contracts' "A drive with no store": the store of a drive a test
 /// opened no fake of refuses each read and commit, naming the drive.
 #[test]
@@ -3751,13 +4158,27 @@ fn a_drive_with_no_fake_store_is_refused() {
 }
 
 /// seam-contracts' "The fake host's drives": the drives a test sets, in
-/// order of their ids, and none unless a test sets them.
+/// order of their ids, each with the name a test gives it, and none
+/// unless a test sets them.
 #[test]
 fn the_fake_host_scripts_its_attached_drives() {
     let host = FakeHost::default();
     assert!(host.attached_drives().is_empty());
     host.set_attached_drives(&["drv-b", "drv-a"]);
-    assert_eq!(host.attached_drives(), vec!["drv-a", "drv-b"]);
+    host.name_drive("drv-a", "vpp");
+    assert_eq!(
+        host.attached_drives(),
+        vec![
+            AttachedDrive {
+                id: "drv-a".to_string(),
+                name: Some("vpp".to_string()),
+            },
+            AttachedDrive {
+                id: "drv-b".to_string(),
+                name: None,
+            },
+        ]
+    );
     host.set_attached_drives(&[]);
     assert!(host.attached_drives().is_empty());
 }
@@ -3992,9 +4413,10 @@ fn two_fake_programs_give_two_ways_to_stop_short() {
 }
 
 /// seam-fakes' "An event of a version the fake does not speak": the fake
-/// drive store speaks flume-events' spoken versions until a test gives it
-/// others, and refuses a commit whole at an event of a version it does not
-/// speak, naming the event, as weir-resident's commit refuses it
+/// drive store speaks flume-events' spoken versions, 1, 2, 4 and 5, until a
+/// test gives it others, and refuses a commit whole at an event of a
+/// version it does not speak, naming the event, as weir-resident's commit
+/// refuses it
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 #[test]
 fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
@@ -4011,8 +4433,9 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     )
     .expect("a launch of version 3");
 
-    assert_eq!(flume_seams::SPOKEN, [1, 2, 4]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && !store.speaks(3));
+    assert_eq!(flume_seams::SPOKEN, [1, 2, 4, 5]);
+    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && store.speaks(5));
+    assert!(!store.speaks(3));
     let refused = store
         .commit(std::slice::from_ref(&launched))
         .expect_err("the store does not speak version 3");
@@ -4116,12 +4539,21 @@ fn the_fake_host_scripts_a_hold_and_its_end() {
     let host = FakeHost::default();
     let (s1, s2) = (Secret("s1".into()), Secret("s2".into()));
     assert_eq!(host.hold(&s1), StartHold::default());
+    host.scope_fails("no user manager");
+    assert_eq!(
+        host.hold(&s1),
+        StartHold {
+            unscoped: Some("no user manager".into()),
+            ..StartHold::default()
+        }
+    );
     host.has_scope(true);
     assert_eq!(
         host.hold(&s2),
         StartHold {
             words: vec!["/host/bin/hold".into(), "s2".into(), "--".into()],
             scope: Some("hold-s2".into()),
+            unscoped: None,
         }
     );
     host.leave_at_next_end("41 sleep");
@@ -4145,7 +4577,14 @@ fn the_fake_host_scripts_a_hold_and_its_end() {
         .collect();
     assert_eq!(
         holds,
-        ["hold s1", "hold s2", "end_hold s2", "end_hold s2"].map(String::from)
+        [
+            "hold s1",
+            "hold s1",
+            "hold s2",
+            "end_hold s2",
+            "end_hold s2"
+        ]
+        .map(String::from)
     );
 }
 

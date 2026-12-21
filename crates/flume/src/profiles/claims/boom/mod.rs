@@ -14,9 +14,15 @@
 //!   `repository` of `boom --drive <drive> query --json`'s `boom-query/3`
 //!   answer, run in the repository's folder, so Boom alone maps a folder's
 //!   remote to its repository; `<place>` the place's folder name. Before
-//!   it names one, it reads `boom --version`, and refuses a boom older
-//!   than [`LEAST_RELEASE`], the first that gives `boom wait`, or none,
-//!   naming the version found and the one it needs.
+//!   it names one, it reads boom's version from boom's package, the
+//!   `boom.version` beside the `boom` it runs, resolved on the call's
+//!   `PATH` and through every link
+//!   (`a-tool-reads-its-version-from-the-package-that-installed-it`), and
+//!   asks boom no `--version` where that names a release; else it reads a
+//!   `boom --version` line `boom <x.y.z>`, as a boom of a release before
+//!   its own versioning by its package gives. It refuses a boom older than
+//!   [`LEAST_RELEASE`], the first that gives `boom wait`, or one that names
+//!   no version, naming what it found and the release it needs.
 //! - The round is `boom --drive <drive> wait --origin <origin> --timeout
 //!   0s --json`, which reads the store once: exit 0, 3 and 4 with a
 //!   `boom-wait/1` answer end the round accepted, sent back and dropped,
@@ -91,9 +97,12 @@ pub struct BoomCall<'a> {
 /// How the profile runs a call of boom's: as a process of its program for
 /// flume's binary ([`Process`]), or as a test's recorded answers; its exit
 /// code, none where a signal ended it, its output and its errors, or why
-/// it could not run.
+/// it could not run. It also gives the version of the boom a call would
+/// run, as boom's package names it beside boom, none where it names none
+/// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
 pub trait BoomRuns: Send + Sync + std::fmt::Debug {
     fn run(&self, call: &BoomCall<'_>) -> Result<(Option<i32>, String, String), String>;
+    fn version(&self, call: &BoomCall<'_>) -> Option<String>;
 }
 
 /// boom run as a process of its program, its standard input closed, with
@@ -132,6 +141,33 @@ impl BoomRuns for Process {
             String::from_utf8_lossy(&output.stdout).into_owned(),
             String::from_utf8_lossy(&output.stderr).into_owned(),
         ))
+    }
+
+    /// The `boom.version` beside the program the call runs: the program as
+    /// named where it names a folder, else the first executable of its
+    /// name on the call's `PATH`, which the call's variables set over the
+    /// command's own as its process finds it; resolved through every link
+    /// ([`crate::version::beside`]).
+    fn version(&self, call: &BoomCall<'_>) -> Option<String> {
+        let program = if call.program.components().count() > 1 {
+            match call.dir {
+                Some(dir) => dir.join(call.program),
+                None => call.program.to_path_buf(),
+            }
+        } else {
+            let path = match call.env.iter().rev().find(|(name, _)| name == "PATH") {
+                Some((_, value)) => value.clone().map(std::ffi::OsString::from)?,
+                None => std::env::var_os("PATH")?,
+            };
+            std::env::split_paths(&path)
+                .map(|folder| folder.join(call.program))
+                .find(|candidate| {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::metadata(candidate)
+                        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+                })?
+        };
+        crate::version::beside(&program, "boom")
     }
 }
 
@@ -190,12 +226,27 @@ impl Boom {
 
     /// None where the boom run in `dir` is [`LEAST_RELEASE`] or later,
     /// else the words a refusal gives, naming what it found and the
-    /// release flume needs.
+    /// release flume needs. boom's version is its package's where that
+    /// names a release, and boom is asked no `--version` then; else it is
+    /// the release a `boom --version` line names; else boom names none
+    /// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
     fn too_old(&self, dir: &Path) -> Option<String> {
         let needed = format!(
             "flume needs boom {}.{}.{} or later, the first release that gives boom wait",
             LEAST_RELEASE.0, LEAST_RELEASE.1, LEAST_RELEASE.2
         );
+        let packaged = self.runs.version(&BoomCall {
+            program: &self.program,
+            dir: Some(dir),
+            args: &[],
+            env: &self.env,
+        });
+        if let Some(version) = packaged {
+            if let Some(release) = crate::release::of(&version) {
+                return (release < LEAST_RELEASE)
+                    .then(|| format!("boom {version} gives no boom wait; {needed}"));
+            }
+        }
         let found = match self.run(Some(dir), &["--version"]) {
             Err(why) => return Some(format!("{why}; {needed}")),
             Ok((Some(0), stdout, _)) => {
@@ -213,7 +264,7 @@ impl Boom {
             Some((_, release)) if release >= LEAST_RELEASE => None,
             Some((version, _)) => Some(format!("boom {version} gives no boom wait; {needed}")),
             None => Some(format!(
-                "boom --version names no release: {found:?}; {needed}"
+                "boom names no version: no boom.version is beside it, and boom --version names no release: {found:?}; {needed}"
             )),
         }
     }
@@ -560,6 +611,70 @@ mod tests {
         }
         for name in ["", "-a", "a-", "study--cache_1", "Study", "a b", "a.b"] {
             assert!(!an_elaborations_name(name), "{name}");
+        }
+    }
+
+    /// A test's boom: the version its package names, and each call's
+    /// arguments, each answered `boom <answered>` at `--version`.
+    #[derive(Debug, Default)]
+    struct Recorded {
+        packaged: Option<String>,
+        answered: String,
+        asked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl BoomRuns for Recorded {
+        fn run(&self, call: &BoomCall<'_>) -> Result<(Option<i32>, String, String), String> {
+            self.asked.lock().unwrap().push(call.args.join(" "));
+            Ok((Some(0), format!("{}\n", self.answered), String::new()))
+        }
+        fn version(&self, _: &BoomCall<'_>) -> Option<String> {
+            self.packaged.clone()
+        }
+    }
+
+    #[test]
+    fn booms_package_names_its_version_before_boom_version() {
+        // A version boom's package names is taken, and boom is asked no
+        // `--version`; one it does not name leaves boom's own line, and a
+        // line that names a revision is a boom of no version
+        // (a-tool-reads-its-version-from-the-package-that-installed-it).
+        let revision = "boom revision 0123456789abcdef0123456789abcdef01234567, built by rustc 1.91.0 for aarch64-apple-darwin";
+        let cases = [
+            (Some("0.40.0"), revision, None, 0),
+            (
+                Some("0.37.0"),
+                revision,
+                Some("boom 0.37.0 gives no boom wait"),
+                0,
+            ),
+            (Some("0.0.0"), "boom 0.38.0", None, 1),
+            (None, "boom 0.38.0", None, 1),
+            (None, revision, Some("boom names no version"), 1),
+        ];
+        for (packaged, answered, refused, asked) in cases {
+            let runs = Arc::new(Recorded {
+                packaged: packaged.map(str::to_string),
+                answered: answered.to_string(),
+                ..Recorded::default()
+            });
+            let boom = Boom::new().with_runs(runs.clone());
+            let words = boom.too_old(Path::new("/nowhere"));
+            match refused {
+                None => assert_eq!(words, None, "{packaged:?} {answered}"),
+                Some(refused) => {
+                    let words = words.expect("a refusal");
+                    assert!(
+                        words.starts_with(refused) && words.contains("0.38.0"),
+                        "{words}"
+                    );
+                }
+            }
+            assert_eq!(
+                runs.asked.lock().unwrap().len(),
+                asked,
+                "{packaged:?}: boom --version asked"
+            );
         }
     }
 

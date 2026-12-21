@@ -8,9 +8,14 @@ use flume::{commands, profiles};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let build: commands::Build = std::sync::Arc::new(profiles::core);
+    let build: commands::BuildOver = std::sync::Arc::new(profiles::core);
     commands::run_built(std::env::args_os(), &commands::process_env, &build).exit()
 }
+
+/// The test process's own home, the one the tests under `tests/` hold.
+#[cfg(test)]
+#[path = "../tests/common/own_home.rs"]
+mod own_home;
 
 #[cfg(test)]
 mod tests {
@@ -20,8 +25,12 @@ mod tests {
 
     #[test]
     fn the_answer_is_written_as_json_and_read_back() {
+        // The core's host reads the host's attachments under the process's
+        // home, which is the process's own.
+        super::own_home::isolate();
         let state = std::env::temp_dir().join(format!("flume-main-{}", std::process::id()));
-        let core = core_over(&state, HostConfig::default(), None, BuiltIn::new())
+        let calls = flume::profiles::direct(&state).expect("the test's child call");
+        let core = core_over(&state, HostConfig::default(), None, BuiltIn::new(calls))
             .expect("the core over an empty state directory");
         let answer = core.status(None);
         let _ = std::fs::remove_dir_all(&state);

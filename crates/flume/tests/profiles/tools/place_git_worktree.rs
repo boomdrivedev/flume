@@ -118,6 +118,7 @@ fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
             ("XDG_STATE_HOME", &home.join("state").to_string_lossy()),
             (USER_SCRATCH, &user_scratch(repository).to_string_lossy()),
         ]),
+        &calls(),
     )
     .with_own(&repository.scratch.path("data/flume"));
     let place = PlaceRef {

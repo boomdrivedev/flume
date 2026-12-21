@@ -3,8 +3,12 @@
 //! the merge queue it binds lands that branch, and each kind flume would
 //! run there with whether it lands and what of the binding refuses it.
 //! Status gives it for each repository its caller names, read where it
-//! lives at each ask, fetching, writing and keeping nothing
-//! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
+//! lives at each ask, fetching, writing and keeping nothing, with the age
+//! of each copy of it that its merge queue keeps, or the host's fetcher
+//! where it binds none
+//! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing,
+//! a-host-fetches-only-for-an-act-even-under-load,
+//! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use crate::reading::reads_change;
 use crate::{side_by_side, Answer, Engine};
@@ -29,6 +33,13 @@ pub struct RepositoryStatus {
     /// its default branch, and each its lock records from a host's
     /// source.
     pub kinds: Vec<KindLands>,
+    /// The copies of the repository that the merge queue it binds keeps,
+    /// or the host's fetcher where it binds none, beside its binding, each
+    /// with its age at the ask; none where it binds a merge queue flume
+    /// does not carry
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies: Option<crate::CopiesStatus>,
 }
 
 /// The merge queue a repository binds: its profile's name, none where it
@@ -106,12 +117,36 @@ impl Engine {
                 },
             })
             .collect();
+        let copies = self.repository_copies(repository, &binding);
         RepositoryStatus {
             repository: repository.to_string(),
             binding,
             merge_queue,
             kinds,
+            copies,
         }
+    }
+
+    /// The copies of `repository` that the merge queue `binding` names
+    /// keeps, with their age at the ask, or the host's fetcher where it
+    /// names none; none where it names one that flume does not carry
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    fn repository_copies(
+        &self,
+        repository: &str,
+        binding: &BindingHeld,
+    ) -> Option<crate::CopiesStatus> {
+        let BindingHeld::Read { binding, .. } = binding else {
+            return None;
+        };
+        let Some(profile) = binding.merge_queue.as_ref() else {
+            return self.fetcher_copies(repository, self.host.now());
+        };
+        let queue = self.resolver.merge_queue(profile)?;
+        Some(crate::CopiesStatus::of(
+            queue.copies(repository),
+            self.host.now(),
+        ))
     }
 
     /// The merge queue `binding` names, and whether it lands the default
@@ -287,6 +322,9 @@ mod tests {
         engine: Engine,
         kinds: Arc<FakeKinds>,
         queue: Arc<FakeMergeQueue>,
+        fetcher: Arc<FakeFetcher>,
+        git: Arc<FakeGit>,
+        host: Arc<FakeHost>,
     }
 
     fn world() -> World {
@@ -297,23 +335,28 @@ mod tests {
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
         resolver.bind_merge_queue("queue", queue.clone());
         resolver.bind_change("change", Arc::new(FakeChange::new(git.clone())));
+        let fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
         let engine = Engine::new(
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
             Arc::new(FakeStore::default()),
             Arc::new(FakeDriveStores::default()),
-            Arc::new(FakeHistory::new(git)),
-            host,
+            Arc::new(FakeHistory::new(git.clone())),
+            host.clone(),
             Defaults {
                 settings: Settings::default(),
                 send_backs: 2,
             },
-        );
+        )
+        .with_fetcher(fetcher.clone());
         kinds.set_own(vec![kind("fix", true, false)]);
         World {
             engine,
             kinds,
             queue,
+            fetcher,
+            git,
+            host,
         }
     }
 
@@ -553,12 +596,62 @@ mod tests {
         let kinds = world.kinds.log.calls();
         assert!(
             !kinds.iter().any(|entry| entry.starts_with("read_binding ")),
-            "the launch's fetching read is not made: {kinds:?}"
+            "the launch's read is not made: {kinds:?}"
         );
         assert_eq!(
             world.queue.log.calls(),
-            vec!["lands_on /r main".to_string()],
-            "the queue is asked nothing else"
+            vec!["lands_on /r main".to_string(), "copies /r".to_string()],
+            "the queue is asked whether it lands main and for its copies, and nothing else"
         );
+    }
+
+    /// place-status' "A repository that binds no merge queue": the copies
+    /// a repository's status gives where its binding names no merge queue
+    /// are the host's fetcher's, read with no call, with their age at the
+    /// ask (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    #[test]
+    fn a_repository_that_binds_no_queue_gives_the_fetchers_copies() {
+        use flume_seams::{Fetcher, HeadFor, Host};
+        let world = world();
+        let main = world.git.init("/r", "main");
+        world.git.set_origin("/r", "main", &main);
+        world
+            .kinds
+            .set_binding_held("/r", held(true, bound(None, None)));
+        let fetched = world.host.now();
+        world.fetcher.head("/r", "origin", "main", HeadFor::Launch);
+        world.fetcher.log.clear();
+        world.host.advance(30);
+        let status = world.engine.repository("/r");
+        assert_eq!(
+            status.copies,
+            Some(crate::CopiesStatus::Read(vec![crate::CopyStatus {
+                remote: "origin".into(),
+                began: Some(flume_seams::rfc3339_of(fetched)),
+                ended: Some(flume_seams::rfc3339_of(fetched)),
+                refused: None,
+                age: Some(30),
+            }]))
+        );
+        assert_eq!(
+            world.fetcher.log.calls(),
+            vec!["copies /r".to_string()],
+            "the fetcher is asked for its copies alone, with no call"
+        );
+        assert!(
+            world.queue.log.calls().is_empty(),
+            "no merge queue is asked"
+        );
+        world
+            .kinds
+            .set_binding_held("/r", held(true, bound(Some("queue"), None)));
+        world.fetcher.log.clear();
+        let status = world.engine.repository("/r");
+        assert_eq!(
+            status.copies,
+            Some(crate::CopiesStatus::Read(vec![])),
+            "a repository that binds a merge queue gives the queue's copies"
+        );
+        assert!(world.fetcher.log.calls().is_empty());
     }
 }

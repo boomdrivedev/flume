@@ -10,11 +10,15 @@
 
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
+use flume::host::config::HostConfig;
+use flume::host::follows::{self, Follows, Heard};
 use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
+use flume_fakes::FakeInbox;
+use flume_seams::inbox::Inbox;
 use flume_seams::*;
 use futures::StreamExt as _;
 use serde_json::Value;
@@ -743,6 +747,13 @@ struct ScratchHost {
     repositories: Arc<Repositories>,
     said: Arc<Mutex<Vec<String>>>,
     tasks: Tasks,
+    /// The host's inbox, a fake, which the keeper of the drives' follows
+    /// binds wherever the configuration names an inbox.
+    inbox: Arc<FakeInbox>,
+    /// The connections' end of the keeper of the drives' follows.
+    follows: Follows,
+    /// The keeper's end, until the keeper starts at the first socket.
+    heard: Mutex<Option<Heard>>,
 }
 
 impl ScratchHost {
@@ -758,7 +769,11 @@ impl ScratchHost {
         let keys = Arc::new(Keys::default());
         let (repositories, unread) = Repositories::over(&root.join("state"));
         assert_eq!(unread, None, "the scratch host's repositories");
+        let (follows, heard) = Follows::channel();
         ScratchHost {
+            inbox: Arc::new(FakeInbox::new()),
+            follows,
+            heard: Mutex::new(Some(heard)),
             accounts: Accounts {
                 folder: root.join("accounts"),
                 keys: keys.clone(),
@@ -858,8 +873,50 @@ impl ScratchHost {
         let attached = Attached::of(&self.accounts, &self.host_toml(account));
         let (on, say) = (scope.clone(), self.say());
         let given = self.repositories.follow();
-        let held = scope.spawn(move |_| socket::hold(attached, capacity, given, on, say));
+        let follows = self.keeper();
+        let held = scope.spawn(move |_| socket::hold(attached, capacity, given, follows, on, say));
         (scope, held)
+    }
+
+    /// The managed layer of the host's configuration, which the keeper of
+    /// the drives' follows reads at each recording.
+    fn config_file(&self) -> PathBuf {
+        self.root.join("config").join("config.toml")
+    }
+
+    /// Writes the managed layer so that it names the host's inbox and the
+    /// drives `sources` as those whose sources the host runs.
+    fn runs_sources_of(&self, sources: &[&str]) {
+        let path = self.config_file();
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the config folder");
+        let named: Vec<String> = sources.iter().map(|drive| format!("{drive:?}")).collect();
+        std::fs::write(
+            &path,
+            format!(
+                "[host]\ninbox = {:?}\nsources = [{}]\n",
+                flume::profiles::inbox_profiles()[0],
+                named.join(", ")
+            ),
+        )
+        .expect("the managed layer");
+    }
+
+    /// The connections' end of the keeper of the drives' follows, which
+    /// starts at the first ask: it reads the managed layer
+    /// [`ScratchHost::config_file`] at each recording, and binds the fake
+    /// inbox wherever it names an inbox.
+    fn keeper(&self) -> Follows {
+        if let Some(heard) = self.heard.lock().unwrap().take() {
+            let path = self.config_file();
+            let read: follows::ReadConfig = Arc::new(move || HostConfig::read(&path));
+            let inbox = self.inbox.clone();
+            let bind: follows::BindInbox =
+                Arc::new(move |named| Ok(named.map(|_| inbox.clone() as Arc<dyn Inbox>)));
+            let (on, say) = (self.tasks.clone(), self.say());
+            self.tasks
+                .spawn(move |_| follows::keep(heard, read, bind, on, say));
+        }
+        self.follows.clone()
     }
 
     async fn stop(&self) {
@@ -1916,16 +1973,17 @@ impl ScratchHost {
     /// that moves as a settle moves `changed`.
     fn carry(&self, world: &Arc<World>) -> (watch::Sender<u64>, JoinHandle<()>) {
         let (changed, changes) = watch::channel(0u64);
-        let (build, accounts, repositories, tasks, say) = (
+        let (build, accounts, repositories, follows, tasks, say) = (
             cores(world),
             self.accounts.clone(),
             self.repositories.clone(),
+            self.keeper(),
             self.tasks.clone(),
             self.say(),
         );
-        let carried = self
-            .tasks
-            .spawn(move |_| socket::carry(build, accounts, repositories, changes, tasks, say));
+        let carried = self.tasks.spawn(move |_| {
+            socket::carry(build, accounts, repositories, follows, changes, tasks, say)
+        });
         (changed, carried)
     }
 }
@@ -3659,6 +3717,483 @@ async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whol
         names_of(&cloud.texts_of(2)),
         ["v1.Capacity", "v4.Capacity"],
         "the third socket's frames"
+    );
+    host.stop().await;
+}
+
+/// The id of a follow of the tests: a lowercase UUID of version 4.
+const FOLLOW_A: &str = "4f1c2a9e-8b3d-4c5e-9a7f-1b2c3d4e5f60";
+/// The id of another follow of the tests.
+const FOLLOW_B: &str = "5a2d3b0f-9c4e-4d6f-8b80-2c3d4e5f6071";
+
+/// A follow on `stable` of `id`, reading each of `repositories` with its
+/// one package, as `v7.DriveFollows` gives it.
+fn told_follow(id: &str, repositories: &[&str]) -> Value {
+    let repositories: Vec<Value> = repositories
+        .iter()
+        .map(|name| serde_json::json!({ "name": name, "packages": [format!("pkg:github/{name}")] }))
+        .collect();
+    serde_json::json!({ "id": id, "channel": "stable", "repositories": repositories })
+}
+
+/// The same follow, as the seams carry it.
+fn seam_follow(id: &str, repositories: &[&str]) -> Follow {
+    Follow {
+        id: id.into(),
+        channel: "stable".into(),
+        repositories: repositories
+            .iter()
+            .map(|name| FollowedRepository {
+                name: (*name).into(),
+                packages: vec![format!("pkg:github/{name}")],
+            })
+            .collect(),
+    }
+}
+
+/// A text frame of the cloud's, `v7.DriveFollows` naming `drive` with
+/// `follows`, in their order.
+fn follows_frame(drive: &str, follows: Vec<Value>) -> Message {
+    let frame = serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "v7.DriveFollows",
+        "args": { "drive": drive, "follows": follows },
+    });
+    Message::text(frame.to_string())
+}
+
+impl ScratchHost {
+    /// Hands the keeper of the drives' follows the follows of `drive`, as
+    /// the socket of `acct-1` heard them.
+    fn hand(&self, drive: &str, follows: Vec<Follow>) {
+        self.keeper().hand("acct-1", drive, follows);
+    }
+
+    /// The lines said of the follows of `drive`.
+    fn follows_said(&self, drive: &str) -> Vec<String> {
+        let named = format!("the follows of the drive {drive} ");
+        self.said()
+            .into_iter()
+            .filter(|line| line.contains(&named))
+            .collect()
+    }
+
+    /// The lines that say a recording of the follows of `drive`.
+    fn recordings(&self, drive: &str) -> Vec<String> {
+        self.follows_said(drive)
+            .into_iter()
+            .filter(|line| line.contains("are recorded"))
+            .collect()
+    }
+
+    /// The lines that say a failed recording of the follows of `drive`.
+    fn failures(&self, drive: &str) -> Vec<String> {
+        self.follows_said(drive)
+            .into_iter()
+            .filter(|line| line.contains("are not recorded"))
+            .collect()
+    }
+}
+
+/// host-socket's "Follows that do not read, and follows of version 6": a
+/// `v7.DriveFollows` its schema refuses and a `v6.DriveFollows`, which the
+/// cloud sends no more, are each left unread in one line naming the
+/// account and the check, the socket stays open, and the inbox is asked
+/// once, of the follow of the `v7.DriveFollows` that reads.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn follows_that_do_not_read_are_left_unread() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("follows-unread");
+    host.runs_sources_of(&["atlas"]);
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas"))],
+        toml::Table::new(),
+    );
+    let six = serde_json::json!({
+        "id": "frame-6",
+        "name": "v6.DriveFollows",
+        "args": {
+            "drive": "atlas",
+            "follows": [{ "id": FOLLOW_A, "followed": "boreas", "channel": "stable" }],
+        },
+    });
+    cloud.greet(vec![
+        follows_frame("atlas", vec![told_follow("FOLLOW-1", &["madswan/web"])]),
+        Message::text(six.to_string()),
+        follows_frame("atlas", vec![told_follow(FOLLOW_A, &["madswan/web"])]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 3, "the two frames and read_all's: {unread:?}");
+    assert!(
+        unread[..2]
+            .iter()
+            .all(|line| line.contains("the account acct-1") && starts_with_its_time(line)),
+        "{unread:?}"
+    );
+    assert!(
+        unread[0].contains("`v7.DriveFollows` is not of its schema: /follows/0/id fails `pattern`"),
+        "{unread:?}"
+    );
+    assert!(
+        unread[1].contains("v6.DriveFollows") && unread[1].contains("takes only"),
+        "{unread:?}"
+    );
+    until_held("the inbox's ask", || {
+        (!host.recordings("atlas").is_empty()).then_some(())
+    })
+    .await;
+    assert_eq!(
+        host.inbox.asks(),
+        [(
+            "atlas".to_string(),
+            vec![seam_follow(FOLLOW_A, &["madswan/web"])]
+        )]
+    );
+    pass(Duration::from_secs(1)).await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    host.stop().await;
+}
+
+/// standing-follows' "A drive the file does not name": the follows of a
+/// drive that the account's `host.toml` does not name are handed nowhere,
+/// whatever `[host] sources` names, said in one line naming the account
+/// and the drive, and the socket stays open.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_follows_of_a_drive_host_toml_does_not_name_are_kept_nowhere() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("follows-unnamed");
+    host.runs_sources_of(&["drv-x"]);
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas"))],
+        toml::Table::new(),
+    );
+    cloud.greet(vec![
+        follows_frame("drv-x", vec![told_follow(FOLLOW_A, &["madswan/web"])]),
+        follows_frame("drv-x", vec![told_follow(FOLLOW_B, &["madswan/api"])]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let unnamed: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("drv-x"))
+        .collect();
+    assert_eq!(unnamed.len(), 1, "{:?}", host.said());
+    assert!(
+        starts_with_its_time(&unnamed[0]) && unnamed[0].contains("does not name"),
+        "{unnamed:?}"
+    );
+    pass(Duration::from_secs(1)).await;
+    assert_eq!(host.inbox.asks(), vec![], "the inbox was asked");
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    host.stop().await;
+}
+
+/// standing-follows' "A drive the host runs the sources of" and "A drive
+/// whose sources another host runs": the inbox is asked of the follows of
+/// the drive that `[host] sources` names, each follow with its id, its
+/// channel, its repository and its package, and not of the drive it does
+/// not name, of which nothing is said; no file of the host is written.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_drives_follows_go_to_the_inbox_of_the_host_that_runs_its_sources() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("follows-sources");
+    host.runs_sources_of(&["atlas"]);
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas")), ("boreas", Some("boreas"))],
+        toml::Table::new(),
+    );
+    let written = files_under(&host.root);
+    cloud.greet(vec![
+        follows_frame("boreas", vec![told_follow(FOLLOW_B, &["madswan/api"])]),
+        follows_frame("atlas", vec![told_follow(FOLLOW_A, &["madswan/web"])]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, _held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    // boreas's set came first, so the recording of atlas's comes after
+    // boreas's is passed over.
+    until_held("atlas's recording", || {
+        (!host.recordings("atlas").is_empty()).then_some(())
+    })
+    .await;
+    assert_eq!(
+        host.inbox.asks(),
+        [(
+            "atlas".to_string(),
+            vec![Follow {
+                id: FOLLOW_A.into(),
+                channel: "stable".into(),
+                repositories: vec![FollowedRepository {
+                    name: "madswan/web".into(),
+                    packages: vec!["pkg:github/madswan/web".into()],
+                }],
+            }]
+        )]
+    );
+    assert!(
+        host.said().iter().all(|line| !line.contains("boreas")),
+        "a line names boreas: {:?}",
+        host.said()
+    );
+    assert_eq!(files_under(&host.root), written, "a file written");
+    host.stop().await;
+}
+
+/// standing-follows' "A recording that holds": while the inbox holds its
+/// ask, the socket reads on, keeping a drive's registered repositories,
+/// and the ask then ends recorded.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_socket_reads_on_while_the_inbox_records() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("follows-reads-on");
+    host.runs_sources_of(&["atlas"]);
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas"))],
+        toml::Table::new(),
+    );
+    host.inbox.hold("atlas");
+    cloud.greet(vec![follows_frame(
+        "atlas",
+        vec![told_follow(FOLLOW_A, &["madswan/web"])],
+    )]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, _held) = host.hold("acct-1", follow);
+    until_held("the held ask", || {
+        (host.inbox.waiting("atlas") == 1).then_some(())
+    })
+    .await;
+    cloud.act(Act::Send(registered_frame("atlas", &["madswan/tools"])));
+    let tools = registry(&[("atlas", &["madswan/tools"])]);
+    until_held("the repositories read", || {
+        (registered_in(&path) == tools).then_some(())
+    })
+    .await;
+    assert_eq!(host.inbox.waiting("atlas"), 1, "the ask is held still");
+    host.inbox.let_go("atlas");
+    until_held("the recording", || {
+        (!host.recordings("atlas").is_empty()).then_some(())
+    })
+    .await;
+    host.stop().await;
+}
+
+/// standing-follows' "Three sets while one records": the sets that come
+/// while a drive's recording runs wait as the newest alone, so the inbox
+/// is asked of the first set and then the third, never the second.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_newest_set_of_a_drive_is_recorded_after_the_one_that_runs() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("follows-newest");
+    host.runs_sources_of(&["atlas"]);
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("atlas", Some("atlas"))],
+        toml::Table::new(),
+    );
+    host.inbox.hold("atlas");
+    cloud.greet(vec![follows_frame(
+        "atlas",
+        vec![told_follow(FOLLOW_A, &["madswan/web"])],
+    )]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, _held) = host.hold("acct-1", follow);
+    until_held("the held ask", || {
+        (host.inbox.waiting("atlas") == 1).then_some(())
+    })
+    .await;
+    cloud.act(Act::Send(follows_frame(
+        "atlas",
+        vec![told_follow(FOLLOW_A, &["madswan/web"])],
+    )));
+    cloud.act(Act::Send(follows_frame(
+        "atlas",
+        vec![
+            told_follow(FOLLOW_A, &["madswan/web"]),
+            told_follow(FOLLOW_B, &["madswan/api"]),
+        ],
+    )));
+    host.read_all(&cloud).await;
+    host.inbox.let_go("atlas");
+    until_held("the second recording", || {
+        (host.recordings("atlas").len() == 2).then_some(())
+    })
+    .await;
+    assert_eq!(
+        host.inbox.asks_of("atlas"),
+        [
+            vec![seam_follow(FOLLOW_A, &["madswan/web"])],
+            vec![
+                seam_follow(FOLLOW_A, &["madswan/web"]),
+                seam_follow(FOLLOW_B, &["madswan/api"]),
+            ],
+        ]
+    );
+    host.stop().await;
+}
+
+/// The words the fake inbox refuses with in the tests of a failure.
+const HELD: &str = "the store of atlas is held";
+
+/// standing-follows' "A recording, then alike" and "The same failure
+/// twice": one line, starting with its time, at a recording, none at an
+/// answer alike, one at a failure and none at the same failure again, and
+/// one at the recording after it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn each_recording_and_each_failure_is_said_once() {
+    let host = ScratchHost::new("follows-said");
+    host.runs_sources_of(&["atlas"]);
+    host.hand("atlas", vec![seam_follow(FOLLOW_A, &["madswan/web"])]);
+    until_held("the recording", || {
+        (host.recordings("atlas").len() == 1).then_some(())
+    })
+    .await;
+    host.hand("atlas", vec![seam_follow(FOLLOW_A, &["madswan/web"])]);
+    until_held("the ask alike", || {
+        (host.inbox.asks_of("atlas").len() == 2).then_some(())
+    })
+    .await;
+
+    host.inbox.refuse_times("atlas", HELD, 2);
+    let both = vec![
+        seam_follow(FOLLOW_A, &["madswan/web"]),
+        seam_follow(FOLLOW_B, &["madswan/api"]),
+    ];
+    host.hand("atlas", both);
+    until_held("the failure", || {
+        (host.failures("atlas").len() == 1).then_some(())
+    })
+    .await;
+    pass(Duration::from_secs(61)).await;
+    until_held("the second failure", || {
+        (host.inbox.asks_of("atlas").len() == 4).then_some(())
+    })
+    .await;
+    pass(Duration::from_secs(121)).await;
+    until_held("the recording after the failures", || {
+        (host.recordings("atlas").len() == 2).then_some(())
+    })
+    .await;
+
+    let said = host.follows_said("atlas");
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(
+        said.iter().all(|line| starts_with_its_time(line)),
+        "{said:?}"
+    );
+    assert!(
+        said[0].contains("are recorded") && said[0].contains("1 follow"),
+        "{said:?}"
+    );
+    assert!(
+        said[1].contains("are not recorded") && said[1].contains(HELD),
+        "{said:?}"
+    );
+    assert!(
+        said[2].contains("are recorded") && said[2].contains("2 follows"),
+        "{said:?}"
+    );
+    assert_eq!(host.inbox.asks_of("atlas").len(), 5);
+    host.stop().await;
+}
+
+/// standing-follows' "Tried again after its pause": a recording that
+/// fails is tried again 1 minute after the failure, of the same set.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_failed_recording_is_tried_again_after_its_pause() {
+    let host = ScratchHost::new("follows-pause");
+    host.runs_sources_of(&["atlas"]);
+    host.inbox.refuse_times("atlas", HELD, 1);
+    let set = vec![seam_follow(FOLLOW_A, &["madswan/web"])];
+    host.hand("atlas", set.clone());
+    until_held("the failure", || {
+        (host.failures("atlas").len() == 1).then_some(())
+    })
+    .await;
+    pass(Duration::from_secs(59)).await;
+    assert_eq!(
+        host.inbox.asks_of("atlas").len(),
+        1,
+        "an ask before its pause"
+    );
+    pass(Duration::from_secs(2)).await;
+    until_held("the ask after its pause", || {
+        (host.inbox.asks_of("atlas").len() == 2).then_some(())
+    })
+    .await;
+    assert_eq!(host.inbox.asks_of("atlas"), [set.clone(), set]);
+    until_held("the recording", || {
+        (host.recordings("atlas").len() == 1).then_some(())
+    })
+    .await;
+    host.stop().await;
+}
+
+/// standing-follows' "A drive taken out of sources": a drive that
+/// `[host] sources` no longer names when its set's turn comes is passed
+/// over, its set dropped, and nothing is said of it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_drive_taken_out_of_sources_is_passed_over() {
+    let host = ScratchHost::new("follows-passed-over");
+    host.runs_sources_of(&["atlas", "boreas"]);
+    host.inbox.hold("atlas");
+    host.hand("atlas", vec![seam_follow(FOLLOW_A, &["madswan/web"])]);
+    until_held("the held ask", || {
+        (host.inbox.waiting("atlas") == 1).then_some(())
+    })
+    .await;
+    host.hand("boreas", vec![seam_follow(FOLLOW_B, &["madswan/api"])]);
+    host.runs_sources_of(&["atlas"]);
+    // A newer set of atlas, after boreas's, so its ask comes once boreas's
+    // turn has passed.
+    host.hand(
+        "atlas",
+        vec![
+            seam_follow(FOLLOW_A, &["madswan/web"]),
+            seam_follow(FOLLOW_B, &["madswan/api"]),
+        ],
+    );
+    host.inbox.let_go("atlas");
+    until_held("atlas's newer set", || {
+        (host.inbox.asks_of("atlas").len() == 2).then_some(())
+    })
+    .await;
+    assert_eq!(host.inbox.asks_of("boreas"), Vec::<Vec<Follow>>::new());
+    assert!(
+        host.said().iter().all(|line| !line.contains("boreas")),
+        "a line names boreas: {:?}",
+        host.said()
     );
     host.stop().await;
 }

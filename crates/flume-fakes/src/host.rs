@@ -1,18 +1,18 @@
 use crate::{lock, Log};
-use flume_seams::{CarriedRole, HostRoles};
 use flume_seams::{
-    ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings, HostSource,
-    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, NamedBy, Pool, PoolFrom,
-    PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused, RoleRun, RolesUnread,
-    RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay,
-    StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
+    HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
+    NamedBy, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused,
+    RoleRun, RolesUnread, RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold,
+    Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
+use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// The host: a clock that moves only when a test advances it or a command
 /// sleeps on it, numbered secrets, files' write times, the commands of
-/// flume's that live, the bound on agents and the agents' settings its
+/// flume's that live, the name its machine gives it, the bound on agents and the agents' settings its
 /// configuration states, its streams with their sessions, their kinds'
 /// and stages' sessions, labels' shares, titles and displays, the host's
 /// own display, its pools of accounts, the labels it gives
@@ -23,10 +23,11 @@ use std::sync::{Arc, Condvar, Mutex};
 /// read, the recipient the calling command's environment names, the
 /// host user's login environment, an exclusive room lock, and what
 /// another process does while a command sleeps, whether it has a scope
-/// to hold a start's processes in, what an end of a hold leaves, and what
-/// another process does while a hold ends. It reads no
-/// configuration file, and holds no account's reading, which is the
-/// windows its agent program reports
+/// to hold a start's processes in, or why it could make none, what an end
+/// of a hold leaves, and what
+/// another process does while a hold ends, and the host's own reading of
+/// an account by the path it is read at. It reads no configuration file
+/// and no reading's file
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 pub struct FakeHost {
     state: Mutex<HostState>,
@@ -76,6 +77,8 @@ struct HostState {
     files: BTreeMap<String, Seconds>,
     command: u64,
     alive: BTreeSet<String>,
+    /// The name the host's machine gives it, `fake-host` until set.
+    machine: String,
     bound: Option<u32>,
     /// The host's span for an end pending for a recipient.
     ends_expire: Seconds,
@@ -84,8 +87,12 @@ struct HostState {
     readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none until set.
     telemetry: Option<TelemetryTable>,
-    /// The drives the host's attachments name, none until set.
-    attached_drives: BTreeSet<String>,
+    /// The drives the host's attachments name, by id with their names,
+    /// none until set.
+    attached_drives: BTreeMap<String, Option<String>>,
+    /// The folder of the host's clone of each repository, by its
+    /// `owner/name`, none until set.
+    clones: BTreeMap<String, String>,
     recipient: Option<String>,
     /// The agents' settings by kind, for every repository.
     kinds: BTreeMap<String, KindSettings>,
@@ -112,6 +119,9 @@ struct HostState {
     display: Display,
     /// The pools the configuration declares, by name.
     pools: BTreeMap<String, Pool>,
+    /// The host's own reading of an account, or why there is none, by
+    /// the path it is read at.
+    usage: BTreeMap<String, Result<HostUsage, String>>,
     /// The label named for a repository and kind, or a kind, by the
     /// repository, none for every repository, and the kind.
     labels_named: BTreeMap<(Option<String>, String), String>,
@@ -122,6 +132,9 @@ struct HostState {
     sources: BTreeMap<String, HostSource>,
     /// Whether a start's hold makes a scope, false until set.
     scope: bool,
+    /// Why a start's hold makes no scope, in the host's words, none until
+    /// set.
+    unscoped: Option<String>,
     /// What the next end of a hold leaves, in the host's words, once.
     leave: Option<String>,
 }
@@ -161,6 +174,10 @@ pub const HOST_LOCK: &str = "/home/user/.config/flume/flume.lock";
 /// absolute path.
 pub const LAUNCHER: &str = "/host/bin/flume";
 
+/// The name the fake host's machine gives it until a scenario sets
+/// another.
+pub const FAKE_MACHINE: &str = "fake-host";
+
 /// The file that declares the source `name` on the fake host.
 pub fn source_file(name: &str) -> String {
     format!("{SOURCES}/{name}.toml")
@@ -175,11 +192,13 @@ impl Default for FakeHost {
                 files: BTreeMap::new(),
                 command: 1,
                 alive: BTreeSet::from(["command-1".to_string()]),
+                machine: FAKE_MACHINE.into(),
                 bound: None,
                 ends_expire: flume_seams::ENDS_EXPIRE,
                 readers_with_storage: vec![],
                 telemetry: None,
-                attached_drives: BTreeSet::new(),
+                attached_drives: BTreeMap::new(),
+                clones: BTreeMap::new(),
                 recipient: None,
                 kinds: BTreeMap::new(),
                 repos: BTreeMap::new(),
@@ -193,10 +212,12 @@ impl Default for FakeHost {
                 pool: None,
                 display: Display::default(),
                 pools: BTreeMap::new(),
+                usage: BTreeMap::new(),
                 sources: BTreeMap::new(),
                 labels_named: BTreeMap::new(),
                 configuration: HostConfiguration::default(),
                 scope: false,
+                unscoped: None,
                 leave: None,
             }),
             room: Arc::default(),
@@ -225,6 +246,13 @@ impl FakeHost {
     /// none of either while it has none.
     pub fn has_scope(&self, scope: bool) {
         lock(&self.state).scope = scope;
+    }
+
+    /// Why a start's hold makes no scope from now on, in `words`, as a
+    /// host that holds its starts in scopes and could make none says it;
+    /// a scope it makes says none.
+    pub fn scope_fails(&self, words: &str) {
+        lock(&self.state).unscoped = Some(words.to_string());
     }
 
     /// The next end of a hold leaves a process, in `words`, once; every
@@ -273,6 +301,11 @@ impl FakeHost {
         lock(&self.state).alive.remove(command);
     }
 
+    /// The name the host's machine gives it, which a take records.
+    pub fn set_machine(&self, name: &str) {
+        lock(&self.state).machine = name.to_string();
+    }
+
     /// The bound on agents the host's configuration states, or none.
     pub fn set_bound(&self, bound: Option<u32>) {
         lock(&self.state).bound = bound;
@@ -296,10 +329,33 @@ impl FakeHost {
         lock(&self.state).telemetry = table;
     }
 
-    /// The drives the host's attachments name, each once; none clears
-    /// them, a host that is not attached.
+    /// The drives the host's attachments name, each once and with no
+    /// name; none clears them, a host that is not attached.
     pub fn set_attached_drives(&self, drives: &[&str]) {
-        lock(&self.state).attached_drives = drives.iter().map(|drive| drive.to_string()).collect();
+        lock(&self.state).attached_drives = drives
+            .iter()
+            .map(|drive| (drive.to_string(), None))
+            .collect();
+    }
+
+    /// The name the host's attachments give the attached drive `id`; a
+    /// drive that is not attached takes none.
+    pub fn name_drive(&self, id: &str, name: &str) {
+        if let Some(named) = lock(&self.state).attached_drives.get_mut(id) {
+            *named = Some(name.to_string());
+        }
+    }
+
+    /// The folder of the host's clone of the repository `repository`,
+    /// `owner/name`, or none, a host that keeps no clone of it.
+    pub fn set_clone(&self, repository: &str, folder: Option<&str>) {
+        let mut state = lock(&self.state);
+        match folder {
+            Some(folder) => state
+                .clones
+                .insert(repository.to_string(), folder.to_string()),
+            None => state.clones.remove(repository),
+        };
     }
 
     /// The recipient the calling command's environment names, or none.
@@ -587,6 +643,14 @@ impl FakeHost {
         };
     }
 
+    /// The host's reading at `path`, or why there is none, in place of
+    /// any set before; every path no test set answers that the file is
+    /// missing
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    pub fn set_usage(&self, path: &str, usage: Result<HostUsage, String>) {
+        lock(&self.state).usage.insert(path.to_string(), usage);
+    }
+
     /// The configuration declares the source `name` by its file, its
     /// packages in `kinds_dir`, in place of any it declared under that
     /// name.
@@ -669,6 +733,10 @@ impl Host for FakeHost {
         lock(&self.state).alive.contains(command)
     }
 
+    fn machine(&self) -> String {
+        lock(&self.state).machine.clone()
+    }
+
     fn bound(&self) -> Option<u32> {
         self.log.push("bound");
         lock(&self.state).bound
@@ -686,8 +754,20 @@ impl Host for FakeHost {
         lock(&self.state).telemetry.clone()
     }
 
-    fn attached_drives(&self) -> Vec<String> {
-        lock(&self.state).attached_drives.iter().cloned().collect()
+    fn attached_drives(&self) -> Vec<AttachedDrive> {
+        lock(&self.state)
+            .attached_drives
+            .iter()
+            .map(|(id, name)| AttachedDrive {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect()
+    }
+
+    fn clone_of(&self, repository: &str) -> Option<String> {
+        self.log.push(format!("clone_of {repository}"));
+        lock(&self.state).clones.get(repository).cloned()
     }
 
     fn recipient(&self) -> Option<String> {
@@ -865,6 +945,15 @@ impl Host for FakeHost {
         lock(&self.state).login.get(name).cloned()
     }
 
+    fn usage(&self, path: &str) -> Result<HostUsage, String> {
+        self.log.push(format!("usage {path}"));
+        lock(&self.state)
+            .usage
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| Err("the file is missing".to_string()))
+    }
+
     fn log(&self, line: &str) {
         self.logged.push(line);
     }
@@ -898,12 +987,17 @@ impl Host for FakeHost {
 
     fn hold(&self, secret: &Secret) -> StartHold {
         self.log.push(format!("hold {}", secret.0));
-        if !lock(&self.state).scope {
-            return StartHold::default();
+        let state = lock(&self.state);
+        if !state.scope {
+            return StartHold {
+                unscoped: state.unscoped.clone(),
+                ..StartHold::default()
+            };
         }
         StartHold {
             words: vec!["/host/bin/hold".into(), secret.0.clone(), "--".into()],
             scope: Some(format!("hold-{}", secret.0)),
+            unscoped: None,
         }
     }
 
@@ -917,5 +1011,27 @@ impl Host for FakeHost {
             Some(words) => HoldEnded::Left { words },
             None => HoldEnded::Ended,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// seam-fakes' "A clone set and one not set": the fake host gives the
+    /// folder a test set for a repository's `owner/name`, and none for any
+    /// other (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    #[test]
+    fn the_fake_host_gives_the_clones_a_test_sets() {
+        let host = FakeHost::default();
+        assert_eq!(host.clone_of("acme/atlas"), None);
+        host.set_clone("acme/atlas", Some("/scratch/clones/acme/atlas"));
+        assert_eq!(
+            host.clone_of("acme/atlas").as_deref(),
+            Some("/scratch/clones/acme/atlas")
+        );
+        assert_eq!(host.clone_of("acme/other"), None);
+        host.set_clone("acme/atlas", None);
+        assert_eq!(host.clone_of("acme/atlas"), None);
     }
 }

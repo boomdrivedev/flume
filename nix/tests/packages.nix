@@ -4,6 +4,7 @@ t:
 let
   inherit (t)
     flake
+    inputs
     lib
     lock
     outputs
@@ -14,7 +15,6 @@ let
   crates = import ../packages/git-crates.nix;
   file = "nix/packages/git-crates.nix";
   cargoLock = builtins.fromTOML (builtins.readFile ../../Cargo.lock);
-  version = (builtins.fromTOML (builtins.readFile ../../Cargo.toml)).workspace.package.version;
   inherit (builtins.fromTOML (builtins.readFile ../../.prototools)) rust;
 
   each = check: lib.concatMap (system: check system outputs.packages.${system}.flume) systems;
@@ -54,6 +54,26 @@ let
   movedFound = gitCrates file movedLock crates;
   extraFound = gitCrates file extraLock crates;
 
+  # The flake's outputs where `self` carries `given`, a revision or a dirty
+  # one, as nix gives a flake of a git tree, or neither.
+  revised =
+    given:
+    let
+      outs = flake.outputs (inputs // { self = me; });
+      me =
+        outs
+        // {
+          inherit (self) outPath;
+          inherit inputs;
+          outputs = outs;
+          _type = "flake";
+        }
+        // given;
+    in
+    outs;
+  commit = "0123456789abcdef0123456789abcdef01234567";
+  dirty = "${commit}-dirty";
+
   rootInputs = lock.nodes.${lock.root}.inputs;
   follows = input: lock.nodes.${rootInputs.${input}}.inputs.nixpkgs or null;
   inputNames = [
@@ -76,13 +96,70 @@ in
     t.expect (
       toString flume.src == self.outPath
     ) "${name} is made from ${toString flume.src}, not this tree"
-    ++ t.expect (flume.version == version) "${name} says ${flume.version}, not Cargo.toml's ${version}"
+    ++ t.expect (!(flume ? version)) "${name} gives the version ${flume.version or ""}"
     ++ t.expect (
       rusts != [ ] && builtins.all (p: p.name == "rust-minimal-${rust}") rusts
     ) "${name}'s Rust is ${toString (map (p: p.name) rusts)}, not .prototools' ${rust}"
     ++
       t.expect ((flume.meta.mainProgram or null) == "flume")
         "${name}'s main program is ${toString (flume.meta.mainProgram or null)}, not flume"
+  );
+
+  # nixpkgs 26.11's cargoSetupHook points libsqlite3-sys at nixpkgs' own
+  # SQLite unless the package opts out, and the build has none
+  # (each-tools-package-builds-sqlite-and-aws-lc-from-their-crates-sources).
+  "The package builds SQLite from its crates' own sources" = each (
+    system: flume:
+    t.expect ((flume.dontCargoUseSystemLibs or false) == true)
+      "packages.${system}.flume takes nixpkgs' C libraries in place of its crates' own: it sets no dontCargoUseSystemLibs"
+  );
+
+  "The revision each system's package hands its build" = lib.concatMap (
+    system:
+    let
+      name = "packages.${system}.flume";
+      handed =
+        given: want:
+        let
+          flume = (revised given).packages.${system}.flume;
+          got = flume.FLUME_REVISION or null;
+        in
+        t.expect (got == want)
+          "${name} of ${builtins.toJSON given} hands its build FLUME_REVISION ${builtins.toJSON got}, not ${want}"
+        ++ t.expect (
+          !(flume ? FLUME_VERSION) && !((flume.env or { }) ? FLUME_VERSION)
+        ) "${name} of ${builtins.toJSON given} hands its build FLUME_VERSION";
+    in
+    handed { rev = commit; } commit ++ handed { dirtyRev = dirty; } dirty ++ handed { } "unknown"
+  ) systems;
+
+  "withVersion writes the version beside the binary" = each (
+    system: flume:
+    let
+      name = "packages.${system}.flume.withVersion";
+      versioned = flume.withVersion "98.76.54";
+      # Its build and the package's path as words, read with no store path
+      # they refer to.
+      inherit (builtins) unsafeDiscardStringContext;
+      build = unsafeDiscardStringContext (versioned.buildCommand or "");
+      package = unsafeDiscardStringContext flume.outPath;
+      refused = builtins.tryEval (flume.withVersion "0.88");
+    in
+    t.expect (versioned.pname == "flume") "${name}'s pname is ${versioned.pname}, not flume"
+    ++ t.expect (
+      versioned.version == "98.76.54"
+    ) "${name} \"98.76.54\" gives the version ${versioned.version}"
+    ++ t.expect (
+      toString versioned.src == toString flume.src
+    ) "${name}'s source is ${toString versioned.src}, not the package's"
+    ++ t.expect (lib.hasInfix "cp -R ${package}/. \"$out\"" build) "${name} copies no file of the package: ${build}"
+    ++ t.expect (lib.hasInfix "printf '%s\\n' 98.76.54 > \"$out/bin/flume.version\"" build) "${name} writes no bin/flume.version of 98.76.54: ${build}"
+    ++ t.expect (
+      (versioned.nativeBuildInputs or [ ]) == [ ]
+      && (versioned.buildInputs or [ ]) == [ ]
+      && !(lib.hasInfix "cargo" build)
+    ) "${name} builds flume again: ${build}"
+    ++ t.expect (!refused.success) "${name} \"0.88\" evaluates"
   );
 
   "Every git crate is fetched by a hash taken at Cargo.lock's revision" =

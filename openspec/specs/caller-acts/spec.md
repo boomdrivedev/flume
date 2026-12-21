@@ -11,14 +11,13 @@ Part A says and none ending an agent that is not quiet unless forced
 
 ### Requirement: Retry
 
-A retry SHALL end the place's agent, one that is not quiet only when
-forced, then start the stage it names, the current one where it names
-none, with a fresh agent, its prompt's words carrying the question of
-the stop-short the stage ended with before the retry's words, the stages
-after it then running again in order, the host's room allowing, but
-where it answers an agent kept open. A retry naming the submission
-SHALL submit the place's head again and start no agent (42, 49, 50, 70,
-198).
+A retry SHALL end each agent that runs in the place, then start the
+stage it names, the current one where it names none, with a fresh
+agent, its prompt's words carrying the question of the stop-short the
+stage ended with before the retry's words, the stages after it then
+running again in order, the host's room allowing, but where it answers
+an agent kept open. A retry naming the submission SHALL submit the
+place's head again and start no agent (42, 49, 50, 70, 198).
 
 #### Scenario: A retry with words
 
@@ -34,6 +33,20 @@ SHALL submit the place's head again and start no agent (42, 49, 50, 70,
 
 - **WHEN** a change's readiness failed and its caller retries construct
 - **THEN** readiness runs again as its launch read it, and construct starts once it passes (12)
+
+### Requirement: A place runs one stage entry's agents at a time
+
+A place SHALL run the agents of one stage entry at a time. A retry
+SHALL first end each agent that runs in the place, as a stop ends one
+and with its record, one that is not quiet only when forced, and none
+while one such is not quiet and the retry is not forced; on a
+statechart place the other sessions of the entry the retry runs work on
+(30, 49, 51).
+
+#### Scenario: A retry ends each agent first
+
+- **WHEN** a session waits on an earlier entry's agent that works on, and its caller retries the session unforced, then forced
+- **THEN** the first retry is refused naming that agent and ends nothing, and the forced one ends it, its session read stopped, before the session's one fresh agent opens (30, 31, 49, 51)
 
 ### Requirement: A retry of a place whose work is over
 
@@ -61,7 +74,9 @@ that names it, and flume SHALL start nothing on hold of its own accord
 A stop SHALL end the place's agent and nothing else: the stage neither
 ends nor moves on, and waits for a retry or a drop. An agent that is not
 quiet SHALL be stopped only when forced, and an end the agent did not
-take SHALL be reported as a failure (31, 51).
+take SHALL be reported as a failure. Since a retry ends each agent of
+the place before it runs its stage, the place's agents are of one stage
+entry, and a stop SHALL name no entry (31, 51).
 
 #### Scenario: A working agent stopped
 
@@ -215,12 +230,12 @@ start and type nothing. An answer with no key SHALL be taken as before
 ### Requirement: An answer is claimed before it is typed
 
 An answer handed to the agent kept open, and one naming its key that a
-fresh agent carries, SHALL first claim its stop-short's end by
+fresh agent carries, SHALL claim its stop-short's end by
 compare-and-set, taken only while the place waits on that stop-short,
 no answer is recorded on it and no other answer's claim holds, and SHALL
 let the claim go where its answer is not recorded. An answer that finds
-another's claim SHALL be refused, naming who gives that answer and when
-it was claimed, and SHALL end, start and type nothing (42, 53, 75;
+another's claim SHALL be refused, naming who gives it, since when and
+when it lapses, and SHALL end, start and type nothing (42, 53, 75;
 core.54).
 
 #### Scenario: Two answers at once
@@ -232,6 +247,71 @@ core.54).
 
 - **WHEN** an answer naming the key is refused because the agent kept open does not wait for input within the hand's bound
 - **THEN** nothing is typed, the end holds no claim, and a later answer naming the key is taken
+
+### Requirement: A take names its host, its command and its words
+
+The claim, an answer's take, SHALL name the host it was taken on, the
+command of flume's that took it by its process's id and start, so a
+reused id never reads as the same process, and the answer's words, all
+written before any word is typed, and SHALL be marked sent before each
+sending of the words to the agent kept open (42, 53, 75).
+
+#### Scenario: A take written before a word is typed
+
+- **WHEN** `east/ops`'s answer naming the key waits for the agent kept open to wait for input
+- **THEN** the end's take names the fake host, the answering command and the answer's words, nothing sent, and once the agent waits the answer is typed and recorded, no take left (75)
+
+#### Scenario: A take that holds names its lapse
+
+- **WHEN** a retry from the pane `ops` naming the key finds `east/ops`'s take, whose command lives
+- **THEN** it is refused naming `east/ops`, when the take was made, the command and host that made it and when it lapses, and nothing is typed (75)
+
+### Requirement: A take whose command ended is settled from the agent kept open
+
+Where a take's command no longer lives on the host it was taken on, the
+next settle of the place or answer to it SHALL settle the take. One a
+fresh agent or a resume carries SHALL be let go. One handed to the
+agent kept open SHALL be recorded as the stop-short's answer, given by
+the take's giver at the take's time, the stage going on in that
+session, where its words reached the agent, and let go where they did
+not. An answer SHALL never be typed twice (42, 53, 75).
+
+#### Scenario: A take whose command ended after typing
+
+- **WHEN** `east/ops`'s take on construct's stop-short is left by a command that ended once its words reached the agent kept open, which works
+- **THEN** the next settle records the answer, given by `east/ops` at the take's time, no take left, and status gives construct begun under its first start, nothing more typed
+
+#### Scenario: A take whose command ended before typing
+
+- **WHEN** a take is left by a command that ended before any word was typed, and a retry from the pane `ops` names the key
+- **THEN** the take is let go, the retry's words are typed once and recorded as `ops`'s
+
+### Requirement: How a take's words are read reaching the agent kept open
+
+A take's words SHALL read reached where its program took the sending
+off the agent's start, where the agent's own record reads them
+received, or, for a profile that builds no such record, where the
+agent reads working or asking after a sending; and not reached where
+nothing was sent, the agent ended, or it waits for input 60 seconds
+after the last sending. An untaken sending SHALL be taken back as the
+take goes. An agent read neither way SHALL keep its take until it
+lapses (42, 53, 75).
+
+#### Scenario: A take whose words the agent's program took
+
+- **WHEN** a take's words were put on the agent's start, its program took them, and the command ended
+- **THEN** the next settle records the answer, sent when the program took them, and the words leave the start
+
+### Requirement: A take on another host holds until it lapses
+
+A take on another host, and one that names no command, SHALL hold until
+it lapses, and the settle that reads it lapsed SHALL let it go (42,
+75).
+
+#### Scenario: A take on another host
+
+- **WHEN** a take names another host and a command no process of this host runs
+- **THEN** each settle leaves it until it lapses, and the settle that reads it lapsed lets it go
 
 ### Requirement: A message to a place's agent
 
@@ -361,3 +441,17 @@ that answer (53, 198, 213).
 
 - **WHEN** a caller messages a place whose talk hibernates "go on"
 - **THEN** the message is taken at once, and talk resumes with "go on" as its prompt (53, 213)
+
+### Requirement: A retry replaces the place's run
+
+A retry of a stage that waits for room SHALL end that wait in a write of its own, before its fresh run starts or waits again, and that fresh run SHALL carry the retry's words alone. In a place of a simple kind it SHALL end the place's one wait, whatever stage waits. A retry SHALL never open its fresh agent beside a live agent of the place (30, 49, 50, 70).
+
+#### Scenario: A retry of a stage that waits for room
+
+- **WHEN** a code stage waits for room on a full host, and its caller retries it with words, then again with other words
+- **THEN** each retry ends the wait and the stage waits anew since the retry, with that retry's words alone, and once room frees one agent opens, given the last retry's words and not the first's (30, 49, 70)
+
+#### Scenario: A retry of a stage whose agent is live
+
+- **WHEN** a stage's agent stopped short needing an answer and is kept open and quiet, and its caller retries the stage with no words
+- **THEN** the fake terminal's log holds the close of that agent before the open of the fresh one, and two agents are opened in all (30, 49, 50)

@@ -83,14 +83,25 @@ one (C.1; record 0027).
 ### Requirement: A launch naming no base is cut from the default branch
 
 `flume launch` with no `--base` SHALL take the repository's default
-branch as its base, the remote's as the binding's read names it, and
-SHALL be refused, naming why, where the repository names no default
-branch (2, 20).
+branch as its base, the remote's as the host's copy names it, recorded
+by the launch's fetch where the copy names none, and SHALL be refused,
+naming why and the command that records it, where the repository names
+no default branch and none can be recorded (2, 20).
 
 #### Scenario: A bare repository's HEAD on a branch never made
 
 - **WHEN** a repository made by `git init --bare`, its `HEAD` naming `master`, a branch never made, with `origin` fetched and no `origin/HEAD` set, launches fix twice naming no base
 - **THEN** each place's base is `main` and its branch is cut from `origin`'s `main`
+
+#### Scenario: A repository made by git init and a push
+
+- **WHEN** `flume launch` runs fix naming no base in a repository made by `git init`, its `main` pushed to `origin`, with no `origin/HEAD`
+- **THEN** the place's base is `main`, its branch is cut from `origin`'s `main`, and `origin/HEAD` names `origin/main` (2, 20)
+
+#### Scenario: A default branch that cannot be recorded
+
+- **WHEN** `flume launch` runs fix naming no base in such a repository whose `origin` is out of reach
+- **THEN** the launch is refused naming git's words and `git -C <its git directory> remote set-head origin <branch>`, and nothing is made (2, 20)
 
 ### Requirement: launch takes a stream and an intent
 
@@ -631,12 +642,12 @@ and asks lines.
 
 ### Requirement: store asks flume host for flume's store
 
-`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's stores and print their document: for each store of the host, in order of its drive's id, its id, its drive and each place that it holds, and for each store that is not open, its id, its drive and why. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
+`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's stores and print their document: for each drive's store, in order of the drive's id, its id, its drive and each place that it holds, and for each store that is not open, its id, its drive and why. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
 
 #### Scenario: Asked through the resident
 
 - **WHEN** a place is launched on a scratch host whose `flume host` the kit serves, and `flume store --json` is asked
-- **THEN** the answer's stores name the store `flume_local` of the drive `local`, which holds the place under the `store_id` that `flume status --json` gives it
+- **THEN** the answer's stores name the store `flume_local` of the drive `local` alone, which holds the place under the `store_id` that `flume status --json` gives it, and the answer's `host` names `flume_host` with the sync `{"backend": "none"}`
 
 #### Scenario: No flume host
 
@@ -889,3 +900,119 @@ Each open store in the document that flume host answers to a `read` ask, and tha
 
 - **WHEN** `flume launch --kind fix --agent drive_variables=TOOL_DRIVE` runs, and then with `--agent code.drive_variables=TOOL_DRIVE`
 - **THEN** each is refused naming `drive_variables` and saying that the host's configuration gives it, and nothing is launched
+
+### Requirement: A read gives each store's live controls
+
+flume host's answer to a `read` ask SHALL give, for each open store, each live control that the store holds with each answer of it, as the drive store gives them, beside the store's places and its sync. `flume store` SHALL print them.
+
+#### Scenario: A read with a control
+
+- **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over the store of `local` that holds one place and a `pause` of `work` answered done
+- **THEN** the document's store of `local` gives the place, and the control with its answer
+
+### Requirement: flume host owns the children of its cores
+
+Before it serves, `flume host` SHALL own the children of flume's state
+folder: it ends each leftover group whose owner ended, runs at most
+512 children at one time, the bound of its blocking pool, and ends each
+child with its stop. Each core that it builds SHALL run its git through
+these children
+(`a-resident-ends-its-leftover-worker-groups-when-it-starts`,
+`workers-end-with-their-owner`).
+
+#### Scenario: flume host's git
+
+- **WHEN** the unit test `flume_hosts_cores_run_git_through_its_children` owns flume host's children in weir-resident's kit, and a core built as flume host builds it reads a branch at origin from a remote whose `upload-pack` waits on the test
+- **THEN** the children's count is 1 while the `upload-pack` waits, and the state folder's record names the test's process, and once the test lets it go, the count is 0 and the folder holds no record
+
+#### Scenario: A leftover group
+
+- **WHEN** the unit test `flume_host_ends_a_leftover_group_when_it_starts` writes a record in the kit's `children/` for a `sleep 600` that leads its own group, naming an owner that ended, and owns flume host's children
+- **THEN** the `sleep` no longer runs and its record is gone
+
+### Requirement: Every other command runs its git through a child call of its own
+
+A command, a hook and `flume mcp` SHALL each build their core over a
+child call on flume's state folder, which they make where it does not
+stand. Each git process that they start SHALL run in a group of its
+own, with a record that names the command's process
+(`each-process-a-tool-starts-goes-through-weir-residents-child-call`).
+
+#### Scenario: A command's git
+
+- **WHEN** the unit test `a_commands_core_runs_git_through_its_child_call` builds a command's core with a scratch state folder that does not stand, and the core reads a branch at origin from a remote whose `upload-pack` waits on the test
+- **THEN** the state folder stands, and its `children/` holds one record, which names the test's process, while the `upload-pack` waits, and none once the test lets it go
+
+### Requirement: launches reads past a reader's position
+
+`flume launches` SHALL take `--after <number>`, which it requires, and `--drive <drive>`, and answer in the JSON form `launches`: the drive it read, the number given, each launch and end read, each with its `number`, its `place` and either `launch` or `end` holding its event's facts, and `last`. Its help SHALL say that it reads each launch and end past a reader's own position in a drive's store, and records nothing (`a-reader-keeps-its-own-position`).
+
+#### Scenario: A read of launches and ends through the binary
+
+- **WHEN** a fix launched over a scratch repository is dropped, and `flume launches --after 0 --json` runs twice on the host, which serves `local` alone
+- **THEN** each answer gives the drive `local`, the fix's launch with its kind, branch and base, then its end `dropped` with no commit, each with its number in `local`'s store, the end's number as `last`, and exits 0; and the second answer is the first's
+
+#### Scenario: The help, and no --after
+
+- **WHEN** `flume launches --help` runs, and `flume launches` runs with no `--after`
+- **THEN** the help names `--after` and `--drive` and says that the read records nothing; the second is refused naming `--after`, exits non-zero and reads nothing
+
+### Requirement: The stores' document gives the store of the host apart
+
+flume host's answer to a `read` ask, which `flume store` prints, SHALL give its store of the host under `host`, with its id, `flume_host`, and its sync read at the ask, apart from `stores` and `closed`, which SHALL never hold it (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`, `flume-store-gives-each-open-stores-sync-read-at-the-ask`).
+
+#### Scenario: A read of a host's stores
+
+- **WHEN** the unit test `a_read_gives_the_store_of_the_host_apart` asks `read` of flume host's socket, served in the kit over the store of `local` that holds one place and the store of the host that holds one message
+- **THEN** the document's `host` is `{"store": "flume_host", "sync": {"backend": "none"}}`, its `stores` hold `flume_local` alone with the place, and its `closed` is empty
+
+### Requirement: launch takes up a kept branch by its head
+
+`flume launch` SHALL take `--take-up <head>`, and the launch's JSON form and the `launch` tool over MCP the field `take_up`, each passed to the core whole as the head of the kept branch that the launch takes up. The binary SHALL read no branch itself. `flume launch --help` SHALL say that the flag takes up the branch flume kept for the launch's name at that head (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: A head named on the command line
+
+- **WHEN** the command-line test `launch_passes_its_head_to_take_up_to_the_core` parses `flume launch --kind fix --name one --take-up 5598233e9f0c2b3a5598233e9f0c2b3a5598233e`
+- **THEN** the launch the core is given names that head to take up, and a launch parsed with no `--take-up` names none
+
+#### Scenario: A head named over MCP
+
+- **WHEN** the unit test `the_launch_tools_input_takes_a_head_to_take_up` reads the `launch` tool's input of `flume mcp` and calls the tool with `take_up`
+- **THEN** the input takes `take_up`, a string, and the tool turns it into `--take-up`
+
+#### Scenario: A kept branch refused and then taken up
+
+- **WHEN** the command-line test `a_launch_takes_up_the_branch_flume_kept_by_its_head` launches a fix with its stage held, commits on its branch, drops it and tidies it, then runs `flume launch` of the same fix with no `--take-up`, and then with `--take-up` and the branch's head
+- **THEN** the tidy prints the kept branch, the first launch prints a refusal naming the branch and its head and exits non-zero with nothing made, and the second answers the place on that branch at that head
+
+### Requirement: clone gives the host's clone of a repository
+
+`flume clone <owner/name>` SHALL ask the core for the host's clone of the repository at that address, and answer in the JSON form `clone`: `repository`, `folder`, `fetched` and `copies`, each written, `null` where it is none. It SHALL exit 0 whether or not the host keeps a clone, and SHALL need no repository to run in (`each-surface-answers-from-one-core-in-one-form-that-only-gains-fields`).
+
+#### Scenario: The clone through the command line and the core
+
+- **WHEN** the command-line test `the_clone_through_the_command_line_and_the_core` names a scratch root of clones in the host's managed layer, holding a bare clone of a scratch remote at `acme/atlas/atlas.git`, and runs `flume clone acme/atlas --json` outside any repository
+- **THEN** it exits 0, its answer is the core's own read of the clone of `acme/atlas` over the same state, and its `folder` is `<root>/acme/atlas`
+
+#### Scenario: A repository the host keeps no clone of
+
+- **WHEN** the same test runs `flume clone acme/gone --json`
+- **THEN** it exits 0 with `{"clone": {"repository": "acme/gone", "folder": null, "fetched": null, "copies": null}}`
+
+### Requirement: clone prints the folder and each copy for a person
+
+`flume clone` with no `--json` SHALL print `<owner/name>: <folder>`, then each copy's line as status prints it, indented by two spaces; or `<owner/name>: no clone on this host` where the host keeps none.
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `a_clone_is_printed_with_its_copies` prints the clone of `acme/atlas` at `/clones/acme/atlas`, whose copy of `origin` began at `2026-12-12T10:00:00Z` and is 180 seconds old, and then the clone of `acme/gone`, which the host keeps none of
+- **THEN** the first prints `acme/atlas: /clones/acme/atlas` and `  copy of origin: fetched 3m ago, at 2026-12-12T10:00:00Z`, and the second prints `acme/gone: no clone on this host`
+
+### Requirement: clone's help says that it fetches nothing
+
+`flume clone --help` SHALL say that the command gives the folder of the host's clone of the repository at the address, and when that clone was last fetched, read from the clone and the fetcher's record, and that it fetches nothing.
+
+#### Scenario: The clone's help
+
+- **WHEN** the command-line test `each_commands_help_says_its_words` runs `flume clone --help`
+- **THEN** it names `<REPOSITORY>`, says the command gives the folder of the host's clone of the repository and when it was last fetched, and says it fetches nothing

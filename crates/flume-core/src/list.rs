@@ -37,8 +37,7 @@ impl Engine {
             .collect();
         order(&mut places);
         let mut streams: Vec<(i64, StreamListed)> = self
-            .host
-            .streams()
+            .host_streams()
             .into_iter()
             .map(|(name, declared)| (declared.priority, self.stream_listed(&name, &declared)))
             .collect();

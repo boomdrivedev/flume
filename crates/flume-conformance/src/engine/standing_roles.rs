@@ -11,7 +11,7 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
-use flume_fakes::{FakeAgent, Plan};
+use flume_fakes::{FakeAgent, Plan, QUEUE_REMOTE};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -361,6 +361,15 @@ fn the_base_read_where_it_lives(_: &()) -> Outcome {
         Some(remote),
         "the world's repository's checkout"
     );
+    ensure!(
+        world
+            .fetcher
+            .log
+            .of("head")
+            .contains(&format!("head {REPOSITORY} {QUEUE_REMOTE} main move")),
+        "the checkout's base was not read through the fetcher where the merge queue lands it: {:?}",
+        world.fetcher.log.calls()
+    );
     let held = world.held(&id).ok_or("no place")?;
     ensure_eq!(
         held.place.checkouts[0].base_from,
@@ -654,12 +663,14 @@ pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
     }
 }
 
-/// A message to `east/ops` `words` recorded at the address with no act's
-/// wake after it, as by an act whose wake never ran: its key.
+/// A message to `east/ops` `words` recorded at the address in the store of
+/// the host with no act's wake after it, as by an act whose wake never
+/// ran: its key
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 pub fn recorded_for_ops(world: &World, words: &str) -> Result<String, String> {
     let key = flume_core::message::message_key(OPS, "0a1b2c3d");
     let message = flume_core::message::message_words(OPS, None, words);
-    world.record(LOCAL_DRIVE, &key, &message, &[OPS])?;
+    world.record(HOST_STORE, &key, &message, &[OPS])?;
     Ok(key)
 }
 

@@ -257,3 +257,118 @@ as for any key outside C.7's list (C.7, 216; core.45).
 
 - **WHEN** the local layer gives `[telemetry] send = true`
 - **THEN** no key of it is taken, status names `telemetry.send`, and nothing is sent (C.7, 216; core.45)
+
+### Requirement: The managed layer names the root of the host's clones
+
+The host's configuration SHALL read `[host] clones`, the folder that holds the host's one clone of each repository at `<clones>/<owner>/<name>/<name>.git`, an absolute path or a leading `~` the home, from the managed layer alone, none where it is not given, refusing any other form naming the key, and status SHALL give it with its layer (C.7; `flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).
+
+#### Scenario: A root named
+
+- **WHEN** the unit test `the_hosts_clone_root_is_the_managed_layers` reads a managed layer that gives `[host] clones = "~/.local/share/boomdrive/repositories"`
+- **THEN** the host reads the root under the home, and status gives it from the managed layer
+
+#### Scenario: No root named
+
+- **WHEN** the same test reads a managed layer that gives no `clones`
+- **THEN** the host names no root, and has no clone of any repository
+
+#### Scenario: A root refused
+
+- **WHEN** the same test reads a managed layer that gives `[host] clones = "repositories"`, or `clones = 3`
+- **THEN** the configuration is refused naming `host.clones`, as any `[host]` key out of its form is (C.7)
+
+#### Scenario: A root in the local layer
+
+- **WHEN** the same test reads a local layer that gives `[host] clones = "/elsewhere"` over a managed layer that gives none
+- **THEN** the local layer is not taken, status naming the key, and the host names no root (C.7)
+
+### Requirement: The managed layer names the host's fetcher
+
+The host's configuration SHALL read `[host] fetcher`, the profile of the host's fetcher, `sluice` or `git`, from the managed layer alone, `git` where it is not given. A word that names no fetcher's profile SHALL be refused naming `host.fetcher` and the profiles, and status SHALL give it with its layer (C.7; `sluice-host-alone-fetches-and-only-when-an-act-asks`, point 10).
+
+#### Scenario: The sluice fetcher named
+
+- **WHEN** the unit test `the_hosts_fetcher_is_the_managed_layers` reads a managed layer that gives `[host] fetcher = "sluice"`
+- **THEN** the host's fetcher is the sluice profile, and status gives `host.fetcher` from the managed layer
+
+#### Scenario: No fetcher named
+
+- **WHEN** the same test reads a managed layer that gives no `fetcher`
+- **THEN** the host's fetcher is the git profile
+
+#### Scenario: A fetcher refused
+
+- **WHEN** the same test reads a managed layer that gives `[host] fetcher = "rsync"`, or `fetcher = 3`
+- **THEN** the configuration is refused naming `host.fetcher`, the first naming `sluice` and `git`
+
+#### Scenario: A fetcher in the local layer
+
+- **WHEN** the same test reads a local layer that gives `[host] fetcher = "sluice"` over a managed layer that gives none
+- **THEN** the local layer's key is not taken, status naming it, and the host's fetcher is the git profile (C.7)
+
+### Requirement: The managed layer names the host's inbox
+
+The host's configuration SHALL read `[host] inbox`, the profile of the host's inbox, `millpond`, from the managed layer alone, none where it is not given. A word that names no inbox's profile SHALL be refused naming `host.inbox` and the profiles, and status SHALL give it with its layer.
+
+#### Scenario: The millpond inbox named
+
+- **WHEN** the unit test `the_hosts_inbox_is_the_managed_layers` reads a managed layer that gives `[host] inbox = "millpond"`
+- **THEN** the host's inbox is the millpond profile, and status gives `host.inbox` from the managed layer
+
+#### Scenario: No inbox named
+
+- **WHEN** the same test reads a managed layer that gives no `inbox`
+- **THEN** the host names no inbox
+
+#### Scenario: An inbox refused
+
+- **WHEN** the same test reads a managed layer that gives `[host] inbox = "mailbox"`, or `inbox = 3`
+- **THEN** the configuration is refused naming `host.inbox`, the first naming `millpond`
+
+#### Scenario: An inbox in the local layer
+
+- **WHEN** the same test reads a local layer that gives `[host] inbox = "millpond"` over a managed layer that gives none
+- **THEN** the local layer's key is not taken, status naming it, and the host names no inbox (C.7)
+
+### Requirement: The managed layer names the drives whose sources the host runs
+
+The host's configuration SHALL read `[host] sources`, the ids of the drives whose sources this host runs, from the managed layer alone, none where it is not given. A value that is not a list of non-empty strings SHALL be refused naming `host.sources`. A `sources` that names a drive while no `inbox` is given SHALL be refused naming `host.inbox`. Status SHALL give it with its layer.
+
+#### Scenario: Two drives named
+
+- **WHEN** the unit test `the_drives_whose_sources_the_host_runs_are_the_managed_layers` reads a managed layer that gives `[host] inbox = "millpond"` and `sources = ["drv-a", "drv-b"]`
+- **THEN** the host runs the sources of `drv-a` and `drv-b`, and status gives `host.sources` from the managed layer
+
+#### Scenario: Sources refused
+
+- **WHEN** the same test reads a managed layer that gives `sources = "drv-a"`, then `sources = [""]`, then `sources = ["drv-a"]` with no `inbox`
+- **THEN** the first two are refused naming `host.sources`, and the third naming `host.inbox`
+
+#### Scenario: Sources in the local layer
+
+- **WHEN** the same test reads a local layer that gives `[host] sources = ["drv-a"]` over a managed layer that gives `inbox = "millpond"` and no `sources`
+- **THEN** the local layer's key is not taken, status naming it, and the host runs the sources of no drive (C.7)
+
+### Requirement: The managed layer names the root of the host's main checkouts
+
+The host's configuration SHALL read `[host] main_checkouts`, the folder that holds each drive's main checkouts at `<main_checkouts>/<owner>/<name>` and their workspaces, an absolute path or a leading `~` the home, from the managed layer alone, none where it is not given, refusing any other form naming the key. Status SHALL give it with its layer (C.7; `flume-host-keeps-a-main-checkout-of-each-repository`).
+
+#### Scenario: A root named
+
+- **WHEN** the unit test `the_hosts_main_checkouts_root_is_the_managed_layers` reads a managed layer that gives `[host] main_checkouts = "~/Code"`
+- **THEN** the host reads the root under the home, and status gives it from the managed layer
+
+#### Scenario: No root named
+
+- **WHEN** the same test reads a managed layer that gives no `main_checkouts`
+- **THEN** the host names no root, and keeps no main checkout
+
+#### Scenario: A root refused
+
+- **WHEN** the same test reads a managed layer that gives `[host] main_checkouts = "Code"`, `"~other/Code"` or `3`
+- **THEN** the configuration is refused naming `host.main_checkouts`, as any `[host]` key out of its form is (C.7)
+
+#### Scenario: A root in the local layer
+
+- **WHEN** the same test reads a local layer that gives `[host] main_checkouts = "/elsewhere"` over a managed layer that gives none
+- **THEN** the local layer is not taken, status naming the key, and the host names no root (C.7)

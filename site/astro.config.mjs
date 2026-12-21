@@ -1,6 +1,9 @@
-// flume's site, built by Astro with Starlight and published to GitHub Pages
-// at https://boomdrivedev.github.io/flume by .github/workflows/pages.yml. The SVG
-// diagrams are drawn at build time by src/diagrams/*.ts and inlined, so they
+// flume's site, built by Astro with Starlight and served at the root of
+// https://flume.boomdrive.dev by the Worker flume-site, which timber's
+// cloudflare_workers deploys from each version of the component `site`
+// (.config/timber.toml, site/wrangler.jsonc;
+// each-tools-site-is-served-at-its-own-name-under-boomdrive-dev@a300671a0927).
+// The SVG diagrams are drawn at build time by src/diagrams/*.ts and inlined, so they
 // follow the theme toggle and need no script; the one canvas,
 // src/components/Delivery.astro, draws itself from the time in its loop.
 
@@ -9,8 +12,7 @@ import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
 export default defineConfig({
-  site: "https://boomdrivedev.github.io",
-  base: "/flume",
+  site: "https://flume.boomdrive.dev",
   integrations: [
     starlight({
       title: "flume",

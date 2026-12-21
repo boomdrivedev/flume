@@ -2,13 +2,17 @@
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it):
 //! an end's delivery, each hand-over and each confirm committed in the
 //! store of its place's drive with the write that records the end, a
-//! message's in the store of `local`, each numbered by its store's settled
+//! message's in flume's store of the host
+//! (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host)
+//! and one an earlier release recorded in the store of `local` staying
+//! there, each numbered by its store's settled
 //! order (a-reader-keeps-its-own-position), each read only where the host's
 //! own copy of the store committed it
 //! (a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed),
 //! and the claims of the hand-overs in flight held by flume host alone
 //! (flume-host-holds-the-claims-of-hand-overs-in-flight).
 
+use super::selected::{STAGE_ENDS, V4_DELIVERY};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -44,14 +48,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_store_that_cannot_be_read,
         },
         Scenario {
-            name: "deliveries: ops owed an end in an attached drive's store and a message in local's confirms the end's key; its position in the attached drive's store stands at the end's number, its position in local's stays none, and the message stays owed",
+            name: "deliveries: ops owed an end in an attached drive's store and a message in the store of the host confirms the end's key; its position in the attached drive's store stands at the end's number, its position in the store of the host stays none, and the message stays owed",
             cites: &["43"],
             run: one_position_in_each_store,
         },
         Scenario {
-            name: "end delivery: a fix of an attached drive delivers its code end for east/planner while a message for it is owed in local's store, and its inbox with --confirm gives the end with its drive and the message with local, each store holding its own delivery's hand-over and confirm, and the next inbox gives nothing",
+            name: "end delivery: a fix of an attached drive delivers its code end for east/planner while a message for it is owed in the store of the host, and its inbox with --confirm gives the end with its drive and the message with host, each store holding its own delivery's hand-over and confirm, and the next inbox gives nothing",
             cites: &["43", "214"],
             run: an_end_and_a_message_in_two_stores,
+        },
+        Scenario {
+            name: "deliveries: a message to east/planner that an earlier release recorded in the store of local, and its inbox with --confirm, gives the message with local, the store of local holding its hand-over and confirm and the store of the host no event of it, and the next inbox gives nothing",
+            cites: &["43", "214"],
+            run: a_message_an_earlier_release_recorded_stays_in_local,
         },
         Scenario {
             name: "drive stores: a fix for ops whose store speaks versions 1 and 2 delivers its code end with ops waiting; the store takes the run's StageEnded and no event of version 4, refuses no commit, no notice goes to ops, status, the inbox and a wait give the end owed to ops with no key, handing nothing over, and a confirm of a key no store holds is refused naming the key",
@@ -276,7 +285,7 @@ fn numbers_that_skip(_: &()) -> Outcome {
         .map(|(_, event)| event)
         .collect();
     ensure!(
-        !between.is_empty() && between.iter().all(|event| event.name() != "v4.Delivery"),
+        !between.is_empty() && between.iter().all(|event| event.name() != V4_DELIVERY),
         "the events between: {between:?}"
     );
     Ok(())
@@ -394,7 +403,7 @@ fn one_position_in_each_store(_: &()) -> Outcome {
     let world = attached();
     let id = delivered(&world, "one", &["ops"], Some(ATTACHED))?;
     let message = "message/east/ops/1b2c3d4e";
-    world.record(LOCAL_DRIVE, message, "A message to ops:\nlook", &["ops"])?;
+    world.record(HOST_STORE, message, "A message to ops:\nlook", &["ops"])?;
     let key = key_of(&world, "one", "stage/code/1/delivered")?;
     world.confirm("ops", "fix--one", &["stage/code/1/delivered"])?;
     let owing = world.owing();
@@ -413,8 +422,8 @@ fn one_position_in_each_store(_: &()) -> Outcome {
         "the delivery ops's position names"
     );
     ensure!(
-        owing.position(LOCAL_DRIVE, "ops").is_none(),
-        "ops's position in local's store"
+        owing.position(HOST_STORE, "ops").is_none(),
+        "ops's position in the store of the host"
     );
     ensure!(
         owing
@@ -426,9 +435,8 @@ fn one_position_in_each_store(_: &()) -> Outcome {
     Ok(())
 }
 
-fn an_end_and_a_message_in_two_stores(_: &()) -> Outcome {
-    let world = attached();
-    let planner = "east/planner";
+/// acme declares a standing agent for east/planner in the world.
+fn planner_stands(world: &World, planner: &str) {
     world.host.set_stream("east", Some(Stream::default()));
     world.host.set_standing(
         planner,
@@ -440,10 +448,16 @@ fn an_end_and_a_message_in_two_stores(_: &()) -> Outcome {
             answerer: false,
         }),
     );
+}
+
+fn an_end_and_a_message_in_two_stores(_: &()) -> Outcome {
+    let world = attached();
+    let planner = "east/planner";
+    planner_stands(&world, planner);
     delivered(&world, "one", &[planner], Some(ATTACHED))?;
     let message = "message/east/planner/1b2c3d4e";
     world.record(
-        LOCAL_DRIVE,
+        HOST_STORE,
         message,
         "A message to east/planner:\nlook",
         &[planner],
@@ -465,12 +479,12 @@ fn an_end_and_a_message_in_two_stores(_: &()) -> Outcome {
             .iter()
             .map(|message| (message.key.as_str(), message.drive.as_str()))
             .collect::<Vec<_>>(),
-        vec![(message, LOCAL_DRIVE)],
+        vec![(message, HOST_STORE)],
         "the messages the inbox gave"
     );
     let handed = format!("handover {planner} by inbox");
     let confirmed = format!("confirmation by {planner}");
-    for (drive, key) in [(ATTACHED, key.as_str()), (LOCAL_DRIVE, message)] {
+    for (drive, key) in [(ATTACHED, key.as_str()), (HOST_STORE, message)] {
         let events = events_of(&world, drive, key)?;
         ensure!(
             events.contains(&handed) && events.contains(&confirmed),
@@ -485,20 +499,58 @@ fn an_end_and_a_message_in_two_stores(_: &()) -> Outcome {
     Ok(())
 }
 
+fn a_message_an_earlier_release_recorded_stays_in_local(_: &()) -> Outcome {
+    let world = World::new();
+    let planner = "east/planner";
+    planner_stands(&world, planner);
+    let message = "message/east/planner/1b2c3d4e";
+    world.record(
+        LOCAL_DRIVE,
+        message,
+        "A message to east/planner:\nlook",
+        &[planner],
+    )?;
+    let answer = world.engine().inbox(planner, None, true);
+    let Answer::Inbox { messages, .. } = &answer else {
+        return Err(format!("the inbox answered {answer:?}"));
+    };
+    ensure_eq!(
+        messages
+            .iter()
+            .map(|message| (message.key.as_str(), message.drive.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(message, LOCAL_DRIVE)],
+        "the messages the inbox gave"
+    );
+    let events = events_of(&world, LOCAL_DRIVE, message)?;
+    ensure!(
+        events.contains(&format!("handover {planner} by inbox"))
+            && events.contains(&format!("confirmation by {planner}")),
+        "local's store of {message}: {events:?}"
+    );
+    ensure_eq!(
+        world.drives.host().events(),
+        vec![],
+        "the events of the store of the host"
+    );
+    let next = world.engine().inbox(planner, None, false);
+    ensure!(
+        matches!(&next, Answer::Inbox { ends, messages, .. } if ends.is_empty() && messages.is_empty()),
+        "the next inbox: {next:?}"
+    );
+    Ok(())
+}
+
 fn a_store_that_speaks_versions_one_and_two(_: &()) -> Outcome {
     let world = World::new();
     world.drive.speak(&[1, 2]);
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = delivered(&world, "one", &["ops"], None)?;
-    let names: Vec<String> = world
-        .drive
-        .events()
-        .iter()
-        .map(|event| event.name().to_string())
-        .collect();
+    let events = world.drive.events();
+    let names: Vec<&str> = events.iter().map(Event::name).collect();
     ensure!(
-        names.iter().any(|name| name.ends_with(".StageEnded"))
-            && names.iter().all(|name| !name.starts_with("v4.")),
+        names.iter().any(|name| STAGE_ENDS.contains(name))
+            && events.iter().all(|event| event.version() != DELIVERIES),
         "the store's events: {names:?}"
     );
     ensure!(
@@ -574,7 +626,7 @@ fn an_ends_delivery_and_a_landings(_: &()) -> Outcome {
     let key = key_of(&world, "one", "stage/code/1/delivered")?;
     let together = world.drive.taken().iter().any(|events| {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
-        names.len() == 2 && names[0].ends_with(".StageEnded") && names[1] == "v4.Delivery"
+        names.len() == 2 && STAGE_ENDS.contains(&names[0]) && names[1] == V4_DELIVERY
     });
     ensure!(
         together,
@@ -587,7 +639,7 @@ fn an_ends_delivery_and_a_landings(_: &()) -> Outcome {
         .take()
         .ok_or("no write")?;
     ensure!(
-        before.iter().any(|name| name == "v4.Delivery"),
+        before.iter().any(|name| name == V4_DELIVERY),
         "the store before the write that records the end: {before:?}"
     );
     let held = world.held(&id).ok_or("no place")?;

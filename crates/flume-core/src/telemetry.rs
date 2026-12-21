@@ -776,6 +776,7 @@ pub(crate) mod tests {
             waits: vec![],
             chart: None,
             done_moves: vec![],
+            done_controls: vec![],
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
         }
@@ -858,6 +859,7 @@ pub(crate) mod tests {
             asking_since: None,
             waiting_read: None,
             unread_since: None,
+            own_work_since: None,
         }
     }
 
@@ -1441,6 +1443,10 @@ pub(crate) mod tests {
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
         history: std::sync::Arc<flume_fakes::FakeHistory>,
+        /// The host's fetcher each engine of the world reads each act's
+        /// base through, over the fake git on the fake host's clock
+        /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+        fetcher: std::sync::Arc<flume_fakes::FakeFetcher>,
     }
 
     impl World {
@@ -1490,6 +1496,7 @@ pub(crate) mod tests {
             resolver.with_terminal("fake", terminal.clone());
             World {
                 history: Arc::new(FakeHistory::new(git.clone())),
+                fetcher: Arc::new(FakeFetcher::new(git.clone(), host.clone())),
                 git,
                 queue,
                 host,
@@ -1520,6 +1527,7 @@ pub(crate) mod tests {
                     send_backs: 2,
                 },
             )
+            .with_fetcher(self.fetcher.clone())
             .with_telemetry(self.telemetry.clone())
         }
 
@@ -1734,6 +1742,7 @@ pub(crate) mod tests {
                         "team=ops,flume.stage=x".to_string(),
                     )]),
                     agents: None,
+                    usage: None,
                 }],
             }),
         );

@@ -1,0 +1,41 @@
+# The fence of each test's git
+# (a-host-fetches-only-for-an-act-even-under-load): the global git
+# configuration of every git a test runs, flume's own among them, so that
+# its git reaches only the remotes the tests make. sluice's tests hold the
+# same fence, in sluice's tests/git-fence.gitconfig. The Rust tests write
+# it into the configuration of each test process
+# (crates/flume/tests/common/git_fence.rs), and the shell tests into their
+# folder's (tests/git-fence.sh); each follows it with the lines that let
+# its git reach the folder where its tests make their repositories. A
+# remote a test made is a repository in that folder, or a server it
+# started on the loopback.
+#
+# git reaches a remote by a path or by http alone: no https, ssh, git or
+# helper. A path outside the tests' folder, by `file://` too, any path
+# that climbs with `..`, since git cannot tell one that stays in the
+# folder, and an http address that is not the loopback's are rewritten to
+# the transport `fenced`, which no setting allows, so the call fails at
+# once, before it reaches anything:
+#
+#   fatal: transport 'fenced' not allowed
+#
+# The tests' own folder is rewritten to itself, a longer match than `/`,
+# so its repositories stand.
+[protocol]
+	allow = never
+[protocol "file"]
+	allow = always
+[protocol "http"]
+	allow = always
+[url "fenced::/"]
+	insteadOf = /
+[url "fenced::.."]
+	insteadOf = ..
+[url "fenced::file:///"]
+	insteadOf = file:///
+[url "fenced::http://"]
+	insteadOf = http://
+[url "http://127.0.0.1:"]
+	insteadOf = http://127.0.0.1:
+[url "http://localhost:"]
+	insteadOf = http://localhost:

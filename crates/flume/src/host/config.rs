@@ -19,6 +19,27 @@
 //! the managed layer's alone, names each recipient that keeps its own
 //! position in a store of its own, none where it is left out
 //! (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+//! Its `[host] clones`, the managed layer's alone, is the root of the
+//! host's one clone of each repository, `<clones>/<owner>/<name>/<name>.git`,
+//! an absolute path or a leading `~` the home, none where it is left out
+//! (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+//! flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+//! Its `[host] main_checkouts`, the managed layer's alone, is the root of
+//! each drive's main checkouts, `<main_checkouts>/<owner>/<name>`, and of
+//! their workspaces, as `[host] clones` is read, none where it is left out,
+//! and then flume host keeps no main checkout
+//! (flume-host-keeps-a-main-checkout-of-each-repository).
+//! Its `[host] fetcher`, the managed layer's alone, names the profile of
+//! the host's fetcher, through which each act reads its base, a word the
+//! profiles bind, flume's own fetch at a launch where it is left out
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+//! Its `[host] inbox`, the managed layer's alone, names the profile of
+//! the host's inbox, which keeps a drive's follows as the drive's sources,
+//! none where it is left out; and its `[host] sources`, the managed
+//! layer's alone, the drives whose sources this host runs, each follow of
+//! which becomes a source of the drive's settings on this host, none
+//! where it is left out, a drive named there with no inbox refused
+//! (a-drive-follows-releases-by-one-choice-and-one-yes).
 //! Its `[telemetry]`, the managed layer's alone, says whether flume sends
 //! telemetry and to which collector on the host's loopback
 //! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -208,6 +229,33 @@ pub struct HostConfig {
     /// where it gives none
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     pub readers_with_storage: Vec<String>,
+    /// The root of the host's one clone of each repository, `[host]
+    /// clones`, the managed layer's alone, a leading `~` read as the home;
+    /// none where it gives none, and then the host keeps no clone flume
+    /// finds by an address
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    pub clones: Option<String>,
+    /// The root of each drive's main checkouts and their workspaces,
+    /// `[host] main_checkouts`, the managed layer's alone, a leading `~`
+    /// read as the home; none where it gives none, and then flume host
+    /// keeps no main checkout and no workspace
+    /// (flume-host-keeps-a-main-checkout-of-each-repository).
+    pub main_checkouts: Option<String>,
+    /// The profile of the host's fetcher, `[host] fetcher`, the managed
+    /// layer's alone, as written; none where it gives none, and then the
+    /// host's fetcher is flume's own fetch at a launch
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    pub fetcher: Option<String>,
+    /// The profile of the host's inbox, `[host] inbox`, the managed
+    /// layer's alone, a word the profiles bind; none where it gives none,
+    /// and then the host keeps no drive's follows
+    /// (a-drive-follows-releases-by-one-choice-and-one-yes).
+    pub inbox: Option<String>,
+    /// The drives whose sources this host runs, `[host] sources`, the
+    /// managed layer's alone, by id: each follow of such a drive becomes a
+    /// source of the drive's settings on this host; none where it gives
+    /// none (a-drive-follows-releases-by-one-choice-and-one-yes).
+    pub source_drives: Vec<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
     /// then flume sends nothing
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
@@ -288,6 +336,11 @@ impl Default for HostConfig {
             terminal_app: None,
             ends_expire: ENDS_EXPIRE,
             readers_with_storage: vec![],
+            clones: None,
+            main_checkouts: None,
+            fetcher: None,
+            inbox: None,
+            source_drives: vec![],
             telemetry: None,
             kinds: BTreeMap::new(),
             repos: BTreeMap::new(),
@@ -539,6 +592,17 @@ impl HostConfig {
             config.pool = text_of(host, "pool", "host")?;
             config.ends_expire = ends_expire_of(host)?;
             config.readers_with_storage = readers_with_storage_of(host)?;
+            config.clones = clones_of(host)?;
+            config.main_checkouts = main_checkouts_of(host)?;
+            config.fetcher = fetcher_of(host)?;
+            config.inbox = inbox_of(host)?;
+            config.source_drives = source_drives_of(host)?;
+            if !config.source_drives.is_empty() && config.inbox.is_none() {
+                return Err(format!(
+                    "host.inbox: is not given while host.sources names a drive: it names the profile of the host's inbox, which keeps each drive's follows, {}",
+                    crate::profiles::inbox_profiles().join(" or ")
+                ));
+            }
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
@@ -920,10 +984,12 @@ struct Leaf {
 
 /// Every value `value` at `at` holds, pushed onto `values` by its dotted
 /// key: a unit of [`LOCAL_KEYS`] whole, an array of tables by index
-/// (`pools.work.accounts[0].name`), an `env` table's values as `<set>`
-/// and never as written, and every other leaf as TOML writes it; each
-/// local where it lies at or under a unit of `taken`, else managed
-/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+/// (`pools.work.accounts[0].name`), an `env` table's values and an
+/// account's `usage` as `<set>` and never as written, and every other
+/// leaf as TOML writes it; each local where it lies at or under a unit of
+/// `taken`, else managed
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it,
+/// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<ConfigValue>) {
     let layer = if at.listed && taken.iter().any(|unit| as_read(&at.path).starts_with(unit)) {
         ConfigLayer::Local
@@ -938,6 +1004,8 @@ fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<Co
         })
     };
     let env = at.path.last().is_some_and(|name| name == "env");
+    let reading = at.path.first().is_some_and(|name| name == "pools")
+        && at.path.last().is_some_and(|name| name == "usage");
     match value {
         Value::Table(table) if at.secret || env || !(at.listed && is_unit(&at.path, value)) => {
             for (name, inner) in table {
@@ -952,7 +1020,9 @@ fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<Co
                 values_of(inner, inner_at, taken, values);
             }
         }
-        _ if at.secret || env || own_credential(&at.path, value) => push(SET.to_string()),
+        _ if at.secret || env || reading || own_credential(&at.path, value) => {
+            push(SET.to_string())
+        }
         Value::Array(items)
             if !items.is_empty()
                 && items.iter().all(Value::is_table)
@@ -1370,7 +1440,9 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
 }
 
 /// The `streams` table: each stream with its bound, its priority, zero
-/// where it gives none, its pool, its session, the sessions it names for
+/// where it gives none, its pool, its threshold on its pool's accounts,
+/// read as a pool's (a-stream-may-hold-its-own-threshold-below-its-pools),
+/// its session, the sessions it names for
 /// its kinds and their stages, its multiplexer, its view, its terminal
 /// app, its title and its labels' shares; a key a stream does not know
 /// refused naming it (each-place-runs-in-one-stream-that-the-host-declares).
@@ -1388,6 +1460,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
                 "agents",
                 "priority",
                 "pool",
+                "threshold",
                 "session",
                 "multiplexer",
                 "view",
@@ -1411,6 +1484,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
                 agents: bound_of(table, "agents", &at)?,
                 priority,
                 pool: text_of(table, "pool", &at)?,
+                threshold: threshold_of(table, &at)?,
                 session: text_of(table, "session", &at)?,
                 kinds: kinds_sessions(table, &at)?,
                 labels: shares_of(table, &at)?,
@@ -1426,13 +1500,13 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
 
 /// The `pools` table: each pool's strategy, its optional threshold and
 /// its accounts in order, each with a name, a program, an `env` kept as
-/// written and an optional bound
-/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). A pool
-/// with no accounts, two accounts of one name, an account with no name or
-/// program, a value either cannot hold, or a key either does not know is
-/// refused naming it. An account's `usage` is such a key: it names no
-/// reading, since its program reports it
-/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// written, an optional bound and an optional `usage`, the path of the
+/// host's own reading of it kept as written
+/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one,
+/// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// A pool with no accounts, two accounts of one name, an account with no
+/// name or program, a value either cannot hold, or a key either does not
+/// know is refused naming it.
 fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
     let pools = pools
         .as_table()
@@ -1468,7 +1542,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
             let account = account.as_table().ok_or(format!("[{at}] is not a table"))?;
             only(
                 account,
-                &["name", "program", "env", "agents"],
+                &["name", "program", "env", "agents", "usage"],
                 &at,
                 "an account",
             )?;
@@ -1483,6 +1557,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
                     .ok_or(format!("[{at}] names no program"))?,
                 env: env_of(account, &at)?,
                 agents: bound_of(account, "agents", &at)?,
+                usage: usage_of(account, &at)?,
                 name,
             });
         }
@@ -1499,7 +1574,9 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
 }
 
 /// A pool's `threshold`, a whole percentage from 1 to 100, none where it
-/// is left out and 90 holds (an-account-past-its-threshold-takes-no-new-start).
+/// is left out and 100 holds (an-account-past-its-threshold-takes-no-new-start),
+/// and a stream's, read the same, none where it is left out and its
+/// pool's alone holds (a-stream-may-hold-its-own-threshold-below-its-pools).
 fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
     let Some(value) = table.get("threshold") else {
         return Ok(None);
@@ -1512,6 +1589,17 @@ fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
         .ok_or(format!(
             "[{at}] threshold is not a whole percentage from 1 to 100"
         ))
+}
+
+/// An account's `usage`, the path of the host's own reading of it kept
+/// as written, its `~` and `$VAR` read only when the reading is asked;
+/// none where it is left out
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+fn usage_of(account: &Table, at: &str) -> Result<Option<String>, String> {
+    match text_of(account, "usage", at)? {
+        Some(usage) if usage.is_empty() => Err(format!("[{at}] usage is empty")),
+        usage => Ok(usage),
+    }
 }
 
 /// An `env` table of variables, each value kept as written.
@@ -1788,6 +1876,100 @@ fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
             .collect(),
         Some(_) => Err(refused(
             "is not a list: it is a list of readers' names, as [\"runner\"]",
+        )),
+    }
+}
+
+/// `[host] clones`, the root of the host's one clone of each repository:
+/// an absolute path, or one whose leading `~` is the home, read as the
+/// home; none where the table gives none; any other form refused naming
+/// the key (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+fn clones_of(host: &Table) -> Result<Option<String>, String> {
+    root_of(
+        host,
+        "clones",
+        "the folder of the host's clones, as \"~/.local/share/boomdrive/repositories\"",
+    )
+}
+
+/// `[host] main_checkouts`, the root of each drive's main checkouts and
+/// their workspaces, read as `[host] clones` is
+/// (flume-host-keeps-a-main-checkout-of-each-repository).
+fn main_checkouts_of(host: &Table) -> Result<Option<String>, String> {
+    root_of(
+        host,
+        "main_checkouts",
+        "the folder of the host's main checkouts, as \"~/Code\"",
+    )
+}
+
+/// The root `[host] <key>` names, `names` saying what it names: an
+/// absolute path, or one whose leading `~` is the home, read as the home;
+/// none where the table gives none; any other form refused naming the key.
+fn root_of(host: &Table, key: &str, names: &str) -> Result<Option<String>, String> {
+    let refused = |why: &str| format!("host.{key}: {why}: it names {names}");
+    match host.get(key) {
+        None => Ok(None),
+        Some(Value::String(root)) => {
+            let homed = root == "~" || root.starts_with("~/");
+            if !homed && !Path::new(root).is_absolute() {
+                return Err(refused("is no absolute path and does not begin with ~"));
+            }
+            Ok(Some(home(root)))
+        }
+        Some(_) => Err(refused("is not a path")),
+    }
+}
+
+/// `[host] fetcher`, the profile of the host's fetcher, as written: a
+/// word, which the profiles bind; none where the table gives none; any
+/// other form refused naming the key
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+fn fetcher_of(host: &Table) -> Result<Option<String>, String> {
+    match host.get("fetcher") {
+        None => Ok(None),
+        Some(Value::String(word)) if !word.is_empty() => Ok(Some(word.clone())),
+        Some(_) => {
+            Err("host.fetcher: is not a word: it names the profile of the host's fetcher".into())
+        }
+    }
+}
+
+/// `[host] inbox`, the profile of the host's inbox: a word that names
+/// one of the inbox's profiles; none where the table gives none; any
+/// other form refused naming the key and the profiles
+/// (a-drive-follows-releases-by-one-choice-and-one-yes).
+fn inbox_of(host: &Table) -> Result<Option<String>, String> {
+    match host.get("inbox") {
+        None => Ok(None),
+        Some(Value::String(word)) if !word.is_empty() => {
+            crate::profiles::inbox_profile(word).map(|profile| Some(profile.to_string()))
+        }
+        Some(_) => Err(format!(
+            "host.inbox: is not a word: it names the profile of the host's inbox, {}",
+            crate::profiles::inbox_profiles().join(" or ")
+        )),
+    }
+}
+
+/// `[host] sources`, the drives whose sources this host runs: a list of
+/// drives' ids, each a non-empty string; none where the table gives none;
+/// any other form refused naming the key
+/// (a-drive-follows-releases-by-one-choice-and-one-yes).
+fn source_drives_of(host: &Table) -> Result<Vec<String>, String> {
+    let refused = |why: &str| format!("host.sources: {why}");
+    match host.get("sources") {
+        None => Ok(vec![]),
+        Some(Value::Array(drives)) => drives
+            .iter()
+            .map(|drive| match drive {
+                Value::String(drive) if !drive.trim().is_empty() => Ok(drive.clone()),
+                Value::String(_) => Err(refused("names a drive by no id")),
+                _ => Err(refused("holds a value that is not a drive's id")),
+            })
+            .collect(),
+        Some(_) => Err(refused(
+            "is not a list: it is a list of the ids of the drives whose sources this host runs, as [\"drv-a\"]",
         )),
     }
 }
@@ -2345,6 +2527,200 @@ mod tests {
             }
         );
         assert!(config.readers_with_storage.is_empty());
+    }
+
+    /// host-configuration's scenarios of the managed layer's inbox: the
+    /// profile named, "No inbox named", "An inbox refused" and "An inbox
+    /// in the local layer" (C.7;
+    /// a-drive-follows-releases-by-one-choice-and-one-yes).
+    #[test]
+    fn the_hosts_inbox_is_the_managed_layers() {
+        let profile = crate::profiles::inbox_profiles()[0];
+        let config = HostConfig::layers(&format!("[host]\ninbox = \"{profile}\"\n"), None).unwrap();
+        assert_eq!(config.inbox.as_deref(), Some(profile));
+        assert_eq!(
+            value_at(&config, "host.inbox"),
+            Some((format!("\"{profile}\""), ConfigLayer::Managed)),
+            "status gives host.inbox from the managed layer"
+        );
+
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.inbox, None);
+        assert_eq!(HostConfig::default().inbox, None);
+
+        let refused = HostConfig::layers("[host]\ninbox = \"mailbox\"\n", None).unwrap_err();
+        for word in ["host.inbox", "mailbox", profile] {
+            assert!(refused.contains(word), "{word} in: {refused}");
+        }
+        let refused = HostConfig::layers("[host]\ninbox = 3\n", None).unwrap_err();
+        assert!(refused.contains("host.inbox"), "{refused}");
+
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some(&format!("[host]\ninbox = \"{profile}\"\n")),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.inbox".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.inbox, None);
+    }
+
+    /// host-configuration's "Two drives named", "Sources refused" and
+    /// "Sources in the local layer" (C.7;
+    /// a-drive-follows-releases-by-one-choice-and-one-yes).
+    #[test]
+    fn the_drives_whose_sources_the_host_runs_are_the_managed_layers() {
+        let profile = crate::profiles::inbox_profiles()[0];
+        let config = HostConfig::layers(
+            &format!("[host]\ninbox = \"{profile}\"\nsources = [\"drv-a\", \"drv-b\"]\n"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(config.source_drives, ["drv-a", "drv-b"]);
+        assert_eq!(
+            value_at(&config, "host.sources"),
+            Some(("[\"drv-a\", \"drv-b\"]".into(), ConfigLayer::Managed)),
+            "status gives host.sources from the managed layer"
+        );
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert!(none.source_drives.is_empty());
+
+        for written in ["\"drv-a\"", "[\"\"]", "[3]"] {
+            let refused = HostConfig::layers(
+                &format!("[host]\ninbox = \"{profile}\"\nsources = {written}\n"),
+                None,
+            )
+            .unwrap_err();
+            assert!(refused.contains("host.sources"), "{written}: {refused}");
+        }
+        let refused = HostConfig::layers("[host]\nsources = [\"drv-a\"]\n", None).unwrap_err();
+        assert!(refused.contains("host.inbox"), "{refused}");
+        let empty = HostConfig::layers("[host]\nsources = []\n", None).unwrap();
+        assert!(
+            empty.source_drives.is_empty(),
+            "an empty list names no drive"
+        );
+
+        let local = HostConfig::layers(
+            &format!("[host]\ninbox = \"{profile}\"\n"),
+            Some("[host]\nsources = [\"drv-a\"]\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.sources".into()],
+                fault: None,
+            }
+        );
+        assert!(local.source_drives.is_empty());
+        assert_eq!(local.inbox.as_deref(), Some(profile));
+    }
+
+    /// host-configuration's "The managed layer names the root of the
+    /// host's clones": a root named under the home, from the managed
+    /// layer; none named; a root refused; and a root in the local layer
+    /// not taken (C.7; flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    #[test]
+    fn the_hosts_clone_root_is_the_managed_layers() {
+        let home = std::env::var("HOME").expect("a home");
+        let written = "~/.local/share/boomdrive/repositories";
+        let config =
+            HostConfig::layers(&format!("[host]\nclones = \"{written}\"\n"), None).unwrap();
+        assert_eq!(
+            config.clones,
+            Some(format!("{home}/.local/share/boomdrive/repositories"))
+        );
+        assert_eq!(
+            value_at(&config, "host.clones"),
+            Some((format!("\"{written}\""), ConfigLayer::Managed))
+        );
+        let absolute = HostConfig::parse("[host]\nclones = \"/srv/repositories\"\n").unwrap();
+        assert_eq!(absolute.clones.as_deref(), Some("/srv/repositories"));
+
+        // No root named: none, and no value in status.
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.clones, None);
+        assert_eq!(HostConfig::default().clones, None);
+        assert_eq!(value_at(&none, "host.clones"), None);
+
+        // A relative path, a home of another user and a number each refuse
+        // the configuration naming `host.clones`.
+        for written in ["\"repositories\"", "\"~other/repositories\"", "3"] {
+            let refused = HostConfig::parse(&format!("[host]\nclones = {written}\n")).unwrap_err();
+            assert!(refused.contains("host.clones"), "{written}: {refused}");
+        }
+
+        // A root in the local layer over a managed layer that gives none:
+        // the local layer is not taken, status naming the key, and the host
+        // names no root.
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some("[host]\nclones = \"/elsewhere\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.clones".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.clones, None);
+    }
+
+    /// host-configuration's "The managed layer names the root of the
+    /// host's main checkouts": a root named under the home, from the
+    /// managed layer; none named; a root refused; and a root in the local
+    /// layer not taken (C.7; flume-host-keeps-a-main-checkout-of-each-repository).
+    #[test]
+    fn the_hosts_main_checkouts_root_is_the_managed_layers() {
+        let home = std::env::var("HOME").expect("a home");
+        let config = HostConfig::layers("[host]\nmain_checkouts = \"~/Code\"\n", None).unwrap();
+        assert_eq!(config.main_checkouts, Some(format!("{home}/Code")));
+        assert_eq!(
+            value_at(&config, "host.main_checkouts"),
+            Some(("\"~/Code\"".to_string(), ConfigLayer::Managed))
+        );
+
+        // No root named: none, and no value in status.
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.main_checkouts, None);
+        assert_eq!(HostConfig::default().main_checkouts, None);
+        assert_eq!(value_at(&none, "host.main_checkouts"), None);
+
+        // A relative path, a home of another user and a number each refuse
+        // the configuration naming `host.main_checkouts`.
+        for written in ["\"Code\"", "\"~other/Code\"", "3"] {
+            let refused =
+                HostConfig::parse(&format!("[host]\nmain_checkouts = {written}\n")).unwrap_err();
+            assert!(
+                refused.contains("host.main_checkouts"),
+                "{written}: {refused}"
+            );
+        }
+
+        // A root in the local layer over a managed layer that gives none:
+        // the local layer is not taken, status naming the key, and the host
+        // names no root.
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some("[host]\nmain_checkouts = \"/elsewhere\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.main_checkouts".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.main_checkouts, None);
     }
 
     #[test]
@@ -3068,7 +3444,7 @@ label = "inception"
             }
         );
         let work = &config.pools["work"];
-        // work is fill-first and states no threshold, so 90 holds; its
+        // work is fill-first and states no threshold, so 100 holds; its
         // accounts name no reading
         // (an-account-past-its-threshold-takes-no-new-start).
         assert_eq!(work.strategy, Strategy::FillFirst);
@@ -3081,12 +3457,14 @@ label = "inception"
                     program: "agent".into(),
                     env: BTreeMap::from([("AGENT_HOME".into(), "~/.agent-work-1".into())]),
                     agents: Some(4),
+                    usage: None,
                 },
                 Account {
                     name: "work-2".into(),
                     program: "agent".into(),
                     env: BTreeMap::from([("AGENT_HOME".into(), "~/.agent-work-2".into())]),
                     agents: None,
+                    usage: None,
                 },
             ],
             "in order, each env kept as written"
@@ -3733,13 +4111,17 @@ label = "inception"
         }
     }
 
-    /// A most-left pool: its strategy and its threshold, and an account
-    /// naming no reading (an-account-past-its-threshold-takes-no-new-start).
+    /// A most-left pool: its strategy and its threshold, an account naming
+    /// no reading, and one whose `usage` names the host's reading of it,
+    /// kept as written
+    /// (an-account-past-its-threshold-takes-no-new-start,
+    /// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     #[test]
     fn a_most_left_pool() {
         let config = HostConfig::parse(
             "[pools.work]\nstrategy = \"most-left\"\nthreshold = 85\n\
-             accounts = [{ name = \"work-1\", program = \"agent\" }]\n",
+             accounts = [{ name = \"work-1\", program = \"agent\" },\n\
+             { name = \"work-2\", program = \"agent\", usage = \"~/.local/state/usage/work-2.json\" }]\n",
         )
         .unwrap();
         let work = &config.pools["work"];
@@ -3747,12 +4129,22 @@ label = "inception"
         assert_eq!(work.threshold, Some(85));
         assert_eq!(
             work.accounts,
-            vec![Account {
-                name: "work-1".into(),
-                program: "agent".into(),
-                env: BTreeMap::new(),
-                agents: None,
-            }]
+            vec![
+                Account {
+                    name: "work-1".into(),
+                    program: "agent".into(),
+                    env: BTreeMap::new(),
+                    agents: None,
+                    usage: None,
+                },
+                Account {
+                    name: "work-2".into(),
+                    program: "agent".into(),
+                    env: BTreeMap::new(),
+                    agents: None,
+                    usage: Some("~/.local/state/usage/work-2.json".into()),
+                },
+            ]
         );
         for threshold in [1, 100] {
             let config = HostConfig::parse(&format!(
@@ -3764,22 +4156,44 @@ label = "inception"
         }
     }
 
-    /// An account's `usage` is no word of an account, refused naming the
-    /// account and the key, with no alias kept, whatever it holds
+    /// An account's `usage` that is empty or no string is refused naming
+    /// the account and the key, and one that names a path is given as
+    /// `<set>` among the values, never as written
     /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     #[test]
-    fn an_accounts_usage_is_no_word_of_an_account() {
-        for usage in ["\"~/.local/state/usage/work-1.json\"", "\"\"", "7"] {
+    fn an_accounts_usage() {
+        for (usage, words) in [
+            ("\"\"", "[pools.work.accounts[0]] usage is empty"),
+            ("7", "[pools.work.accounts[0]] usage is not a string"),
+        ] {
             let text = format!(
                 "[pools.work]\nstrategy = \"fill-first\"\n\
                  accounts = [{{ name = \"work-1\", program = \"agent\", usage = {usage} }}]\n"
             );
-            assert_eq!(
-                HostConfig::parse(&text).unwrap_err(),
-                "[pools.work.accounts[0]] usage is no word of an account",
-                "{text}"
-            );
+            assert_eq!(HostConfig::parse(&text).unwrap_err(), words, "{text}");
         }
+        let config = HostConfig::layers(
+            "[pools.work]\nstrategy = \"fill-first\"\n\
+             accounts = [{ name = \"work-1\", program = \"agent\", usage = \"~/.local/state/usage/work-1.json\" }]\n",
+            None,
+        )
+        .unwrap();
+        let values: Vec<(&str, &str)> = config
+            .configuration
+            .values
+            .iter()
+            .map(|value| (value.key.as_str(), value.value.as_str()))
+            .collect();
+        assert!(
+            values.contains(&("pools.work.accounts[0].usage", SET)),
+            "{values:?}"
+        );
+        assert!(
+            !values
+                .iter()
+                .any(|(_, value)| value.contains("usage/work-1")),
+            "the path in {values:?}"
+        );
     }
 
     /// A threshold and a strategy that refuse: each names its key, and the
@@ -3849,6 +4263,67 @@ label = "inception"
             );
             assert_eq!(config.pools["work"].threshold, Some(85));
         }
+    }
+
+    /// A stream's threshold: 1, 60 and 100 each read, none where the
+    /// stream gives none
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold() {
+        for threshold in [1, 60, 100] {
+            let config = HostConfig::parse(&format!(
+                "[streams.vpp]\npool = \"willdan\"\nthreshold = {threshold}\n\
+                 [streams.willdan]\npool = \"willdan\"\n\
+                 [pools.willdan]\nstrategy = \"fill-first\"\n\
+                 accounts = [{{ name = \"work-1\", program = \"agent\" }}]\n"
+            ))
+            .unwrap();
+            assert_eq!(config.streams["vpp"].threshold, Some(threshold));
+            assert_eq!(config.streams["willdan"].threshold, None);
+        }
+    }
+
+    /// A stream's threshold that refuses names its key and that it is not
+    /// a whole percentage from 1 to 100, in a pool's words
+    /// (a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold_that_refuses() {
+        for threshold in ["0", "101", "\"60%\"", "60.5"] {
+            let text = format!("[streams.vpp]\nthreshold = {threshold}\n");
+            assert_eq!(
+                HostConfig::parse(&text).unwrap_err(),
+                "[streams.vpp] threshold is not a whole percentage from 1 to 100",
+                "{text}"
+            );
+        }
+    }
+
+    /// A stream's threshold is the managed layer's alone: a local layer
+    /// setting it is not taken, and the key not taken is named
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it,
+    /// a-stream-may-hold-its-own-threshold-below-its-pools).
+    #[test]
+    fn a_streams_threshold_set_locally() {
+        let managed = "[streams.vpp]\nthreshold = 60\n";
+        let config = HostConfig::layers(managed, Some("[streams.vpp]\nthreshold = 80\n")).unwrap();
+        assert_eq!(
+            config.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["streams.vpp.threshold".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(config.streams["vpp"].threshold, Some(60));
+        let values: Vec<(&str, &str, ConfigLayer)> = config
+            .configuration
+            .values
+            .iter()
+            .map(|value| (value.key.as_str(), value.value.as_str(), value.layer))
+            .collect();
+        assert!(
+            values.contains(&("streams.vpp.threshold", "60", ConfigLayer::Managed)),
+            "{values:?}"
+        );
     }
 
     #[test]

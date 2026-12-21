@@ -1,0 +1,34 @@
+# Tasks
+
+Each task names the narrowest check that shows it done, run as written. `<base>` is the branch that the place running it was cut from and lands on. "The paragraph" is the paragraph that design.md gives word for word under "change@10's paragraph".
+
+## 1. The specs
+
+- [x] 1.1 The deltas of `kinds-profile`, `launching`, `running-through`, `kind-sources` and `end-delivery` hold each requirement within OpenSpec's bound as the archive writes it, and they archive cleanly into a scratch copy of the specs. Check: `sluice exec <base> -- moon run root:changes`.
+
+## 2. The delivered record
+
+- [x] 2.1 `StageEnd` in `crates/flume-seams/src/held.rs` holds `partial`, written only where it holds a line. An end written before reads with none, and an end with a line round-trips. Check: `devenv shell -- cargo test -p flume-seams --lib an_identity_a_secret_and_a_stop_short`.
+- [x] 2.2 `reading::partial_line` in `crates/flume-core/src/reading.rs` gives the first line that is not blank, trimmed and whole, where it starts `partial:` in any case, and none otherwise. `Engine::read_partial` reads it from the agent's last words through `read_last_words`. `end.rs` reads it as a stage's end is read delivered, before its agent is ended, and `round.rs` as a round's accept ends a stage delivered. `Engine::ended_with` keeps it on a delivered end alone. Check: `devenv shell -- cargo test -p flume-core --lib a_partial_line_is_the_first_line_when_it_starts_partial`.
+- [x] 2.3 `ends::what_ended` gives a delivered end with a line as `<stage> delivered, <line>`, so the notice, the delivery's message, the inbox and status's end line give it. Check: `devenv shell -- cargo test -p flume-core --lib a_delivery_that_leaves_a_part_gives_its_line`.
+- [x] 2.4 Status's stage line in `crates/flume/src/commands/print.rs` gives the line after the head the stage ended at. Check: `devenv shell -- cargo test -p flume --lib a_delivery_that_leaves_a_part`.
+- [x] 2.5 The conformance scenario `a_delivery_that_leaves_a_part` in `crates/flume-conformance/src/engine/end_delivery.rs` holds `end-delivery`'s "A delivery that leaves a part" and "A delivery whole" over the fakes. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
+
+## 3. change@10 built in
+
+- [x] 3.1 `crates/flume/src/profiles/kinds/weir/own/change@10/` holds four files. `kind.toml` is change@9's at `version = 10`, with a header comment of its own that names `a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short`. `prompts/propose.md` and `prompts/verify.md` are change@9's byte for byte. `prompts/apply.md` is change@9's with the paragraph and a blank line directly after the paragraph that names its deliverable. `mod.rs` builds change@10 in after change@9, and its comments name change@1 to change@10. `OWN_HASHES` in `crates/flume/tests/profiles/built_in.rs` records change@10's hash beside change@9's, 14 entries. Check: `devenv shell -- cargo test -p flume --test profiles the_hashes_recorded`.
+- [x] 3.2 `flumes_own_kinds_are_built_in` and `flumes_own_as_packages` in `crates/flume/tests/profiles/kinds_weir.rs` read change@1 to change@10, change@6 to change@10 the statechart kinds. This holds `kinds-profile`'s "The kinds built in". Check: `devenv shell -- cargo test -p flume --test profiles flumes_own_`.
+- [x] 3.3 `each_versions_prompts_are_its_own` sorts the versions by name and then by version as a number, and holds that change@10's stages are change@9's, its propose and verify prompts change@9's, and its apply prompt, with the paragraph cut out, change@9's. This holds "Each version's prompts are its own" and "change@10 read". Check: `devenv shell -- cargo test -p flume --test profiles each_versions_prompts_are_its_own`.
+- [x] 3.4 `change_10s_apply_prompt_delivers_all_its_change_names_or_stops_short` and `change_10s_propose_and_verify_are_change_9s` render change@10 by its bare name, and `change_9_rendered` renders change@9 named. They hold `kinds-profile`'s "apply delivers all its change names or stops short" and "propose and verify are change@9's". Check: `devenv shell -- cargo test -p flume --test profiles change_10s_`.
+- [x] 3.5 `a_bare_change_runs_change_9_where_its_lock_records_it` sets the repository's lock to `flume/change@9` at the profile's hash, and a bare change runs change@9, its apply holding no paragraph. This holds "A bare change runs change@9". Check: `devenv shell -- cargo test -p flume --test profiles a_bare_change_runs_change_9_where_its_lock_records_it`.
+- [x] 3.6 `the_newest_own_prompts_say_their_one_way_to_ask` names change@10's propose, apply and verify as the versions a bare name runs, the paragraph in change@10's apply alone, and `flumes_newest_own_kinds_give_full_from_the_kind` has a bare change run `flume/change@10`. With 3.1's hash, this holds "A bare change runs change@10". `no_prompt_of_flumes_own_asks_to_submit` renders change@1 to change@10. Check: `devenv shell -- cargo test -p flume --test profiles the_newest_own_prompts_say_their_one_way_to_ask flumes_newest_own_kinds_give_full_from_the_kind no_prompt_of_flumes_own_asks_to_submit`.
+
+## 4. The fake's change@10 and the engine's scenarios
+
+- [x] 4.1 `flumes_own` in `crates/flume-conformance/src/fake_harness.rs` pushes change@10, the fake's change@9 at version 10 whose apply adds one line. `crates/flume-conformance/src/seams/kinds.rs` holds change@1 to change@10, sorted by version as a number, change@6 to change@10 the statechart kinds. `engine/world.rs` leaves change@4 to change@10 out of `World::new`. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_kinds_pass_the_kinds_scenarios`.
+- [x] 4.2 `crates/flume-conformance/src/engine/launching.rs`: a change with no version runs change@10, change@9 named runs change@9, status names each version, and a launch of `change@11` is refused naming the versions 1 to 10. `running_through.rs`: a bare change runs change@10 through, and one whose lock records change@9 runs change@9 through. `kind_sources.rs`: the host's `flume.toml` holds `change@11`, refused naming the versions flume holds. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
+
+## 5. The walkthrough and the site
+
+- [x] 5.1 `a_bare_change_runs_propose_apply_and_verify` in `crates/flume/tests/profiles/tools/walkthroughs.rs` has a bare `change` run `flume/change@10`, version 10. Check: `devenv shell -- env CARGO_TARGET_DIR=target/tools cargo test -p flume --features tools --test tools a_bare_change_runs_propose_apply_and_verify`.
+- [x] 5.2 The site's kinds guide names change@1 to change@10, with change@8, change@9 and change@10 each said, and its guide to callers, holds and ends names the `partial:` line. Check: `sluice exec <base> -- moon run site:build`.

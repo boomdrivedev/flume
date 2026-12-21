@@ -1,6 +1,6 @@
 ---
 title: Install and set up
-description: Install flume from its releases, set up the host's configuration and the agents' settings in layers, and add the herdr and Claude Code plugins.
+description: Install flume from a release's archive up to v0.55.0, or through its flake at the tag of a later version, set up the host's configuration and the agents' settings in layers, and add the herdr and Claude Code plugins.
 ---
 
 flume is one binary, `flume`, for Linux and macOS. It needs `git` on the
@@ -8,12 +8,17 @@ flume is one binary, `flume`, for Linux and macOS. It needs `git` on the
 of their own, herdr 0.9.5 or later. Without herdr, flume prints each
 stage's command for you to run.
 
+Each release up to `v0.55.0` on GitHub carries an archive for each
+platform. Each version after `v0.55.0` is a tag that timber's publish
+makes, with no archive: install it through the flake at that tag, as
+[install with Nix](#install-with-nix) says.
+
 ## Install from the releases
 
-Each release on
+Each release up to `v0.55.0` on
 [GitHub](https://github.com/boomdrivedev/flume/releases) is tagged
 `v<version>` and carries one archive per platform, each holding the
-`flume` binary:
+`flume` binary as it was built:
 
 | Platform | Archive |
 |---|---|
@@ -22,24 +27,46 @@ Each release on
 | macOS, Apple silicon | `flume-aarch64-darwin.tar.gz` |
 
 The Linux builds are static, so they run on any distribution. Unpack
-the archive into a folder on your `PATH`:
+the archive into a folder on your `PATH`, and write the release's
+version beside the binary as `flume.version`:
 
 ```sh
-version=v0.1.0
-curl -fsSL "https://github.com/boomdrivedev/flume/releases/download/$version/flume-aarch64-darwin.tar.gz" |
+version=0.1.0
+curl -fsSL "https://github.com/boomdrivedev/flume/releases/download/v$version/flume-aarch64-darwin.tar.gz" |
   tar -xz -C ~/.local/bin flume
+printf '%s\n' "$version" > ~/.local/bin/flume.version
 flume --version
 ```
 
-A release comes out of every landing on `main` whose commits call for a
-new version, and its notes list those commits.
+The binary carries no version. `flume --version` names the revision it
+was built from and the build that made it:
+
+```text
+flume revision 8d41b7c2e5a09f3b6c1d4e7f8a2b5c9d0e3f6a1b, built by rustc 1.99.1 (<commit> <date>) for aarch64-apple-darwin
+```
+
+A running flume reads its version from `flume.version` beside its
+binary, found through every link to it: one line of three release
+numbers. Its MCP server, its hellos and its telemetry name that
+version. A flume with no `flume.version` beside it has no version, and
+counts older than every release: its MCP server refuses each call while
+the host's `flume host` names a release.
+
+Each version after `v0.55.0` is timber's: each landing on `main` whose
+commits change what flume is made from and call for a new version gets
+one. timber's publish names the version from those commits, tags the
+commit `main` landed `v<version>`, and lists the commits in its notes.
+Once `beta` takes the version, timber gives it a GitHub release of those
+notes. It makes no archive, so you install that version through the
+flake at its tag, with `withVersion`, as the next section says.
 
 ## Install with Nix
 
 The repository is also a flake. It gives the `flume` package for each
 platform above, built from the tagged tree, and a module for nix-darwin
 and NixOS that installs flume and writes its host's configuration from
-your Nix configuration. Take the flake at a release's tag:
+your Nix configuration. Take the flake at a version's tag, as each
+version after `v0.55.0` is installed:
 
 ```nix
 {
@@ -82,8 +109,20 @@ Import `flume.darwinModules.default` on nix-darwin, or
 }
 ```
 
+The package names no version: its binary names the flake's revision. To
+install it at the release's version, give the module the package's
+`withVersion` with the version of the tag you took, which gives the same
+binary with `flume.version` beside it and builds nothing again:
+
+```nix
+{
+  services.flume.package =
+    flume.packages.${pkgs.stdenv.hostPlatform.system}.flume.withVersion "<version>";
+}
+```
+
 `settings` is the host's configuration, each key named as the
-[configuration reference](/flume/reference/configuration/) names it. A
+[configuration reference](/reference/configuration/) names it. A
 key the module does not know passes to the file as you write it, and
 flume reads it as it reads any key of the file. On nix-darwin the file
 is the primary user's; on NixOS, `services.flume.user` names the user.
@@ -105,11 +144,13 @@ service, kept running: a launchd agent on nix-darwin, a systemd user
 unit on NixOS. The service finds the programs it starts, `claude` among
 them, on a `PATH` of the user's Nix profiles, then the operating
 system's folders, then `~/.local/bin`, where Claude Code's own installer
-puts `claude`. A program your profiles install comes first.
+puts `claude`. A program your profiles install comes first. On NixOS the
+unit sets `OOMPolicy=continue`, so the kernel's memory killer ending one
+agent never stops `flume host`.
 
 Declare each source of kinds the host keeps under
 `services.flume.sources`, each key named as
-[the source's file](/flume/reference/configuration/#the-hosts-sources)
+[the source's file](/reference/configuration/#the-hosts-sources)
 names it:
 
 ```nix
@@ -169,7 +210,10 @@ flume checks this once, at the first start after flume host starts. On a
 host that lacks any of it, and on every other host, macOS among them,
 flume ends each process whose environment holds the start's own secret,
 which every process the agent starts inherits. Only a process that
-clears its environment escapes that.
+clears its environment escapes that. On a Linux host that lacks any of
+it, `flume status` gives each agent a line `no scope, so it runs in its
+terminal's cgroup:` and why: such an agent shares that cgroup, `flume
+host`'s where flume started the terminal's server.
 
 ## Agents' settings and roles
 
@@ -178,19 +222,22 @@ declares the streams the host runs its places in and the pools of
 accounts its agents run under. A source of kinds the host declares
 beside it may declare the roles it answers on those streams, each a
 recipient flume launches a run for.
-[Agent settings](/flume/guides/agent-settings/) and
-[roles and wake](/flume/guides/roles-and-wake/) say how, and the
-[configuration reference](/flume/reference/configuration/) lists every
+[Agent settings](/guides/agent-settings/) and
+[roles and wake](/guides/roles-and-wake/) say how, and the
+[configuration reference](/reference/configuration/) lists every
 key.
 
 ## The herdr plugin
 
 Install it at the tag of the flume you run, so the plugin and the binary
-are one version:
+are of one tree:
 
 ```sh
 herdr plugin install boomdrivedev/flume/plugins/herdr --ref v<version>
 ```
+
+Its manifest names no version of flume's: herdr lists it as
+`unversioned`.
 
 It needs `flume` and `jq` on the `PATH` herdr's server runs with, and
 `terminal = "herdr"` under `[host]`. It keeps no process and runs no
@@ -215,7 +262,7 @@ that acts. A caller keeps watch over the host with
 `flume settle --every`, so every place, one whose submission waits on
 the merge queue among them, moves within its bound; while none does,
 flume runs attended, as
-[keeping watch over the host](/flume/guides/places-and-herdr/#keeping-watch-over-the-host)
+[keeping watch over the host](/guides/places-and-herdr/#keeping-watch-over-the-host)
 says.
 
 The plugin changes none of herdr's configuration, and herdr's plugins
@@ -231,7 +278,7 @@ description = "flume: places in flight"
 ```
 
 The sidebar's rows are yours to add too, as
-[setting up herdr](/flume/guides/places-and-herdr/#setting-up-herdr)
+[setting up herdr](/guides/places-and-herdr/#setting-up-herdr)
 shows. Until herdr's configuration holds the entry and the rows,
 `flume status` names what it lacks under the line naming the host's
 watch.
@@ -242,23 +289,24 @@ flume writes its plugin itself, for each agent it starts, and hands it
 to the agent with `--plugin-dir`, so an agent's hooks always match the
 binary that started it. Nothing needs installing for that. The plugin
 also pins the place's line under each agent's prompt, as
-[the status line](/flume/guides/claude-code/#the-status-line) says.
+[the status line](/guides/claude-code/#the-status-line) says.
 
 For `/launch` and status in your own sessions, add flume's marketplace
 and install the plugin from it:
 
 ```text
-/plugin marketplace add boomdrivedev/flume#release
+/plugin marketplace add boomdrivedev/flume#v<version>
 /plugin install flume@flume
 ```
 
-The marketplace is read at the `release` branch, which each release
-moves to the commit its tag names, so the plugin there carries the
-release's version, as the herdr plugin does at the tag. To take a new
-release, update the marketplace, then the plugin:
+Add the marketplace at the tag of the flume you run, as the herdr
+plugin is installed at it, so the plugin and the binary are of one tree.
+To take a new release, remove the marketplace and add it at the new
+tag, then update the plugin:
 
 ```text
-/plugin marketplace update flume
+/plugin marketplace remove flume
+/plugin marketplace add boomdrivedev/flume#v<version>
 /plugin update flume@flume
 ```
 
@@ -282,7 +330,7 @@ merge_queue = "sluice"
 
 A launch of a kind that lands, in a repository that binds no merge
 queue, is refused. The binding is read at the repository's default
-branch. [Launching a fix](/flume/guides/walkthrough/) goes on from
+branch. [Launching a fix](/guides/walkthrough/) goes on from
 here.
 
 A pane's shell reads no startup files, so flume hands the agent your

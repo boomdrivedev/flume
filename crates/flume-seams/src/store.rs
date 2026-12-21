@@ -1,7 +1,7 @@
 //! The store seam's answers, and the host's own documents it keeps
 //! beside the places' held state.
 
-use crate::{AccountMove, HeldDocument, HeldState, MoveOn, PlaceId, Seconds, SentNote};
+use crate::{AccountMove, HeldDocument, HeldState, MoveOn, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -107,9 +107,10 @@ pub trait Store: Send + Sync {
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
-/// an intent by its digest, the host's watch, one for the host, or the
-/// notes of a drive, one for each drive. The
-/// host keeps no document of deliveries: each is an event of the store of
+/// an intent by its digest, the host's watch, one for the host, the notes
+/// or the live controls of a drive, one of each for each drive, or a kept
+/// branch by its repository and branch. The host keeps no document of
+/// deliveries: each is an event of the store of
 /// its drive
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -128,6 +129,20 @@ pub enum HostKey {
     Notes {
         drive: String,
     },
+    /// The live controls of the drive `drive` on this host, by its id
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    Controls {
+        drive: String,
+    },
+    /// The branch `branch` of the clone at `repository`, the folder as the
+    /// place names it, that a tidy kept, kept on the host whose clone holds
+    /// it and apart from every drive
+    /// (one-live-place-for-each-repository-kind-and-name,
+    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    Kept {
+        repository: String,
+        branch: String,
+    },
 }
 
 impl std::fmt::Display for HostKey {
@@ -137,6 +152,10 @@ impl std::fmt::Display for HostKey {
             HostKey::Intent { digest } => write!(f, "intent {digest}"),
             HostKey::Watch => write!(f, "the host's watch"),
             HostKey::Notes { drive } => write!(f, "the notes of the drive {drive}"),
+            HostKey::Controls { drive } => write!(f, "the live controls of the drive {drive}"),
+            HostKey::Kept { repository, branch } => {
+                write!(f, "the kept branch `{branch}` of `{repository}`")
+            }
         }
     }
 }
@@ -149,7 +168,8 @@ pub struct HostVersioned {
 }
 
 /// A host's own document: an account's spent time and reading, an
-/// intent's affinity, the host's watch, or a drive's notes.
+/// intent's affinity, the host's watch, a drive's notes, a drive's live
+/// controls, or a kept branch's record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostDocument {
@@ -157,6 +177,104 @@ pub enum HostDocument {
     Intent(Affinity),
     Watch(Watched),
     Notes(DriveNotes),
+    Controls(DriveControls),
+    Kept(KeptBranch),
+}
+
+/// The record of a branch that a place's tidy kept, because it holds a
+/// change its base lacks: the place's kind and name, the place, the
+/// branch's head when it was kept, and when, by the host's clock. A later
+/// launch of the same repository, kind and name takes the branch up by
+/// naming its head, and the record goes with the take-up or with a tidy
+/// that removes the branch. It is a fact of the host whose clone holds the
+/// branch, so it never syncs
+/// (one-live-place-for-each-repository-kind-and-name,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptBranch {
+    pub kind: String,
+    pub name: String,
+    pub place: PlaceId,
+    pub head: Revision,
+    pub kept_at: Seconds,
+}
+
+/// A drive's live controls on this host, a document of the host's own: for
+/// each stream, its marks for the drive's places, and each control of a
+/// stream that this host did and whose answer the store does not hold yet,
+/// with its words. flume host does a stream's control by one
+/// compare-and-set write of it that sets the mark and records the control
+/// together, so a control recorded is done
+/// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place,
+/// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriveControls {
+    /// Each stream's marks, by the stream's name. A stream with neither
+    /// mark is not written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub streams: BTreeMap<String, StreamMarks>,
+    /// Each control of a stream that this host did, in the order done, let
+    /// go of once the store holds this host's answer of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub done: Vec<ControlDone>,
+}
+
+impl DriveControls {
+    /// The marks of the stream `stream`, none where it holds neither.
+    pub fn marks(&self, stream: &str) -> Option<&StreamMarks> {
+        self.streams.get(stream)
+    }
+
+    /// The control that pauses the stream `stream`, where one does.
+    pub fn paused(&self, stream: &str) -> Option<&ControlMark> {
+        self.marks(stream).and_then(|marks| marks.paused.as_ref())
+    }
+
+    /// The control that drains the stream `stream`, where one does.
+    pub fn draining(&self, stream: &str) -> Option<&ControlMark> {
+        self.marks(stream).and_then(|marks| marks.draining.as_ref())
+    }
+
+    /// The record of the control `id`, where this host did it.
+    pub fn done_of(&self, id: &str) -> Option<&ControlDone> {
+        self.done.iter().find(|done| done.id == id)
+    }
+}
+
+/// A stream's marks for a drive's places: the control that paused it and
+/// the control that drains it, each none where none does
+/// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamMarks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<ControlMark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draining: Option<ControlMark>,
+}
+
+impl StreamMarks {
+    /// Whether the stream holds neither mark.
+    pub fn is_empty(&self) -> bool {
+        self.paused.is_none() && self.draining.is_none()
+    }
+}
+
+/// A mark of a stream: the id of the live control that set it, and when
+/// flume host did that control, by the host's clock.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlMark {
+    pub control: String,
+    pub at: Seconds,
+}
+
+/// A live control that flume host did, by its id, with the words of what
+/// it did. The act writes it in the write that changes what the control
+/// asks; it is answered done with these words, and never done again
+/// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlDone {
+    pub id: String,
+    pub words: String,
 }
 
 /// A drive's notes, a document of the host's own: each origin a place of
@@ -312,10 +430,15 @@ pub struct AccountDocument {
 }
 
 /// An account spent until a time by the host's clock, with the words its
-/// agent's record gave, when flume recorded it, and whether flume read no
-/// reset in the words, so the time is an hour after flume recorded it;
-/// false in a document written before
-/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// agent's record gave, when flume recorded it, whether flume read no
+/// reset in the words or the account's reading, so the time is an hour
+/// after flume recorded it, whether an agent that started while an
+/// earlier pause stood marked it again, so no reading ends it before its
+/// time, and the window of the account's reading whose reset the time is,
+/// where flume read none in the words; each false or none in a document
+/// written before
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
+/// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountSpent {
     pub until: Seconds,
@@ -323,6 +446,10 @@ pub struct AccountSpent {
     pub recorded_at: Seconds,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
 }
 
 /// An intent's affinity: the stream its agents keep to, the pool and

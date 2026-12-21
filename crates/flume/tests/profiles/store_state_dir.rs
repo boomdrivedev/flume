@@ -319,6 +319,7 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
             world.host.clone(),
             world.defaults.clone(),
         )
+        .with_fetcher(world.fetcher.clone())
     };
     let engine = over(Arc::new(StateDir::at(&root)));
     let id = World::id("fix", "one");
@@ -385,6 +386,7 @@ fn no_document_of_deliveries_lies_in_the_state_directory() {
             world.host.clone(),
             world.defaults.clone(),
         )
+        .with_fetcher(world.fetcher.clone())
     };
     let engine = over(Arc::new(StateDir::at(&root)));
     let id = World::id("fix", "one");
@@ -433,6 +435,8 @@ fn spent_until(until: Seconds) -> HostDocument {
             words: Some("You've hit your session limit · resets 3pm (UTC)".into()),
             recorded_at: until - 3600,
             unread: false,
+            again: false,
+            window: None,
         }),
         reading: None,
     })
@@ -618,6 +622,8 @@ fn an_accounts_document_an_earlier_release_wrote() {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 47_400,
                 unread: false,
+                again: false,
+                window: None,
             }),
             reading: None,
         }
@@ -878,6 +884,172 @@ fn a_drives_notes_lie_in_their_own_file() {
     }
     let mut files: Vec<String> = std::fs::read_dir(root.join("notes"))
         .expect("the notes' directory")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    files.sort();
+    assert_eq!(files, vec!["drv%2Fa.json", "local.json"], "one file each");
+}
+
+/// The record of the branch `fix/one` of `repository`, kept at `head`.
+fn kept_of(repository: &str, head: &str) -> HostDocument {
+    HostDocument::Kept(KeptBranch {
+        kind: "fix".into(),
+        name: "one".into(),
+        place: PlaceId::new(format!("{repository}/places/fix--one")),
+        head: Revision::new(head),
+        kept_at: 1_796_641_200,
+    })
+}
+
+/// The design's first decision: each kept branch's record lies in a file
+/// of its own under `kept/`, named for its repository and its branch, each
+/// escaped as a drive's id is, so one branch name in two repositories is
+/// two files, written by compare-and-set, read by another process's store
+/// and readable by the host's user alone
+/// (one-live-place-for-each-repository-kind-and-name).
+#[test]
+fn a_kept_branchs_record_lies_in_its_own_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let harness = Harness::new();
+    let root = harness.scratch.path("state/flume");
+    for (repository, file) in [
+        ("/r/one", "%2Fr%2Fone%3Afix%2Fone.json"),
+        ("/r/two", "%2Fr%2Ftwo%3Afix%2Fone.json"),
+    ] {
+        let key = HostKey::Kept {
+            repository: repository.into(),
+            branch: "fix/one".into(),
+        };
+        let Written::Written { version } =
+            harness
+                .seam
+                .write_host(&key, None, Some(&kept_of(repository, "c1")))
+        else {
+            panic!("the first write of {repository}'s record moved");
+        };
+        assert_eq!(
+            harness
+                .seam
+                .write_host(&key, None, Some(&kept_of(repository, "c0"))),
+            Written::Moved,
+            "a first write over {repository}'s record"
+        );
+        assert!(matches!(
+            harness
+                .seam
+                .write_host(&key, Some(version), Some(&kept_of(repository, "c2"))),
+            Written::Written { .. }
+        ));
+        assert_eq!(
+            harness.another().read_host(&key).map(|read| read.document),
+            Some(kept_of(repository, "c2")),
+            "{repository}'s record through another process's store"
+        );
+        let path = root.join("kept").join(file);
+        assert!(path.is_file(), "{repository}'s record at kept/{file}");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{repository}'s record's mode");
+    }
+    let mut files: Vec<String> = std::fs::read_dir(root.join("kept"))
+        .expect("the kept records' directory")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        vec!["%2Fr%2Fone%3Afix%2Fone.json", "%2Fr%2Ftwo%3Afix%2Fone.json"],
+        "one file each"
+    );
+}
+
+/// A drive's live controls with `work` paused by `ctl-pause` at `at` and
+/// that control recorded.
+fn controls_of(at: Seconds) -> HostDocument {
+    HostDocument::Controls(DriveControls {
+        streams: std::collections::BTreeMap::from([(
+            "work".to_string(),
+            StreamMarks {
+                paused: Some(ControlMark {
+                    control: "ctl-pause".into(),
+                    at,
+                }),
+                draining: None,
+            },
+        )]),
+        done: vec![ControlDone {
+            id: "ctl-pause".into(),
+            words: "the stream work is paused for the drive's places on this host".into(),
+        }],
+    })
+}
+
+/// The design's fourth decision: each drive's live controls lie in a file
+/// of their own under `controls/`, the drive's id escaped as an intent's
+/// digest is, written by compare-and-set and read by another process's
+/// store, and their JSON names the marks and the records
+/// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+#[test]
+fn a_drives_controls_lie_in_their_own_file() {
+    let harness = Harness::new();
+    let root = harness.scratch.path("state/flume");
+    for (drive, file) in [("local", "local.json"), ("drv/a", "drv%2Fa.json")] {
+        let key = HostKey::Controls {
+            drive: drive.into(),
+        };
+        let Written::Written { version } =
+            harness
+                .seam
+                .write_host(&key, None, Some(&controls_of(1_796_641_200)))
+        else {
+            panic!("the first write of {drive}'s controls moved");
+        };
+        assert_eq!(
+            harness.seam.write_host(&key, None, Some(&controls_of(1))),
+            Written::Moved,
+            "a first write over {drive}'s controls"
+        );
+        assert!(matches!(
+            harness
+                .seam
+                .write_host(&key, Some(version), Some(&controls_of(1_796_641_260))),
+            Written::Written { .. }
+        ));
+        assert_eq!(
+            harness
+                .seam
+                .write_host(&key, Some(version), Some(&controls_of(1))),
+            Written::Moved,
+            "a write at {drive}'s controls' earlier version"
+        );
+        assert_eq!(
+            harness.another().read_host(&key).map(|read| read.document),
+            Some(controls_of(1_796_641_260)),
+            "{drive}'s controls through another process's store"
+        );
+        let path = root.join("controls").join(file);
+        assert!(path.is_file(), "{drive}'s controls at controls/{file}");
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("the file"))
+                .expect("its JSON");
+        assert_eq!(
+            written["document"],
+            serde_json::json!({
+                "of": "controls",
+                "streams": {"work": {"paused": {"control": "ctl-pause", "at": 1_796_641_260}}},
+                "done": [{
+                    "id": "ctl-pause",
+                    "words": "the stream work is paused for the drive's places on this host"
+                }]
+            }),
+            "{drive}'s controls as written"
+        );
+    }
+    let mut files: Vec<String> = std::fs::read_dir(root.join("controls"))
+        .expect("the controls' directory")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| name.ends_with(".json"))

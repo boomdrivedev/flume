@@ -12,7 +12,7 @@ flume's repository SHALL hold its store's schema at `crates/flume-events/schema/
 #### Scenario: weir reads the schema
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` reads `crates/flume-events/schema/` through `weir_schema`
-- **THEN** weir refuses nothing, and reads versions 1, 2, 3 and 4
+- **THEN** weir refuses nothing, and reads versions 1, 2, 3, 4 and 5
 
 ### Requirement: The Rust is what weir's generator writes from the schema
 
@@ -198,7 +198,7 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 #### Scenario: The versions and the names
 
 - **WHEN** the test `the_schemas_versions_and_names_are_weirs` reads the versions and the names that flume-events gives, and the files of `schema/`
-- **THEN** the versions are 1, 2, 3 and 4, and the names are `v<N>.<Name>` of each file `<Name>.schema.json` of `schema/v<N>/` but `shared.schema.json`, by version and then by name
+- **THEN** the versions are 1, 2, 3, 4 and 5, and the names are `v<N>.<Name>` of each file `<Name>.schema.json` of `schema/v<N>/` but `shared.schema.json`, by version and then by name
 
 #### Scenario: Each example passes the check, and a value past its file is refused
 
@@ -207,12 +207,12 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 
 ### Requirement: flume-events gives its store as the cloud speaks it
 
-`flume-events` SHALL list the versions of its store that the cloud speaks, each a version that its schema holds, and each event that names its maker with the field that names it, as the cloud names them (`a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it`, `an-event-that-names-its-maker-is-pushed-by-its-maker`).
+`flume-events` SHALL list the versions of its store that flume writes, each a version that its schema holds and that the cloud speaks, and each event that names its maker with the field that names it, as the cloud names them (`each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`, `an-event-that-names-its-maker-is-pushed-by-its-maker`). It SHALL name the version that holds a host's decline of an offer, and list it.
 
 #### Scenario: The spoken versions and the maker of a move
 
-- **WHEN** the test `the_store_as_the_cloud_speaks_it` reads the spoken versions and the makers that flume-events gives
-- **THEN** the spoken versions are 1, 2 and 4, each one of the schema's versions, version 3 is not among them, the version of a delivery's events is among them, and the one maker is `v1.MoveMade`'s field `by`, which its schema requires
+- **WHEN** the test `the_store_as_the_cloud_speaks_it` reads the spoken versions, the makers and the version of a decline that flume-events gives
+- **THEN** the spoken versions are 1, 2, 4 and 5, each one of the schema's versions, version 3 is not among them, the version of a delivery's events and the version of a decline are among them, the version of a decline is 5, and the one maker is `v1.MoveMade`'s field `by`, which its schema requires
 
 ### Requirement: An event made from a place's facts is made whole and checked at its commit
 
@@ -303,3 +303,48 @@ Each example of version 4's events SHALL read through `weir-delivery`'s JSON as 
 
 - **WHEN** the test `version_four_examples_read_through_weir_delivery` reads each example of version 4 through `weir_delivery::json` and writes it back
 - **THEN** each reads as a `Delivery`, `Handover`, `Confirmation` or `Known` as its event's name says, and writes back as the same JSON
+
+### Requirement: Version 5 holds a host's decline of an offer
+
+Version 5 SHALL hold `LaunchDeclined`, naming `boomdrive.host.report`, and a `shared.schema.json` of its own. It SHALL carry no `place`. Versions 1, 2, 3 and 4 SHALL keep their trees (`a-launch-is-offered-only-to-hosts-that-can-take-it`, `a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it`).
+
+#### Scenario: Version 5's event and its permission
+
+- **WHEN** the test `version_five_holds_a_hosts_decline` reads version 5
+- **THEN** it holds `LaunchDeclined` and no other event, which names `boomdrive.host.report` and names no `place`, and versions 1, 2, 3 and 4 hold the events they held
+
+### Requirement: LaunchDeclined holds a decline's facts
+
+`v5.LaunchDeclined` SHALL hold `launch`, a launch's id as `LaunchOffered` gives it; `lease`, its number from 1; `host`, 1 to 200 characters; `lack`, one of `repository`, `kind`, `stream` and `room`; `words`, 1 to 1000 characters; and `at`, a time in RFC 3339; and no other field (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: A decline's facts
+
+- **WHEN** the test `launch_declined_holds_a_declines_facts` reads `v5.LaunchDeclined`'s schema and holds its examples to it
+- **THEN** it requires exactly those six fields, each example passes, and an instance whose lack is `money`, whose lease is 0, whose words are empty, whose host is null or that names a `place` is each refused
+
+### Requirement: flume-events gives each event's name by its generated type
+
+`flume-events` SHALL give the name `v<N>.<Name>` of each event from the type that weir's generator writes for it, in a constant context, so a reader names an event by its type and a type that the definition no longer holds fails the reader's build. It SHALL spell no name of its own (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The names of three types
+
+- **WHEN** the test `each_type_gives_its_generated_name` reads the names of the types of version 1's `LaunchOffered`, version 3's `PlaceLaunched` and version 5's `LaunchDeclined`
+- **THEN** they are `v1.LaunchOffered`, `v3.PlaceLaunched` and `v5.LaunchDeclined`, each among the definition's names
+
+### Requirement: flume-events holds a selection of names to its definition
+
+`flume-events` SHALL give one check of a selection of names, the names a reader reads and the names it passes over. The check SHALL name each name of either list that the definition lacks, and each name of the definition that names, in another version, an event that the reader reads and that neither list holds. A selection that it names nothing of SHALL pass (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: Selections held to the definition
+
+- **WHEN** the test `a_selection_is_held_to_the_definition` checks `v1.StageEnded` read alone, then with `v2.StageEnded` passed over, then `v1.PlaceMoved` read, then `v1.PlaceLaunched` and `v1.PlaceEnded` read
+- **THEN** the first names `v2.StageEnded`, the second names nothing, the third names `v1.PlaceMoved`, and the fourth names `v3.PlaceLaunched`
+
+### Requirement: flume-events names each maker's event by its generated type
+
+`flume-events` SHALL take the name of each event that names its maker from the event's generated type, and a test SHALL hold the list of makers to the definition with the check (`an-event-that-names-its-maker-is-pushed-by-its-maker`, `a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The makers held to the definition
+
+- **WHEN** the test `the_makers_are_held_to_the_definition` checks the names of the makers' events as read
+- **THEN** the one maker is `v1.MoveMade`'s field `by`, and the check names nothing

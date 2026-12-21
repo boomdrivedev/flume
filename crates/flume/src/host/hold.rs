@@ -59,34 +59,88 @@ struct Scoping {
     ctl: PathBuf,
 }
 
-/// Whether this host has a scope, found once for the life of the process.
-static SCOPING: OnceLock<Option<Scoping>> = OnceLock::new();
-
-/// The host's scoping, found at its first ask under the login environment
-/// `login`: on Linux with cgroup v2, where `systemd-run` and `systemctl`
-/// are on the login environment's `PATH` and a scope run under that
-/// environment alone exits 0 within the probe's bound. None elsewhere,
-/// macOS always.
-fn scoping(login: &BTreeMap<String, String>) -> Option<&'static Scoping> {
-    SCOPING.get_or_init(|| find_scoping(login)).as_ref()
+/// How this host holds its starts: in a scope its manager makes; in none,
+/// on Linux, which holds its starts in scopes, with why it could make
+/// none, so each start's status says its agent runs in its terminal's
+/// cgroup (a-memory-kill-ends-only-the-work-it-kills-in); or in none,
+/// elsewhere, macOS among them.
+#[derive(Debug)]
+enum Scoped {
+    Made(Scoping),
+    Failed(String),
+    None,
 }
 
-fn find_scoping(login: &BTreeMap<String, String>) -> Option<Scoping> {
-    if !cfg!(target_os = "linux") || !Path::new(CGROUP_V2).exists() {
-        return None;
+/// How this host holds its starts, found once for the life of the
+/// process.
+static SCOPING: OnceLock<Scoped> = OnceLock::new();
+
+/// How the host holds its starts, found at its first ask under the login
+/// environment `login`: in a scope on Linux where [`scoping_under`] finds
+/// one, in none with why on Linux where it finds none, and in none
+/// elsewhere, macOS always.
+fn scoped(login: &BTreeMap<String, String>) -> &'static Scoped {
+    SCOPING.get_or_init(|| {
+        if !cfg!(target_os = "linux") {
+            return Scoped::None;
+        }
+        match scoping_under(login, Path::new(CGROUP_V2)) {
+            Ok(scoping) => Scoped::Made(scoping),
+            Err(why) => Scoped::Failed(why),
+        }
+    })
+}
+
+/// The host's scoping, where it makes a scope.
+fn scoping(login: &BTreeMap<String, String>) -> Option<&'static Scoping> {
+    match scoped(login) {
+        Scoped::Made(scoping) => Some(scoping),
+        Scoped::Failed(_) | Scoped::None => None,
     }
-    let path = login.get("PATH")?;
-    let run = process::program_path("systemd-run", path)?;
-    let ctl = process::program_path("systemctl", path)?;
+}
+
+/// The scoping of a host whose cgroups are version 2 where `cgroup_v2`
+/// exists: where `systemd-run` and `systemctl` are on the login
+/// environment's `PATH` and a scope run under that environment alone
+/// exits 0 within the probe's bound. Else why it makes none.
+fn scoping_under(login: &BTreeMap<String, String>, cgroup_v2: &Path) -> Result<Scoping, String> {
+    if !cgroup_v2.exists() {
+        return Err(format!(
+            "the host's cgroups are not version 2, as {} does not exist",
+            cgroup_v2.display()
+        ));
+    }
+    let path = login
+        .get("PATH")
+        .ok_or("the login environment holds no PATH")?;
+    let on_path = |program: &str| {
+        process::program_path(program, path)
+            .ok_or_else(|| format!("{program} is not on the login environment's PATH"))
+    };
+    let run = on_path("systemd-run")?;
+    let ctl = on_path("systemctl")?;
     let mut probe = Command::new(&run);
     probe
         .args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
         .env_clear()
         .envs(login);
-    match process::run_bounded(probe, PROBE_BOUND) {
-        Ok(Bounded::Exited { success: true, .. }) => Some(Scoping { run, ctl }),
-        _ => None,
-    }
+    let failed = match process::run_bounded(probe, PROBE_BOUND) {
+        Ok(Bounded::Exited { success: true, .. }) => return Ok(Scoping { run, ctl }),
+        Ok(Bounded::Exited { errors, .. }) if !errors.trim().is_empty() => {
+            errors.trim().to_string()
+        }
+        Ok(Bounded::Exited {
+            code: Some(code), ..
+        }) => format!("it exited {code}"),
+        Ok(Bounded::Exited { code: None, .. }) => "a signal ended it".to_string(),
+        Ok(Bounded::Unanswered) => {
+            format!("it did not answer within {} seconds", PROBE_BOUND.as_secs())
+        }
+        Err(why) => why,
+    };
+    Err(format!(
+        "systemd-run --user --scope made no test scope: {failed}"
+    ))
 }
 
 /// The scope of the start whose secret is `secret`, named for a digest of
@@ -104,10 +158,17 @@ pub fn scope_of(secret: &Secret) -> String {
 /// The hold of the start whose secret is `secret`, under the login
 /// environment `login`: where the host has a scope, the words that run
 /// the program in a transient user scope of its own, in the same process,
-/// and the scope; none of either where it has none.
+/// and the scope; none of either where it has none, with why on Linux.
 pub fn hold(secret: &Secret, login: &BTreeMap<String, String>) -> StartHold {
-    let Some(scoping) = scoping(login) else {
-        return StartHold::default();
+    let scoping = match scoped(login) {
+        Scoped::Made(scoping) => scoping,
+        Scoped::Failed(why) => {
+            return StartHold {
+                unscoped: Some(why.clone()),
+                ..StartHold::default()
+            };
+        }
+        Scoped::None => return StartHold::default(),
     };
     let scope = scope_of(secret);
     StartHold {
@@ -122,6 +183,7 @@ pub fn hold(secret: &Secret, login: &BTreeMap<String, String>) -> StartHold {
             "--".into(),
         ],
         scope: Some(scope),
+        unscoped: None,
     }
 }
 
@@ -261,4 +323,45 @@ fn signal(pid: u32, mark: &str, signal: libc::c_int) {
     // SAFETY: a signal sent to one process, whose environment was just
     // read to hold the start's mark.
     unsafe { libc::kill(pid, signal) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A login environment whose `PATH` is `path` alone.
+    fn login(path: &Path) -> BTreeMap<String, String> {
+        BTreeMap::from([("PATH".to_string(), path.display().to_string())])
+    }
+
+    /// A host that holds its starts in scopes and can make none says why:
+    /// cgroups that are not version 2, no PATH in the login environment,
+    /// and no systemd-run on it, each by its own words
+    /// (a-memory-kill-ends-only-the-work-it-kills-in).
+    #[test]
+    fn a_host_that_makes_no_scope_says_why() {
+        let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let no_cgroup_v2 = crate_folder.join("no-cgroup-controllers");
+        let source = crate_folder.join("src");
+        let why = |login: &BTreeMap<String, String>, cgroup_v2: &Path| {
+            scoping_under(login, cgroup_v2)
+                .map(|scoping| format!("a scope by {}", scoping.run.display()))
+                .unwrap_or_else(|why| why)
+        };
+        assert_eq!(
+            why(&login(&source), &no_cgroup_v2),
+            format!(
+                "the host's cgroups are not version 2, as {} does not exist",
+                no_cgroup_v2.display()
+            )
+        );
+        assert_eq!(
+            why(&BTreeMap::new(), crate_folder),
+            "the login environment holds no PATH"
+        );
+        assert_eq!(
+            why(&login(&source), crate_folder),
+            "systemd-run is not on the login environment's PATH"
+        );
+    }
 }

@@ -283,7 +283,12 @@ impl Engine {
     /// held place's document names, and `local`
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     fn served_drives(&self) -> BTreeSet<String> {
-        let mut drives: BTreeSet<String> = self.host.attached_drives().into_iter().collect();
+        let mut drives: BTreeSet<String> = self
+            .host
+            .attached_drives()
+            .into_iter()
+            .map(|drive| drive.id)
+            .collect();
         drives.insert(crate::drive::LOCAL_DRIVE.to_string());
         drives.extend(self.held_drives());
         drives

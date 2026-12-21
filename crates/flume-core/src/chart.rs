@@ -50,9 +50,10 @@ impl Engine {
             .is_some_and(|session| !session.command.is_empty())
         {
             return match held.stages[index].state {
-                StageState::NotReached if held.stages[index].start.is_none() => {
-                    !matches!(self.start_stage(id, index, None), Start::NoPlace)
-                }
+                StageState::NotReached if held.stages[index].start.is_none() => !matches!(
+                    self.start_stage(id, index, None),
+                    Start::NoPlace | Start::Lapsed(_)
+                ),
                 StageState::Starting | StageState::Started | StageState::Begun => {
                     self.read_run(id, index)
                 }
@@ -61,9 +62,10 @@ impl Engine {
         }
         match held.stages[index].state {
             // A session waiting on readiness a retry has since passed starts.
-            StageState::WaitingOnReadiness if held.readiness.failed().is_none() => {
-                !matches!(self.start_stage(id, index, None), Start::NoPlace)
-            }
+            StageState::WaitingOnReadiness if held.readiness.failed().is_none() => !matches!(
+                self.start_stage(id, index, None),
+                Start::NoPlace | Start::Lapsed(_)
+            ),
             StageState::Starting | StageState::Started => self.deliver(id, at),
             StageState::NeverBegun => self.begun_after(id, at),
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
@@ -77,7 +79,7 @@ impl Engine {
     /// so nothing of it starts after its stage ended; its state reads
     /// stopped where it had not ended, and stays as it ended otherwise.
     /// True when it changed something.
-    fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+    pub(crate) fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let unstarted = |state: StageState| {
             matches!(
                 state,
@@ -152,6 +154,25 @@ impl Engine {
             None,
         );
         true
+    }
+
+    /// Before the session at `index` starts, ends the live agent of each
+    /// other session of the place whose stage no longer works, as a stop
+    /// with no force would: once quiet or stopped. An agent that works on
+    /// is left, and the start waits for its end, so no agent of an entry
+    /// that is over works on once a later one starts
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Each
+    /// such session not started, one that waits for room among them, reads
+    /// stopped, so its wait ends before the later session starts or waits
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    pub(crate) fn end_over_agents(&self, id: &PlaceId, held: &HeldState, index: usize) {
+        let over: Vec<usize> = (0..held.stages.len())
+            .filter(|&at| at != index && !works(held, at))
+            .collect();
+        for at in over {
+            self.end_left(id, held, at);
+        }
     }
 
     /// The statechart's one tick: its held text and the stage template's
@@ -470,21 +491,55 @@ impl Engine {
             .collect()
     }
 
-    /// A retry naming a statechart place's stage by its path: the hold on
-    /// it ended, and each of its sessions it held, but those held by their
-    /// own names, started; refused, naming its sessions, where no hold names
-    /// it (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+    /// A retry naming a statechart place's stage by its path: each agent
+    /// that runs in the place but the sessions of the stage's entry ended
+    /// first, as a stop ends one, one not quiet only when `force`d, so the
+    /// place runs the agents of one stage entry at a time
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words); then the
+    /// hold on it ended, and each of its sessions it held, but those held
+    /// by their own names, started; refused, naming its sessions, where no
+    /// hold names it
+    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
     /// The member's move `made` the retry runs, claimed before, is taken in
     /// the write that ends the hold.
     pub(crate) fn retry_chart_stage(
         &self,
         place: &PlaceId,
         path: &str,
+        force: bool,
         made: Option<&crate::MemberMove>,
     ) -> Answer {
         let on = HoldOn::Stage {
             stage: path.to_string(),
         };
+        let entry = self.store.read(place).and_then(|read| {
+            let held = read.state;
+            held.holds
+                .iter()
+                .any(|hold| hold.on == on)
+                .then(|| {
+                    held.chart
+                        .as_ref()?
+                        .stages
+                        .get(path)
+                        .map(|stage| stage.entry)
+                })
+                .flatten()
+        });
+        if entry.is_some() {
+            let keeps = |held: &HeldState, at: usize| {
+                crate::acts::entry_at(held, at)
+                    .is_some_and(|(stage, at_entry)| stage == path && Some(at_entry) == entry)
+            };
+            if let Err(reason) = self.end_each_agent(
+                place,
+                keeps,
+                force,
+                "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
+            ) {
+                return Answer::refused(reason);
+            }
+        }
         let held_sessions = self.update(place, |held| {
             if !held.holds.iter().any(|hold| hold.on == on) {
                 return Step::Keep(None);
@@ -718,6 +773,72 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
     state.is_live(&region)
         && state.regions.get(&region).map(String::as_str) == Some(atoms::WORKING)
         && entry_of(&state, &session.stage) == session.entry
+}
+
+/// Why the session at `index` starts no agent: its stage no longer works
+/// at the entry it was recorded for, so an agent of it would work beside
+/// the stage's later entry or the stages after it. The words name the
+/// sessions of the stage's entry that works, if one does, and the retry
+/// that runs each; else each decision standing, whose answer is the retry
+/// of the entry it offers. None for a session whose stage works, and for
+/// a simple kind's stage
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+/// a-retry-runs-the-stage-it-names-afresh-with-its-words).
+pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
+    let session = held.stages[index].session.as_ref()?;
+    if works(held, index) {
+        return None;
+    }
+    let working: Vec<&str> = held
+        .stages
+        .iter()
+        .enumerate()
+        .filter(|(at, stage)| {
+            stage
+                .session
+                .as_ref()
+                .is_some_and(|other| other.stage == session.stage)
+                && works(held, *at)
+        })
+        .map(|(_, stage)| stage.name.as_str())
+        .collect();
+    let place = &held.place.id;
+    let decisions: Vec<String> = held
+        .chart
+        .iter()
+        .flat_map(|chart| &chart.decisions)
+        .map(|decision| {
+            let answers = if decision.answers.is_empty() {
+                "answer".to_string()
+            } else {
+                decision.answers.join("|")
+            };
+            format!("flume answer {place} {} <{answers}>", decision.region)
+        })
+        .collect();
+    let then = if !working.is_empty() {
+        let retries: Vec<String> = working
+            .iter()
+            .map(|name| format!("flume retry {place} --stage {name}"))
+            .collect();
+        format!("; a retry runs that entry, as {}", retries.join(" or "))
+    } else if !decisions.is_empty() {
+        format!(
+            "; the answer to the decision standing runs the entry it offers, as {}",
+            decisions.join(" or ")
+        )
+    } else {
+        String::new()
+    };
+    let now = if working.is_empty() {
+        format!("the stage {} does not work now", session.stage)
+    } else {
+        format!("its entry that works runs {}", working.join(", "))
+    };
+    Some(format!(
+        "the session {} is of the stage {}'s entry {}, which is over, and {now}: no agent of it starts{then}",
+        held.stages[index].name, session.stage, session.entry
+    ))
 }
 
 /// A stage's end as `stage.end` reads it, with the words of the session

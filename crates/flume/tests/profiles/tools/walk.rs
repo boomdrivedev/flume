@@ -247,7 +247,7 @@ impl Walk {
         repository.commit("the binding, the gate and the specs' root");
         let remote = repository.bare_remote();
         repository.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-        repository.git(&["fetch", "--quiet", "origin"]);
+        repository.fetch("origin", &[]);
         repository.git(&["branch", "--quiet", "--set-upstream-to", "origin/main"]);
 
         let home = repository.scratch.path("home");
@@ -1715,11 +1715,7 @@ impl Walk {
                 }
             })
             .collect();
-        exports.extend(
-            GIT_ISOLATED
-                .iter()
-                .map(|(name, value)| (*name, value.to_string())),
-        );
+        exports.extend(git_isolated());
         // And the folder of flume host's socket, which each of flume's
         // commands in a block reaches before it acts, as a host user's
         // flume finds its own.

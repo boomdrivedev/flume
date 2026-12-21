@@ -10,7 +10,7 @@ fn no_tool_is_named_outside_a_profile() {
     let hits = outside_profiles(&crates);
     assert!(
         hits.is_empty(),
-        "a tool is named outside a profile (core.1):\n{}",
+        "a tool is named outside a profile (code-outside-a-profile-names-no-tool):\n{}",
         hits.join("\n")
     );
 }

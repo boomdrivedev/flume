@@ -29,6 +29,7 @@ anything.
 | `{{made}}` | the path of the place's `made.jsonl` | refused for a stage that declares no `makes` |
 | `{{session}}` | the number of a statechart kind's session, from 1 | refused for a simple kind's stage |
 | `{{file}}` | the file a statechart kind's session was given by its rule, as in `personas/a.md` | refused for a simple kind's stage, and the launch is refused where a stage lists its agents |
+| `{{checks}}` | the merge queue's command that runs in the place the checks its repository names for what the place's head touched against its base, as in `sluice exec main`; flume forms it and runs none of it | refused where the repository binds no merge queue, and for a standing role's place, which has no branch |
 
 A part refused at a start leaves the stage refused, naming the part in
 status, and starts no agent. Text in double braces that names no part
@@ -89,7 +90,7 @@ template does not place them itself:
   stream's by the role alone, then every other stream's by its address,
   each with its source's words. It reads them from the sources at each
   start, so the list comes after every part a stage's repetitions share
-  ([asking a role](/flume/guides/callers-and-holds/#asking-a-role)).
+  ([asking a role](/guides/callers-and-holds/#asking-a-role)).
 
 flume adds nothing between a prompt's parts, and nothing that differs
 from start to start beyond what the parts fill and the roles a source

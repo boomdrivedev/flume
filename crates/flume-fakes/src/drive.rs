@@ -1,7 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
-    delivery_of, unanswered_of, DriveStore, DriveStores, Event, MoveFacts, PlaceFacts, Places,
-    StoreSync, LOCAL_DRIVE,
+    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, MoveFacts,
+    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE,
+    LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -14,15 +15,29 @@ const LOCAL: &str = "flume_local";
 /// fold of them, each commit logged with the names of its events, each
 /// event's version held to the versions the store speaks and each event
 /// held to its version's file by `Event::fits`, as the profile holds it,
-/// and the batch held against the places it names by the guard of a
-/// repeated commit, before a commit is taken. It gives its own events of
+/// and the batch held against the places it names and the live controls of
+/// its log by the guards of a repeated commit, before a commit is taken. It
+/// gives its live controls from its log in commit order. It gives its own events of
 /// version 4 after a number with those numbers
 /// (a-reader-keeps-its-own-position). A test gives the versions the store
 /// speaks, scripts the next commit's refusal, makes the store unreadable,
 /// sets the store's sync, commits events as another host's copy of the
-/// store, which it keeps in its order and never gives, and reads back every
-/// commit, those refused among them
+/// store, which it keeps in its order and never gives as its own, and reads
+/// back every commit, those refused among them
 /// (each-tool-keeps-its-own-store-for-each-drive).
+///
+/// It gives each launch's offers, takes and declines of its own and every
+/// other writer's settled events in its numbered order. A test may hold
+/// its settling: its own commits then stay unsettled, in its copy, which
+/// its places and its guard of a repeated commit read, and out of its
+/// offers and its numbers, until the test lets it settle, when they are
+/// numbered after every other writer's event taken meanwhile, as a sync's
+/// rebase orders them (one-host-at-a-time-holds-a-launchs-numbered-lease).
+///
+/// It gives each launch and end of its settled events after a number, its
+/// own and every other writer's, with those numbers, and none of its own
+/// unsettled commits until the test lets them settle
+/// (a-reader-keeps-its-own-position).
 pub struct FakeDriveStore {
     id: String,
     state: Mutex<DriveState>,
@@ -40,6 +55,11 @@ struct DriveState {
     /// The places in `events` of the events another host's copy of the
     /// store committed, which the store never gives as its own.
     others: BTreeSet<usize>,
+    /// The store's own commits that are not settled yet, in order, while a
+    /// test holds its settling.
+    unsettled: Vec<Event>,
+    /// Whether a test holds the store's settling.
+    holding: bool,
     /// The versions of flume's store the store speaks, where a test gave
     /// them; flume-events' spoken versions otherwise.
     spoken: Option<Vec<u32>>,
@@ -119,26 +139,49 @@ impl FakeDriveStore {
         lock(&self.state).sync = Some(sync);
     }
 
+    /// The store's own commits stay unsettled from now, in its copy and
+    /// out of its offers, until [`FakeDriveStore::settle`].
+    pub fn hold_settling(&self) {
+        lock(&self.state).holding = true;
+    }
+
+    /// The store's own unsettled commits settle, numbered after every
+    /// other writer's event taken meanwhile, and the store settles each of
+    /// its own commits at once from now.
+    pub fn settle(&self) {
+        let mut state = lock(&self.state);
+        state.holding = false;
+        let unsettled = std::mem::take(&mut state.unsettled);
+        state.events.extend(unsettled);
+    }
+
+    /// The store's own commits that are not settled yet, in order.
+    pub fn unsettled(&self) -> Vec<Event> {
+        lock(&self.state).unsettled.clone()
+    }
+
     /// Commits `events` as a place's act would have, so a test's place
     /// stands in the store before it is read; panics where the store
     /// refuses them.
     pub fn seed(&self, events: &[Event]) {
         let mut state = lock(&self.state);
-        let held = Places::of(&state.events).places();
-        let taken = Places::admit(events, &held)
+        let taken = state
+            .admit(events)
             .unwrap_or_else(|why| panic!("the fake drive store refuses the seed: {why}"));
         state.events.extend(taken);
     }
 
-    /// Commits `events` as another host's copy of the store committed
-    /// them: numbered among every event the store took and kept in its
-    /// order, never given by `deliveries`
+    /// Commits `events` as another writer's copy of the store committed
+    /// them, another host's or planning's, brought by the store's sync
+    /// settled: numbered among every event the store took and kept in its
+    /// order, before any of the store's own unsettled commits, never given
+    /// by `deliveries`
     /// (a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed);
     /// panics where the store refuses them.
     pub fn commit_as_another_host(&self, events: &[Event]) {
         let mut state = lock(&self.state);
-        let held = Places::of(&state.events).places();
-        let taken = Places::admit(events, &held)
+        let taken = state
+            .admit(events)
             .unwrap_or_else(|why| panic!("the fake drive store refuses the events: {why}"));
         for event in taken {
             let at = state.events.len();
@@ -173,13 +216,14 @@ impl FakeDriveStore {
         Ok(given)
     }
 
-    /// Every event the store took, in order, another host's among them.
+    /// Every event the store's copy holds, in order, another host's among
+    /// them: each settled event, then its own unsettled commits.
     pub fn events(&self) -> Vec<Event> {
-        lock(&self.state).events.clone()
+        lock(&self.state).copy().cloned().collect()
     }
 
-    /// Every event the store took with its number, in order, another
-    /// host's among them.
+    /// Every settled event the store took with its number, in order,
+    /// another host's among them.
     pub fn numbered(&self) -> Vec<(u64, Event)> {
         lock(&self.state)
             .events
@@ -215,7 +259,7 @@ impl DriveStore for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(Places::of(&state.events).places())
+        Ok(Places::of(state.copy()).places())
     }
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -224,7 +268,7 @@ impl DriveStore for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(Places::of(&state.events).get(id).cloned())
+        Ok(Places::of(state.copy()).get(id).cloned())
     }
 
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
@@ -233,12 +277,59 @@ impl DriveStore for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(unanswered_of(&Places::of(&state.events).places()))
+        Ok(unanswered_of(&Places::of(state.copy()).places()))
+    }
+
+    /// Each live control of the settled log, in its numbered order, with
+    /// each host's answer of it that the store's copy holds, its own
+    /// unsettled answers among them.
+    fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+        self.log.push("controls");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(Controls::of(&state.events, state.copy()).controls())
     }
 
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         self.log.push(format!("deliveries {after}"));
         self.delivery_events(after)
+    }
+
+    /// Each launch and end of the settled log after `after`, of every
+    /// writer, numbered by its place there; none of its own unsettled
+    /// commits.
+    fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String> {
+        self.log.push(format!("launches {after}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(state
+            .events
+            .iter()
+            .enumerate()
+            .map(|(at, event)| (at as u64 + 1, event))
+            .filter(|(number, event)| {
+                *number > after && LAUNCH_AND_END_EVENTS.contains(&event.name())
+            })
+            .map(|(number, event)| NumberedEvent {
+                number,
+                event: event.clone(),
+            })
+            .collect())
+    }
+
+    /// The offers that the store's settled events make, of every writer,
+    /// in its numbered order; none of its own unsettled commits.
+    fn offers(&self) -> Result<Vec<OfferFacts>, String> {
+        self.log.push("offers");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(Offers::of(&state.events).offers())
     }
 
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
@@ -259,18 +350,21 @@ impl DriveStore for FakeDriveStore {
             .take()
             .or_else(|| state.refuse_every.clone())
             .or(holding);
-        let held = Places::of(&state.events).places();
         let refused = scripted
             .or_else(|| state.unspoken(&self.id, events))
             .or_else(|| events.iter().find_map(|event| event.fits().err()));
         let admitted = match refused {
             Some(words) => Err(words),
-            None => Places::admit(events, &held),
+            None => state.admit(events),
         };
         state.commits.push((events.to_vec(), admitted.is_ok()));
-        let taken = admitted?;
+        let taken = Offers::of(state.copy()).admit(&admitted?);
         let count = taken.len() as u64;
-        state.events.extend(taken);
+        if state.holding {
+            state.unsettled.extend(taken);
+        } else {
+            state.events.extend(taken);
+        }
         Ok(count)
     }
 
@@ -289,6 +383,20 @@ impl DriveStore for FakeDriveStore {
 }
 
 impl DriveState {
+    /// Every event of the store's copy: each settled event, then its own
+    /// unsettled commits.
+    fn copy(&self) -> impl Iterator<Item = &Event> {
+        self.events.iter().chain(&self.unsettled)
+    }
+
+    /// The events of `events` that the guards of a repeated commit take,
+    /// held against the places and the live controls of the store's copy;
+    /// why where either refuses the batch.
+    fn admit(&self, events: &[Event]) -> Result<Vec<Event>, String> {
+        let places = Places::admit(events, &Places::of(self.copy()).places())?;
+        Controls::admit(&places, &Controls::of(self.copy(), self.copy()).controls())
+    }
+
     /// Whether the store speaks the version `version`.
     fn speaks(&self, version: u32) -> bool {
         match &self.spoken {
@@ -319,8 +427,15 @@ impl DriveState {
 /// open in each. A drive with no fake store is refused at each read and
 /// commit, its words naming the drive
 /// (each-tool-keeps-its-own-store-for-each-drive).
+///
+/// The fake store of the host, `flume_host`, is open in each too, given by
+/// `host` and listed as no drive
+/// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct FakeDriveStores {
     stores: Mutex<BTreeMap<String, Arc<FakeDriveStore>>>,
+    /// The fake store of the host, which no list of the drives holds.
+    host: Arc<FakeDriveStore>,
     /// The versions each store speaks that a test gave them all, those
     /// opened later among them; flume-events' spoken versions otherwise.
     spoken: Mutex<Option<Vec<u32>>>,
@@ -333,26 +448,34 @@ impl Default for FakeDriveStores {
 }
 
 impl FakeDriveStores {
-    /// The stores with `local`'s alone open, as `local`.
+    /// The stores with `local`'s alone open among the drives, as `local`,
+    /// beside an empty fake store of the host.
     pub fn with_local(local: Arc<FakeDriveStore>) -> FakeDriveStores {
         FakeDriveStores {
             stores: Mutex::new(BTreeMap::from([(LOCAL_DRIVE.to_string(), local)])),
+            host: Arc::new(FakeDriveStore::new(&format!("flume_{HOST_STORE}"))),
             spoken: Mutex::default(),
         }
     }
 
-    /// Every store open speaks the versions `versions` from now, and so
-    /// does each opened later, until a test gives one of them its own.
+    /// Every store open, the store of the host among them, speaks the
+    /// versions `versions` from now, and so does each opened later, until
+    /// a test gives one of them its own.
     pub fn speak(&self, versions: &[u32]) {
         *lock(&self.spoken) = Some(versions.to_vec());
         for store in lock(&self.stores).values() {
             store.speak(versions);
         }
+        self.host.speak(versions);
     }
 
     /// The fake store of `drive`, opened empty where none is open,
-    /// speaking the versions the stores were given.
+    /// speaking the versions the stores were given; the fake store of the
+    /// host for `host`.
     pub fn open(&self, drive: &str) -> Arc<FakeDriveStore> {
+        if drive == HOST_STORE {
+            return self.host();
+        }
         let spoken = lock(&self.spoken).clone();
         lock(&self.stores)
             .entry(drive.to_string())
@@ -366,8 +489,12 @@ impl FakeDriveStores {
             .clone()
     }
 
-    /// The fake store of `drive`, where one is open.
+    /// The fake store of `drive`, where one is open; the fake store of the
+    /// host for `host`.
     pub fn get(&self, drive: &str) -> Option<Arc<FakeDriveStore>> {
+        if drive == HOST_STORE {
+            return Some(self.host());
+        }
         lock(&self.stores).get(drive).cloned()
     }
 
@@ -376,7 +503,16 @@ impl FakeDriveStores {
         self.open(LOCAL_DRIVE)
     }
 
-    /// Each open fake store, by its drive, in order of the drive's id.
+    /// The fake store of the host, `flume_host`, which holds each message
+    /// to a role's address
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
+    pub fn host(&self) -> Arc<FakeDriveStore> {
+        self.host.clone()
+    }
+
+    /// Each open fake store of a drive, by its drive, in order of the
+    /// drive's id; never the store of the host
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn open_stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
         lock(&self.stores)
             .iter()
@@ -438,7 +574,15 @@ impl DriveStore for Unopened {
         self.refused()
     }
 
+    fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+        self.refused()
+    }
+
     fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        self.refused()
+    }
+
+    fn launches(&self, _: u64) -> Result<Vec<NumberedEvent>, String> {
         self.refused()
     }
 
@@ -488,6 +632,84 @@ mod tests {
                 "expires_at": "2026-12-07T09:20:00Z"
             }),
         )
+    }
+
+    fn take(place: &str, host: &str) -> Event {
+        flume_seams::lease_taken_event(
+            "c0ffee00-1234-4abc-9def-0123456789ab",
+            1,
+            place,
+            Some(host),
+            "2026-12-11T09:30:00Z",
+        )
+    }
+
+    /// seam-fakes' "Another writer's take settles first": while a test
+    /// holds its settling, the fake keeps its own take in its copy and out
+    /// of its offers, and once it settles, numbers it after another
+    /// writer's take taken meanwhile
+    /// (one-host-at-a-time-holds-a-launchs-numbered-lease).
+    #[test]
+    fn the_fake_drive_store_settles_its_commits_after_another_writers() {
+        let store = FakeDriveStore::default();
+        store.commit_as_another_host(&[event(
+            "v1.LaunchOffered",
+            json!({
+                "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+                "lease": 1,
+                "expires_at": "2026-12-11T10:00:00Z",
+                "repository": "acme/atlas",
+                "kind": "flume/fix@2",
+                "name": "store-drives",
+                "brief": "Give each drive its store.",
+                "base": "main",
+                "stream": null,
+                "priority": 0,
+                "intent": null,
+                "hold_submission": false
+            }),
+        )]);
+        let own = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let other = "00f067aa0ba902b7a3ce929d0e0e4736";
+        store.hold_settling();
+        assert_eq!(store.commit(&[take(own, "a")]), Ok(1));
+        store.commit_as_another_host(&[take(other, "b")]);
+        let hosts = |store: &FakeDriveStore| -> Vec<(String, Option<String>)> {
+            let offers = store.offers().expect("the offers");
+            assert_eq!(offers.len(), 1);
+            offers[0]
+                .number(1)
+                .map(|held| {
+                    held.takes
+                        .iter()
+                        .map(|take| (take.place.clone(), take.host.clone()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        assert_eq!(hosts(&store), [(other.to_string(), Some("b".to_string()))]);
+        assert_eq!(store.unsettled(), [take(own, "a")]);
+        assert_eq!(store.events().len(), 3, "the copy holds the own take");
+        assert_eq!(store.numbered().len(), 2, "the own take is not numbered");
+        // The copy's take guards a second take of the lease by the host.
+        assert_eq!(store.commit(&[take(other, "a")]), Ok(0));
+
+        store.settle();
+        assert_eq!(
+            hosts(&store),
+            [
+                (other.to_string(), Some("b".to_string())),
+                (own.to_string(), Some("a".to_string()))
+            ]
+        );
+        let numbers: Vec<u64> = store.numbered().iter().map(|(number, _)| *number).collect();
+        assert_eq!(numbers, [1, 2, 3]);
+        assert!(store.unsettled().is_empty());
+
+        // The store settles each own commit at once from now.
+        let fresh = FakeDriveStore::default();
+        fresh.commit(&[take(own, "c")]).expect("taken");
+        assert_eq!(fresh.numbered().len(), 1);
     }
 
     /// seam-fakes' "Numbers among every event": the fake numbers each

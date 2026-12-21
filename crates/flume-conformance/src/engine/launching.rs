@@ -5,10 +5,11 @@
 
 use super::agent_modes::mode_from;
 use super::agent_settings::{to_code, to_verify};
+use super::selected::V1_STAGE_STARTED;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, WaitingOn, Waits};
-use flume_fakes::Log;
+use flume_fakes::{Log, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -89,12 +90,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_location,
         },
         Scenario {
-            name: "launch: a base whose revision cannot be read refuses the launch",
+            name: "launch: a base whose head the fetcher refuses on the merge queue's remote, naming a failed fetch, refuses the launch, nothing made",
             cites: &["9", "2"],
             run: no_base_revision,
         },
         Scenario {
-            name: "launch: a base no merge queue lands is cut at origin's after flume's fetch, the host's own lagging it, bound to a merge queue or to none, and status says so",
+            name: "launch: a base no merge queue lands is cut at origin's after the fetcher's head of it for a launch, the host's own and its copy lagging it, bound to a merge queue or to none, and status says so",
             cites: &["S92", "9", "56", "126"],
             run: a_base_no_queue_lands,
         },
@@ -114,9 +115,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_name_taken,
         },
         Scenario {
-            name: "launch: a change launched naming no version runs change@6, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@6",
+            name: "launch: a change launched naming no version runs change@11, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@11",
             cites: &["22", "154", "19", "162"],
             run: no_version_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@10 runs change@10, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@10",
+            cites: &["22", "154", "19", "162"],
+            run: change_10_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@9 runs change@9, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@9",
+            cites: &["22", "154", "19", "162"],
+            run: change_9_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@8 runs change@8, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@8",
+            cites: &["22", "154", "19", "162"],
+            run: change_8_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@6 runs change@6, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@6",
+            cites: &["22", "154", "19", "162"],
+            run: change_6_named,
         },
         Scenario {
             name: "launch: a change launched as change@5 runs change@5, its first stage construct, its code stage one agent for the whole change and each stage's agent in full from the kind, and status names flume/change@5",
@@ -144,7 +165,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_1_named,
         },
         Scenario {
-            name: "launch: a launch naming change@7 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5 and 6, nothing made",
+            name: "launch: a launch naming change@12 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 11, nothing made",
             cites: &["4", "22", "154"],
             run: a_version_flume_does_not_hold,
         },
@@ -154,7 +175,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_version_the_repository_does_not_hold,
         },
         Scenario {
-            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@6 by status, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
+            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@11 by status, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
             cites: &["22", "154", "19"],
             run: the_identity_status_names,
         },
@@ -305,11 +326,19 @@ fn drive_and_stores(world: &World, name: &str) -> Result<(String, Vec<String>), 
 /// launching's "A drive that an attachment names".
 fn a_drive_an_attachment_names(_: &()) -> Outcome {
     let world = attached_to(&["drv-a", "drv-b"]);
-    launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
+    let place = launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     ensure_eq!(
         drive_and_stores(&world, "one")?,
         ("drv-a".to_string(), vec!["drv-a".to_string()]),
         "the place's drive, and the stores that hold its launch"
+    );
+    ensure_eq!(
+        place.stream,
+        StreamHeld {
+            name: "drv-a".into(),
+            from: StreamFrom::Drive,
+        },
+        "the place's stream, its drive's"
     );
     Ok(())
 }
@@ -330,11 +359,19 @@ fn a_drive_no_attachment_names(_: &()) -> Outcome {
 /// launching's "No drive".
 fn no_drive_named(_: &()) -> Outcome {
     let world = attached_to(&["drv-a"]);
-    launched(&world.engine.launch(&naming("one", None)))?;
+    let place = launched(&world.engine.launch(&naming("one", None)))?;
     ensure_eq!(
         drive_and_stores(&world, "one")?,
         ("local".to_string(), vec!["local".to_string()]),
         "the place's drive, and the stores that hold its launch"
+    );
+    ensure_eq!(
+        place.stream,
+        StreamHeld {
+            name: DEFAULT_STREAM.into(),
+            from: StreamFrom::Default,
+        },
+        "the place's stream, local's"
     );
     Ok(())
 }
@@ -362,7 +399,7 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
             store
                 .events()
                 .iter()
-                .filter(|event| event.name() == "v1.StageStarted")
+                .filter(|event| event.name() == V1_STAGE_STARTED)
                 .count()
         })
     };
@@ -537,11 +574,41 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
 
 fn the_identity_status_names(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let six = launched_as(&world, "change", "six")?;
+    let eleven = launched_as(&world, "change", "eleven")?;
+    ensure_eq!(
+        eleven.identity.as_deref(),
+        Some("flume/change@11"),
+        "the identity of a change named with no version"
+    );
+    let ten = launched_as(&world, "change@10", "ten")?;
+    ensure_eq!(
+        ten.identity.as_deref(),
+        Some("flume/change@10"),
+        "the identity of change@10"
+    );
+    let nine = launched_as(&world, "change@9", "nine")?;
+    ensure_eq!(
+        nine.identity.as_deref(),
+        Some("flume/change@9"),
+        "the identity of change@9"
+    );
+    let eight = launched_as(&world, "change@8", "eight")?;
+    ensure_eq!(
+        eight.identity.as_deref(),
+        Some("flume/change@8"),
+        "the identity of change@8"
+    );
+    let seven = launched_as(&world, "change@7", "seven")?;
+    ensure_eq!(
+        seven.identity.as_deref(),
+        Some("flume/change@7"),
+        "the identity of change@7"
+    );
+    let six = launched_as(&world, "change@6", "six")?;
     ensure_eq!(
         six.identity.as_deref(),
         Some("flume/change@6"),
-        "the identity of a change named with no version"
+        "the identity of change@6"
     );
     let five = launched_as(&world, "change@5", "five")?;
     ensure_eq!(
@@ -603,15 +670,40 @@ fn launched_as(world: &World, kind: &str, name: &str) -> Result<flume_core::Plac
 }
 
 fn no_version_named(_: &()) -> Outcome {
+    a_chart_change_launched("change", 11)
+}
+
+fn change_10_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@10", 10)
+}
+
+fn change_9_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@9", 9)
+}
+
+fn change_8_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@8", 8)
+}
+
+fn change_6_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@6", 6)
+}
+
+/// A change launched as `kind` by a flume holding every version of its
+/// own runs change at `version`, a statechart version: its region main at
+/// propose with one session whose agent is in `full` from the kind, and
+/// status naming `flume/change@<version>`.
+fn a_chart_change_launched(kind: &str, version: u32) -> Outcome {
     let world = World::with_every_own_version();
-    let status = launched_as(&world, "change", "plan")?;
+    let status = launched_as(&world, kind, "plan")?;
+    let identity = format!("flume/change@{version}");
     ensure_eq!(
         (
             status.kind.as_str(),
             status.version,
             status.identity.as_deref()
         ),
-        ("change", 6, Some("flume/change@6")),
+        ("change", version, Some(identity.as_str())),
         "the kind status names"
     );
     let id = World::id("change", "plan");
@@ -767,9 +859,10 @@ fn change_1_named(_: &()) -> Outcome {
 
 fn a_version_flume_does_not_hold(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let reason = refused(&world.engine.launch(&launch("change@7", "plan", Some("x"))))?;
+    let reason = refused(&world.engine.launch(&launch("change@12", "plan", Some("x"))))?;
     ensure!(
-        reason.contains("change@7") && reason.contains("versions 1, 2, 3, 4, 5, 6"),
+        reason.contains("change@12")
+            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11"),
         "the refusal names not the version and the versions held: {reason}"
     );
     nothing_made(&world)
@@ -828,9 +921,9 @@ fn a_fix_launched(_: &()) -> Outcome {
         "where the base was read"
     );
     ensure_eq!(
-        world.history.log.count("origin_branch"),
-        0,
-        "origin asked where the merge queue lands the base"
+        world.fetcher.log.calls(),
+        vec![format!("head {REPOSITORY} {QUEUE_REMOTE} main launch")],
+        "the fetcher's one head, where the merge queue lands the base, and origin asked nothing"
     );
     ensure_eq!(world.place.log.count("ready"), 1, "readiness runs");
     ensure_eq!(
@@ -1036,7 +1129,7 @@ fn each_step_named_as_it_passed(_: &()) -> Outcome {
     Ok(())
 }
 
-fn nothing_made(world: &World) -> Outcome {
+pub(crate) fn nothing_made(world: &World) -> Outcome {
     ensure_eq!(makes(&world.place.log), 0, "makes");
     ensure!(world.store.places().is_empty(), "held state was left");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
@@ -1251,31 +1344,38 @@ fn no_location(_: &()) -> Outcome {
     Ok(())
 }
 
+/// seam-contracts' "No base revision readable": the fake fetcher refuses
+/// the head of the base on the merge queue's remote, naming a failed
+/// fetch, and the launch is refused naming it, nothing made.
 fn no_base_revision(_: &()) -> Outcome {
     let world = World::new();
-    world.queue.set_base(
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world
+        .queue
+        .set_base(REPOSITORY, "main", BaseRevision::At { revision: main });
+    world.fetcher.refuse(
         REPOSITORY,
-        "main",
-        BaseRevision::Refused {
-            reason: "the fetch of origin failed".into(),
-        },
+        QUEUE_REMOTE,
+        "the fetch of main from the queue's remote failed",
     );
     let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure!(
-        reason.contains("fetch"),
+        reason.contains("the fetch of main from the queue's remote failed"),
         "the refusal names no fetch: {reason}"
     );
     nothing_made(&world)
 }
 
 /// The repository's main at a first commit, and origin's two commits past
-/// it, which the host's own main lacks.
-fn origin_ahead(world: &World) -> Result<(Revision, Revision), String> {
+/// it, pushed from elsewhere, which the host's own main and its copy of
+/// origin lack until a fetch.
+pub(crate) fn origin_ahead(world: &World) -> Result<(Revision, Revision), String> {
     let local = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
+    world.git.set_origin(REPOSITORY, "main", &local);
     world.git.set_branch(REPOSITORY, "origin-main", &local);
     world.git.commit(REPOSITORY, "origin-main", &["one.rs"]);
     let origins = world.git.commit(REPOSITORY, "origin-main", &["two.rs"]);
-    world.git.set_origin(REPOSITORY, "main", &origins);
+    world.git.push_remote(REPOSITORY, ORIGIN, "main", &origins);
     Ok((local, origins))
 }
 
@@ -1286,7 +1386,19 @@ fn a_base_no_queue_lands(_: &()) -> Outcome {
     world
         .queue
         .set_base(REPOSITORY, "main", BaseRevision::Unlanded);
+    ensure_eq!(
+        world.history.origin_held(REPOSITORY, "main"),
+        OriginBranch::At {
+            revision: local.clone()
+        },
+        "the copy of origin's main, lagging it"
+    );
     let place = launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        world.fetcher.log.calls(),
+        vec![format!("head {REPOSITORY} origin main launch")],
+        "the fetcher's head of origin's main for the launch"
+    );
     ensure_eq!(
         world.git.branch_head(REPOSITORY, "fix/one"),
         Some(origins.clone()),
@@ -1393,6 +1505,8 @@ fn a_base_origin_lacks(_: &()) -> Outcome {
     Ok(())
 }
 
+/// launching's "A fetch from origin that fails": the launch is refused
+/// naming the fetcher's words for main on origin, nothing made.
 fn a_fetch_from_origin_fails(_: &()) -> Outcome {
     let world = World::new();
     world
@@ -1404,8 +1518,9 @@ fn a_fetch_from_origin_fails(_: &()) -> Outcome {
     );
     let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure!(
-        reason.contains("fetch") && reason.contains("main"),
-        "the refusal names not the fetch and the base: {reason}"
+        reason.contains("the fetch of main from origin failed: unreachable")
+            && reason.contains("main on origin"),
+        "the refusal names not the fetcher's words for main on origin: {reason}"
     );
     nothing_made(&world)
 }

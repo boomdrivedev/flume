@@ -166,7 +166,97 @@ pub fn scenarios<H: PlaceHarness>() -> Vec<Scenario<H>> {
             cites: &["81", "83", "193"],
             run: checkouts_removed_with_no_teardown::<H>,
         },
+        Scenario {
+            name: "place: take-up makes a worktree on a branch that stands at the head named, and refuses another head, a branch that stands not and an occupied location",
+            cites: &["78", "83"],
+            run: take_up_at_the_head::<H>,
+        },
     ]
+}
+
+/// seam-contracts' "Take-up over each place profile": a branch that
+/// remove-branch kept is taken up at its head, and each refusal leaves the
+/// branch's head and the location as they stood
+/// (one-live-place-for-each-repository-kind-and-name).
+fn take_up_at_the_head<H: PlaceHarness>(harness: &H) -> Outcome {
+    let (place, base_revision) = made(harness, "kept")?;
+    let head = harness.commit(&place);
+    ensure_eq!(harness.seam().remove(&place), Removed::Removed, "remove");
+    let (repository, branch) = (place.repository.as_str(), place.branch.as_str());
+    ensure!(
+        matches!(
+            harness
+                .seam()
+                .remove_branch(repository, branch, &place.base),
+            BranchRemoved::Kept { .. }
+        ),
+        "the branch was not kept"
+    );
+    let elsewhere = location(harness, repository, "elsewhere")?;
+    let as_stood = |what: &str, at: &str, stands: bool| -> Outcome {
+        ensure_eq!(
+            harness.head(repository, branch),
+            Some(head.clone()),
+            format!("the branch's head after {what}")
+        );
+        ensure_eq!(
+            harness.stands(at),
+            stands,
+            format!("whether anything stands at the location after {what}")
+        );
+        Ok(())
+    };
+    ensure_eq!(
+        harness
+            .seam()
+            .take_up(repository, branch, &base_revision, &elsewhere),
+        TakenUp::NotAt {
+            head: Some(head.clone())
+        },
+        "a take-up at another head"
+    );
+    as_stood("a take-up at another head", &elsewhere, false)?;
+    ensure_eq!(
+        harness
+            .seam()
+            .take_up(repository, "fix/none", &head, &elsewhere),
+        TakenUp::NotAt { head: None },
+        "a take-up of a branch that stands not"
+    );
+    ensure_eq!(
+        harness.head(repository, "fix/none"),
+        None,
+        "the branch a refused take-up named"
+    );
+    as_stood("a take-up of a branch that stands not", &elsewhere, false)?;
+    let occupied = location(harness, repository, "occupied")?;
+    harness.occupy(&occupied);
+    ensure_eq!(
+        harness.seam().take_up(repository, branch, &head, &occupied),
+        TakenUp::LocationExists,
+        "a take-up over an occupied location"
+    );
+    as_stood("a take-up over an occupied location", &occupied, true)?;
+    ensure_eq!(
+        harness
+            .seam()
+            .take_up(repository, branch, &head, &place.location),
+        TakenUp::Made,
+        "a take-up at the branch's head"
+    );
+    match harness.seam().read(&place) {
+        PlaceRead::Live {
+            branch: on,
+            head: at,
+            holds,
+        } => {
+            ensure_eq!(on, place.branch, "the taken-up worktree's branch");
+            ensure_eq!(at, head, "the taken-up worktree's head");
+            ensure!(!holds.any(), "a taken-up worktree holds {holds:?}");
+        }
+        other => return Err(format!("read the taken-up worktree as {other:?}")),
+    }
+    as_stood("the take-up", &place.location, true)
 }
 
 /// The location of the standing role's place `desk--<name>` of
