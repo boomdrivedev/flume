@@ -332,7 +332,9 @@ impl Watch {
     /// on the blocking pool with a core that drives a round of each base
     /// once with the rest of the watch's settle, `stepped`; passed over,
     /// once its turn comes, where a settle of the place in another command
-    /// runs. A stop ends a settle still waiting for its turn.
+    /// runs. A stop ends a settle still waiting for its turn. A settle that
+    /// ran says so once it ends, naming the place, so a reader of flume
+    /// host's lines knows the place's steps are taken.
     fn begin(&self, id: flume_seams::PlaceId, began: Began, stepped: flume_core::Stepped) {
         let (settlings, build, tasks, say) = (
             self.settlings.clone(),
@@ -350,12 +352,15 @@ impl Watch {
             let place = id.clone();
             let settled = core(&tasks, move || {
                 let core = build()?.with_stepped(stepped);
-                core.settle_beside(&place);
-                Ok::<_, String>(core.followed())
+                let ran = core.settle_beside(&place).is_some();
+                Ok::<_, String>((ran, core.followed()))
             })
             .await;
             match settled {
-                Ok(Ok(follows)) => {
+                Ok(Ok((ran, follows))) => {
+                    if ran {
+                        say(&format!("settled {id} in its own task"));
+                    }
                     let differs =
                         *followed.lock().unwrap_or_else(|held| held.into_inner()) != follows;
                     if differs {

@@ -697,25 +697,38 @@ impl Host {
         std::fs::write(lease, "{\"ended\":0}\n").expect("the lease");
     }
 
-    /// Waits, at most `within`, until the host's flume host says it
-    /// settled a place where something was pending, as its own settle
-    /// does once the watch on an agent's exit wakes it
-    /// (an-agent-lives-until-its-machine-sends-its-exit). Panics with what
-    /// flume host said where `within` passes first.
-    fn until_flume_host_settled(&self, within: Duration) {
-        let said = || {
-            self.flume_host
-                .borrow()
-                .as_ref()
-                .map(common::flume_host::FlumeHost::said)
-                .unwrap_or_default()
-        };
+    /// What the host's flume host has said so far.
+    fn flume_host_said(&self) -> String {
+        self.flume_host
+            .borrow()
+            .as_ref()
+            .map(common::flume_host::FlumeHost::said)
+            .unwrap_or_default()
+    }
+
+    /// How many times the host's flume host has said a settle of `place`,
+    /// run in the place's own task, ended.
+    fn flume_host_settles_of(&self, place: &str) -> usize {
+        let line = format!("flume host: settled {place} in its own task");
+        self.flume_host_said()
+            .lines()
+            .filter(|said| *said == line)
+            .count()
+    }
+
+    /// Waits, at most `within`, until the host's flume host says a settle
+    /// of `place` in the place's own task ended more than `after` times,
+    /// as its own settle does once the watch on an agent's exit wakes it
+    /// (an-agent-lives-until-its-machine-sends-its-exit). That settle's
+    /// steps of the place's base are then taken. Panics with what flume
+    /// host said where `within` passes first.
+    fn until_flume_host_settled(&self, place: &str, after: usize, within: Duration) {
         let until = std::time::Instant::now() + within;
-        while !said().contains("flume host: settled 1 place(s) where something was pending") {
+        while self.flume_host_settles_of(place) <= after {
             assert!(
                 std::time::Instant::now() < until,
-                "flume host settled no place within {within:?}: {}",
-                said()
+                "flume host settled {place} no more within {within:?}: {}",
+                self.flume_host_said()
             );
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -860,6 +873,7 @@ fn a_watch_over_a_scratch_repository() {
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
     commit_in(&place, "code.txt");
+    let settles = host.flume_host_settles_of(&place);
     host.end_agent(&place, "code", 1);
     let settled = host.stand_in(&repository.dir, &["settle", &place, "--json"], &env);
     assert_eq!(settled.code, 0, "{}", settled.text);
@@ -869,7 +883,7 @@ fn a_watch_over_a_scratch_repository() {
         "the place was not submitted: {}",
         record()
     );
-    host.until_flume_host_settled(Duration::from_secs(30));
+    host.until_flume_host_settled(&place, settles, Duration::from_secs(30));
     let steps = || {
         record()
             .lines()
