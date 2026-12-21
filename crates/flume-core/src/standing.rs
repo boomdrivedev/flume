@@ -357,10 +357,9 @@ impl Engine {
                 && !matches!(held.phase, Phase::Tidied { .. })
                 && (crate::open_sessions::waits_on_answer(&held).is_some()
                     || held.current.is_some_and(|index| {
-                        held.stages[index]
-                            .start
-                            .as_ref()
-                            .is_some_and(|start| start.live && start.prompt.received_at.is_none())
+                        held.stages[index].start.as_ref().is_some_and(|start| {
+                            !start.exited() && start.prompt.received_at.is_none()
+                        })
                     }))
         })
     }

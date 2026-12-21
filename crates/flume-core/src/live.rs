@@ -10,7 +10,6 @@
 //! (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 
 use crate::room::{Queue, Waiting};
-use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,10 +94,8 @@ impl Engine {
     /// the room lock. When `ask`, it is each process that live reads
     /// running that conversation, or what live could not read. Else, for a
     /// lost one, it is the agent that the terminal brought back in `lost`'s
-    /// pane, while that agent stands; `lost` is the lost start while it is
-    /// the stage's last and live. Beside it comes whether that agent
-    /// stands, none when the lost start is not live. When the agent reads
-    /// stopped, its start goes not live
+    /// pane, while its terminal reads that agent standing; `lost` is the
+    /// lost start while it is the stage's last
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub(crate) fn session_holds(
         &self,
@@ -108,23 +105,25 @@ impl Engine {
         program: &str,
         queue: &Queue,
         ask: bool,
-    ) -> (Option<LiveRead>, Option<bool>) {
+    ) -> Option<LiveRead> {
         let session = if ask {
             self.live_session(id, program, &after.start, queue)
         } else {
             None
         };
-        let standing = lost
-            .filter(|start| start.live)
-            .map(|start| self.read_agent(id, start).state != AgentState::Stopped);
-        let session = match (session, standing) {
-            (None, Some(true)) => Some(LiveRead {
+        // What stands in a lost conversation's pane is read from its
+        // terminal: an agent left there for a person is not the start's, whose
+        // exit its watch heard, and so is never read from its observation
+        // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+        let standing =
+            lost.is_some_and(|start| self.agent_on(start).state() != AgentState::Stopped);
+        match (session, standing) {
+            (None, true) => Some(LiveRead {
                 processes: vec![],
                 unread: Some(LEFT_STANDS.to_string()),
             }),
             (session, _) => session,
-        };
-        (session, standing)
+        }
     }
 
     /// Reads again what holds `waiting`, a stage waiting for room while a
@@ -158,22 +157,12 @@ impl Engine {
                     .and_then(|programs| programs.first().cloned())
             })
             .unwrap_or_default();
-        let (session, standing) =
-            self.session_holds(&waiting.place, &after, lost, &program, queue, true);
-        let lost = lost.map(|start| start.identity.clone());
+        let session = self.session_holds(&waiting.place, &after, lost, &program, queue, true);
         self.update(&waiting.place, |held| {
             if held.phase != Phase::Live
                 || held.stages[waiting.index].state != StageState::WaitingForRoom
             {
                 return Step::Keep(());
-            }
-            if let Some(lost) = lost.as_ref().filter(|_| standing == Some(false)) {
-                if let Some(start) = held
-                    .index_of(lost)
-                    .and_then(|at| held.stages[at].start.as_mut())
-                {
-                    start.live = false;
-                }
             }
             if let Some(room) = held.stages[waiting.index].room.as_mut() {
                 session.clone().unwrap_or_default().hold(room);

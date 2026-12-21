@@ -1040,14 +1040,20 @@ impl Engine {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
             // (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+            // A start counts from when it takes room until its observation
+            // is exited, whatever its close
+            // (one-observation-says-whether-a-starts-agent-lives).
             let live: Vec<&StartHeld> = held
                 .stages
                 .iter()
                 .filter_map(|stage| {
-                    stage
-                        .start
-                        .as_ref()
-                        .filter(|start| start.live && !start.command)
+                    stage.start.as_ref().filter(|start| {
+                        !start.command
+                            && !start.exited()
+                            && !self
+                                .observe(&held.place.id, start, crate::Look::Life)
+                                .exited()
+                    })
                 })
                 .collect();
             let count = u32::try_from(live.len()).unwrap_or(u32::MAX);

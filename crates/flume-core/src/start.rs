@@ -880,7 +880,7 @@ impl Engine {
             (&after, &chosen, &resolution),
             (Some(_), Choice::Chose { .. } | Choice::NoPool, Ok(_))
         ) && (resume.is_some() || lost || hibernated);
-        let (session, standing) = match &after {
+        let session = match &after {
             Some(after) => self.session_holds(
                 id,
                 after,
@@ -892,9 +892,8 @@ impl Engine {
                 queue,
                 ask,
             ),
-            None => (None, None),
+            None => None,
         };
-        let lost_identity = lost_start.as_ref().map(|start| start.identity.clone());
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))
         } else if hibernated {
@@ -956,14 +955,6 @@ impl Engine {
                     || held.stages[index].state != StageState::WaitingForRoom
                 {
                     return Step::Keep(Err(Start::NoPlace));
-                }
-            }
-            if let Some(lost) = lost_identity.as_ref().filter(|_| standing == Some(false)) {
-                if let Some(start) = held
-                    .index_of(lost)
-                    .and_then(|at| held.stages[at].start.as_mut())
-                {
-                    start.live = false;
                 }
             }
             match (&session, admit) {
@@ -1321,7 +1312,6 @@ impl Engine {
                     text: text.clone(),
                     ..Prompt::default()
                 },
-                live: true,
                 begun_at: None,
                 first_quiet: None,
                 last_head: head,
@@ -1356,6 +1346,8 @@ impl Engine {
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                observed: None,
             });
             if !held
                 .terminals
@@ -1531,7 +1523,6 @@ impl Engine {
                 start_record,
                 record: None,
                 prompt: Prompt::default(),
-                live: true,
                 begun_at: None,
                 first_quiet: None,
                 last_head: head,
@@ -1560,6 +1551,8 @@ impl Engine {
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                observed: None,
             });
             if !held
                 .terminals
@@ -1707,6 +1700,10 @@ impl Engine {
         );
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
+            // The terminal names the agent where it opened it or holds it
+            // at its program's question; from now on its watch says
+            // whether it lives (one-observation-says-whether-a-starts-agent-lives).
+            start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
             if let Some(own) = start.own.as_mut() {
                 own.passed.clone_from(&passed);
             }
@@ -1806,6 +1803,7 @@ impl Engine {
         let opened = terminal.run(&place, &folder, &command, &identity, &at, None);
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
+            start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
             if let Opened::Opened { printed, .. } = &opened {
                 start.printed.clone_from(printed);
             }
@@ -1845,9 +1843,6 @@ impl Engine {
             if let Some(index) = held.index_of(identity) {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::Failed;
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                }
                 stage.end = Some(StageEnd {
                     words: Some(words.to_string()),
                     ran: Some(Ran {
@@ -1870,9 +1865,6 @@ impl Engine {
             if let Some(index) = held.index_of(identity) {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::NeverBegun;
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                }
                 stage.end = Some(StageEnd {
                     words: Some(failure.clone()),
                     ..StageEnd::default()
@@ -1926,6 +1918,8 @@ impl Engine {
             }
             Step::Write(())
         });
+        // What the start's watch heard of the close is written with it.
+        self.record_of(id, Some(identity));
     }
 
     /// Changes the start under `identity`, if it is still the stage's.
@@ -1996,9 +1990,13 @@ fn passed(command: &AgentCommand) -> Option<String> {
 pub(crate) trait Starts {
     fn index_of(&self, identity: &Identity) -> Option<usize>;
     fn live_start(&self) -> Option<(usize, &StartHeld)>;
-    /// Every live start of the place, by its stage's index, in order: one
-    /// at most for a simple kind's place, one per session for a statechart
+    /// Every start of the place whose record holds no exit of its agent,
+    /// read from held state alone, by its stage's index, in order: one at
+    /// most for a simple kind's place, one per session for a statechart
     /// kind's (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// A start whose exit its watch heard stays among them until a settle
+    /// writes that exit (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now);
+    /// [`Engine::live_starts`] keeps those whose observation is not exited.
     fn live_starts(&self) -> impl Iterator<Item = (usize, &StartHeld)>;
 }
 
@@ -2021,7 +2019,7 @@ impl Starts for HeldState {
             stage
                 .start
                 .as_ref()
-                .filter(|start| start.live)
+                .filter(|start| !start.exited())
                 .map(|start| (index, start))
         })
     }

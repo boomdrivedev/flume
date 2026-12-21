@@ -350,7 +350,7 @@ fn a_retry_ends_the_live_agent_before_the_next_opens(_: &()) -> Outcome {
         world
             .held(&id)
             .and_then(|held| held.stages[0].start.clone())
-            .is_some_and(|start| start.live),
+            .is_some_and(|start| !start.exited()),
         "the asking agent was not kept open"
     );
     taken(&world.engine.retry(&id, Retry::Current, None, false))?;
@@ -701,7 +701,7 @@ fn a_stop_and_a_retry_at_once(_: &()) -> Outcome {
         .stages
         .iter()
         .filter_map(|stage| stage.start.as_ref())
-        .filter(|start| start.live)
+        .filter(|start| !start.exited())
         .collect();
     ensure!(live.len() <= 1, "two agents are held live");
     let running = [1, 2]
@@ -771,7 +771,10 @@ fn two_starts_at_once(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no place")?;
     held.stages[0].state = StageState::Delivered;
     if let Some(start) = held.stages[0].start.as_mut() {
-        start.live = false;
+        start.observed = Some(Observed {
+            observation: Observation::Exited { exit: Exit::Ended },
+            at: world.host.now(),
+        });
     }
     world
         .terminal

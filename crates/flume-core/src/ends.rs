@@ -309,9 +309,15 @@ impl Engine {
         // The made lines go with the place's folder, so the document kept
         // for its ends holds none of them
         // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+        // Its tidy ended every agent of it, so no start of the document
+        // kept is live (one-observation-says-whether-a-starts-agent-lives).
+        let now = self.host.now();
         for stage in &mut kept.stages {
-            if let Some(start) = stage.start.as_mut() {
-                start.live = false;
+            if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
+                start.observed = Some(Observed {
+                    observation: Observation::Exited { exit: Exit::Ended },
+                    at: now,
+                });
             }
             if let Some(end) = stage.end.as_mut() {
                 end.made.clear();

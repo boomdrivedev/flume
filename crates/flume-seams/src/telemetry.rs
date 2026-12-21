@@ -196,6 +196,10 @@ pub const ACCOUNT: &str = "flume.account";
 pub const START_END: &str = "flume.start.end";
 /// Whether a start that ended short needs an answer or found work.
 pub const START_NEEDS: &str = "flume.start.needs";
+/// How a start's agent exited, as its observation names it: `code`,
+/// `ended`, `gone`, `lapsed`, `never_opened`, `never_renewed` or
+/// `recorded_before`.
+pub const AGENT_EXIT: &str = "flume.agent.exit";
 /// Whom a wait is on.
 pub const WAIT_ON: &str = "flume.wait.on";
 /// The move a wait is for.

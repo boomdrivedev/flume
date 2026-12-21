@@ -582,6 +582,17 @@ enum Ack {
         #[arg(last = true, required = true, value_name = "PROGRAM")]
         command: Vec<String>,
     },
+    /// A printed start's lease, held while its command runs: refused,
+    /// running nothing, where the secret is not its start's; else the lease
+    /// written in the place's own folder, its command run as the one child,
+    /// the lease renewed each twenty seconds for sixty, and at the child's
+    /// exit ended with its code, flume host asked to settle the place, and
+    /// that code its exit.
+    Leased {
+        /// The command's program and then its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "PROGRAM")]
+        command: Vec<String>,
+    },
     /// A command stage's run's exit, which its run script tells once its
     /// command ended: recorded in the run's folder with the start's
     /// secret, then flume host is asked to settle the place, as an agent's
@@ -969,6 +980,7 @@ where
                     crate::profiles::ack_received(digest, mode.as_deref(), build)
                 }
                 Ack::Launched { command } => return launch_command(command, build),
+                Ack::Leased { command } => return ack_leased(command, build),
                 Ack::Exited { code } => ack_exited(*code, build),
             };
             return match acked {
@@ -1503,6 +1515,55 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
         text: format!("refused: {program} could not be run: {error}"),
         usage: false,
         code: 127,
+    }
+}
+
+/// A printed start's lease held while `command` runs, the start found by
+/// its identity and secret before anything runs; the place settled at the
+/// command's exit, whose code is the lease's exit
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+fn ack_leased(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
+    let refused = |reason: String| Outcome {
+        text: format!("refused: {reason}"),
+        usage: false,
+        code: 1,
+    };
+    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
+        return refused(format!(
+            "flume ack leased runs only in a start flume printed, and {AGENT} or {SECRET} is not set"
+        ));
+    };
+    let Some((program, args)) = command.split_first() else {
+        return refused("flume ack leased names no program".into());
+    };
+    let (place, folder, named) =
+        match build().and_then(|core| core.lease_folder(&identity, &secret)) {
+            Ok(found) => found,
+            Err(reason) => return refused(reason),
+        };
+    let path = crate::profiles::terminal::printed::lease_path(&folder, &named);
+    let mut run = std::process::Command::new(program);
+    run.args(args);
+    let code = match crate::profiles::terminal::printed::hold_lease(
+        &path,
+        &mut run,
+        crate::profiles::terminal::printed::RENEW_EVERY,
+        crate::profiles::terminal::printed::LEASE_FOR,
+    ) {
+        Ok(code) => code,
+        Err(reason) => return refused(reason),
+    };
+    let text = match crate::served::settle(&crate::served::Settling {
+        place: place.0,
+        on_quiet: false,
+    }) {
+        Ok(()) => String::new(),
+        Err(why) => format!("{identity} exited with {code}; its place was not settled: {why}"),
+    };
+    Outcome {
+        text,
+        usage: false,
+        code: u8::try_from(code.rem_euclid(256)).unwrap_or(1),
     }
 }
 

@@ -334,11 +334,16 @@ impl Engine {
         // A simple kind's place has one live agent at most; a statechart
         // place's every live session has its own.
         let live = if held.chart.is_some() { usize::MAX } else { 1 };
+        // An agent flume left in a lost conversation's pane is given too,
+        // as its caller's stop ends it.
+        let left = self.left_agent(held);
         let agents: Vec<AgentStatus> = held
             .live_starts()
+            .chain(left)
             .take(live)
             .map(|(index, start)| {
                 let reading = self.read_agent(&place.id, start);
+                let observation = self.whole_of(&place.id, start, &reading);
                 cannot_read.extend(reading.unread());
                 let folder = self.store.folder(&place.id);
                 let mut last_words = None;
@@ -444,6 +449,19 @@ impl Engine {
                         .iter()
                         .find(|hold| hold.identity == start.identity)
                         .and_then(|hold| hold.unscoped.clone()),
+                    recorded: start
+                        .observed
+                        .clone()
+                        .filter(|kept| kept.observation.differs(&observation)),
+                    since: start
+                        .observed
+                        .as_ref()
+                        .filter(|kept| {
+                            matches!(kept.observation, Observation::Unknown { .. })
+                                && !kept.observation.differs(&observation)
+                        })
+                        .map(|kept| kept.at),
+                    observation,
                 }
             })
             .collect();

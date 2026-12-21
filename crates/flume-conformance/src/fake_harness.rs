@@ -713,7 +713,7 @@ impl FakeAgentHarness {
         harness
     }
 
-    /// The fake scripted to read received, asking, own work, ended and last
+    /// The fake scripted to read received, asking, own work and last
     /// words from its terminal, each degraded.
     pub fn reading_from_its_terminal() -> Self {
         let harness = FakeAgentHarness::default();
@@ -956,10 +956,6 @@ impl AgentHarness for FakeAgentHarness {
         self.agent.refuse_act(identity, "push of fix/one");
     }
 
-    fn end_session(&self, identity: &Identity) {
-        self.agent.set_ended(identity, Reading::Yes);
-    }
-
     fn say_last(&self, identity: &Identity, words: &str) {
         self.agent.set_last_words(identity, words);
     }
@@ -1128,6 +1124,11 @@ impl FakeTerminalHarness {
 
 impl TerminalHarness for FakeTerminalHarness {
     type Seam = FakeTerminal;
+
+    /// The fake's program killed, its watch hearing its exit at once.
+    fn end_program(&self, identity: &Identity) {
+        self.terminal.kill(identity);
+    }
 
     fn seam(&self) -> &FakeTerminal {
         &self.terminal

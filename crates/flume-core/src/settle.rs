@@ -30,6 +30,7 @@ use crate::pending::{pending, waits_on_a_wake};
 use crate::start::Starts;
 use crate::{Answer, Engine, Step, Tidied};
 use flume_seams::*;
+use std::collections::BTreeSet;
 
 /// How many steps one settle of a place takes at most.
 const STEPS: usize = 64;
@@ -75,6 +76,7 @@ impl Engine {
     /// waits only on its caller, is read here and never by a watch. It
     /// hands on no reading of the host: only a settle of the watch's does.
     pub fn settle(&self, place: Option<&PlaceId>) -> Answer {
+        self.settle_begins();
         let places: Vec<PlaceId> = match place {
             Some(id) => vec![id.clone()],
             None => self
@@ -140,6 +142,7 @@ impl Engine {
         if bound == 0 {
             return Err("a watch's bound is a positive duration, and 0 seconds is none".into());
         }
+        self.settle_begins();
         let watched = Watched {
             began: self.host.now(),
             bound,
@@ -270,19 +273,19 @@ impl Engine {
     /// whether the command running its settle lives.
     pub(crate) fn watch_status(
         &self,
-    ) -> (Watch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
+    ) -> (HostWatch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
         let Some(watched) = self.watched() else {
-            return (Watch::None, None, None, None);
+            return (HostWatch::None, None, None, None);
         };
         let alive = |by: &str| self.host.alive(by);
         if watched.kept(self.host.now(), alive) {
-            let watch = Watch::Bound {
+            let watch = HostWatch::Bound {
                 seconds: watched.bound,
             };
             (watch, Some(watched.began), watched.ended, None)
         } else {
             let lapsed = watched.lapses(alive);
-            (Watch::None, Some(watched.began), watched.ended, lapsed)
+            (HostWatch::None, Some(watched.began), watched.ended, lapsed)
         }
     }
 
@@ -434,14 +437,20 @@ impl Engine {
         // whose transitions were written, until one fires nothing.
         let mut ticked = false;
         self.hand_batches(Some(id));
+        // The record follows what each live start's watch heard, each exit
+        // no step still reads among it, before any step reads the record
+        // (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+        self.record(id);
         // Where a live start's profile does not build own work, when this
         // settle read its agent waiting, before any step reads its own
         // work.
         self.read_waiting(id);
         // The hold of each start no longer live ends before any step can
         // start a stage, so a start replaced in this settle was ended
-        // first (every-process-of-a-stages-agent-ends-with-the-agent).
-        self.end_live_holds(id);
+        // first, and each hold's end is asked once in the settle
+        // (every-process-of-a-stages-agent-ends-with-the-agent).
+        let mut asked = BTreeSet::new();
+        self.end_live_holds(id, &mut asked);
         // A take on a stop-short's answer whose command ended on this
         // host, or that lapsed, is settled before any step, so an answer
         // it recorded carries its stage on in this settle.
@@ -450,8 +459,14 @@ impl Engine {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
             }
-            self.end_live_holds(id);
+            // Each step's closes are recorded with the exits they read,
+            // and the hold of each start whose exit is written ends at once
+            // (every-process-of-a-stages-agent-ends-with-the-agent).
+            self.record(id);
+            self.end_live_holds(id, &mut asked);
         }
+        self.record(id);
+        self.end_live_holds(id, &mut asked);
         self.collect_take(id);
         self.contested(id);
         self.forecast_base(id);
@@ -651,6 +666,9 @@ impl Engine {
     /// refused at its start and current, and the stage after that is not
     /// this settle's to start.
     fn advance(&self, id: &PlaceId) -> bool {
+        // The ended stage's agent's exit its watch heard is written first:
+        // the next stage starts once it is recorded.
+        self.record(id);
         let next = self.update(id, |held| {
             let Some(index) = held.current else {
                 return Step::Keep(None);
@@ -660,7 +678,7 @@ impl Engine {
                 ended.state,
                 StageState::Delivered | StageState::Finished | StageState::Repeating
             );
-            if !ends || ended.start.as_ref().is_some_and(|start| start.live) {
+            if !ends || ended.start.as_ref().is_some_and(|start| !start.exited()) {
                 return Step::Keep(None);
             }
             if ended.state == StageState::Repeating {
@@ -699,6 +717,7 @@ impl Engine {
     /// lands is submitted as any place's. The update reads the place
     /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
+        self.record(id);
         self.update(id, |held| {
             let last = held.stages.len().checked_sub(1);
             let delivered = last
@@ -706,7 +725,7 @@ impl Engine {
                 .is_some_and(|last| {
                     let stage = &held.stages[last];
                     matches!(stage.state, StageState::Delivered | StageState::Finished)
-                        && !stage.start.as_ref().is_some_and(|start| start.live)
+                        && !stage.start.as_ref().is_some_and(|start| !start.exited())
                 });
             if held.role.is_none()
                 || held.place.kind.lands
@@ -797,5 +816,146 @@ impl Engine {
             .place
             .remove_branch(&place.repository, &place.branch, &place.base);
         self.remove_held(&place.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::telemetry::tests::{World, REPOSITORY};
+    use crate::Step;
+    use flume_seams::*;
+
+    /// The place `fix--<name>` launched and settled until its stage began,
+    /// its id and its start as held.
+    fn begun(world: &World, name: &str) -> (PlaceId, StartHeld) {
+        let id = world.launch(name);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Begun, "{held:?}");
+        (id, held.stages[0].start.clone().expect("its start"))
+    }
+
+    fn start_of(world: &World, id: &PlaceId) -> (StageState, StartHeld) {
+        let held = world.store.held(id).expect("the place");
+        (
+            held.stages[0].state,
+            held.stages[0].start.clone().expect("its start"),
+        )
+    }
+
+    fn running(world: &World) -> u32 {
+        world.engine().queue().running
+    }
+
+    #[test]
+    fn settle_writes_a_living_agents_observation_once() {
+        let world = World::new();
+        let (id, _) = begun(&world, "one");
+        let (_, start) = start_of(&world, &id);
+        let written = start.observed.clone().expect("an observation written");
+        assert_eq!(written.observation, Observation::lives());
+        world.host.advance(60);
+        world.engine().settle(Some(&id));
+        assert_eq!(
+            start_of(&world, &id).1.observed,
+            Some(written),
+            "no write where only its time would differ"
+        );
+    }
+
+    #[test]
+    fn settle_reads_a_begun_start_lost_at_its_exit_and_frees_its_room() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        assert_eq!(running(&world), 1);
+        world.terminal.kill(&start.identity);
+        world.engine().settle(Some(&id));
+        let (state, start) = start_of(&world, &id);
+        assert_eq!(state, StageState::Lost);
+        assert!(start.exited(), "{:?}", start.observed);
+        assert_eq!(running(&world), 0, "its room free");
+    }
+
+    #[test]
+    fn settle_closes_a_coming_up_start_whose_opening_ended_never_begun() {
+        let world = World::new();
+        let (id, begun_start) = begun(&world, "one");
+        world.agent.set_started(&begun_start.identity, Reading::No);
+        world.engine().update(&id, |held| {
+            held.stages[0].state = StageState::Starting;
+            if let Some(start) = held.stages[0].start.as_mut() {
+                start.named = false;
+                start.observed = None;
+                start.opening = Some("a command that ended".into());
+                start.prompt = Prompt {
+                    text: start.prompt.text.clone(),
+                    ..Prompt::default()
+                };
+                start.begun_at = None;
+            }
+            Step::Write(())
+        });
+        world.engine().settle(Some(&id));
+        let (state, start) = start_of(&world, &id);
+        assert_eq!(state, StageState::NeverBegun);
+        assert_eq!(
+            start.observed.map(|observed| observed.observation),
+            Some(Observation::Exited {
+                exit: Exit::NeverOpened
+            })
+        );
+        assert_eq!(running(&world), 0);
+    }
+
+    #[test]
+    fn settle_frees_a_delivered_starts_room_once_its_exit_is_heard() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        world.terminal.hold_exit(&start.identity);
+        world.git.commit(REPOSITORY, "fix/one", &["fix.rs"]);
+        world.engine().settle(Some(&id));
+        let (state, held) = start_of(&world, &id);
+        assert_eq!(state, StageState::Delivered);
+        assert!(!held.exited(), "closed while its agent's exit is held back");
+        assert_eq!(running(&world), 1, "it holds room until its exit");
+        world
+            .terminal
+            .send_exit(&start.identity, Exit::Code { code: 0 });
+        world.engine().settle(Some(&id));
+        // Its exit recorded, the place lands and goes with nothing live.
+        assert!(
+            world
+                .store
+                .held(&id)
+                .is_none_or(|held| held.stages[0].start.as_ref().is_some_and(StartHeld::exited)),
+            "its exit recorded"
+        );
+        assert_eq!(running(&world), 0, "its room free at its exit");
+    }
+
+    #[test]
+    fn settle_lets_a_kept_open_agent_go_at_its_exit() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        let answer = world.engine().needs(
+            &start.identity.to_string(),
+            &start.secret.0,
+            "which way?",
+            StopKind::NeedsAnswer,
+        );
+        assert!(answer.refusal().is_none(), "{answer:?}");
+        world.engine().settle(Some(&id));
+        assert_eq!(start_of(&world, &id).0, StageState::EndedShort);
+        world.terminal.kill(&start.identity);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        let closed = held.stages[0]
+            .end
+            .as_ref()
+            .and_then(|end| end.closed)
+            .expect("let go");
+        assert_eq!(closed.by, ClosedBy::AgentEnded);
+        assert!(held.stages[0].start.as_ref().is_some_and(StartHeld::exited));
+        assert_eq!(running(&world), 0);
     }
 }

@@ -177,8 +177,7 @@ impl Engine {
             self.end_start(
                 id,
                 &identity,
-                |start, state| {
-                    start.live = false;
+                |_, state| {
                     if *state == StageState::Starting || state.running() {
                         *state = StageState::Stopped;
                     }
@@ -201,11 +200,33 @@ impl Engine {
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
+        // An agent kept open for its answer is let go by its caller's
+        // stop, recorded as its close in the write that ends it, so its
+        // exit reads as the stop's and never as its own end
+        // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+        let now = self.host.now();
+        self.update(id, |held| {
+            let Some(at) = held.index_of(&identity) else {
+                return Step::Keep(());
+            };
+            let stage = &mut held.stages[at];
+            match stage.end.as_mut() {
+                Some(end) if stage.state == StageState::EndedShort && end.closed.is_none() => {
+                    end.closed = Some(SessionClosed {
+                        at: now,
+                        by: ClosedBy::Stopped,
+                        ended_at: Some(now),
+                        left_in_pane: false,
+                    });
+                    Step::Write(())
+                }
+                _ => Step::Keep(()),
+            }
+        });
         self.end_start(
             id,
             &identity,
-            |start, state| {
-                start.live = false;
+            |_, state| {
                 if *state == StageState::Starting {
                     *state = StageState::NeverBegun;
                 } else if state.running() {
@@ -214,6 +235,31 @@ impl Engine {
             },
             starting,
         );
+        Ok(())
+    }
+
+    /// Ends the agent flume left in the pane of `start`, a lost
+    /// conversation's, as a stop ends the place's agent: one that is not
+    /// quiet only when forced.
+    fn end_left_in_pane(&self, id: &PlaceId, start: &StartHeld, force: bool) -> Result<(), String> {
+        let reading = self.read_agent(id, start);
+        let stands = self.agent_on(start).state();
+        if stands == AgentState::Stopped {
+            return Ok(());
+        }
+        if !reading.quiet_as(stands) && !force {
+            return Err(format!(
+                "the agent {} is not quiet; ask again forced to end it",
+                start.identity
+            ));
+        }
+        if let Closed::Refused { reason } = self.agent_on(start).close() {
+            self.failed_end(id, &start.identity, &reason);
+            return Err(format!(
+                "the agent {} did not end: {reason}",
+                start.identity
+            ));
+        }
         Ok(())
     }
 
@@ -845,6 +891,15 @@ impl Engine {
             };
         }
         if read.state.live_start().is_none() {
+            // The agent flume left in a lost conversation's pane is its
+            // caller's to end (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+            if let Some((_, left)) = self.left_agent(&read.state) {
+                let left = left.clone();
+                return match self.end_left_in_pane(place, &left, force) {
+                    Ok(()) => self.acted(Act::Stop, place),
+                    Err(reason) => Answer::refused(reason),
+                };
+            }
             return Answer::refused(format!("the place {place} has no live agent"));
         }
         match self.end_agent(place, force) {
@@ -1049,7 +1104,7 @@ impl Engine {
                 held.place.claims_origin.as_deref().unwrap_or("its origin")
             ));
         }
-        let reading = start.live.then(|| self.read_agent(place, &start));
+        let reading = (!start.exited()).then(|| self.read_agent(place, &start));
         let running = reading
             .as_ref()
             .is_some_and(|reading| reading.state != AgentState::Stopped);
@@ -1076,7 +1131,10 @@ impl Engine {
                 read.state.stages[index]
                     .start
                     .as_ref()
-                    .is_some_and(|start| !start.live && start.hibernated.is_some())
+                    .is_some_and(|start| {
+                        start.hibernated.is_some()
+                            && self.observe(place, start, crate::Look::Life).exited()
+                    })
             });
             if !waits {
                 return Answer::refused(format!(
@@ -1278,8 +1336,28 @@ impl Engine {
             return self.message_hibernating(place, index, words);
         }
         let Some((_, start)) = read.state.live_start() else {
-            return Answer::refused(format!("the place {place} has no live agent"));
+            // An agent whose exit a settle wrote is named with it.
+            let exited = read
+                .state
+                .current
+                .and_then(|index| read.state.stages[index].start.as_ref())
+                .and_then(|start| {
+                    let observed = start.observed.as_ref()?;
+                    let exit = observed.observation.exit()?;
+                    Some(format!(": its agent {} {}", start.identity, exit.words()))
+                })
+                .unwrap_or_default();
+            return Answer::refused(format!("the place {place} has no live agent{exited}"));
         };
+        // An agent whose exit its watch heard takes no message, whether or
+        // not a settle wrote it yet (one-observation-says-whether-a-starts-agent-lives).
+        if let Some(exit) = self.observe(place, start, crate::Look::Life).exit() {
+            return Answer::refused(format!(
+                "the agent {} {}; nothing was typed",
+                start.identity,
+                exit.words()
+            ));
+        }
         match self.hand(place, start, words, bound, answering.by.as_deref()) {
             Ok(_) => self.acted(Act::Message, place),
             Err(reason) => Answer::refused(reason),
@@ -1320,7 +1398,7 @@ impl Engine {
             return self.hand_by_take(place, start, agent.as_ref(), words, deadline, by);
         }
         loop {
-            let state = self.state_of(Some(agent.as_ref()), &folder, start);
+            let state = self.state_of(Some(agent.as_ref()), place, start);
             let asking = self.read_asking(agent.as_ref(), &folder, start);
             if state == AgentState::Asking || asking == Reading::Yes {
                 return Err(format!(
@@ -1388,7 +1466,7 @@ impl Engine {
             loop {
                 let received = if watched {
                     matches!(
-                        self.state_of(Some(agent.as_ref()), &folder, start),
+                        self.state_of(Some(agent.as_ref()), place, start),
                         AgentState::Working | AgentState::Asking
                     )
                 } else {
@@ -1469,7 +1547,7 @@ impl Engine {
     ) -> Result<Handed, String> {
         let identity = &start.identity;
         let folder = self.store.folder(place);
-        let state = self.state_of(Some(agent), &folder, start);
+        let state = self.state_of(Some(agent), place, start);
         if state == AgentState::Asking || self.read_asking(agent, &folder, start) == Reading::Yes {
             return Err(format!(
                 "the agent {identity} is asking a person; nothing was typed"
@@ -1502,7 +1580,7 @@ impl Engine {
                 let Some(start) = held
                     .index_of(identity)
                     .and_then(|index| held.stages[index].start.as_mut())
-                    .filter(|start| start.live)
+                    .filter(|start| !start.exited())
                 else {
                     return Step::Keep(false);
                 };
@@ -2097,7 +2175,7 @@ fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
         (true, Some(at)) => held.stages[at]
             .start
             .as_ref()
-            .filter(|start| start.live)
+            .filter(|start| !start.exited())
             .map(|start| (at, start)),
         _ => held.live_start(),
     }

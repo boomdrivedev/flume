@@ -417,6 +417,43 @@ pub fn listed() -> Option<Vec<Listed>> {
     )
 }
 
+/// When the process `pid` started, in seconds since the epoch, as
+/// [`listed`] reads it; none for a process that is gone or that this
+/// process may not read.
+#[cfg(target_os = "macos")]
+pub fn started(pid: u32) -> Option<u64> {
+    macos::started(libc::pid_t::try_from(pid).ok().filter(|pid| *pid > 0)?)
+}
+
+/// When the process `pid` started, in seconds since the epoch, as
+/// [`listed`] reads it from its `stat`; none for a process that is gone.
+#[cfg(target_os = "linux")]
+pub fn started(pid: u32) -> Option<u64> {
+    let boot: u64 = std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+    // SAFETY: sysconf reads a value of the system's and changes nothing.
+    let ticks = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+        .ok()
+        .filter(|ticks| *ticks > 0)?;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let after = &stat[stat.rfind(')')? + 1..];
+    // A process that ended and waits to be reaped is gone.
+    if after.split_whitespace().next() == Some("Z") {
+        return None;
+    }
+    let since_boot: u64 = after.split_whitespace().nth(19)?.parse().ok()?;
+    Some(boot + since_boot / ticks)
+}
+
+/// When the process `pid` started, on a system whose process table flume
+/// does not read: none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn started(_pid: u32) -> Option<u64> {
+    None
+}
+
 /// The host's processes, on a system whose process table flume does not
 /// read: none.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

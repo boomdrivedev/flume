@@ -92,7 +92,7 @@ impl Engine {
                 .stages
                 .get(index)
                 .and_then(|stage| stage.start.as_ref())
-                .filter(|start| start.live),
+                .filter(|start| !start.exited()),
             None => held.live_start().map(|(_, start)| start),
         };
         let Some(start) = current else {

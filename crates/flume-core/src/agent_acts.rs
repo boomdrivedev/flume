@@ -94,7 +94,7 @@ impl Engine {
         let start = held.stages[index].start.clone().expect("a live start");
         let agent = self.agent(&start.program);
         let folder = self.store.folder(&held.place.id);
-        if self.state_of(agent.as_deref(), &folder, &start) == AgentState::Stopped {
+        if self.state_of(agent.as_deref(), &held.place.id, &start) == AgentState::Stopped {
             return Answer::refused(format!("the agent {identity} is not live"));
         }
         let stream = &held.place.stream.name;
@@ -277,7 +277,7 @@ impl Engine {
         {
             return None;
         }
-        let state = self.state_of(Some(agent.as_ref()), &folder, start);
+        let state = self.state_of(Some(agent.as_ref()), &place.id, start);
         if self.read_own_work(agent.as_ref(), &folder, start, state) != Reading::No
             || self.read_asking(agent.as_ref(), &folder, start) != Reading::No
         {

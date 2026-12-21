@@ -518,8 +518,9 @@ A settle lets the agent go, and records when and why, once the first
 of these holds:
 
 - its caller stopped it, by `flume stop`;
-- it stopped, or its session ended, as when the host or the terminal
-  restarts;
+- its watch heard its exit, as when the host or the terminal
+  restarts, or the terminal brought back an agent in its pane that is
+  not its start's;
 - its account was spent, its own turn or another agent's having reached
   the account's limit;
 - its time passed.

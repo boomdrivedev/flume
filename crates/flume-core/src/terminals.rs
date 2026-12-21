@@ -168,6 +168,16 @@ impl AgentOn<'_> {
         closed
     }
 
+    /// One watch on the agent's exit, armed by its terminal; its sender
+    /// out of reach, naming why, where no profile answers for its terminal
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn watch(&self, wake: Wake) -> Box<dyn Watch> {
+        match &self.terminal {
+            Ok(terminal) => terminal.watch(self.identity, wake),
+            Err(reason) => Box::new(crate::observe::Unreached(reason.clone())),
+        }
+    }
+
     /// The process the terminal reads running the agent's program, unknown
     /// where no profile answers for its terminal.
     pub fn program_process(&self) -> ProgramProcess {
@@ -316,7 +326,7 @@ impl Engine {
             .map(|bound| crate::TerminalStatus {
                 profile: bound.profile.or_else(|| self.profile_of(&bound.terminal)),
                 kept: bound.terminal.kept(),
-                watch: Watch::None,
+                watch: HostWatch::None,
             })
             .collect()
     }
@@ -357,7 +367,7 @@ impl Engine {
     pub(crate) fn place_terminal(&self, held: &HeldState) -> Result<Arc<dyn Terminal>, String> {
         let starts = || held.stages.iter().filter_map(|stage| stage.start.as_ref());
         match starts()
-            .find(|start| start.live)
+            .find(|start| !start.exited())
             .or_else(|| starts().max_by_key(|start| start.started_at))
         {
             Some(start) => self.terminal_of(start),

@@ -248,9 +248,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_profile_that_offers_no_hooks,
         },
         Scenario {
-            name: "status: a place whose fake agent reads received, asking, own work, ended and last words from its terminal and builds every other part gives those five degraded, in that order, each with how flume reads it from the terminal",
+            name: "status: a place whose fake agent reads received, asking, own work and last words from its terminal and builds every other part gives those four degraded, in that order, each with how flume reads it from the terminal",
             cites: &["56", "171", "174"],
-            run: a_profile_that_reads_the_five_from_its_terminal,
+            run: a_profile_that_reads_the_four_from_its_terminal,
         },
         Scenario {
             name: "status: an agent whose profile builds every part names none degraded, its JSON holding no degraded",
@@ -1352,23 +1352,17 @@ fn a_profile_that_offers_no_hooks(_: &()) -> Outcome {
 
 /// The place-status spec's scenario "A profile that reads the five from
 /// its terminal".
-fn a_profile_that_reads_the_five_from_its_terminal(_: &()) -> Outcome {
+fn a_profile_that_reads_the_four_from_its_terminal(_: &()) -> Outcome {
     let world = World::new();
     building_every_part(&world);
     world
         .agent
         .reads_from_its_terminal(&flume_fakes::FakeAgent::FROM_TERMINAL);
     let (agent, json) = fix_with_a_mode(&world, &launch("fix", "one", Some("mend it")))?;
-    let five = [
-        Part::Received,
-        Part::Asking,
-        Part::OwnWork,
-        Part::Ended,
-        Part::LastWords,
-    ];
+    let four = [Part::Received, Part::Asking, Part::OwnWork, Part::LastWords];
     ensure_eq!(
         agent.degraded,
-        five.map(|part| DegradedPart {
+        four.map(|part| DegradedPart {
             part,
             read: part.read().into(),
         })
@@ -1389,10 +1383,6 @@ fn a_profile_that_reads_the_five_from_its_terminal(_: &()) -> Outcome {
             {
                 "part": "own_work",
                 "read": "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then"
-            },
-            {
-                "part": "ended",
-                "read": "read from the terminal, ended once it reads the agent stopped"
             },
             {
                 "part": "last_words",

@@ -229,9 +229,6 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
         2,
         "each reading logged"
     );
-    assert_eq!(agent.ended(folder, &who), Reading::No);
-    agent.set_ended(&who, Reading::Yes);
-    assert_eq!(agent.ended(folder, &who), Reading::Yes);
     agent.no_send_back();
     agent.no_on_quiet();
     agent.no_guard();
@@ -256,7 +253,6 @@ fn a_new_fake_agent_builds_its_default_parts() {
         Part::Received,
         Part::Asking,
         Part::OwnWork,
-        Part::Ended,
         Part::LastWords,
         Part::SendBack,
         Part::Guard,
@@ -297,7 +293,6 @@ fn the_agents_record_is_read_in_its_folder_alone() {
     assert_eq!(agent.asking("/state/fix--one", &who), Reading::No);
     assert_eq!(agent.asking("/state/fix--two", &who), Reading::Unknown);
     assert_eq!(agent.own_work("/state/fix--two", &who), Reading::Unknown);
-    assert_eq!(agent.ended("/state/fix--two", &who), Reading::Unknown);
     assert_eq!(
         agent.received("/state/fix--two", &who, "go"),
         Received::Unknown
@@ -866,12 +861,10 @@ fn a_carried_start_scripted_to_end_before_its_word() {
     assert_ne!(terminal.state(&carried), AgentState::Stopped);
     assert_eq!(agent.started(folder, &carried), Reading::No);
     assert_eq!(terminal.state(&carried), AgentState::Stopped);
-    assert_eq!(agent.ended(folder, &carried), Reading::Yes);
 
     let fresh = identity("code", 3);
     opened(&fresh, None);
     assert_eq!(agent.started(folder, &fresh), Reading::Yes);
-    assert_eq!(agent.ended(folder, &fresh), Reading::No);
     assert_ne!(terminal.state(&fresh), AgentState::Stopped);
 }
 
@@ -3768,14 +3761,11 @@ fn a_fake_agents_session_ended_after_its_stop_short() {
     }
     agent.ends_after_stop_short(&asking);
     assert_eq!(terminal.state(&asking), AgentState::Waiting, "before");
-    assert_eq!(agent.ended(folder, &asking), Reading::No, "before");
     agent.stopped_short(&asking);
     agent.stopped_short(&other);
     host.advance(3600);
     assert_eq!(terminal.state(&asking), AgentState::Stopped);
-    assert_eq!(agent.ended(folder, &asking), Reading::Yes);
     assert_eq!(terminal.state(&other), AgentState::Waiting);
-    assert_eq!(agent.ended(folder, &other), Reading::No);
     let ended: Vec<String> = agent
         .log
         .calls()
@@ -4733,4 +4723,145 @@ fn the_fake_claim_store_scripts_the_sends_of_each_drive() {
         },
         "a drive with no send given, once it reads again"
     );
+}
+
+/// A wake that counts its calls, and the count.
+fn counted_wake() -> (Wake, Arc<std::sync::atomic::AtomicUsize>) {
+    let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = woken.clone();
+    let wake: Wake = Arc::new(move || {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    (wake, woken)
+}
+
+fn woken(count: &std::sync::atomic::AtomicUsize) -> usize {
+    count.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The seam-fakes spec's scenario "Each way an exit is heard".
+#[test]
+fn the_fake_terminal_sends_each_watched_exit() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host.clone());
+    let opened = |who: &Identity| {
+        terminal.open(
+            &place_ref(),
+            "/state/fix--one",
+            &AgentCommand::default(),
+            who,
+            &OpenIn::Own,
+            None,
+        );
+    };
+    let ended = Heard::Exited { exit: Exit::Ended };
+
+    // Killed: nothing before, the exit after, the wake called once.
+    let killed = identity("code", 1);
+    opened(&killed);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&killed, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "a killed agent, before");
+    terminal.kill(&killed);
+    assert_eq!(woken(&count), 1, "a killed agent's wake");
+    assert_eq!(watch.heard(), ended, "a killed agent");
+    assert_eq!(watch.heard(), ended, "a killed agent, again");
+    assert_eq!(woken(&count), 1, "a killed agent's wake, once");
+
+    // Closed.
+    let closed = identity("code", 2);
+    opened(&closed);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&closed, wake);
+    assert_eq!(terminal.close(&closed), Closed::Closed);
+    assert_eq!(woken(&count), 1, "a closed agent's wake");
+    assert_eq!(watch.heard(), ended, "a closed agent");
+
+    // Scheduled stopped: heard once the clock passes it.
+    let scheduled = identity("code", 3);
+    opened(&scheduled);
+    terminal.schedule(&scheduled, host.now() + 60, AgentState::Stopped);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&scheduled, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "a scheduled stop, before");
+    host.advance(60);
+    assert_eq!(watch.heard(), ended, "a scheduled stop");
+    assert_eq!(woken(&count), 1, "a scheduled stop's wake");
+
+    // Held back, then sent with its code.
+    let held = identity("code", 4);
+    opened(&held);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&held, wake);
+    terminal.hold_exit(&held);
+    terminal.set_state(&held, AgentState::Stopped);
+    assert_eq!(terminal.state(&held), AgentState::Stopped, "a held agent");
+    assert_eq!(watch.heard(), Heard::Nothing, "a held exit");
+    assert_eq!(woken(&count), 0, "a held exit's wake");
+    terminal.send_exit(&held, Exit::Code { code: 3 });
+    assert_eq!(woken(&count), 1, "a sent exit's wake");
+    assert_eq!(
+        watch.heard(),
+        Heard::Exited {
+            exit: Exit::Code { code: 3 }
+        },
+        "a sent exit"
+    );
+
+    // No sender yet.
+    let unsent = identity("code", 5);
+    opened(&unsent);
+    terminal.no_sender(&unsent);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&unsent, wake);
+    assert_eq!(watch.heard(), Heard::NotYet, "no sender");
+    assert_eq!(woken(&count), 0, "no sender's wake");
+
+    // Out of reach, lost for good, then brought back for a new watch.
+    let lost = identity("code", 6);
+    opened(&lost);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&lost, wake);
+    terminal.lose(&lost);
+    let out = Heard::Lost {
+        why: FAKE_LOST.into(),
+    };
+    assert_eq!(woken(&count), 1, "a lost sender's wake");
+    assert_eq!(watch.heard(), out, "a lost sender");
+    let (wake, again) = counted_wake();
+    assert_eq!(terminal.watch(&lost, wake).heard(), out, "armed while lost");
+    assert_eq!(woken(&again), 0, "armed while lost, its wake");
+    terminal.reach(&lost);
+    assert_eq!(watch.heard(), out, "lost for good");
+    let (wake, _) = counted_wake();
+    let back = terminal.watch(&lost, wake);
+    assert_eq!(back.heard(), Heard::Nothing, "armed once reached");
+
+    // Brought back bare: the watch on the start's run hears its exit, and
+    // one armed after hears the run gone.
+    let bare = identity("code", 7);
+    opened(&bare);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&bare, wake);
+    terminal.forget_all();
+    assert_eq!(woken(&count), 1, "a forgotten agent's wake");
+    assert_eq!(watch.heard(), ended, "a forgotten agent");
+    terminal.resume(&bare);
+    assert_eq!(terminal.state(&bare), AgentState::Waiting, "brought back");
+    let (wake, count) = counted_wake();
+    assert_eq!(
+        terminal.watch(&bare, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "armed after a bare bring-back"
+    );
+    assert_eq!(woken(&count), 0, "gone at its arming, no wake");
+
+    // Never opened.
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        terminal.watch(&identity("verify", 1), wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "never opened"
+    );
+    assert_eq!(terminal.log.of("watch").len(), 11, "each arm logged");
 }

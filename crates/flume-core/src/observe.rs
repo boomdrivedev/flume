@@ -1,0 +1,700 @@
+//! The one observation of a start's agent
+//! (one-observation-says-whether-a-starts-agent-lives): coming up while
+//! flume's opening command runs, before the terminal names the agent;
+//! living until the watch its terminal armed on its exit hears the exit;
+//! unknown while that watch's sender is out of reach; or exited, with why.
+//! Whether it lives comes from the watch alone: no agent is asked and no
+//! process read. Read whole, a living agent's doing comes from its
+//! terminal, a reading of it stopped while its watch heard no exit taken as
+//! unknown, so it is never quiet by it, and what it said from its own
+//! record. The record's observation is a cache the observation overrides
+//! (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+//!
+//! The engine holds one watch for each start whose agent its terminal
+//! named, armed at the start's first observation once it is named, kept
+//! by the start's identity, and armed again at the first observation of
+//! the settle after one that read its sender lost; none is armed for a
+//! start whose record holds its exit, which is final
+//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch wakes the
+//! engine's wake, which flume host sets, and settles nothing
+//! (no-terminal-settles-a-place).
+
+use crate::{lock, Engine, QUIET_LIMIT};
+use flume_seams::*;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// How deep an observation reads: whether the agent lives alone, which
+/// the room count, what is pending and the filter of the live starts
+/// read, or whole, with what a living agent does and said, which status, a
+/// stop, a message and each step that acts on the agent read. Both share
+/// the reading of whether it lives, so they never disagree on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Life,
+    Whole,
+}
+
+/// The watches the engine armed, each by its start's identity and secret,
+/// so a place made again under a name gone never reads an earlier start's
+/// watch, the wake each calls, and how many settles began: flume host's one
+/// memory, which it gives every engine it builds, or an engine's own.
+#[derive(Default)]
+pub struct Watches {
+    held: Mutex<BTreeMap<(Identity, String), Kept>>,
+    wake: Arc<Mutex<Option<Wake>>>,
+    settles: AtomicU64,
+}
+
+/// One watch kept, and the settle that first read its sender lost, none
+/// while it has not.
+struct Kept {
+    watch: Box<dyn Watch>,
+    lost_at: Option<u64>,
+}
+
+impl Watches {
+    /// The wake each watch is given: whatever wake the engine's `on_exit`
+    /// set when it is called, nothing before.
+    fn waker(&self) -> Wake {
+        let wake = self.wake.clone();
+        Arc::new(move || {
+            let wake = lock(&wake).clone();
+            if let Some(wake) = wake {
+                wake();
+            }
+        })
+    }
+
+    /// Whether a watch is held for `identity`.
+    #[cfg(test)]
+    pub(crate) fn holds(&self, identity: &Identity) -> bool {
+        lock(&self.held).keys().any(|(held, _)| held == identity)
+    }
+
+    /// Drops each watch of `identity`, ending whatever it holds.
+    pub(crate) fn forget(&self, identity: &Identity) {
+        let dropped: Vec<Kept> = {
+            let mut held = lock(&self.held);
+            let keys: Vec<(Identity, String)> = held
+                .keys()
+                .filter(|(held, _)| held == identity)
+                .cloned()
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| held.remove(&key))
+                .collect()
+        };
+        drop(dropped);
+    }
+}
+
+/// Whether a step of a settle still reads the exit of `stage`'s start to
+/// take the close it implies, so the record does not hold it yet: while the
+/// stage runs, read lost, delivered or never begun by the step that reads
+/// its exit.
+fn awaits_close(stage: &StageHeld) -> bool {
+    stage.state.running()
+}
+
+/// The watch of an agent whose terminal no profile answers for: its sender
+/// out of reach, naming why, and its wake never called.
+pub(crate) struct Unreached(pub String);
+
+impl Watch for Unreached {
+    fn heard(&self) -> Heard {
+        Heard::Lost {
+            why: self.0.clone(),
+        }
+    }
+}
+
+impl Engine {
+    /// The observation of `start`'s agent in the place `id`, read as deep
+    /// as `look` says.
+    pub fn observe(&self, id: &PlaceId, start: &StartHeld, look: Look) -> Observation {
+        let life = self.life(id, start);
+        match (look, life) {
+            (Look::Whole, Observation::Lives { .. }) => Observation::Lives {
+                doing: Some(self.doing(id, start)),
+                said: Some(self.said(id, start)),
+            },
+            (_, life) => life,
+        }
+    }
+
+    /// Whether `start`'s agent lives: coming up while flume's opening
+    /// command runs; exited, never opened, where no agent was named once it
+    /// ran no more; its recorded exit, which is final; else what its watch
+    /// heard, a watch with no sender yet coming up until its stage's limit
+    /// passes from its start and exited, never renewed, after.
+    fn life(&self, id: &PlaceId, start: &StartHeld) -> Observation {
+        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+            return Observation::ComingUp;
+        }
+        if !start.named {
+            return Observation::Exited {
+                exit: Exit::NeverOpened,
+            };
+        }
+        if let Some(observed) = start.observed.as_ref().filter(|_| start.exited()) {
+            return observed.observation.clone();
+        }
+        match self.heard(start) {
+            Heard::Nothing => Observation::lives(),
+            Heard::NotYet if self.host.now() >= start.started_at + self.limit_of(id, start) => {
+                Observation::Exited {
+                    exit: Exit::NeverRenewed,
+                }
+            }
+            Heard::NotYet => Observation::ComingUp,
+            Heard::Exited { exit } => Observation::Exited { exit },
+            Heard::Lost { why } => Observation::Unknown { why },
+        }
+    }
+
+    /// The quiet limit of `start`'s stage, flume's own where its
+    /// declaration sets none or the place is no longer read.
+    fn limit_of(&self, id: &PlaceId, start: &StartHeld) -> Seconds {
+        use crate::start::Starts;
+        self.store
+            .read(id)
+            .and_then(|read| {
+                let index = read.state.index_of(&start.identity)?;
+                read.state.declared(index).quiet_limit
+            })
+            .unwrap_or(QUIET_LIMIT)
+    }
+
+    /// What `start`'s watch heard, arming it first where none is held; a
+    /// watch whose sender an earlier settle read lost is dropped and armed
+    /// again, the one read that may hear the exit at once.
+    fn heard(&self, start: &StartHeld) -> Heard {
+        let settle = self.watches.settles.load(Ordering::SeqCst);
+        let key = (start.identity.clone(), start.secret.0.clone());
+        {
+            let mut held = lock(&self.watches.held);
+            if let Some(kept) = held.get_mut(&key) {
+                let heard = kept.watch.heard();
+                match (&heard, kept.lost_at) {
+                    (Heard::Lost { .. }, Some(at)) if at < settle => {
+                        held.remove(&key);
+                    }
+                    (Heard::Lost { .. }, None) => {
+                        kept.lost_at = Some(settle);
+                        return heard;
+                    }
+                    _ => return heard,
+                }
+            }
+        }
+        // Armed out of the lock, as arming is a bounded call on the
+        // terminal; where another observation armed it meanwhile, its
+        // watch is kept and this one dropped.
+        let watch = self.agent_on(start).watch(self.watches.waker());
+        let heard = watch.heard();
+        let mut held = lock(&self.watches.held);
+        if let Some(kept) = held.get(&key) {
+            return kept.watch.heard();
+        }
+        let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
+        held.insert(key, Kept { watch, lost_at });
+        heard
+    }
+
+    /// What a living agent does, as its terminal reads it: asking only
+    /// where its profile's mark says it asks, or its profile does not build
+    /// asking; and stopped read as unknown, so it is not quiet.
+    fn doing(&self, id: &PlaceId, start: &StartHeld) -> Doing {
+        let agent = self.agent(&start.program);
+        let folder = self.store.folder(id);
+        match self.terminal_state(agent.as_deref(), &folder, start) {
+            AgentState::Working => Doing::Working,
+            AgentState::Waiting => Doing::Waiting,
+            AgentState::Asking => Doing::Asking,
+            AgentState::Stopped | AgentState::Unknown => Doing::Unknown,
+        }
+    }
+
+    /// The observation read whole from `reading`, the agent as a step or
+    /// status read it, so its terminal is read once for both.
+    pub(crate) fn whole_of(
+        &self,
+        id: &PlaceId,
+        start: &StartHeld,
+        reading: &crate::reading::AgentReading,
+    ) -> Observation {
+        match self.life(id, start) {
+            Observation::Lives { .. } => Observation::Lives {
+                doing: Some(match reading.state {
+                    AgentState::Working => Doing::Working,
+                    AgentState::Waiting => Doing::Waiting,
+                    AgentState::Asking => Doing::Asking,
+                    AgentState::Stopped | AgentState::Unknown => Doing::Unknown,
+                }),
+                said: Some(Said {
+                    started: reading.started,
+                    received: self.received_of(id, start),
+                    asking: reading.asking,
+                }),
+            },
+            life => life,
+        }
+    }
+
+    /// What a living agent said, from its own record: its word that it
+    /// started, its prompt's receipt and its asking, each as the settles
+    /// read them; each unknown where no profile answers for its program.
+    fn said(&self, id: &PlaceId, start: &StartHeld) -> Said {
+        let Some(agent) = self.agent(&start.program) else {
+            return Said {
+                started: Reading::Unknown,
+                received: Reading::Unknown,
+                asking: Reading::Unknown,
+            };
+        };
+        let folder = self.store.folder(id);
+        Said {
+            started: self.started(agent.as_ref(), id, start),
+            received: self.received_of(id, start),
+            asking: self.read_asking(agent.as_ref(), &folder, start),
+        }
+    }
+
+    /// Whether the start's prompt was received: read where a settle read
+    /// it, else from its profile where it builds received, else not yet.
+    fn received_of(&self, id: &PlaceId, start: &StartHeld) -> Reading {
+        let Some(agent) = self.agent(&start.program) else {
+            return Reading::Unknown;
+        };
+        let folder = self.store.folder(id);
+        if start.prompt.received_at.is_some() {
+            Reading::Yes
+        } else if agent.parts().builds(Part::Received) {
+            match agent.received(&folder, &start.identity, &start.prompt.text) {
+                Received::Received { .. } => Reading::Yes,
+                Received::NotReceived { .. } => Reading::No,
+                Received::Unknown => Reading::Unknown,
+            }
+        } else {
+            Reading::No
+        }
+    }
+
+    /// The start of a conversation's lost stage, the place's current, whose
+    /// pane holds an agent the terminal brought back, which flume left
+    /// there for a person: its caller's stop ends it, and status gives it
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn left_agent<'a>(&self, held: &'a HeldState) -> Option<(usize, &'a StartHeld)> {
+        let index = held.current?;
+        let stage = &held.stages[index];
+        let left = stage.state == StageState::Lost
+            && stage.end.as_ref().is_some_and(|end| end.left_in_pane);
+        let start = stage.start.as_ref().filter(|_| left)?;
+        (self.agent_on(start).state() != AgentState::Stopped).then_some((index, start))
+    }
+
+    /// The wake every watch calls when it hears an exit or loses its
+    /// sender: flume host's, which settles; none until it is set.
+    pub fn on_exit(&self, wake: Wake) {
+        *lock(&self.watches.wake) = Some(wake);
+    }
+
+    /// Arms the watch of every start, in every place, whose record holds
+    /// no exit, so each exit missed while no watch was armed, a reboot's
+    /// among them, is heard at once
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn arm_live(&self) {
+        for read in self.store.read_every() {
+            let held = read.state;
+            // A tidied place's tidy ended every agent of it.
+            if matches!(held.phase, Phase::Tidied { .. }) {
+                continue;
+            }
+            for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
+                if !start.exited() {
+                    self.observe(&held.place.id, start, Look::Life);
+                }
+            }
+        }
+    }
+
+    /// Writes the observation of each start of the place `id` whose record
+    /// holds no exit, where it differs from the record by its kind or why,
+    /// never by its time alone, in one write; a watch whose exit it writes
+    /// is dropped (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    /// The steps that read the observation take the close it implies; this
+    /// writes what they read.
+    pub(crate) fn record(&self, id: &PlaceId) {
+        self.record_of(id, None);
+    }
+
+    /// [`Engine::record`] for the start under `only` alone, where it names
+    /// one, as a close of that start writes what its watch heard.
+    pub(crate) fn record_of(&self, id: &PlaceId, only: Option<&Identity>) {
+        use crate::start::Starts;
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        let seen: Vec<(Identity, Observation)> = read
+            .state
+            .live_starts()
+            .filter(|(_, start)| only.is_none_or(|only| *only == start.identity))
+            .filter_map(|(_, start)| {
+                let observation = self.observe(id, start, Look::Life);
+                let differs = start
+                    .observed
+                    .as_ref()
+                    .is_none_or(|kept| kept.observation.differs(&observation));
+                differs.then(|| (start.identity.clone(), observation))
+            })
+            .collect();
+        if seen.is_empty() {
+            return;
+        }
+        let now = self.host.now();
+        let written = self
+            .update(id, |held| {
+                let mut written = vec![];
+                for (identity, observation) in &seen {
+                    let Some(index) = held.index_of(identity) else {
+                        continue;
+                    };
+                    // An exit a step still reads to take its close is that
+                    // step's to write: the record holds it once no step does.
+                    if observation.exited() && awaits_close(&held.stages[index]) {
+                        continue;
+                    }
+                    let Some(start) = held.stages[index]
+                        .start
+                        .as_mut()
+                        .filter(|start| !start.exited())
+                    else {
+                        continue;
+                    };
+                    if start
+                        .observed
+                        .as_ref()
+                        .is_none_or(|kept| kept.observation.differs(observation))
+                    {
+                        start.observed = Some(Observed {
+                            observation: observation.clone(),
+                            at: now,
+                        });
+                        written.push((identity.clone(), observation.clone()));
+                    }
+                }
+                if written.is_empty() {
+                    crate::Step::Keep(written)
+                } else {
+                    crate::Step::Write(written)
+                }
+            })
+            .unwrap_or_default();
+        for (identity, observation) in written {
+            match &observation {
+                Observation::Exited { .. } => self.forget_watch(&identity),
+                Observation::Unknown { why } => self.log(&format!(
+                    "the watch on the agent {identity}'s exit is out of reach: {why}"
+                )),
+                Observation::ComingUp | Observation::Lives { .. } => {}
+            }
+        }
+    }
+
+    /// Ends every watch armed, as flume host stops.
+    pub fn end_watches(&self) {
+        let dropped = std::mem::take(&mut *lock(&self.watches.held));
+        drop(dropped);
+    }
+
+    /// A settle begins: a watch whose sender an earlier settle read lost
+    /// is armed again at its next observation.
+    pub(crate) fn settle_begins(&self) {
+        self.watches.settles.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Drops the watch of `identity`: its exit is recorded, or its place
+    /// tidied.
+    pub(crate) fn forget_watch(&self, identity: &Identity) {
+        self.watches.forget(identity);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::telemetry::tests::World;
+    use std::sync::atomic::AtomicUsize;
+
+    /// The place `fix--<name>` launched and settled until its stage began,
+    /// over one engine, with its id and its start as held.
+    fn begun(world: &World, engine: &Engine, name: &str) -> (PlaceId, StartHeld) {
+        let id = world.launch(name);
+        engine.settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Begun, "{held:?}");
+        (id, held.stages[0].start.clone().expect("its start"))
+    }
+
+    fn arms(world: &World, start: &StartHeld) -> usize {
+        world
+            .terminal
+            .log
+            .of("watch")
+            .iter()
+            .filter(|line| **line == format!("watch {}", start.identity))
+            .count()
+    }
+
+    #[test]
+    fn observe_a_start_coming_up_while_its_opening_runs() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, mut start) = begun(&world, &engine, "one");
+        start.named = false;
+        start.opening = Some(world.host.command());
+        assert_eq!(
+            engine.observe(&id, &start, Look::Whole),
+            Observation::ComingUp
+        );
+        start.opening = Some("a command that is gone".into());
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::Exited {
+                exit: Exit::NeverOpened
+            },
+            "its opening gone with no agent named"
+        );
+        start.opening = None;
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::Exited {
+                exit: Exit::NeverOpened
+            },
+            "no agent named and no opening"
+        );
+    }
+
+    #[test]
+    fn observe_a_living_agent_by_its_watch_armed_once() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        assert!(start.named, "the open named its agent");
+        world.terminal.log.clear();
+        let engine = world.engine();
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        world
+            .terminal
+            .set_state(&start.identity, AgentState::Working);
+        assert_eq!(
+            engine.observe(&id, &start, Look::Whole),
+            Observation::Lives {
+                doing: Some(Doing::Working),
+                said: Some(Said {
+                    started: Reading::Yes,
+                    received: Reading::Yes,
+                    asking: Reading::No,
+                }),
+            }
+        );
+        assert_eq!(arms(&world, &start), 1, "one arm for its observations");
+        assert!(engine.watches.holds(&start.identity));
+        assert!(
+            world.agent.log.of("live").is_empty() && world.terminal.log.of("process").is_empty(),
+            "no process read and no agent asked whether it lives"
+        );
+    }
+
+    #[test]
+    fn observe_a_pane_read_stopped_before_its_exit_as_living_and_unknown() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        world.terminal.hold_exit(&start.identity);
+        world.terminal.kill(&start.identity);
+        let Observation::Lives { doing, .. } = engine.observe(&id, &start, Look::Whole) else {
+            panic!("a pane read stopped before its exit is heard reads living");
+        };
+        assert_eq!(doing, Some(Doing::Unknown), "not quiet");
+        world
+            .terminal
+            .send_exit(&start.identity, Exit::Code { code: 3 });
+        assert_eq!(
+            engine.observe(&id, &start, Look::Whole),
+            Observation::Exited {
+                exit: Exit::Code { code: 3 }
+            }
+        );
+    }
+
+    #[test]
+    fn observe_a_recorded_exit_with_no_watch_armed() {
+        let world = World::new();
+        let (id, mut start) = begun(&world, &world.engine(), "one");
+        let engine = world.engine();
+        start.observed = Some(Observed {
+            observation: Observation::Exited { exit: Exit::Gone },
+            at: 1,
+        });
+        world.terminal.log.clear();
+        assert_eq!(
+            engine.observe(&id, &start, Look::Whole),
+            Observation::Exited { exit: Exit::Gone }
+        );
+        assert_eq!(arms(&world, &start), 0, "no watch armed on a recorded exit");
+        // A record of it living is overridden by what its watch hears.
+        start.observed = Some(Observed {
+            observation: Observation::lives(),
+            at: 1,
+        });
+        world.terminal.kill(&start.identity);
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::Exited { exit: Exit::Gone }
+        );
+    }
+
+    #[test]
+    fn observe_a_watch_with_no_sender_coming_up_until_its_limit() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        world.terminal.no_sender(&start.identity);
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::ComingUp
+        );
+        world
+            .host
+            .advance(start.started_at + QUIET_LIMIT - world.host.now());
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::Exited {
+                exit: Exit::NeverRenewed
+            }
+        );
+    }
+
+    #[test]
+    fn observe_a_lost_sender_unknown_and_arm_it_again_at_the_next_settle() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        let before = arms(&world, &start);
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        world.terminal.lose(&start.identity);
+        let lost = Observation::Unknown {
+            why: flume_fakes::FAKE_LOST.into(),
+        };
+        assert_eq!(engine.observe(&id, &start, Look::Life), lost);
+        world.terminal.reach(&start.identity);
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            lost,
+            "lost until the settle after"
+        );
+        assert_eq!(arms(&world, &start), before);
+        engine.settle_begins();
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        assert_eq!(
+            arms(&world, &start),
+            before + 1,
+            "armed again at the next settle"
+        );
+        engine.forget_watch(&start.identity);
+        assert!(!engine.watches.holds(&start.identity));
+    }
+
+    #[test]
+    fn observe_each_exit_wakes_the_engines_wake() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        let woken = Arc::new(AtomicUsize::new(0));
+        let counter = woken.clone();
+        engine.on_exit(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        world.terminal.kill(&start.identity);
+        assert_eq!(
+            woken.load(Ordering::SeqCst),
+            1,
+            "the wake set after its arm"
+        );
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::Exited { exit: Exit::Ended }
+        );
+    }
+
+    #[test]
+    fn a_rounds_wait_that_writes_an_exit_drops_its_watch() {
+        // A stage that waits on the person's round once its agent exited
+        // writes the exit with the round, and drops the start's watch as
+        // every write of an exit does, rather than keeping it until the
+        // place is tidied.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        assert!(engine.watches.holds(&start.identity));
+        world.terminal.kill(&start.identity);
+        assert!(engine.wait_on_round(&id, 0, &start, false));
+        let held = world.store.held(&id).expect("the place");
+        let recorded = held.stages[0].start.as_ref().expect("its start");
+        assert!(recorded.exited(), "{recorded:?}");
+        assert!(
+            !engine.watches.holds(&start.identity),
+            "its watch dropped with its exit"
+        );
+    }
+
+    #[test]
+    fn observe_arm_live_arms_each_start_whose_record_holds_no_exit() {
+        let world = World::new();
+        let (one, first) = begun(&world, &world.engine(), "one");
+        let (two, second) = begun(&world, &world.engine(), "two");
+        world.engine().update(&two, |held| {
+            if let Some(start) = held.stages[0].start.as_mut() {
+                start.observed = Some(Observed {
+                    observation: Observation::Exited { exit: Exit::Gone },
+                    at: 1,
+                });
+            }
+            crate::Step::Write(())
+        });
+        world.terminal.log.clear();
+        let engine = world.engine();
+        engine.arm_live();
+        assert_eq!(arms(&world, &first), 1, "{one:?}'s start");
+        assert_eq!(
+            arms(&world, &second),
+            0,
+            "a start whose record holds its exit"
+        );
+        assert!(engine.watches.holds(&first.identity));
+    }
+}

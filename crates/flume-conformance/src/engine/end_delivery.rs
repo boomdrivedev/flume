@@ -674,7 +674,7 @@ fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
         world.held(&id).and_then(|held| held.stages[0]
             .start
             .as_ref()
-            .map(|start| (start.n, start.live))),
+            .map(|start| (start.n, !start.exited()))),
         Some((2, true)),
         "code's start after the retry"
     );

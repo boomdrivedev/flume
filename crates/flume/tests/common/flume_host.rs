@@ -22,8 +22,9 @@ use weir_resident::children::Call;
 use weir_resident::kit::{self, Setup};
 
 /// The watch's bound the tests' flume host keeps: long enough that it
-/// settles only at once and at each change its merge queue's subscription
-/// hears, so a test settles by its own commands.
+/// settles only at once, at each change its merge queue's subscription
+/// hears and at each agent's exit its watches hear, so a test settles by
+/// its own commands and by the exits it makes.
 pub const EVERY: &str = "1h";
 
 /// What flume host says on its error stream once it serves on its socket.
@@ -199,6 +200,12 @@ impl FlumeHost {
             Ok(Err(words)) => panic!("{words}"),
             Err(_) => panic!("flume host's kit ended before flume host served"),
         }
+    }
+
+    /// What flume host has said on its error stream so far, its lines as
+    /// `host.log` holds them.
+    pub fn said(&self) -> String {
+        std::fs::read_to_string(self.folder.join("host.log")).unwrap_or_default()
     }
 }
 

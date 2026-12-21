@@ -24,7 +24,8 @@
 //! checkout of each repository of each drive, and each drive's workspace
 //! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
 //! keeper with flume host, by what [`keeping_of_host`] reads at each keep
-//! (flume-host-keeps-a-main-checkout-of-each-repository). No tool is
+//! (flume-host-keeps-a-main-checkout-of-each-repository). The
+//! operating system's notice of a process's exit is [`exit`]'s. No tool is
 //! named here
 //! (code-outside-a-profile-names-no-tool).
 
@@ -32,6 +33,7 @@ pub mod attach;
 pub mod checkouts;
 pub mod clones;
 pub mod config;
+pub mod exit;
 pub mod follows;
 pub mod history;
 pub mod hold;

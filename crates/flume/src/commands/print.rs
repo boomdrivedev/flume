@@ -14,11 +14,11 @@ use flume_core::{
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, FixEnded, Forecast,
-    Given, HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
-    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
-    StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, Watch,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    Given, HeldFrom, Hold, HoldOn, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
+    LabelHeld, Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase,
+    PlaceRead, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SessionFrom, SessionHeld,
+    StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart,
+    WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1496,7 +1496,7 @@ fn intent_words(intent: &IntentKey) -> String {
 /// settings' files and how they were passed, and what its record says
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
-    let mut lines = vec![agent_line(agent)];
+    let mut lines = vec![agent_line(agent), observation_line(agent)];
     lines.extend(where_line(agent, stream, kind));
     lines.push(terminal_line(agent));
     for (setting, given) in &agent.settings.from {
@@ -1606,6 +1606,34 @@ fn own_lines(own: &OwnStatus) -> Vec<String> {
         lines.push("    own settings not read back".to_string());
     }
     lines
+}
+
+/// The agent's observation, `lives, working` or `exited with code 3`,
+/// since when the record holds an unknown, and the record beside it where
+/// it differs, with its time of day
+/// (one-observation-says-whether-a-starts-agent-lives,
+/// flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+fn observation_line(agent: &AgentStatus) -> String {
+    let mut line = format!("    observed: {}", agent.observation.words());
+    if let Some(since) = agent.since {
+        line.push_str(&format!(", since {}", clock(since)));
+    }
+    if let Some(recorded) = &agent.recorded {
+        let held = match &recorded.observation {
+            Observation::Lives { .. } => "living".to_string(),
+            other => other.words(),
+        };
+        line.push_str(&format!("; recorded {held} at {}", clock(recorded.at)));
+    }
+    line
+}
+
+/// A time by the clock's seconds as its time of day, `09:41`, in UTC.
+fn clock(at: Seconds) -> String {
+    i64::try_from(at)
+        .ok()
+        .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+        .map_or_else(|| at.to_string(), |at| at.format("%H:%M").to_string())
 }
 
 /// The current agent's line: its identity, program, said to come from its
@@ -2495,16 +2523,16 @@ fn confirm_words(end: &flume_core::EndStatus, recipient: &str) -> String {
 /// (a-settle-reads-only-the-places-where-something-is-pending).
 fn watch_line(host: &HostStatus) -> String {
     match (host.watch, host.watch_lapsed) {
-        (Watch::Bound { seconds }, _) => format!(
+        (HostWatch::Bound { seconds }, _) => format!(
             "  a caller keeps watch: the places where something is pending settle every {}, last at {}",
             duration(seconds),
             host.watch_settled
                 .map_or_else(|| "an unknown time".to_string(), |at| at.to_string())
         ),
-        (Watch::None, Some(lapsed)) => format!(
+        (HostWatch::None, Some(lapsed)) => format!(
             "  no caller keeps watch since {lapsed}: the places where something is pending settle at each command of flume's that acts"
         ),
-        (Watch::None, None) => {
+        (HostWatch::None, None) => {
             "  no caller keeps watch: the places where something is pending settle at each command of flume's that acts"
                 .into()
         }
@@ -2926,6 +2954,86 @@ mod tests {
         );
     }
 
+    /// The place-status spec's scenario "An observation in both forms".
+    #[test]
+    fn status_gives_an_agents_observation() {
+        use flume_seams::{Doing, Exit, Observed, Said};
+        let agent = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:1".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: None,
+            state: AgentState::Working,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::No,
+            own_tasks: vec![],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+            unscoped: None,
+            observation: Observation::Lives {
+                doing: Some(Doing::Working),
+                said: Some(Said {
+                    started: Reading::Yes,
+                    received: Reading::Yes,
+                    asking: Reading::No,
+                }),
+            },
+            recorded: None,
+            since: None,
+        };
+        let at_0941 = 9 * 3600 + 41 * 60;
+        let exited = AgentStatus {
+            state: AgentState::Stopped,
+            observation: Observation::Exited {
+                exit: Exit::Code { code: 3 },
+            },
+            recorded: Some(Observed {
+                observation: Observation::lives(),
+                at: at_0941,
+            }),
+            ..agent.clone()
+        };
+        let living = serde_json::to_value(&agent).unwrap();
+        assert_eq!(living["observation"]["is"], "lives", "{living}");
+        assert_eq!(living["observation"]["doing"], "working", "{living}");
+        assert!(living.get("recorded").is_none(), "{living}");
+        let json = serde_json::to_value(&exited).unwrap();
+        assert_eq!(
+            json["observation"],
+            json!({"is": "exited", "exit": {"why": "code", "code": 3}})
+        );
+        assert_eq!(
+            json["recorded"],
+            json!({"observation": {"is": "lives"}, "at": at_0941})
+        );
+        assert_eq!(observation_line(&agent), "    observed: lives, working");
+        assert_eq!(
+            observation_line(&exited),
+            "    observed: exited with code 3; recorded living at 09:41"
+        );
+        assert!(
+            agent_lines(&exited, "default", "fix").contains(
+                &"    observed: exited with code 3; recorded living at 09:41".to_string()
+            ),
+            "the person's form gives it with the agent"
+        );
+    }
+
     #[test]
     fn an_agents_account() {
         let agent = AgentStatus {
@@ -2959,6 +3067,9 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            observation: Observation::lives(),
+            recorded: None,
+            since: None,
         };
         assert_eq!(
             agent_line(&agent),
@@ -3031,6 +3142,9 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            observation: Observation::lives(),
+            recorded: None,
+            since: None,
         };
         let lines = agent_lines(&agent, "work", "fix");
         assert_eq!(
@@ -3093,6 +3207,9 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            observation: Observation::lives(),
+            recorded: None,
+            since: None,
         };
         assert!(
             !agent_lines(&held, "work", "fix")
@@ -3760,6 +3877,9 @@ mod tests {
             model: None,
             degraded: vec![],
             unscoped: None,
+            observation: Observation::lives(),
+            recorded: None,
+            since: None,
         }
     }
 
@@ -3836,7 +3956,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             [
                 r#"    programs.agent.settings.line = "work" (from host-stream)"#,
                 r#"    programs.agent.settings.tui = "fullscreen" (from host, the file /home/user/agent.json)"#,
@@ -3868,7 +3988,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             [
                 "    programs.agent.settings.allow = […] (from kind)".to_string(),
                 "    programs.agent.settings.hooks = {…} (from host, the file /home/user/agent.json)"
@@ -3882,7 +4002,7 @@ mod tests {
     fn an_agent_with_no_own_settings() {
         let agent = with_own(&[("model", Layer::Launch, "large", None)], None);
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             ["    model = large (from launch)"]
         );
         let none_passed = with_own(
@@ -3899,7 +4019,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            agent_lines(&none_passed, "work", "fix")[2..],
+            agent_lines(&none_passed, "work", "fix")[3..],
             [
                 "    the file /home/user/agent.json (from host)",
                 "    own settings not read back",
@@ -4028,7 +4148,7 @@ mod tests {
             "  agent flume:r:fix--one:code:1 (agent): working, at the effort xhigh (from launch) passed as xhigh, not read back"
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             ["    effort = xhigh (from launch)"]
         );
     }
@@ -4043,7 +4163,7 @@ mod tests {
             "  agent flume:r:fix--one:code:1 (agent): working, at the effort high (from host-kind) passed as high, not read back; the account's CLAUDE_CODE_EFFORT_LEVEL outranks it"
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             [
                 "    effort = high (from host-kind)",
                 "    env.CLAUDE_CODE_EFFORT_LEVEL = <set> (from account)",
@@ -4061,7 +4181,7 @@ mod tests {
             "  agent flume:r:fix--one:code:1 (agent): working"
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             ["    env.CLAUDE_CODE_EFFORT_LEVEL = <set> (from account)"]
         );
     }
@@ -5628,7 +5748,7 @@ mod tests {
         // began, the places where something is pending settling
         // (a-settle-reads-only-the-places-where-something-is-pending).
         let host = HostStatus {
-            watch: Watch::Bound { seconds: 120 },
+            watch: HostWatch::Bound { seconds: 120 },
             watch_settled: Some(47_400),
             watch_ended: Some(47_460),
             ..HostStatus::default()
@@ -5669,7 +5789,7 @@ mod tests {
         // What the terminal lacks, under the line naming the watch.
         let key = "the terminal's /t/config.toml binds no key to flume's places".to_string();
         let host = HostStatus {
-            watch: Watch::Bound { seconds: 30 },
+            watch: HostWatch::Bound { seconds: 30 },
             watch_settled: Some(100),
             terminal_setup: vec![key.clone()],
             ..HostStatus::default()

@@ -45,14 +45,15 @@ A repeat of an act already done SHALL change nothing (74).
 
 A core built anew over the same store and seams SHALL read every place
 again from its held state, its repository, its terminal and the merge
-queue, report each agent that did not survive as lost, and take an
-agent the terminal resumed as the stage's only when its identity and
-its own record both match its start's (77).
+queue, arm the watch of each start whose record holds no exit, report
+each agent whose watch hears it gone as its start's state names it, and
+take an agent the terminal resumed as the stage's only when its
+identity and its own record both match its start's (77).
 
 #### Scenario: The host restarts while code works
 
 - **WHEN** the core is rebuilt over the same fake store while a code stage works, and the fake terminal no longer holds its agent
-- **THEN** the held state is whole, the stage reads lost, and no agent starts until a caller retries (S12, 45, 48)
+- **THEN** the held state is whole, the start's watch answers gone at its arming, the stage reads lost with its room free, and no agent starts until a caller retries (S12, 45, 48)
 
 #### Scenario: A resumed agent with another record
 
@@ -64,13 +65,14 @@ its own record both match its start's (77).
 After a restart, an agent the terminal brought back that is not the
 stage's SHALL be ended once quiet, but one in a conversation's pane,
 which SHALL be left in its pane, sent nothing, and ended only by its
-caller's stop, drop or done; its start SHALL go not live once the
-terminal reads it stopped (31, 49, 51, 52, 77, 114).
+caller's stop, drop or done. Its start SHALL be exited from the
+restart on, since its watch hears the process the start recorded gone,
+and the agent brought back SHALL hold no room (31, 49, 51, 52, 77, 114).
 
 #### Scenario: A bare agent in a conversation's pane
 
 - **WHEN** after a rebuild the fake terminal brings a talk's agent back bare and quiet, and the place is settled three times
-- **THEN** talk reads lost after the first, the fake terminal's log shows no close and no send to that agent, and the start stays live; once the fake terminal reads the agent stopped, the next settle reads the start not live (31, 77, S113)
+- **THEN** talk reads lost after the first, the fake terminal's log shows no close and no send to that agent, and the start is observed exited from the first settle on, its room free (31, 77, S113)
 
 #### Scenario: A bare agent in a code stage's pane
 

@@ -454,7 +454,6 @@ fn held() -> HeldState {
                 start_record: start_record(),
                 record: Some("record-1".into()),
                 prompt: prompt(),
-                live: true,
                 begun_at: Some(75),
                 first_quiet: Some(100),
                 last_head: Revision::new("c3"),
@@ -524,6 +523,8 @@ fn held() -> HeldState {
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                observed: None,
             }),
             since: Some(120),
             session: None,
@@ -2168,7 +2169,10 @@ fn hibernated_talk() -> HeldState {
         resume: 1,
         ..talk.clone()
     };
-    start.live = false;
+    start.observed = Some(Observed {
+        observation: Observation::Exited { exit: Exit::Ended },
+        at: 300,
+    });
     start.first_quiet = None;
     start.account = Some(AccountHeld {
         pool: "work".into(),
@@ -3099,10 +3103,6 @@ impl Agent for Bare {
         Reading::Unknown
     }
 
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::Unknown
-    }
-
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -3129,7 +3129,6 @@ fn each_part_reads_back_from_its_word() {
         "received",
         "asking",
         "own_work",
-        "ended",
         "last_words",
         "spent",
         "windows",
@@ -3151,10 +3150,12 @@ fn each_part_reads_back_from_its_word() {
         );
         round_trips(part);
     }
-    let words = serde_json::from_value::<Part>(serde_json::json!("colour"))
-        .expect_err("`colour` was read as a part")
-        .to_string();
-    assert!(words.contains("`colour`"), "{words}");
+    for word in ["colour", "ended"] {
+        let words = serde_json::from_value::<Part>(serde_json::json!(word))
+            .expect_err(&format!("`{word}` was read as a part"))
+            .to_string();
+        assert!(words.contains(&format!("`{word}`")), "{words}");
+    }
 
     assert_eq!(Part::SendBack.name(), "send-back");
     assert_eq!(Part::OwnWork.name(), "own work");
@@ -3185,7 +3186,6 @@ fn each_part_reads_back_from_its_word() {
             "received",
             "asking",
             "own work",
-            "ended",
             "last words",
             "spent",
             "windows",
@@ -3219,7 +3219,6 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
             "read from the terminal, received once it sees the turn the sending began, the agent working or asking, within 60 seconds",
             "read from the terminal, asking while it reads the agent waiting on a question",
             "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then",
-            "read from the terminal, ended once it reads the agent stopped",
             "read from the terminal, what it shows of the agent",
             "unknown, so the account it runs under is never recorded spent",
             "unknown, so the account it runs under has no reading",
@@ -3256,7 +3255,7 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
     assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
     assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
-    assert_eq!(parts.degraded().len(), 14);
+    assert_eq!(parts.degraded().len(), 13);
     assert!(!parts.degraded().contains(&Part::SendBack));
     assert_eq!(Parts::all().degraded(), vec![]);
     assert_eq!(
@@ -3578,7 +3577,10 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
     });
     let start = stage.start.as_mut().expect("a start");
     start.settings.keep_open = Some("1h".into());
-    start.live = ended_at.is_none();
+    start.observed = ended_at.map(|at| Observed {
+        observation: Observation::Exited { exit: Exit::Ended },
+        at,
+    });
     state.waiting = Some(Waiting {
         on: WaitingOn {
             act: Act::Retry,
@@ -6840,8 +6842,8 @@ fn the_terminal_seams_answers() {
     round_trips(Closed::Refused {
         reason: "still running".into(),
     });
-    round_trips(Watch::Bound { seconds: 30 });
-    round_trips(Watch::None);
+    round_trips(HostWatch::Bound { seconds: 30 });
+    round_trips(HostWatch::None);
     round_trips(Some("pane-3".to_string()));
     round_trips(Some("Do you trust the files in this folder?".to_string()));
 }
@@ -8272,5 +8274,129 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
     assert_eq!(
         serde_json::from_value::<DriveNotes>(serde_json::json!({})).unwrap(),
         DriveNotes::default()
+    );
+}
+
+/// Each exit, each answer of a watch, and each observation, a living one
+/// working with its start's word, its receipt and its asking read, reads
+/// back unchanged (one-observation-says-whether-a-starts-agent-lives).
+#[test]
+fn an_observation_round_trips() {
+    let exits = [
+        Exit::Code { code: 3 },
+        Exit::Ended,
+        Exit::Gone,
+        Exit::Lapsed,
+        Exit::NeverOpened,
+        Exit::NeverRenewed,
+        Exit::RecordedBefore,
+    ];
+    for exit in &exits {
+        round_trips(exit.clone());
+        round_trips(Heard::Exited { exit: exit.clone() });
+        round_trips(Observation::Exited { exit: exit.clone() });
+    }
+    assert_eq!(
+        serde_json::to_value(Exit::Code { code: 3 }).unwrap(),
+        serde_json::json!({"why": "code", "code": 3})
+    );
+    assert_eq!(
+        serde_json::to_value(Exit::NeverRenewed).unwrap(),
+        serde_json::json!({"why": "never_renewed"})
+    );
+    for heard in [
+        Heard::Nothing,
+        Heard::NotYet,
+        Heard::Lost {
+            why: NO_WATCH.into(),
+        },
+    ] {
+        round_trips(heard);
+    }
+    assert_eq!(
+        serde_json::to_value(Heard::NotYet).unwrap(),
+        serde_json::json!({"heard": "not_yet"})
+    );
+    let working = Observation::Lives {
+        doing: Some(Doing::Working),
+        said: Some(Said {
+            started: Reading::Yes,
+            received: Reading::Yes,
+            asking: Reading::No,
+        }),
+    };
+    for observation in [
+        Observation::ComingUp,
+        Observation::lives(),
+        working.clone(),
+        Observation::Unknown {
+            why: "the server does not answer".into(),
+        },
+    ] {
+        round_trips(observation.clone());
+        round_trips(Observed {
+            observation,
+            at: 1_000,
+        });
+    }
+    assert_eq!(
+        serde_json::to_value(&working).unwrap(),
+        serde_json::json!({
+            "is": "lives",
+            "doing": "working",
+            "said": {"started": "yes", "received": "yes", "asking": "no"},
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(Observation::ComingUp).unwrap(),
+        serde_json::json!({"is": "coming_up"})
+    );
+}
+
+/// The agent-observation spec's scenario "Records written with the flag":
+/// a live start reads named with no observation, one not live named and
+/// exited from a record written before at its start's time, and neither is
+/// written back with the flag
+/// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+#[test]
+fn a_start_written_with_a_live_flag_reads_its_observation() {
+    let written = |live: bool| {
+        let mut json = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
+        let fields = json.as_object_mut().unwrap();
+        fields.remove("named");
+        fields.remove("observed");
+        fields.insert("live".into(), serde_json::json!(live));
+        serde_json::from_value::<StartHeld>(json).unwrap()
+    };
+    let live = written(true);
+    assert!(live.named, "a live start's agent was named");
+    assert_eq!(
+        live.observed, None,
+        "a live start's observation is the next settle's"
+    );
+    let ended = written(false);
+    assert!(ended.named, "a start not live was named");
+    assert_eq!(
+        ended.observed,
+        Some(Observed {
+            observation: Observation::Exited {
+                exit: Exit::RecordedBefore
+            },
+            at: ended.started_at,
+        })
+    );
+    assert!(ended.exited());
+    for start in [live, ended] {
+        let back = serde_json::to_value(&start).unwrap();
+        assert!(
+            back.get("live").is_none(),
+            "written back with a live flag: {back}"
+        );
+        assert_eq!(serde_json::from_value::<StartHeld>(back).unwrap(), start);
+    }
+    let unnamed = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
+    assert!(
+        unnamed.get("named").is_none() && unnamed.get("observed").is_none(),
+        "neither written while unset: {unnamed}"
     );
 }

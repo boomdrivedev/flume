@@ -298,8 +298,8 @@ no record flume can read:
 - **Its own work** is done once two settles a minute or more apart read
   it waiting, so its stage delivers no sooner than a minute after it
   goes quiet.
-- **It ended** once herdr reads it stopped, and **its last words** are
-  what its pane shows.
+- **It ended** once its watch hears its exit, and **its last words**
+  are what its pane shows.
 
 Usage limits, send-backs, guards and carrying a session over are not
 offered for such a program. `flume status` names each part so read with
@@ -308,6 +308,35 @@ the agent, `degraded` in its JSON form, with how flume reads it:
 ```text
     own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then
 ```
+
+### How flume hears an agent's exit
+
+Every agent's exit comes from the machine it runs on, never from a
+flag flume keeps or a word the agent writes. Once the terminal names
+the agent, flume arms one watch on it, and the agent lives until that
+watch hears its exit:
+
+- **herdr** watches the process it reads running the agent's program,
+  by its id and the time it started, with the operating system's exit
+  notice: kqueue on macOS and a pidfd on Linux. A process of the same id
+  that started at another time is never watched. Where herdr reads no
+  process for the agent, the watch hears herdr's `pane.exited` and
+  `pane.closed` for its pane instead, by one subscription to each
+  server's socket.
+- **Rex** reads the block's `process` once, then runs `rex wait` on the
+  block, which gives the exit code of the program in it.
+- **The printed command** runs the agent under `flume ack leased`, which
+  holds a lease in the place's own folder while the command runs
+  ([commands run by agents](/reference/commands/#run-by-agents)).
+
+A watch reaches only the terminal's server on flume host's own machine.
+An exit it hears wakes flume host, which settles at once. When flume
+host starts, after a reboot too, it arms every live start's watch
+before its first settle, so each exit it missed is heard then. A pane
+read stopped before its watch hears the exit is not quiet, and flume
+ends nothing for it. A watch whose server does not answer leaves its
+agent unknown: the start holds its room, and status says why and since
+when.
 
 ### Programs herdr reads through its integration
 

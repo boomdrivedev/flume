@@ -2,11 +2,11 @@
 //! the engine built over them.
 
 use crate::fake_harness::flumes_own;
-use flume_core::{Defaults, Engine, WorktreeClaims};
+use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub const REPOSITORY: &str = "/repository";
 
@@ -57,6 +57,10 @@ pub struct World {
     /// every engine of the world shares, as flume host gives the engines
     /// it builds (a-worktree-names-its-one-submitter).
     pub worktree_claims: Arc<WorktreeClaims>,
+    /// The watch on each start's agent's exit, one memory every engine of
+    /// the world shares, as flume host gives the engines it builds, until
+    /// flume host restarts (an-agent-lives-until-its-machine-sends-its-exit).
+    pub watches: Mutex<Arc<Watches>>,
     /// The submitter every engine of the world asks for each claim,
     /// submit, take and release, as a command's engine asks flume host,
     /// where a scenario builds the world over one
@@ -148,6 +152,7 @@ impl World {
         };
         let telemetry = Arc::new(FakeTelemetry::default());
         let worktree_claims = Arc::new(WorktreeClaims::default());
+        let watches = Arc::new(Watches::default());
         let engine = Engine::new(
             resolver.clone(),
             terminal.clone(),
@@ -160,7 +165,8 @@ impl World {
         .with_fetcher(fetcher.clone())
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
-        .with_worktree_claims(worktree_claims.clone());
+        .with_worktree_claims(worktree_claims.clone())
+        .with_watches(watches.clone());
         World {
             git,
             host,
@@ -179,6 +185,7 @@ impl World {
             fetcher,
             claims,
             worktree_claims,
+            watches: Mutex::new(watches),
             submitter: None,
             resolver,
             defaults,
@@ -237,7 +244,13 @@ impl World {
         .with_fetcher(self.fetcher.clone())
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
-        .with_worktree_claims(self.worktree_claims.clone());
+        .with_worktree_claims(self.worktree_claims.clone())
+        .with_watches(
+            self.watches
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        );
         match &self.submitter {
             Some(submitter) => engine.with_submitter(submitter.clone()),
             None => engine,
@@ -250,6 +263,10 @@ impl World {
     pub fn restart(&self) {
         self.host.restart();
         self.claims.restart();
+        *self
+            .watches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(Watches::default());
     }
 
     /// Puts `held` at `place` as a launch would have left it: a trace named
@@ -750,6 +767,16 @@ impl World {
             stage: stage.into(),
             start,
             resume: 0,
+        }
+    }
+
+    /// The host's agents running, as status counts them against its room:
+    /// each start whose observation is not exited
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub fn queue_running(&self) -> u32 {
+        match self.engine().status(None) {
+            flume_core::Answer::Status { host, .. } => host.running,
+            _ => u32::MAX,
         }
     }
 

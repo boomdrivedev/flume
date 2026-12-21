@@ -1102,8 +1102,8 @@ pub struct SessionClosed {
 }
 
 /// Why an agent kept open for its answer was let go: its time passed, its
-/// caller stopped it, it was read stopped, its session ended by its own
-/// record or an agent the terminal brought back bare stands in its pane,
+/// caller stopped it, it was read stopped, its watch having heard its
+/// exit, or an agent the terminal brought back bare stands in its pane,
 /// or its account was spent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2819,7 +2819,13 @@ impl Made {
 }
 
 /// One start of a stage and its agent, or of a command stage's run.
+/// Whether its agent lives is never a flag of its own: it is the one
+/// observation of the agent, which [`StartHeld::observed`] caches
+/// (one-observation-says-whether-a-starts-agent-lives). A start written
+/// before with a `live` flag reads it once, as [`StartHeld::deserialize`]
+/// says, and is written back with none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct StartHeld {
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
@@ -2857,8 +2863,6 @@ pub struct StartHeld {
     /// The agent's own record, once a reading names it.
     pub record: Option<String>,
     pub prompt: Prompt,
-    /// Started and not yet read ended.
-    pub live: bool,
     pub begun_at: Option<Seconds>,
     /// flume's first reading of the agent quiet with nothing delivered.
     pub first_quiet: Option<Seconds>,
@@ -2984,6 +2988,209 @@ pub struct StartHeld {
     /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_work_since: Option<Seconds>,
+    /// Whether the terminal's open named its agent, answering opened or
+    /// holding it at its program's question: written once, where the open
+    /// answers; false while flume's opening command runs, and for a start
+    /// the terminal never opened
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named: bool,
+    /// The last observation of its agent a settle wrote, with when: a cache
+    /// that the observation overrides, none until a settle wrote one
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<Observed>,
+}
+
+/// How a start's agent exited, as its watch heard it or its record
+/// holds it: its code read; ended with no code read, as an exit notice on
+/// a process that is not flume's child gives it; gone, the process,
+/// block or lease absent when its watch was armed; a lease lapsed with no
+/// renewal; never opened, no agent named once flume's opening command no
+/// longer ran; never renewed, a watch with no sender by its stage's
+/// limit; or read from a record written with `live: false` before
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Exit {
+    Code { code: i32 },
+    Ended,
+    Gone,
+    Lapsed,
+    NeverOpened,
+    NeverRenewed,
+    RecordedBefore,
+}
+
+impl Exit {
+    /// The exit in a person's words, as status gives it.
+    pub fn words(&self) -> String {
+        match self {
+            Exit::Code { code } => format!("exited with code {code}"),
+            Exit::Ended => "exited".into(),
+            Exit::Gone => "exited, gone".into(),
+            Exit::Lapsed => "exited, its lease lapsed".into(),
+            Exit::NeverOpened => "exited, never opened".into(),
+            Exit::NeverRenewed => "exited, never renewed".into(),
+            Exit::RecordedBefore => "exited, read from a record written before".into(),
+        }
+    }
+}
+
+/// What a living agent does, as its terminal reads it: working, waiting,
+/// asking a person, or unknown, a reading of it stopped while its watch
+/// heard no exit among them, so it is never quiet by that reading
+/// (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Working,
+    Waiting,
+    Asking,
+    Unknown,
+}
+
+impl Doing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Doing::Working => "working",
+            Doing::Waiting => "waiting",
+            Doing::Asking => "asking",
+            Doing::Unknown => "unknown",
+        }
+    }
+}
+
+/// What a living agent said, from its own record: whether it started
+/// under its start's identity, received its prompt, and asks a person
+/// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub started: crate::Reading,
+    pub received: crate::Reading,
+    pub asking: crate::Reading,
+}
+
+/// The one observation of a start's agent: coming up, while flume's
+/// opening command runs before the terminal names it or its watch has no
+/// sender yet; living until its watch hears its exit, with what it does
+/// and what it said where the observation read them whole; unknown, with
+/// why, while its watch's sender is out of reach; or exited, with how
+/// (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Observation {
+    ComingUp,
+    Lives {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doing: Option<Doing>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<Said>,
+    },
+    Unknown {
+        why: String,
+    },
+    Exited {
+        exit: Exit,
+    },
+}
+
+impl Observation {
+    /// A living agent, its doing and words unread.
+    pub fn lives() -> Observation {
+        Observation::Lives {
+            doing: None,
+            said: None,
+        }
+    }
+
+    /// The exit, where it exited.
+    pub fn exit(&self) -> Option<&Exit> {
+        match self {
+            Observation::Exited { exit } => Some(exit),
+            _ => None,
+        }
+    }
+
+    /// Whether it exited.
+    pub fn exited(&self) -> bool {
+        self.exit().is_some()
+    }
+
+    /// Whether it differs from `other` by its kind or why, never by what
+    /// a living agent does or said, so a record is written only where
+    /// it would say another thing
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    pub fn differs(&self, other: &Observation) -> bool {
+        match (self, other) {
+            (Observation::ComingUp, Observation::ComingUp)
+            | (Observation::Lives { .. }, Observation::Lives { .. }) => false,
+            (Observation::Unknown { why }, Observation::Unknown { why: other }) => why != other,
+            (Observation::Exited { exit }, Observation::Exited { exit: other }) => exit != other,
+            _ => true,
+        }
+    }
+
+    /// The observation in a person's words: `coming up`, `lives` and
+    /// what it does, `unknown` and why, or its exit.
+    pub fn words(&self) -> String {
+        match self {
+            Observation::ComingUp => "coming up".into(),
+            Observation::Lives { doing: None, .. } => "lives".into(),
+            Observation::Lives {
+                doing: Some(doing), ..
+            } => format!("lives, {}", doing.name()),
+            Observation::Unknown { why } => format!("unknown: {why}"),
+            Observation::Exited { exit } => exit.words(),
+        }
+    }
+}
+
+/// An observation a settle wrote, and when
+/// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Observed {
+    pub observation: Observation,
+    pub at: Seconds,
+}
+
+impl Serialize for StartHeld {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        StartHeld::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for StartHeld {
+    /// A start as written, a `live` flag of a start written before read
+    /// once: live as named by its terminal with no observation, which the
+    /// next settle observes, and not live as named and exited, read from a
+    /// record written before at its start's time; neither is written back
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut written = serde_json::Value::deserialize(deserializer)?;
+        let live = written
+            .as_object_mut()
+            .and_then(|fields| fields.remove("live"))
+            .and_then(|live| live.as_bool());
+        let mut start = StartHeld::deserialize(written).map_err(D::Error::custom)?;
+        match live {
+            Some(true) => start.named = true,
+            Some(false) => {
+                start.named = true;
+                if !start.exited() {
+                    start.observed = Some(Observed {
+                        observation: Observation::Exited {
+                            exit: Exit::RecordedBefore,
+                        },
+                        at: start.started_at,
+                    });
+                }
+            }
+            None => {}
+        }
+        Ok(start)
+    }
 }
 
 /// When settles read a start's agent waiting: `since`, the first that did
@@ -2995,6 +3202,16 @@ pub struct WaitingRead {
 }
 
 impl StartHeld {
+    /// Whether its record holds its agent's exit, which is final: no
+    /// watch is armed for it again, and only a start whose record holds
+    /// none may still be live
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub fn exited(&self) -> bool {
+        self.observed
+            .as_ref()
+            .is_some_and(|observed| observed.observation.exited())
+    }
+
     /// The start its deliverable counts from: its `counts`, or else its
     /// own number, time, head and lines of `made.jsonl`.
     pub fn counted(&self) -> Counted {

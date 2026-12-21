@@ -101,7 +101,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_settles_at_once,
         },
         Scenario {
-            name: "let go: a research talk's agent kept open for its answer, brought back bare in its pane after a restart, reads let go agent_ended at the next settle, the bare agent left in its pane, sent nothing and not ended, and talk waits on its answer",
+            name: "let go: a research talk's agent kept open for its answer, brought back bare in its pane after a restart, reads let go agent_ended at the next settle, the bare agent left in its pane, sent nothing and not ended, its start observed exited, and talk waits on its answer",
             cites: &["77", "45", "42", "130", "198"],
             run: brought_back_bare_in_a_conversations_pane,
         },
@@ -292,7 +292,7 @@ fn answered_in_session(
             stage.state,
             stage.starts,
             start.n,
-            start.live,
+            !start.exited(),
             start.answered,
             stage.end.clone()
         ),
@@ -455,7 +455,7 @@ fn live(world: &World, id: &PlaceId, who: &Identity) -> Result<bool, String> {
         .into_iter()
         .filter_map(|stage| stage.start)
         .find(|start| &start.identity == who)
-        .map(|start| start.live)
+        .map(|start| !start.exited())
         .ok_or_else(|| format!("no start is {who}"))
 }
 
@@ -1042,7 +1042,7 @@ fn brought_back_bare_in_a_conversations_pane(_: &()) -> Outcome {
             live(&world, &id, &talk(1))?,
             world.stage_state(&id, "talk")
         ),
-        (vec![], sent, true, Some(StageState::EndedShort)),
+        (vec![], sent, false, Some(StageState::EndedShort)),
         "the agents closed, what talk's agent was sent, whether talk's start is live, and talk"
     );
     waits_on_answer(&world, &id, "talk", at)
@@ -1234,14 +1234,13 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         agent.receives_at(&taker, Some(1));
         git.commit(REPOSITORY, "fix/one", &["fix.rs"]);
         terminal.kill(&taker);
-        agent.set_ended(&taker, Reading::Yes);
         settler.settle(Some(&place));
         let held = store.held(&place);
         let stage = held.as_ref().map(|held| &held.stages[0]);
         *seen.lock().expect("the settle's reading") = stage.map(|stage| {
             (
                 stage.end.as_ref().and_then(|end| end.closed),
-                stage.start.as_ref().is_some_and(|start| start.live),
+                stage.start.as_ref().is_some_and(|start| !start.exited()),
             )
         });
     });
@@ -1281,7 +1280,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         (
             stage.state,
             stage.starts,
-            stage.start.as_ref().map(|start| (start.n, start.live, start.answered)),
+            stage.start.as_ref().map(|start| (start.n, !start.exited(), start.answered)),
             world.terminal.log.count("open")
         ),
         (StageState::Delivered, 1, Some((1, false, 1)), 1),

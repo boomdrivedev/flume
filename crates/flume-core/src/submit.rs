@@ -833,7 +833,11 @@ impl Engine {
         else {
             return false;
         };
-        if let Some(start) = held.stages[index].start.clone().filter(|start| start.live) {
+        if let Some(start) = held.stages[index]
+            .start
+            .clone()
+            .filter(|start| !start.exited())
+        {
             let reading = self.read_agent(id, &start);
             if reading.state != AgentState::Stopped {
                 if !reading.quiet() {
@@ -844,7 +848,7 @@ impl Engine {
                     return false;
                 }
             }
-            self.with_start(id, &start.identity, |start, _| start.live = false);
+            self.record_of(id, Some(&start.identity));
         }
         let limit = self.defaults.send_backs;
         let back = self.update(id, |held| {

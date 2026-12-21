@@ -2,10 +2,10 @@
 //! scenarios against it, its refusals among them, a message refused with
 //! nothing typed, its saying it hands a running agent no words, the
 //! command status gives, the same command printed whatever session its
-//! stream names, an agent read stopped once its record says its session
-//! ended, attach refused for either view with nothing run, runs holding no
-//! part, in attach's words, with nothing run, and agents in a part not
-//! read, in the seam's words, with nothing run.
+//! stream names, its watch reading the start's lease, attach refused for
+//! either view with nothing run, runs holding no part, in attach's words,
+//! with nothing run, and agents in a part not read, in the seam's words,
+//! with nothing run.
 
 use crate::common::window::StandIn;
 use crate::common::*;
@@ -28,12 +28,32 @@ struct Harness {
 impl TerminalHarness for Harness {
     type Seam = Printed;
 
+    /// The agent's program exits 0, as `flume ack leased` writes its
+    /// lease ended.
+    fn end_program(&self, identity: &Identity) {
+        write_lease(&self.folder(), identity, &serde_json::json!({"ended": 0}));
+    }
+
+    /// The agent's lease renewed, as `flume ack leased` renews it while
+    /// its command runs.
+    fn comes_up(&self, identity: &Identity) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock")
+            .as_secs();
+        write_lease(
+            &self.folder(),
+            identity,
+            &serde_json::json!({"renewed": now, "until": now + 60}),
+        );
+    }
+
     fn seam(&self) -> &Printed {
         &self.seam
     }
 
     fn shared(&self) -> Arc<dyn Terminal> {
-        Arc::new(self.seam)
+        Arc::new(self.seam.clone())
     }
 
     fn place(&self) -> PlaceRef {
@@ -165,7 +185,7 @@ const NO_SESSION: &str =
 fn the_printed_command_passes_the_terminal_scenarios() {
     pass_all("terminal", &terminal::scenarios(), || Harness {
         scratch: Scratch::new("printed"),
-        seam: Printed,
+        seam: Printed::default(),
     });
 }
 
@@ -179,7 +199,7 @@ fn the_printed_command_prints_a_run() {
     let scratch = Scratch::new("printed-run");
     let place = Harness {
         scratch: Scratch::new("printed-run-place"),
-        seam: Printed,
+        seam: Printed::default(),
     }
     .place();
     let place = PlaceRef {
@@ -220,7 +240,7 @@ fn the_printed_command_prints_a_run() {
         .collect(),
         ..AgentCommand::default()
     };
-    let opened = Printed.run(
+    let opened = Printed::default().run(
         &place,
         &folder.to_string_lossy(),
         &command,
@@ -272,7 +292,7 @@ fn the_printed_command_prints_a_run() {
         format!("{}\n{run}\ns3cret value\n", place.location),
         "the script ran in the place under the run's environment"
     );
-    assert_eq!(Printed.state(&run), AgentState::Unknown);
+    assert_eq!(Printed::default().state(&run), AgentState::Unknown);
 }
 
 #[test]
@@ -282,7 +302,7 @@ fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
     let scratch = Scratch::new("printed-relay");
     let harness = Harness {
         scratch,
-        seam: Printed,
+        seam: Printed::default(),
     };
     let agent = Identity {
         repository: "0123456789ab".into(),
@@ -291,7 +311,7 @@ fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
         start: 1,
         resume: 0,
     };
-    let opened = Printed.open(
+    let opened = Printed::default().open(
         &harness.place(),
         &harness.folder(),
         &harness.command(),
@@ -302,7 +322,7 @@ fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
     assert!(matches!(opened, Opened::Opened { .. }), "{opened:?}");
     let folder = std::path::PathBuf::from(harness.folder());
     let before = files_under(&folder);
-    match Printed.relay(&agent) {
+    match Printed::default().relay(&agent) {
         Err(refused) => assert_eq!(
             refused,
             "the printed command holds no part of a terminal a person can be shown; its agents run in the commands it printed"
@@ -318,7 +338,7 @@ fn attach_under_the_printed_command_is_refused_for_either_view() {
     for view in [View::Terminal, View::App] {
         for part in [Some("work"), None] {
             assert_eq!(
-                Printed.attach(part, view),
+                Printed::default().attach(part, view),
                 Attached::Refused {
                     reason: NO_SESSION.into()
                 },
@@ -398,7 +418,7 @@ fn runs_under_the_printed_command_holds_no_part_and_runs_nothing() {
     // prints.
     for part in [Some("work"), None] {
         assert_eq!(
-            Printed.runs(&[part]),
+            Printed::default().runs(&[part]),
             vec![SessionRuns::NoPart {
                 reason: NO_SESSION.into()
             }],
@@ -407,7 +427,7 @@ fn runs_under_the_printed_command_holds_no_part_and_runs_nothing() {
     }
     // Several parts in one call each hold no part, in that order.
     assert_eq!(
-        Printed.runs(&[Some("work"), Some("work-design"), None]),
+        Printed::default().runs(&[Some("work"), Some("work-design"), None]),
         vec![
             SessionRuns::NoPart {
                 reason: NO_SESSION.into()
@@ -464,7 +484,7 @@ fn agents_under_the_printed_command_are_not_read_and_nothing_is_run() {
     // command keeps the commands it prints.
     for part in [Some("madswan"), None] {
         assert_eq!(
-            Printed.agents_in(part),
+            Printed::default().agents_in(part),
             AgentsIn::Unread {
                 reason: NO_NAMED_AGENTS.into()
             },
@@ -512,7 +532,7 @@ fn agents_under_the_printed_command_are_not_read_and_nothing_is_run() {
 /// its marks
 /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 fn printed(world: &World, scratch: &Scratch) -> Engine {
-    let printed: Arc<dyn Terminal> = Arc::new(Printed);
+    let printed: Arc<dyn Terminal> = Arc::new(Printed::default());
     world.resolver.with_terminal("printed", printed.clone());
     world.host.set_host_display(Some("printed"), None, None);
     Engine::new(
@@ -531,9 +551,10 @@ fn printed(world: &World, scratch: &Scratch) -> Engine {
 #[test]
 fn the_printed_command_prints_the_launchers_line() {
     let scratch = Scratch::new("printed-launcher");
+    let records = scratch.path("state/terminal/printed");
     let harness = Harness {
         scratch,
-        seam: Printed,
+        seam: Printed::new("/opt/flume/bin/flume", records),
     };
     let place = harness.place();
     let identity = Identity {
@@ -575,8 +596,10 @@ fn the_printed_command_prints_the_launchers_line() {
         "the line runs elsewhere than the place, or under no environment file: {line}"
     );
     assert!(
-        line.ends_with(" /opt/flume/bin/flume ack launched -- amp"),
-        "the line does not run the launcher before amp: {line}"
+        line.ends_with(
+            " /opt/flume/bin/flume ack leased -- /opt/flume/bin/flume ack launched -- amp"
+        ),
+        "the line does not run amp under its lease and through the launcher: {line}"
     );
     assert!(
         !line.contains("/scratch/amp-1"),
@@ -590,7 +613,7 @@ fn the_printed_command_prints_the_holds_words_first() {
     let scratch = Scratch::new("printed-hold");
     let harness = Harness {
         scratch,
-        seam: Printed,
+        seam: Printed::default(),
     };
     let place = harness.place();
     let hold: Vec<String> = ["/usr/bin/systemd-run", "--user", "--scope", "--"]
@@ -723,9 +746,9 @@ fn the_printed_command_hands_a_running_agent_no_words() {
     let scratch = Scratch::new("printed-sends");
     let harness = Harness {
         scratch,
-        seam: Printed,
+        seam: Printed::default(),
     };
-    assert!(!Printed.sends());
+    assert!(!Printed::default().sends());
     let who = Identity {
         repository: "0123456789ab".into(),
         place: "fix--one".into(),
@@ -734,7 +757,7 @@ fn the_printed_command_hands_a_running_agent_no_words() {
         resume: 0,
     };
     assert!(matches!(
-        Printed.open(
+        Printed::default().open(
             &harness.place(),
             &harness.folder(),
             &harness.command(),
@@ -747,7 +770,7 @@ fn the_printed_command_hands_a_running_agent_no_words() {
     let state = harness.scratch.path("state");
     let before = files_under(&state);
     assert_eq!(
-        Printed.send(&who, "notes.md"),
+        Printed::default().send(&who, "notes.md"),
         Sent::Refused {
             reason: "the printed command sends nothing to a running agent; nothing was typed"
                 .into()
@@ -774,34 +797,6 @@ fn a_message_under_the_printed_command_is_refused_with_nothing_typed() {
 }
 
 #[test]
-fn an_agent_whose_record_says_its_session_ended_reads_stopped() {
-    let scratch = Scratch::new("printed-ended");
-    let world = World::new();
-    let id = World::id("fix", "one");
-    let code = World::identity("fix", "one", "code", 1);
-    world.agent.set_started(&code, Reading::No);
-    launched(&printed(&world, &scratch).launch(&launch("fix", "one", Some("x"))))
-        .expect("the launch");
-    printed(&world, &scratch).settle(Some(&id));
-    let state = |engine: Engine| match engine.status(Some(&id)) {
-        Answer::Status { places, .. } => places[0].stages[0].state,
-        other => panic!("status answered {other:?}"),
-    };
-    assert_eq!(
-        state(printed(&world, &scratch)),
-        StageState::Starting,
-        "a start whose agent the terminal cannot read"
-    );
-    world.agent.set_ended(&code, Reading::Yes);
-    printed(&world, &scratch).settle(Some(&id));
-    assert_eq!(
-        state(printed(&world, &scratch)),
-        StageState::NeverBegun,
-        "a start whose agent's record says its session ended with no word that it started"
-    );
-}
-
-#[test]
 fn an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it() {
     // A token the agent's account gives it is in no word of the printed
     // command, which names the environment's file, and that file, which
@@ -810,7 +805,7 @@ fn an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it() {
     let token = "sk-the-accounts-own-token";
     let harness = Harness {
         scratch: Scratch::new("printed-environment"),
-        seam: Printed,
+        seam: Printed::default(),
     };
     let mut command = harness.command();
     command
@@ -860,5 +855,100 @@ fn an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it() {
     assert!(
         text.contains(token),
         "the environment lacks the token: {text}"
+    );
+}
+
+/// Writes the lease of the start under `identity` in the place's own
+/// `folder`, as `flume ack leased` writes it.
+fn write_lease(folder: &str, identity: &Identity, lease: &serde_json::Value) {
+    let path = std::path::Path::new(folder)
+        .join("printed")
+        .join(format!("{}.lease", identity.to_string().replace('/', "%")));
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the lease's folder");
+    std::fs::write(&path, lease.to_string()).expect("the lease");
+}
+
+/// The terminal-profiles spec's scenario "The lease's answers": a start
+/// with no lease has no sender yet, one renewed is heard living, one whose
+/// time passed unrenewed lapsed, its wake called once at the lapse, and one
+/// ended its exit with its code.
+#[test]
+fn the_printed_commands_watch_reads_its_lease() {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    let scratch = Scratch::new("printed-lease");
+    let clock = Arc::new(AtomicU64::new(1_000));
+    let reading = clock.clone();
+    let records = scratch.path("state/terminal/printed");
+    let harness = Harness {
+        scratch,
+        seam: Printed::new("/opt/flume/bin/flume", records)
+            .with_clock(Arc::new(move || reading.load(Ordering::SeqCst))),
+    };
+    let opened = |start: u32| {
+        let who = Identity {
+            repository: "r1".into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start,
+            resume: 0,
+        };
+        assert!(matches!(
+            harness.seam.open(
+                &harness.place(),
+                &harness.folder(),
+                &harness.command(),
+                &who,
+                &OpenIn::Own,
+                None,
+            ),
+            Opened::Opened { .. }
+        ));
+        who
+    };
+    let first = opened(1);
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counted = woken.clone();
+    let watch = harness.seam.watch(
+        &first,
+        Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    assert_eq!(watch.heard(), Heard::NotYet, "a start with no lease");
+    write_lease(
+        &harness.folder(),
+        &first,
+        &serde_json::json!({"renewed": 1_000, "until": 1_060}),
+    );
+    assert_eq!(watch.heard(), Heard::Nothing, "a start whose lease runs");
+    clock.store(1_061, Ordering::SeqCst);
+    assert_eq!(
+        watch.heard(),
+        Heard::Exited { exit: Exit::Lapsed },
+        "a lease whose time passed unrenewed"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while woken.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(woken.load(Ordering::SeqCst), 1, "the wake at the lapse");
+    let second = opened(2);
+    write_lease(&harness.folder(), &second, &serde_json::json!({"ended": 0}));
+    assert_eq!(
+        harness.seam.watch(&second, Arc::new(|| {})).heard(),
+        Heard::Exited {
+            exit: Exit::Code { code: 0 }
+        },
+        "a lease ended with code 0"
+    );
+    let never = Identity {
+        start: 3,
+        ..second.clone()
+    };
+    assert_eq!(
+        harness.seam.watch(&never, Arc::new(|| {})).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "an identity never printed"
     );
 }

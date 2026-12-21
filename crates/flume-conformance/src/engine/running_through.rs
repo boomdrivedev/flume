@@ -2462,7 +2462,7 @@ fn the_retry_that_answers_a_fixs_found_in_its_session(_: &()) -> Outcome {
         (
             stage.state,
             stage.starts,
-            stage.start.as_ref().map(|start| (start.n, start.live)),
+            stage.start.as_ref().map(|start| (start.n, !start.exited())),
             world.terminal.log.count("open"),
         ),
         (StageState::Begun, 1, Some((1, true)), 1),
