@@ -54,6 +54,15 @@ The Rex profile SHALL arm an agent's watch by reading its block's `process`: not
 - **WHEN** the tools test `rexs_watch_is_out_of_reach_while_its_server_does_not_answer` stops an agent's server so it answers nothing, and arms the agent's watch
 - **THEN** within its bound the watch answers its sender out of reach, naming the bound
 
+### Requirement: Rex's watch ends its wait only while the wait runs
+
+Dropping a Rex watch SHALL end a `rex wait` that still runs, with its process group, and SHALL signal nothing once the wait has been reaped, since its group's id may then be another process's (`rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is`).
+
+#### Scenario: A watch dropped after its wait ended
+
+- **WHEN** the unit test `a_rex_watch_signals_its_waits_group_only_while_its_wait_is_unreaped` arms a watch over a stand-in `rex wait` that prints its payload and exits, then one over a stand-in that runs on, and drops each
+- **THEN** the first answers the exit with its code, its wait reaped before the drop, which signals nothing, and the drop of the second ends its wait's group
+
 ### Requirement: Each watch reaches only its own machine
 
 Each terminal profile's watch SHALL reach only the terminal's server on flume host's own machine, by its local socket: no herdr call SHALL name `--remote` or `--machine`, and the Rex profile SHALL leave out of reach, naming it, a block whose record names a server by an address that is no local socket, so no exit crosses machines (`an-agent-lives-until-its-machine-sends-its-exit`).

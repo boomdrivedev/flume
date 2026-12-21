@@ -20,6 +20,11 @@ flume host SHALL settle within a second of a watch's wake, whatever it last hear
 - **WHEN** the unit test `an_exit_heard_settles_within_a_second` runs the resident over a paused clock and calls a watch's wake thirty seconds after its first settle, then calls three wakes at once
 - **THEN** it settles within a second of the first wake and once more for the three, and settles nothing else until a minute after its last settle
 
+#### Scenario: An exit heard while a change gathers
+
+- **WHEN** the unit test `an_exit_heard_while_a_change_gathers_settles_within_a_second` runs the resident over a paused clock, hears a change of its merge queue thirty seconds after its first settle, and calls a watch's wake a tenth of a second later
+- **THEN** it settles within a second of the wake, before the change's two seconds of gathering end, and settles nothing more for the change
+
 ## MODIFIED Requirements
 
 ### Requirement: flume host keeps watch over the host

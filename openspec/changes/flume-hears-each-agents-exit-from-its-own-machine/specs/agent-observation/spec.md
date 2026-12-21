@@ -89,6 +89,11 @@ The core SHALL arm a start's watch at its first observation once its terminal na
 - **WHEN** the engine scenario `observations: each start arms one watch` runs a fix through two stages, settling five times in each, the fake terminal putting the first stage's watch out of reach once and bringing it back
 - **THEN** the fake terminal's log holds two arms of the first start's watch, one at its open and one at the settle after it was lost, one arm of the second's, and no arm of either after its exit was written
 
+#### Scenario: A round's wait on an agent that exited
+
+- **WHEN** the unit test `a_rounds_wait_that_writes_an_exit_drops_its_watch` arms a begun start's watch, ends its fake terminal agent, and has its stage wait on the person's round
+- **THEN** the round's write holds the start's exit, and the engine holds no watch of the start
+
 ### Requirement: The start's secret is not the observation
 
 No process that carries a start's secret SHALL keep its start living: a start whose watch heard its agent's exit SHALL be observed exited while its pane's shell or a process its agent left running carries the secret, and the secret SHALL still mark each process that the start's hold ends (`one-observation-says-whether-a-starts-agent-lives`, `every-process-of-a-stages-agent-ends-with-the-agent`).

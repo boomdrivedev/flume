@@ -148,7 +148,7 @@ The Rex profile's watch first reads the block's `process` through `block_call`, 
 | status 3, not found | gone |
 | it ends with no payload, as when the server disconnects | `Lost` |
 
-The child is killed with its group when the watch is dropped. `rex wait` returns a terminal block's child's exit status even with the block kept open (`exit.on_completion` false). It is preferred over `block stream`, whose data references carry `child_exited` among other data. The tools tests check the wait's payload, its status 3 and its words against rex 1.0.1.
+A watch dropped while its wait runs kills the child with its group. The reader reaps the child under a lock that the drop takes too, so a drop after the reap signals nothing: the group's id may then be another process's. `rex wait` returns a terminal block's child's exit status even with the block kept open (`exit.on_completion` false). It is preferred over `block stream`, whose data references carry `child_exited` among other data. The tools tests check the wait's payload, its status 3 and its words against rex 1.0.1.
 
 ### 6. The printed command: a lease kept by `flume ack leased`
 
@@ -160,7 +160,8 @@ The printed profile is built with flume's binary, the path the host names as its
 - It writes `printed/<identity>.lease` in the place's own folder as `{"renewed": t, "until": t + 60}`, by a write to a temporary file and a rename.
 - It runs its command as its one child, under its own environment.
 - It renews the lease every 20 seconds while the child runs.
-- At the child's exit, it writes `{"ended": code}`, giving 128 plus the signal for a child killed by a signal. It then asks flume host to settle the place, as `ack exited` does, and exits with the code.
+- It catches SIGINT and SIGQUIT while the child runs, and drops each. A Ctrl-C or a Ctrl-\ in the agent's terminal goes to the whole foreground group, to interrupt the agent's turn, and must not end the lease while the agent lives. Each is caught, not ignored, so the child's exec gives it back its default action.
+- At the child's exit, it writes `{"ended": code}`, giving 128 plus the signal for a child killed by a signal. It then asks flume host to settle the place, as `ack exited` does, and exits with the code. A command that cannot be run ends the lease with 127 at once.
 
 The renewal period is a parameter of the function, so a unit test can run it at 50 milliseconds.
 
@@ -182,7 +183,7 @@ A timer thread calls the wake at `until` and re-reads the file then, sleeping ag
 
 ### 7. flume host
 
-`resident.rs` calls `core.on_exit(wake)` before its first settle. The wake notifies a second `Notify`, `exits`, beside `heard`. In `run()`'s `select!`, `exits` settles at once, with no `GATHER`. Exits heard together, or heard while a settle runs, make one settle after it, as `Notify`'s single permit gives. Before its first settle, `run()` calls `core.arm_live()`, which arms the watch of every start, in every place, whose record holds no exit. The minute settle stays. It reads watches through `observe`, and asks no process and no agent. The `Driven` test fake gains `exit()`, which calls the wake that `on_exit` was given.
+`resident.rs` calls `core.on_exit(wake)` before its first settle. The wake notifies a second `Notify`, `exits`, beside `heard`. In `run()`'s `select!`, `exits` settles at once, with no `GATHER`, and an exit heard while a merge-queue change gathers ends the gather. Exits heard together, or heard while a settle runs, make one settle after it, as `Notify`'s single permit gives. Before its first settle, `run()` calls `core.arm_live()`, which arms the watch of every start, in every place, whose record holds no exit. The minute settle stays. It reads watches through `observe`, and asks no process and no agent. The `Driven` test fake gains `exit()`, which calls the wake that `on_exit` was given.
 
 ### 8. The agent seam loses `ended`
 
