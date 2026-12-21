@@ -5561,7 +5561,7 @@ mod tests {
                 until: Some(61_200),
             }
             .words(),
-            "a usable account of the pool work, the soonest back at 61200"
+            "an account, none of the pool work usable, the soonest free at 61200"
         );
     }
 
