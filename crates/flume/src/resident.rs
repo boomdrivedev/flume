@@ -3974,6 +3974,19 @@ mod tests {
                 tokio::time::Instant::now() - before < Duration::from_secs(60),
                 "the lead woke at the wait's minute"
             );
+            // The wait moves once the store's session takes the answer,
+            // before the store's leader holds it in the log that the
+            // store's controls read. The lead answers a read only between
+            // its runs, and its run's commit of the answer returns only once
+            // the leader holds it. So once the read is answered, the log
+            // holds the answer.
+            let (reply, read_back) = oneshot::channel();
+            asks.send(LeadAsk::Read(reply))
+                .expect("the lead takes a read");
+            read_back
+                .await
+                .expect("the lead answers the read")
+                .expect("the store's document");
             let reading = drive.clone();
             let controls = kit
                 .tasks()
