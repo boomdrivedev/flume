@@ -13,10 +13,12 @@
 //! An ask is refused, naming why, for a place that is no base place, a
 //! base place whose submission is open, one whose work is over and one
 //! with a fix live; an ask while a take is open answers that take. Each
-//! settle of a live base place whose take is open reads the take from the
-//! merge queue seam's read-taken of its branch, never an inbox, an entry
-//! read before the take was asked never read as it, and acts on each
-//! outcome once (flume-confirms-an-outcome-only-once-it-acted-on-it): a
+//! settle of a live base place reads the newest take of its base into
+//! its branch from the merge queue seam's read-taken, never an inbox,
+//! whoever made it: its caller's, an entry read before the take was asked
+//! never read as it, or one the merge queue made after a landing on its
+//! base, a new take, counted. It acts on each outcome once
+//! (flume-confirms-an-outcome-only-once-it-acted-on-it): a
 //! landing is held with its commit and moves nothing else of the place; a
 //! conflict or a failure launches the fix its kind names, by
 //! compare-and-set in the write that holds it, counting toward the kind's
@@ -101,6 +103,7 @@ impl Engine {
             take.request = None;
             take.verdict = None;
             take.held = None;
+            take.fix_waits = false;
             Step::Write(Claim::Claimed)
         });
         match claimed {
@@ -145,6 +148,7 @@ impl Engine {
         };
         let limit = self.defaults.send_backs;
         let place_of = self.fix_place_of(&held);
+        let busy = !self.on_branch(record).is_empty();
         let fix = self.update(place, |held| {
             let take = &mut held.take;
             if !take.asking {
@@ -160,7 +164,7 @@ impl Engine {
                 take.before = before.clone();
             }
             let fix = match outcome.clone() {
-                Some(outcome) => hold_outcome(held, outcome, limit, asked, &place_of),
+                Some(outcome) => hold_outcome(held, outcome, limit, asked, &place_of, busy),
                 None => None,
             };
             Step::Write(fix)
@@ -171,61 +175,172 @@ impl Engine {
         self.acted(Act::Take, place)
     }
 
-    /// The settle's read of a live base place's open take, before its
-    /// forecast: read-taken of its branch, the entry taken as the take's
-    /// by the merge queue's id it holds, or, where it holds none, by
-    /// being no entry read before the take was asked; and its outcome
-    /// acted on once, in one write by compare-and-set: landed, failed, in
-    /// conflict or withdrawn held as its verdict, a conflict or a failure
-    /// launching its fix after; a landing the forge refused keeping the
-    /// take open with its words. A read that could not be read acts on
-    /// nothing, and the next settle reads again.
+    /// The settle's read of every take of a live base place's base into
+    /// its branch, before its forecast, whoever made it
+    /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask):
+    /// read-taken of its branch at each settle. An open take of its
+    /// caller's is the entry the merge queue's id it holds names, or,
+    /// where it holds none, no entry read before the take was asked. A
+    /// newer entry, one the merge queue made after a landing on the base
+    /// among them, is a new take: counted, its id and the base's revision
+    /// it took held. A held state written before follows the newest take
+    /// from its first read, acting on it only where it is still open.
+    /// Each outcome is acted on once, in one write by compare-and-set:
+    /// landed, failed, in conflict or withdrawn held as its verdict, a
+    /// conflict or a failure launching its fix after; a landing the forge
+    /// refused keeping the take open with its words. A read that could not
+    /// be read acts on nothing, and the next settle reads again.
     pub(crate) fn collect_take(&self, id: &PlaceId) {
         let Some(read) = self.store.read(id) else {
             return;
         };
         let held = read.state;
         let place = &held.place;
-        if held.phase != Phase::Live || !base_place(&place.kind) || !held.take.open() {
+        if held.phase != Phase::Live || !base_place(&place.kind) {
             return;
         }
         let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
             return;
         };
+        let now = self.host.now();
+        let limit = self.defaults.send_backs;
+        let place_of = self.fix_place_of(&held);
+        let busy = !self.on_branch(place).is_empty();
+        if held.take.fix_waits && !busy {
+            self.waited_fix(id, limit, now, &place_of);
+        }
         let SubmissionRead::Found { submission } = queue
             .read_taken(&place.repository, &place.branch, &place.base)
             .read
         else {
             return;
         };
-        if !ours(&held.take, &submission) {
+        if read_of(&held.take, &submission) == Read::Nothing {
             return;
         }
         let taken = Taken::of(&submission.state);
-        let now = self.host.now();
-        let limit = self.defaults.send_backs;
-        let place_of = self.fix_place_of(&held);
         let fix = self.update(id, |held| {
-            if held.phase != Phase::Live || !held.take.open() || !ours(&held.take, &submission) {
+            if held.phase != Phase::Live {
                 return Step::Keep(None);
             }
+            let read = read_of(&held.take, &submission);
             let take = &mut held.take;
-            // A take whose asking command ended before it recorded the
-            // merge queue's answer is counted once its entry is read.
-            if take.asking {
-                take.asking = false;
-                take.takes += 1;
-                take.asked = take.asked.or(Some(now));
+            match read {
+                Read::Nothing => return Step::Keep(None),
+                Read::Followed => {
+                    take.follows = true;
+                    return Step::Write(None);
+                }
+                // A take decided before the place followed its branch's
+                // takes is never acted on.
+                Read::Before if taken.is_some() => {
+                    take.follows = true;
+                    take.before = Some(submission.id.clone());
+                    return Step::Write(None);
+                }
+                Read::Before | Read::New => {
+                    take.takes += 1;
+                    take.asked = Some(now);
+                    take.request = submission.request.clone();
+                    take.revision = taken_at(&submission.state);
+                    take.verdict = None;
+                    take.held = None;
+                }
+                // A take whose asking command ended before it recorded the
+                // merge queue's answer is counted once its entry is read.
+                Read::Ours if take.asking => {
+                    take.asking = false;
+                    take.takes += 1;
+                    take.asked = take.asked.or(Some(now));
+                }
+                Read::Ours => {}
             }
+            take.follows = true;
             take.id = Some(submission.id.clone());
             let Some(taken) = taken.clone() else {
                 return Step::Write(None);
             };
-            Step::Write(hold_outcome(held, taken, limit, now, &place_of))
+            Step::Write(hold_outcome(held, taken, limit, now, &place_of, busy))
         });
         if let Some(Some((number, found))) = fix {
             self.launch_fix(id, number, Some(&found));
         }
+    }
+
+    /// The fix of a base place's conflicting or failed take that waited
+    /// for the places on its branch, decided from the take's held verdict
+    /// at the first settle that finds none, by compare-and-set in the
+    /// write that clears its wait, and launched after
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    fn waited_fix(
+        &self,
+        id: &PlaceId,
+        limit: u32,
+        now: Seconds,
+        place_of: &dyn Fn(&str) -> PlaceId,
+    ) {
+        let fix = self.update(id, |held| {
+            if held.phase != Phase::Live || !held.take.fix_waits {
+                return Step::Keep(None);
+            }
+            held.take.fix_waits = false;
+            let submission = held.take.id.clone().unwrap_or_default();
+            let cause = match &held.take.verdict {
+                Some(Verdict::Failed { .. }) => FixCause::TakeFailed { submission },
+                Some(Verdict::Conflict { .. }) => FixCause::TakeConflicted { submission },
+                _ => return Step::Write(None),
+            };
+            let found = Found::again(held, &cause);
+            Step::Write(decide(held, &found, limit, now, place_of).map(|number| (number, found)))
+        });
+        if let Some(Some((number, found))) = fix {
+            self.launch_fix(id, number, Some(&found));
+        }
+    }
+}
+
+/// What the newest take read-taken gave is to a base place's take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Read {
+    /// The open take's own entry.
+    Ours,
+    /// A take the place does not hold, made after the one it holds.
+    New,
+    /// A take the place does not hold, read first by a held state written
+    /// before it followed its branch's takes.
+    Before,
+    /// The take it holds, or one it never acts on, read first by a held
+    /// state written before: followed from now on.
+    Followed,
+    /// Nothing to act on: the take it holds, or one never acted on, or
+    /// another entry while its caller's take is open.
+    Nothing,
+}
+
+/// What the newest take read-taken gave, `submission`, is to `take`.
+fn read_of(take: &TakeHeld, submission: &Submission) -> Read {
+    if take.open() {
+        return match ours(take, submission) {
+            true => Read::Ours,
+            false => Read::Nothing,
+        };
+    }
+    let held =
+        take.id.as_ref() == Some(&submission.id) || take.before.as_ref() == Some(&submission.id);
+    match (held, take.follows) {
+        (true, true) => Read::Nothing,
+        (true, false) => Read::Followed,
+        (false, true) => Read::New,
+        (false, false) => Read::Before,
+    }
+}
+
+/// The base's revision a take took, as its record gives it: the revision
+/// its conflict was found at; none where the record says none.
+fn taken_at(state: &SubmissionState) -> Option<Revision> {
+    match state {
+        SubmissionState::Conflict { base, .. } => base.clone(),
+        _ => None,
     }
 }
 
@@ -351,16 +466,19 @@ fn conflict(files: &[String], base: Option<&Revision>, words: &str) -> Verdict {
 /// write that acts on it: a landing the forge refused keeps the take open
 /// with its words; a verdict is held, and a conflict or a failure decides
 /// the fix the base place's kind names as a submission's decides it, once
-/// for the take and counting toward the kind's bound, or, where its kind
-/// names none, has the base place wait on its caller with words naming
-/// the take and the merge queue's words. The fix to launch after, by its
-/// number, with what found it.
+/// for the take and counting toward the kind's bound, or, while `busy`, a
+/// place on its branch being made or live, marks the fix to wait for the
+/// first settle that finds none; or, where its kind names none, has the
+/// base place wait on its caller with words naming the take and the merge
+/// queue's words. The fix to launch after, by its number, with what found
+/// it.
 fn hold_outcome(
     held: &mut HeldState,
     outcome: Taken,
     limit: u32,
     now: Seconds,
     place_of: &dyn Fn(&str) -> PlaceId,
+    busy: bool,
 ) -> Option<(u32, Found)> {
     let (verdict, onto) = match outcome {
         Taken::Held(words) => {
@@ -387,6 +505,14 @@ fn hold_outcome(
     )?;
     if held.place.fixes_as.is_none() {
         held.submission.waiting = Some(found.said);
+        return None;
+    }
+    // A take conflicts while a change on the branch works, since the merge
+    // queue takes each landing on the base: its fix waits for the places
+    // on the branch
+    // (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    if busy {
+        held.take.fix_waits = true;
         return None;
     }
     let number = decide(held, &found, limit, now, place_of)?;
