@@ -45,7 +45,7 @@ The tools tests of tasks 5.3 and 6.2 run against the pinned herdr and Rex, in th
 
 ## The work against the specs
 
-The eleven deltas hold 42 requirements and 85 scenarios: 20 requirements added and 22 modified.
+The eleven deltas hold 42 requirements and 85 scenarios: 23 requirements added and 19 modified.
 
 - **Each test that a scenario names exists in the tree, and each one ran in the gate and passed.** The tools tests are the exception, as the checks above say. The other snake-case words of the deltas are names of fields, not tests: `child_exited`, `last_exit`, `own_settings` and `restore_error`. `last_words`, `on_quiet`, `own_work` and `send_back` name functions that the tree already holds.
 - **The agent-observation scenarios each have their test.** Each engine scenario is in `crates/flume-conformance/src/engine/observations.rs`, and each test's doc comment names the scenario that it holds. "A round's wait on an agent that exited" is held by the unit test `a_rounds_wait_that_writes_an_exit_drops_its_watch`, and "Records written with the flag" by `a_start_written_with_a_live_flag_reads_its_observation`.
@@ -54,4 +54,4 @@ The eleven deltas hold 42 requirements and 85 scenarios: 20 requirements added a
 
 ## The archive
 
-`openspec archive flume-hears-each-agents-exit-from-its-own-machine --yes` applies the eleven deltas to `openspec/specs/` and moves the change under `openspec/changes/archive/`.
+`openspec archive flume-hears-each-agents-exit-from-its-own-machine --yes` applied the eleven deltas to `openspec/specs/`: 23 requirements added and 19 modified, none removed and none renamed. It created `agent-observation` and updated the other ten specs. It archived the change as `openspec/changes/archive/2026-12-21-flume-hears-each-agents-exit-from-its-own-machine/`.
