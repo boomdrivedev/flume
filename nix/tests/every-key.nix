@@ -14,6 +14,7 @@
   host = {
     agents = 8;
     ends_expire = "48h";
+    max_settles = 4;
     multiplexer = "printed";
     pool = "work";
     terminal_app = "printed";

@@ -2,13 +2,14 @@ use crate::{lock, Log};
 use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
     HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
-    NamedBy, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused,
-    RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, Settings, Share,
+    NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
+    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, Settings, Share,
     StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View,
     ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// The host: a clock that moves only when a test advances it or a command
@@ -22,7 +23,9 @@ use std::sync::{Arc, Condvar, Mutex};
 /// declare for roles' addresses, a run, a standing agent or a carrying,
 /// each entry that declares nothing with why, and each roles file not
 /// read, the recipient the calling command's environment names, the
-/// host user's login environment, an exclusive room lock, and what
+/// host user's login environment, an exclusive room lock, an exclusive
+/// lock over each place's settle, the most places flume host settles at
+/// once, and what
 /// another process does while a command sleeps, whether it has a scope
 /// to hold a start's processes in, or why it could make none, what an end
 /// of a hold leaves, and what
@@ -33,6 +36,7 @@ use std::sync::{Arc, Condvar, Mutex};
 pub struct FakeHost {
     state: Mutex<HostState>,
     room: Arc<Room>,
+    settles: Arc<Settles>,
     /// What runs at the next sleep, once, as another process acts while a
     /// command of flume's sleeps on the clock.
     asleep: Mutex<Vec<Asleep>>,
@@ -72,6 +76,36 @@ impl Drop for Held {
     }
 }
 
+/// The locks over the places' settles: each place whose settle holds its
+/// lock, with the thread that holds it and how many times, waited on by
+/// every settle of that place on another thread alone. A scenario's other
+/// process that acts while a command sleeps runs on that command's own
+/// thread, so it takes a lock that command holds, as it could not wait.
+#[derive(Default)]
+struct Settles {
+    held: Mutex<BTreeMap<PlaceId, (std::thread::ThreadId, usize)>>,
+    freed: Condvar,
+    /// How many settles wait for another's lock now.
+    waiting: AtomicUsize,
+}
+
+/// Holding one place's settle until dropped.
+struct Settling(Arc<Settles>, PlaceId);
+
+impl Drop for Settling {
+    fn drop(&mut self) {
+        let mut held = lock(&self.0.held);
+        if let Some((_, times)) = held.get_mut(&self.1) {
+            *times -= 1;
+            if *times == 0 {
+                held.remove(&self.1);
+            }
+        }
+        drop(held);
+        self.0.freed.notify_all();
+    }
+}
+
 struct HostState {
     now: Seconds,
     secrets: u64,
@@ -83,6 +117,9 @@ struct HostState {
     bound: Option<u32>,
     /// The host's span for an end pending for a recipient.
     ends_expire: Seconds,
+    /// The most places flume host settles at one time, flume's own count
+    /// until set (workers-within-their-tools-limit).
+    max_settles: usize,
     /// The host's readers with storage of their own, none until set
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     readers_with_storage: Vec<String>,
@@ -245,6 +282,7 @@ impl Default for FakeHost {
                 machine: FAKE_MACHINE.into(),
                 bound: None,
                 ends_expire: flume_seams::ENDS_EXPIRE,
+                max_settles: flume_seams::MAX_SETTLES,
                 readers_with_storage: vec![],
                 telemetry: None,
                 attached_drives: BTreeMap::new(),
@@ -270,6 +308,7 @@ impl Default for FakeHost {
                 leave: None,
             }),
             room: Arc::default(),
+            settles: Arc::default(),
             asleep: Mutex::default(),
             ending: Mutex::default(),
             log: Log::default(),
@@ -364,6 +403,18 @@ impl FakeHost {
     /// set.
     pub fn set_ends_expire(&self, span: Seconds) {
         lock(&self.state).ends_expire = span;
+    }
+
+    /// The most places flume host settles at one time, as `[host]
+    /// max_settles` gives it (workers-within-their-tools-limit).
+    pub fn set_max_settles(&self, settles: usize) {
+        lock(&self.state).max_settles = settles;
+    }
+
+    /// How many settles wait now for the lock of a place another settle
+    /// holds, each for that settle alone.
+    pub fn settles_waiting(&self) -> usize {
+        self.settles.waiting.load(Ordering::SeqCst)
     }
 
     /// The host's readers with storage of their own, none until set
@@ -791,6 +842,10 @@ impl Host for FakeHost {
         lock(&self.state).ends_expire
     }
 
+    fn max_settles(&self) -> usize {
+        lock(&self.state).max_settles
+    }
+
     fn readers_with_storage(&self) -> Vec<String> {
         lock(&self.state).readers_with_storage.clone()
     }
@@ -1023,6 +1078,38 @@ impl Host for FakeHost {
         }
         *taken = true;
         RoomGuard::new(Held(self.room.clone()))
+    }
+
+    /// Logs nothing, so a scenario's log of the host reads as before.
+    fn settle_lock(&self, place: &PlaceId, waits: bool) -> Option<RoomGuard> {
+        let this = std::thread::current().id();
+        let mut held = lock(&self.settles.held);
+        loop {
+            match held.get_mut(place) {
+                None => {
+                    held.insert(place.clone(), (this, 1));
+                    break;
+                }
+                Some((by, times)) if *by == this => {
+                    *times += 1;
+                    break;
+                }
+                Some(_) if !waits => return None,
+                Some(_) => {
+                    self.settles.waiting.fetch_add(1, Ordering::SeqCst);
+                    held = self
+                        .settles
+                        .freed
+                        .wait(held)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    self.settles.waiting.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+        }
+        Some(RoomGuard::new(Settling(
+            self.settles.clone(),
+            place.clone(),
+        )))
     }
 
     fn hold(&self, secret: &Secret) -> StartHold {

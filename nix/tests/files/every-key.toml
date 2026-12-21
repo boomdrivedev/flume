@@ -17,6 +17,7 @@ ends_expire = "48h"
 fetcher = "sluice"
 inbox = "millpond"
 main_checkouts = "~/Code"
+max_settles = 4
 multiplexer = "printed"
 pin = ["streams.work.agents"]
 pool = "work"
