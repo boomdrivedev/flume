@@ -108,8 +108,8 @@ use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use flume_core::{HostCapacity, RoomWanted, StreamCapacity};
-use flume_host_socket::{v1, v2, v3, v4, v7};
-use flume_seams::{Follow, FollowedRepository};
+use flume_host_socket::{v1, v2, v3, v4, v5, v7};
+use flume_seams::{Follow, FollowedRepository, SetVersions};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -351,6 +351,58 @@ pub fn listed_frame(id: &str, capacity: &v4::Capacity) -> String {
         args: capacity,
     })
     .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))
+}
+
+/// The name of flume's own tool among the host's versions.
+pub const FLUME: &str = "flume";
+
+/// The host's versions of version 5, formed from `set`, the managed
+/// layer's `[set]`, and `own`, flume's own version, the one its package
+/// names: `set` the set's version, null where there is no set; `tools` each
+/// tool the set names with its version but `flume`, and `flume` at `own`
+/// where it is given one, each once and sorted by name. None where no tool
+/// is left, since version 5 carries at least one, and then the cloud shows
+/// no version for the host
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// flume-reads-the-sets-versions-from-its-managed-layers-set-table,
+/// a-tool-reads-its-version-from-the-package-that-installed-it).
+pub fn versions(set: Option<&SetVersions>, own: Option<&str>) -> Option<v5::Versions> {
+    let mut tools: BTreeMap<&str, &str> = set
+        .map(|set| {
+            set.tools
+                .iter()
+                .filter(|(name, _)| name.as_str() != FLUME)
+                .map(|(name, version)| (name.as_str(), version.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(own) = own {
+        tools.insert(FLUME, own);
+    }
+    if tools.is_empty() {
+        return None;
+    }
+    Some(v5::Versions {
+        set: set.map(|set| set.version.clone()),
+        tools: tools
+            .into_iter()
+            .map(|(name, version)| v5::Tool {
+                name: name.to_string(),
+                version: v5::Version(version.to_string()),
+            })
+            .collect(),
+    })
+}
+
+/// The frame `{"id", "name": "v5.Versions", "args"}` of `versions` under
+/// the id `id`, as its JSON.
+pub fn versions_frame(id: &str, versions: &v5::Versions) -> String {
+    serde_json::to_string(&Frame {
+        id,
+        name: v5::Versions::NAME,
+        args: versions,
+    })
+    .unwrap_or_else(|error| unreachable!("versions always write as JSON: {error}"))
 }
 
 /// The frame `{"id", "name": "v2.Repositories", "args"}` of the drive

@@ -4222,3 +4222,86 @@ fn the_core_gives_the_hosts_set() {
     world.host.set_set_versions(Some(set.clone()));
     assert_eq!(world.engine().set_versions(), Some(set), "the host's set");
 }
+
+/// The tools of the host's versions `args`, each its name and its version,
+/// in their order.
+fn tools_of(args: &Value) -> Vec<(String, String)> {
+    args["tools"]
+        .as_array()
+        .expect("the tools")
+        .iter()
+        .map(|tool| {
+            (
+                tool["name"].as_str().expect("a name").to_string(),
+                tool["version"].as_str().expect("a version").to_string(),
+            )
+        })
+        .collect()
+}
+
+/// `tools` as [`tools_of`] gives them.
+fn owned_tools(tools: &[(&str, &str)]) -> Vec<(String, String)> {
+    tools
+        .iter()
+        .map(|(name, version)| (name.to_string(), version.to_string()))
+        .collect()
+}
+
+/// host-socket's "A host of a set", "A flume installed alone", "A set
+/// that names flume" and "A flume with no version of its own": the set's
+/// version, or null, and each tool the set names but `flume`, with `flume`
+/// at its own version where its package names one, each once and sorted
+/// by name, each message passing version 5's schema in its frame
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+#[test]
+fn the_hosts_versions_are_the_sets_and_each_tools() {
+    let of_a_set = a_set("0.55.4", &[("sluice", "0.125.0"), ("boom", "0.38.0")]);
+    let names_flume = a_set("0.55.4", &[("flume", "0.1.0")]);
+    let unversioned = a_set("0.55.4", &[("flume", "0.51.4"), ("sluice", "0.125.0")]);
+    for (case, set, own, given, tools) in [
+        (
+            "a host of a set",
+            Some(&of_a_set),
+            Some("0.51.4"),
+            Value::from("0.55.4"),
+            vec![
+                ("boom", "0.38.0"),
+                ("flume", "0.51.4"),
+                ("sluice", "0.125.0"),
+            ],
+        ),
+        (
+            "a flume installed alone",
+            None,
+            Some("0.51.4"),
+            Value::Null,
+            vec![("flume", "0.51.4")],
+        ),
+        (
+            "a set that names flume",
+            Some(&names_flume),
+            Some("0.51.4"),
+            Value::from("0.55.4"),
+            vec![("flume", "0.51.4")],
+        ),
+        (
+            "a flume with no version of its own",
+            Some(&unversioned),
+            None,
+            Value::from("0.55.4"),
+            vec![("sluice", "0.125.0")],
+        ),
+    ] {
+        let versions = socket::versions(set, own).unwrap_or_else(|| panic!("{case}: none"));
+        let frame = socket::versions_frame("v-1", &versions);
+        assert_eq!(
+            frame_fails_as(&frame, "v5", "Versions"),
+            Vec::<String>::new(),
+            "{case}: {frame}"
+        );
+        let args = serde_json::to_value(&versions).expect("the versions");
+        assert_eq!(args["set"], given, "{case}");
+        assert_eq!(tools_of(&args), owned_tools(&tools), "{case}");
+    }
+}
