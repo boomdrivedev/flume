@@ -696,6 +696,7 @@ impl Engine {
                 pool: pool.to_string(),
                 name: chosen.account.name.clone(),
                 from,
+                pool_from: queue.pool_from(stream),
             },
             account: chosen.account.clone(),
         };

@@ -450,6 +450,7 @@ fn held() -> HeldState {
                     pool: "work".into(),
                     name: "work-2".into(),
                     from: AccountFrom::Strategy,
+                    pool_from: Some(PoolFrom::Stream),
                 }),
                 start_record: start_record(),
                 record: Some("record-1".into()),
@@ -2077,6 +2078,7 @@ fn talk() -> HeldState {
         pool: "work".into(),
         name: "work-2".into(),
         from: AccountFrom::Conversation,
+        pool_from: None,
     });
     start.conversation = Some(Conversation {
         from: 1,
@@ -2118,6 +2120,7 @@ fn hibernated_talk() -> HeldState {
         pool: "work".into(),
         name: "work-2".into(),
         from: AccountFrom::Conversation,
+        pool_from: None,
     });
     start.conversation = Some(Conversation {
         from: 1,
@@ -2230,6 +2233,42 @@ fn a_hibernations_types_round_trip() {
         hibernate_after: Some("20m".into()),
         ..Settings::default()
     });
+}
+
+/// place-status's "A start recorded before": a start whose account names
+/// its pool with no source reads the pool with none, and writes it again
+/// leaving the source out
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// an-upgrade-of-flume-or-sluice-starts-with-no-state).
+#[test]
+fn a_start_whose_pool_has_no_source() {
+    let mut before = serde_json::to_value(held()).expect("held state as JSON");
+    let account = before["stages"][0]["start"]["account"]
+        .as_object_mut()
+        .expect("a start's account");
+    assert_eq!(
+        account.remove("pool_from"),
+        Some(serde_json::json!("stream"))
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    let account = read.stages[0]
+        .start
+        .as_ref()
+        .and_then(|start| start.account.clone())
+        .expect("the start's account");
+    assert_eq!(
+        (account.pool.as_str(), account.pool_from),
+        ("work", None),
+        "the pool and its source"
+    );
+    let again = serde_json::to_value(&read).expect("written again");
+    assert!(
+        again["stages"][0]["start"]["account"]
+            .get("pool_from")
+            .is_none(),
+        "a source written"
+    );
+    assert_eq!(again, before, "the start written again as it was");
 }
 
 /// place-status's "A document written before": a held state that holds a

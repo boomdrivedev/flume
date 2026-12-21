@@ -827,6 +827,7 @@ pub(crate) mod tests {
                 pool: "work".into(),
                 name: "work-1".into(),
                 from: AccountFrom::Strategy,
+                pool_from: Some(flume_seams::PoolFrom::Stream),
             }),
             start_record: StartRecord::default(),
             record: None,

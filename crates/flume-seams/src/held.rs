@@ -3084,12 +3084,17 @@ pub enum PriorityFrom {
 
 /// The account a start runs under: its pool, its name, and whether the
 /// pool's strategy or the conversation it carries chose it, or an
-/// intent's affinity where an earlier version chose it.
+/// intent's affinity where an earlier version chose it; and where its
+/// pool came from, its stream's or the host's, left out of the JSON where
+/// none and read as none where a start recorded before holds none
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountHeld {
     pub pool: String,
     pub name: String,
     pub from: AccountFrom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_from: Option<crate::PoolFrom>,
 }
 
 /// What chose a start's account: the pool's strategy, or, for a lost or

@@ -16,7 +16,7 @@ use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
     HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
-    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, PriorityFrom,
+    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, PoolFrom, PriorityFrom,
     PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch,
     SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart,
     UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
@@ -1651,9 +1651,17 @@ fn agent_line(agent: &AgentStatus) -> String {
             AccountFrom::Strategy => "from the strategy".to_string(),
             AccountFrom::Conversation => "its conversation's".to_string(),
         };
+        // Its pool with where it came from, the stream's or the host's,
+        // and by its name alone for a start recorded before
+        // (status-gives-each-fact-of-each-place-with-where-it-came-from).
+        let pool = match account.pool_from {
+            Some(PoolFrom::Stream) => format!("the stream's pool {}", account.pool),
+            Some(PoolFrom::Host) => format!("the host's pool {}", account.pool),
+            None => account.pool.clone(),
+        };
         line.push_str(&format!(
-            " on the account {} of {} ({from})",
-            account.name, account.pool,
+            " on the account {} of {pool} ({from})",
+            account.name,
         ));
     }
     line.push_str(&format!(": {}", word(json!(agent.state))));
@@ -2995,6 +3003,7 @@ mod tests {
                 draining: None,
             }],
             waiting_on_caller: vec![],
+            pool_from: None,
         };
         let personal = StreamStatus {
             name: "personal".into(),
@@ -3026,6 +3035,67 @@ mod tests {
         );
     }
 
+    /// place-status's "The pool's source in the person's form": an agent's
+    /// account named in the stream's pool or the host's, and in its pool by
+    /// its name alone where the start recorded no source.
+    #[test]
+    fn an_agents_pool_with_its_source() {
+        let agent = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:2".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: Some(AccountHeld {
+                pool: "work".into(),
+                name: "work-2".into(),
+                from: AccountFrom::Strategy,
+                pool_from: None,
+            }),
+            state: AgentState::Working,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::No,
+            own_tasks: vec![],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+            unscoped: None,
+        };
+        let on = |pool: &str, name: &str, pool_from| AgentStatus {
+            account: Some(AccountHeld {
+                pool: pool.into(),
+                name: name.into(),
+                from: AccountFrom::Strategy,
+                pool_from,
+            }),
+            ..agent.clone()
+        };
+        let lines = [
+            agent_line(&on("work", "work-2", Some(PoolFrom::Stream))),
+            agent_line(&on("personal", "personal-1", Some(PoolFrom::Host))),
+            agent_line(&on("work", "work-3", None)),
+        ];
+        for (line, account) in lines.iter().zip([
+            "on the account work-2 of the stream's pool work (from the strategy)",
+            "on the account personal-1 of the host's pool personal (from the strategy)",
+            "on the account work-3 of work (from the strategy)",
+        ]) {
+            assert!(line.contains(account), "{line}");
+        }
+    }
+
     /// An agent's account from the strategy, and one from the affinity as
     /// only an earlier version wrote it, read as written.
     #[test]
@@ -3040,6 +3110,7 @@ mod tests {
                 pool: "work".into(),
                 name: "work-2".into(),
                 from: AccountFrom::Strategy,
+                pool_from: None,
             }),
             state: AgentState::Working,
             started: Reading::Yes,
@@ -3072,6 +3143,7 @@ mod tests {
                 pool: "work".into(),
                 name: "other-1".into(),
                 from: AccountFrom::Affinity,
+                pool_from: None,
             }),
             ..agent.clone()
         };
@@ -3440,6 +3512,7 @@ mod tests {
             past: vec![],
             controls: vec![],
             waiting_on_caller: vec![],
+            pool_from: None,
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -3508,6 +3581,7 @@ mod tests {
             past: vec![],
             controls: vec![],
             waiting_on_caller: vec![],
+            pool_from: None,
         };
         let two = stream(
             vec![
@@ -3680,6 +3754,7 @@ mod tests {
             pool: "work".into(),
             name: "other-1".into(),
             from: AccountFrom::Strategy,
+            pool_from: None,
         });
         assert_eq!(
             agent_line(&agent),
@@ -6092,6 +6167,7 @@ mod tests {
                 pool: "ops".into(),
                 name: "work-1".into(),
                 from: AccountFrom::Conversation,
+                pool_from: None,
             }),
             mode: None,
             settings: AgentSettings::default(),
@@ -7474,6 +7550,7 @@ mod tests {
                     past: vec![],
                     controls: vec![],
                     waiting_on_caller: vec![],
+                    pool_from: None,
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -7515,6 +7592,7 @@ mod tests {
                     past: vec![],
                     controls: vec![],
                     waiting_on_caller: vec![],
+                    pool_from: None,
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -7556,6 +7634,7 @@ mod tests {
                     past: vec![],
                     controls: vec![],
                     waiting_on_caller: vec![],
+                    pool_from: None,
                 },
             ],
             ..HostStatus::default()
@@ -7897,6 +7976,7 @@ mod tests {
             past: vec![],
             controls: vec![],
             waiting_on_caller: vec![held],
+            pool_from: None,
         };
         let host = HostStatus {
             streams: vec![work],
@@ -8048,6 +8128,7 @@ mod tests {
             past: vec![],
             controls: vec![],
             waiting_on_caller: vec![],
+            pool_from: None,
         };
         let host = HostStatus {
             streams: vec![
@@ -8171,6 +8252,7 @@ mod tests {
             past: vec![],
             controls: vec![],
             waiting_on_caller: vec![],
+            pool_from: None,
         };
         assert_eq!(
             label_lines(&stream),
@@ -8262,6 +8344,7 @@ mod tests {
             past,
             controls: vec![],
             waiting_on_caller: vec![],
+            pool_from: None,
         };
         let host = HostStatus {
             streams: vec![

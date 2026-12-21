@@ -1818,6 +1818,11 @@ pub struct StreamStatus {
     pub answerer: Option<StreamAnswerer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
+    /// Where its pool came from, its own `pool` or the host's, none where
+    /// it has none, and in a status written before
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_from: Option<PoolFrom>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

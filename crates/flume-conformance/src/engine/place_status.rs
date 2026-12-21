@@ -30,7 +30,7 @@ use flume_core::{
     WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
-use flume_seams::{PriorityFrom, PriorityHeld};
+use flume_seams::{PoolFrom, PriorityFrom, PriorityHeld};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -2288,7 +2288,8 @@ fn a_stage_that_moved(_: &()) -> Outcome {
         Some(AccountHeld {
             pool: "work".into(),
             name: "work-2".into(),
-            from: AccountFrom::Strategy
+            from: AccountFrom::Strategy,
+            pool_from: Some(PoolFrom::Host),
         }),
         "the agent's account"
     );
@@ -2331,7 +2332,8 @@ fn two_programs_of_one_place(_: &()) -> Outcome {
         Some(AccountHeld {
             pool: "work".into(),
             name: "agent-2".into(),
-            from: AccountFrom::Strategy
+            from: AccountFrom::Strategy,
+            pool_from: Some(PoolFrom::Host),
         }),
         "code's account"
     );
@@ -3354,7 +3356,7 @@ fn the_conversations_account(_: &()) -> Outcome {
     let json = status_json(&world, &id)?;
     ensure_eq!(
         json["agent"]["account"],
-        serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation"}),
+        serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation", "pool_from": "host"}),
         "the agent's account in the JSON form"
     );
     Ok(())

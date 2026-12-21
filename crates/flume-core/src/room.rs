@@ -61,9 +61,9 @@ pub(crate) struct Queue {
     pub running: u32,
     pub bound: Option<u32>,
     pub streams: BTreeMap<String, StreamRoom>,
-    /// Each stream's pool, the stream's own or the host's, none when
-    /// neither names one.
-    pub stream_pools: BTreeMap<String, Option<String>>,
+    /// Each stream's pool, the stream's own or the host's, with where it
+    /// came from, none when neither names one.
+    pub stream_pools: BTreeMap<String, Option<PoolNamed>>,
     /// Each pool a stream takes its accounts from, by name, when the
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
@@ -775,7 +775,20 @@ impl Queue {
     /// The pool a stage of `stream` takes its account from, none when
     /// neither the stream nor the host names one.
     pub fn pool_of(&self, stream: &str) -> Option<&str> {
-        self.stream_pools.get(stream)?.as_deref()
+        self.stream_pools
+            .get(stream)?
+            .as_ref()
+            .map(|named| named.name.as_str())
+    }
+
+    /// Where the pool of `stream` came from, its own `pool` or the host's,
+    /// none when neither names one
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    pub fn pool_from(&self, stream: &str) -> Option<PoolFrom> {
+        self.stream_pools
+            .get(stream)?
+            .as_ref()
+            .map(|named| named.from)
     }
 
     /// The account `name` of the pool `pool`, as the queue reads it.
@@ -1146,16 +1159,13 @@ impl Engine {
                 *count = count.saturating_add(1);
             }
         }
-        let stream_pools: BTreeMap<String, Option<String>> = streams
+        let stream_pools: BTreeMap<String, Option<PoolNamed>> = streams
             .keys()
-            .map(|stream| {
-                let pool = self.host.pool_for(stream).map(|named| named.name);
-                (stream.clone(), pool)
-            })
+            .map(|stream| (stream.clone(), self.host.pool_for(stream)))
             .collect();
         let now = self.host.now();
         let mut pools = BTreeMap::new();
-        for name in stream_pools.values().flatten() {
+        for name in stream_pools.values().flatten().map(|named| &named.name) {
             if pools.contains_key(name) {
                 continue;
             }
@@ -1486,6 +1496,7 @@ impl Engine {
                     (false, Some(_)) => Reserves::Held,
                 },
                 pool: queue.pool_of(name).map(str::to_string),
+                pool_from: queue.pool_from(name),
                 threshold: stream.threshold,
                 past: queue.past_for(name),
                 waiting_on_caller: queue
@@ -1762,8 +1773,20 @@ mod tests {
                 ("willdan".into(), stream(None)),
             ]),
             stream_pools: BTreeMap::from([
-                ("vpp".into(), Some("willdan".into())),
-                ("willdan".into(), Some("willdan".into())),
+                (
+                    "vpp".into(),
+                    Some(PoolNamed {
+                        name: "willdan".into(),
+                        from: PoolFrom::Stream,
+                    }),
+                ),
+                (
+                    "willdan".into(),
+                    Some(PoolNamed {
+                        name: "willdan".into(),
+                        from: PoolFrom::Stream,
+                    }),
+                ),
             ]),
             pools: BTreeMap::from([(
                 "willdan".into(),
