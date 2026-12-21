@@ -3936,7 +3936,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             [
                 r#"    programs.agent.settings.line = "work" (from host-stream)"#,
                 r#"    programs.agent.settings.tui = "fullscreen" (from host, the file /home/user/agent.json)"#,
@@ -3968,7 +3968,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             [
                 "    programs.agent.settings.allow = […] (from kind)".to_string(),
                 "    programs.agent.settings.hooks = {…} (from host, the file /home/user/agent.json)"
@@ -3982,7 +3982,7 @@ mod tests {
     fn an_agent_with_no_own_settings() {
         let agent = with_own(&[("model", Layer::Launch, "large", None)], None);
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             ["    model = large (from launch)"]
         );
         let none_passed = with_own(
@@ -3999,7 +3999,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            agent_lines(&none_passed, "work", "fix")[2..],
+            agent_lines(&none_passed, "work", "fix")[3..],
             [
                 "    the file /home/user/agent.json (from host)",
                 "    own settings not read back",
@@ -4128,7 +4128,7 @@ mod tests {
             "  agent flume:r:fix--one:code:1 (agent): working, at the effort xhigh (from launch) passed as xhigh, not read back"
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             ["    effort = xhigh (from launch)"]
         );
     }
@@ -4143,7 +4143,7 @@ mod tests {
             "  agent flume:r:fix--one:code:1 (agent): working, at the effort high (from host-kind) passed as high, not read back; the account's CLAUDE_CODE_EFFORT_LEVEL outranks it"
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             [
                 "    effort = high (from host-kind)",
                 "    env.CLAUDE_CODE_EFFORT_LEVEL = <set> (from account)",
@@ -4161,7 +4161,7 @@ mod tests {
             "  agent flume:r:fix--one:code:1 (agent): working"
         );
         assert_eq!(
-            agent_lines(&agent, "work", "fix")[2..],
+            agent_lines(&agent, "work", "fix")[3..],
             ["    env.CLAUDE_CODE_EFFORT_LEVEL = <set> (from account)"]
         );
     }
