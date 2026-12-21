@@ -28,4 +28,4 @@ Each task names the narrowest check that shows it done, run as written; `<base>`
 
 ## 5. The deltas
 
-- [ ] 5.1 The deltas `base-places`, `sent-notes` and `streams` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 5.1 The deltas `base-places`, `sent-notes` and `streams` name each test as built, and each requirement holds 500 characters or less as the archive writes it. Check: `sluice exec <base> -- moon run root:changes`.
