@@ -403,9 +403,9 @@ what its earlier place proposed.
 
 ### Deliverables
 
-| Spelling | The stage ends when, since it started |
+| Spelling | The stage ends when, since its last ask |
 |---|---|
-| `commits` | a commit is on the place's branch |
+| `commits` | a commit is on the place's branch, and no file that git tracks differs from the head |
 | `change` | the place's OpenSpec change is written, its planning complete, in a commit |
 | `tasks` | every task of the change is ticked, in a commit |
 | `archived` | the change is archived on the place's branch, in a commit |
@@ -413,16 +413,26 @@ what its earlier place proposed.
 | `committed:<path>` | a commit touches the file at the path |
 
 flume reads a deliverable at one head of the place's branch and counts
-it only when made since the stage started. Once it exists flume waits
-until the agent is quiet, then ends the agent.
+it only when made since the stage's last ask: its entry, or the newest
+answer its start took. A `commits` deliverable never counts while a
+file that git tracks differs from the head, staged or not, which flume
+reads through the place in its own process; an untracked file holds
+nothing, and a report may stand uncommitted. Once it exists flume waits
+until the agent is quiet, then ends the agent. A line of `made.jsonl`
+counts from the last ask too, and the stage's end still carries every
+line written since the stage was entered.
 
-A stage started, for its deliverable, at the first of its starts since
-it last delivered, so a retry counts what an earlier start made. Where
-an agent commits its work and then stops short to ask, the retry's
-agent finds the work done and ends its turn, and the stage delivers
-with no commit of its own. A repetition counts from the first start
-given its group. A fix round, and a retry of a stage that has
-delivered, count only what is made after them.
+A stage is entered, for its deliverable, at the first of its starts
+since it last delivered. A retry's prompt is no ask, so a retry counts
+what an earlier start made. Where an agent commits its work and then
+stops short to ask, and its caller retries once the agent was let go,
+the retry's agent finds the work done and ends its turn, and the stage
+delivers with no commit of its own. An answer the agent takes in its
+session, or one that resumes its hibernated session, is an ask: the
+stage then owes new work, a commit past the head at the answer, a
+report written since, or a new stop-short. A repetition counts from
+the first start given its group. A fix round, and a retry of a stage
+that has delivered, count only what is made after them.
 
 ### What a stage makes
 
