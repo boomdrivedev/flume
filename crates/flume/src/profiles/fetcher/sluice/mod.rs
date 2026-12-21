@@ -18,9 +18,9 @@
 //! `origin` is recorded with no ask. The copies are those of sluice host's
 //! overview, as the sluice merge queue profile reads them.
 //!
-//! A sluice host whose hello names a release before [`LEAST_RELEASE`], the
-//! first that answers the `refresh` ask, or names none, is refused with no
-//! ask. No socket, an `error` line or no line within the socket client's
+//! A sluice host whose hello names a version before [`least_version`], by
+//! SemVer precedence, the first that answers the `refresh` ask, or names
+//! none, read as weir-resident reads a version, is refused with no ask. No socket, an `error` line or no line within the socket client's
 //! bound is refused in the socket's words. The fetcher starts no sluice
 //! host, no `sluice` command and no git
 //! (the-service-manager-starts-each-resident,
@@ -28,15 +28,18 @@
 
 use crate::git::Reader;
 use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice, REFRESH};
+use crate::version::Version;
 use flume_seams::{CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN};
 use serde_json::Value;
 
 /// The profile's name in the host's configuration, `[host] fetcher`.
 pub const NAME: &str = "sluice";
 
-/// The first release of sluice whose sluice host answers the `refresh`
+/// The first version of sluice whose sluice host answers the `refresh`
 /// ask (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
-pub const LEAST_RELEASE: (u64, u64, u64) = (0, 129, 0);
+pub fn least_version() -> Version {
+    Version::new(0, 129, 0)
+}
 
 /// The host's fetcher through sluice host's socket, which the sluice
 /// merge queue profile finds and asks.
@@ -61,8 +64,8 @@ impl SluiceFetcher {
     }
 
     /// `ask`, a `refresh`, asked of sluice host on its socket once its
-    /// hello names a release that answers it: its `output`, or why there
-    /// is none, with no ask where the release is too old.
+    /// hello names a version that answers it: its `output`, or why there
+    /// is none, with no ask where the version is too old.
     fn refreshed(&self, ask: &Value) -> Result<ask::Output, String> {
         let host = self
             .queue
@@ -76,21 +79,23 @@ impl SluiceFetcher {
 }
 
 /// Whether the sluice host whose hello named `version` answers the
-/// `refresh` ask: where it names a release from [`LEAST_RELEASE`] on, and
-/// otherwise the words the ask is refused with, what sluice host named and
-/// the release flume needs.
+/// `refresh` ask: where it names a version from [`least_version`] on, by
+/// SemVer precedence, read as flume reads every version,
+/// [`Version::parse`], and otherwise the words the ask is refused with,
+/// what sluice host named and the version flume needs. A prerelease of
+/// 0.129.0 is before it, and one past it answers.
 fn answers_refresh(version: Option<&str>) -> Result<(), String> {
+    let least = least_version();
     let said = match version.map(str::trim).filter(|version| !version.is_empty()) {
-        Some(version) => match crate::release::of(version) {
-            Some(release) if release >= LEAST_RELEASE => return Ok(()),
+        Some(version) => match Version::parse(version) {
+            Some(named) if named >= least => return Ok(()),
             Some(_) => format!("sluice host {version} answers no refresh ask"),
-            None => format!("sluice host's hello named {version}, which names no release"),
+            None => format!("sluice host's hello named {version}, which is no version"),
         },
         None => "sluice host's hello named no version".to_string(),
     };
-    let (major, minor, patch) = LEAST_RELEASE;
     Err(format!(
-        "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first whose sluice host answers the head ask"
+        "{said}; flume needs sluice {least} or later, the first whose sluice host answers the head ask"
     ))
 }
 

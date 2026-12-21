@@ -15,14 +15,15 @@
 //! submission from alone; sluice's `claimed` refusal of any other, exit 7,
 //! is a refusal in sluice's words (a-worktree-names-its-one-submitter).
 //! Before each submit, a place's from its worktree and a base place's by
-//! name, the profile reads sluice's release from the `version` of sluice
-//! host's hello, on the connection the submit is asked on. When that names
-//! a release before [`LEAST_RELEASE`], the first that takes a submission's
+//! name, the profile reads sluice's version from the `version` of sluice
+//! host's hello, on the connection the submit is asked on, as
+//! weir-resident reads a version. When that names a version before
+//! [`least_version`], by SemVer precedence, the first that takes a submission's
 //! drive, whose own host process moves its queues as every release from
-//! 0.97.0 does, or names no release, as a build of sluice's main says
-//! 0.0.0, or no version, it asks no `submit` and answers the submit
-//! refused, its words naming what sluice host named and the release flume
-//! needs (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+//! 0.97.0 does, as a build of sluice's main says 0.0.0, or names no
+//! version, it asks no `submit` and answers the submit refused, its words
+//! naming what sluice host named and the version flume needs
+//! (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
 //! claim-worktree is one `claim` ask on sluice host's socket naming the
 //! place's location as its worktree, its branch and the socket flume host
 //! serves, which the profile is built with, and release-worktree one
@@ -187,6 +188,7 @@ pub mod subscription;
 
 use crate::git::Reader;
 use crate::shell;
+use crate::version::Version;
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, CopiesRead, Forecast, Inbox,
     LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep, RemoteCopy,
@@ -219,34 +221,37 @@ pub const HELD_UNSAID: &str =
 /// The first sluice release whose submit takes the submission's drive,
 /// `--drive`, which also merges work by itself, as every release from
 /// 0.97.0 does with its own host process: flume hands no work to an
-/// earlier one, so this one least release stands for both
+/// earlier one, so this one least version stands for both
 /// (a-submissions-drive-is-the-one-its-caller-names;
 /// flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
 /// It is compared with the `version` of sluice host's hello, read on the
 /// connection each submit is asked on. A sluice host before 0.121.0 takes
 /// no claim of a worktree, which flume host says it was refused, and is
 /// handed work all the same.
-pub const LEAST_RELEASE: (u64, u64, u64) = (0, 114, 0);
+pub fn least_version() -> Version {
+    Version::new(0, 114, 0)
+}
 
 /// Whether the sluice host whose hello named `version` takes a
-/// submission's drive and merges work by itself: where it names a release
-/// from [`LEAST_RELEASE`] on, read as flume reads every release,
-/// [`crate::release::of`], and otherwise the words a submit is refused
-/// with, what sluice host named, or that it named no version, and the
-/// release flume needs. 0.0.0, which a build of sluice's main says, names
-/// none (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+/// submission's drive and merges work by itself: where it names a version
+/// from [`least_version`] on, by SemVer precedence, read as flume reads every
+/// version, [`Version::parse`], and otherwise the words a submit is
+/// refused with, what sluice host named, or that it named no version, and
+/// the version flume needs. A prerelease of 0.114.0 is before it, and
+/// 0.0.0, which a build of sluice's main says, is older than every other
+/// version (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
 fn merges_by_itself(version: Option<&str>) -> Result<(), String> {
+    let least = least_version();
     let said = match version.map(str::trim).filter(|version| !version.is_empty()) {
-        Some(version) => match crate::release::of(version) {
-            Some(release) if release >= LEAST_RELEASE => return Ok(()),
+        Some(version) => match Version::parse(version) {
+            Some(named) if named >= least => return Ok(()),
             Some(_) => format!("sluice {version} is too old to be handed this work"),
-            None => format!("sluice host's hello named {version}, which names no release"),
+            None => format!("sluice host's hello named {version}, which is no version"),
         },
         None => "sluice host's hello named no version".to_string(),
     };
-    let (major, minor, patch) = LEAST_RELEASE;
     Err(format!(
-        "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first release that takes a submission's drive"
+        "{said}; flume needs sluice {least} or later, the first release that takes a submission's drive"
     ))
 }
 
@@ -1911,7 +1916,7 @@ mod tests {
     fn a_sluice_before_its_host_process_is_handed_no_work() {
         // A sluice before 0.97.0 has no host process to move its queues,
         // and takes no drive, so neither a place's submit nor a base
-        // place's by name is handed to it, its release read from sluice
+        // place's by name is handed to it, its version read from sluice
         // host's hello
         // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
         let (seam, host, ran) = StandInHost::new(Some("0.95.1"), answers_each);
@@ -1933,13 +1938,14 @@ mod tests {
         assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
     }
 
+    /// merge-queue-profile's "A sluice that names no release": a word, a
+    /// version with build metadata, an empty version or none is no
+    /// version, read as weir-resident reads a version.
     #[test]
-    fn a_sluice_that_names_no_release_is_handed_no_work() {
-        // A build of sluice's main says 0.0.0, and a pre-release, an empty
-        // version or none names no release.
+    fn a_sluice_that_names_no_version_is_handed_no_work() {
         let named = [
-            (Some("0.0.0"), "0.0.0"),
-            (Some("0.114.0-rc.1"), "0.114.0-rc.1"),
+            (Some("dev"), "dev"),
+            (Some("0.114.0+build.1"), "0.114.0+build.1"),
             (Some(""), "no version"),
             (None, "no version"),
         ];
@@ -1958,12 +1964,14 @@ mod tests {
         }
     }
 
-    /// merge-queue-profile's "A sluice that takes no drive": a sluice that
-    /// merges by itself and takes no drive, from 0.97.0 to before 0.114.0,
-    /// is handed no work.
+    /// merge-queue-profile's "A sluice that takes no drive": a sluice
+    /// before 0.114.0 by SemVer precedence is handed no work, one that
+    /// merges by itself and takes no drive, from 0.97.0 on, a build of
+    /// sluice's main, which says 0.0.0, and a prerelease of 0.114.0 among
+    /// them.
     #[test]
     fn a_sluice_that_takes_no_drive_is_handed_no_work() {
-        for version in ["0.97.0", "0.113.0"] {
+        for version in ["0.97.0", "0.113.0", "0.0.0", "0.114.0-rc.1"] {
             let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
             let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree())
             else {
@@ -1980,11 +1988,12 @@ mod tests {
 
     #[test]
     fn a_sluice_with_its_host_process_is_handed_the_work() {
-        // A release is compared part by part as numbers, so 0.122.0 and
-        // 1.0.0 are each later than 0.114.0; the submit is asked of sluice
-        // host on the connection whose hello named its release, and no
-        // sluice command runs (a-worktree-names-its-one-submitter).
-        for version in ["0.114.0", "0.122.0", "1.0.0"] {
+        // A version is compared by SemVer precedence, so 0.122.0, a
+        // prerelease of it and 1.0.0 are each later than 0.114.0; the
+        // submit is asked of sluice host on the connection whose hello
+        // named its version, and no sluice command runs
+        // (a-worktree-names-its-one-submitter).
+        for version in ["0.114.0", "0.122.0", "0.122.0-bolt.a-bolt.1", "1.0.0"] {
             let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
             let place = host.place();
             let Submitted::Submitted { submission } = seam.submit(&place, &from_its_worktree())
