@@ -1214,7 +1214,9 @@ impl Engine {
                 )
             };
             // A resume takes over its start's number, its head and lines,
-            // its group and its answers, and appends itself to its resumes.
+            // its group, its answers and the ask of the newest it took, and
+            // appends itself to its resumes; every other start begins with
+            // no ask (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
             let (n, start_head, made_from, answered, group, resumed) = match &resumes {
                 Some(from) => {
                     let mut resumed = from.resumes.clone();
@@ -1320,8 +1322,8 @@ impl Engine {
                 handing: None,
                 messages: vec![],
                 counts,
-                boom: None,
-                asked: None,
+                boom: resumes.as_ref().and_then(|from| from.boom.clone()),
+                asked: resumes.as_ref().and_then(|from| from.asked.clone()),
                 span: None,
                 asking_since: None,
                 waiting_read: None,

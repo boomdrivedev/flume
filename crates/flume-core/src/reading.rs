@@ -15,12 +15,22 @@ use flume_seams::*;
 /// The facts of a place read at one head.
 pub(crate) struct Facts {
     pub head: Revision,
-    /// Whether the stage's deliverable exists, made since it started, and
+    /// Whether the stage's deliverable exists, made since its last ask, and
     /// every thing it declares it makes has a line
     /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     pub delivered: bool,
-    /// Whether the deliverable alone exists, made since it started.
+    /// Whether the deliverable alone exists, made since its last ask, a
+    /// `commits` one on a tree that matches its head.
     pub deliverable: bool,
+    /// For a `commits` deliverable with a commit past its last ask, each
+    /// file that git tracks and that differs from the head, staged or not,
+    /// as the place's tree read: while one does, it does not count.
+    pub changed: Vec<String>,
+    /// For a `commits` deliverable with a commit past its last ask, why
+    /// the place's tree did not count: the place is gone, could not be
+    /// read, or stands at another head. None where it was read at the head
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    pub tree: Option<String>,
     /// The report it delivered, for a report form.
     pub report: Option<String>,
     pub change: Option<ChangeRead>,
@@ -245,8 +255,12 @@ impl Engine {
 impl Engine {
     /// The place's head, the deliverable of the stage at `index` and the
     /// place's change, every fact read at one head: if the head moved by
-    /// the end of the read, every fact is read again
-    /// (a-deliverable-counts-only-when-made-since-its-stage-started).
+    /// the end of the read, every fact is read again. A `commits`
+    /// deliverable with a commit past its last ask reads the place's tree
+    /// through the bound place seam in the same pass, and counts only where
+    /// the tree stands at that head and no file git tracks differs from it
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask,
+    /// flumes-reads-start-no-git-process).
     pub(crate) fn facts(&self, held: &HeldState, bound: &Bound, index: Option<usize>) -> Facts {
         let place = &held.place;
         let head_now = || {
@@ -266,8 +280,19 @@ impl Engine {
                 Some(index) => self.delivered(held, bound, index, &head, change.as_ref()),
                 None => (false, None),
             };
+            let commits = index.is_some_and(|index| {
+                matches!(
+                    held.declared(index).deliverables.first(),
+                    Some(Deliverable::Commits)
+                )
+            });
+            let (changed, tree) = match delivered && commits {
+                true => tree_at(bound.place.read(&place.place_ref()), &head),
+                false => (vec![], None),
+            };
             let again = head_now();
             if again == head {
+                let delivered = delivered && changed.is_empty() && tree.is_none();
                 let unmade = index
                     .map(|index| self.unmade(held, index))
                     .unwrap_or_default();
@@ -275,6 +300,8 @@ impl Engine {
                     head,
                     delivered: delivered && unmade.is_empty(),
                     deliverable: delivered,
+                    changed,
+                    tree,
                     report,
                     change,
                     unmade,
@@ -290,15 +317,33 @@ impl Engine {
         format!("{}/{MADE}", self.store.folder(place))
     }
 
-    /// The lines written to `made.jsonl` since the start its deliverable
-    /// counts from, each as written.
+    /// The lines written to `made.jsonl` since the stage's last ask, its
+    /// entry or the newest answer `start` took, each as written
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub(crate) fn made_since(&self, place: &PlaceId, start: &StartHeld) -> Vec<Made> {
         self.store
             .made(place)
             .iter()
-            .skip(start.counted().made_from)
+            .skip(start.last_ask().made_from)
             .map(|line| Made::read(line))
             .collect()
+    }
+
+    /// The ask made now of the stage at `index` of the place `held` holds:
+    /// the place's branch head, else its base revision, the host's time and
+    /// how many lines `made.jsonl` holds
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    pub(crate) fn ask_now(&self, held: &HeldState, _index: usize) -> Ask {
+        let place = &held.place;
+        Ask {
+            at: self.host.now(),
+            head: self
+                .history
+                .head(&place.repository, &place.branch)
+                .unwrap_or_else(|| place.base_revision.clone()),
+            made_from: self.store.made(&place.id).len(),
+            boom: None,
+        }
     }
 
     /// The lines a stage's end carries, every line written to
@@ -322,7 +367,7 @@ impl Engine {
     }
 
     /// Each name the stage at `index` declares it makes that no line
-    /// written since its current start's count began names.
+    /// written since its last ask names.
     pub(crate) fn unmade(&self, held: &HeldState, index: usize) -> Vec<String> {
         let makes = &held.declared(index).makes;
         let Some(start) = held.stages[index].start.as_ref() else {
@@ -340,8 +385,9 @@ impl Engine {
     }
 
     /// Whether the stage's deliverable exists at `head`, made since the
-    /// start it counts from, the first of the stage's starts since it
-    /// last delivered, and the report it is, for a report form.
+    /// stage's last ask, its entry or the newest answer its start took, and
+    /// the report it is, for a report form
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     fn delivered(
         &self,
         held: &HeldState,
@@ -355,8 +401,8 @@ impl Engine {
         let Some(start) = held.stages[index].start.as_ref() else {
             return (false, None);
         };
-        let counted = start.counted();
-        let since = &counted.head;
+        let asked = start.last_ask();
+        let since = &asked.head;
         let facts = match change {
             Some(ChangeRead::Read { facts }) => Some(facts),
             _ => None,
@@ -397,7 +443,7 @@ impl Engine {
                 let written = self
                     .host
                     .write_time(&path)
-                    .is_some_and(|written| written > counted.at);
+                    .is_some_and(|written| written > asked.at);
                 (written, written.then_some(path))
             }
             Some(Deliverable::CommittedReport { path }) => {
@@ -654,6 +700,30 @@ impl Engine {
             group: start.group.clone().map(Box::new),
             ..StageEnd::default()
         }
+    }
+}
+
+/// What the place's tree, as `read` gives it, holds against `head`: each
+/// file git tracks that differs from it, staged or not, an untracked file
+/// holding nothing; or why the tree does not count, where the place is
+/// gone, could not be read, or stands at another head
+/// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
+    match read {
+        PlaceRead::Live {
+            head: at, holds, ..
+        } if at == *head => (holds.uncommitted, None),
+        PlaceRead::Live { head: at, .. } => (
+            vec![],
+            Some(format!(
+                "the place's tree stands at {at}, not at the branch's head {head}"
+            )),
+        ),
+        PlaceRead::Gone => (vec![], Some("the place is gone".into())),
+        PlaceRead::CouldNotRead { reason } => (
+            vec![],
+            Some(format!("the place's tree could not be read: {reason}")),
+        ),
     }
 }
 

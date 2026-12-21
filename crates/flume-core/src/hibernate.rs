@@ -134,7 +134,8 @@ impl Engine {
     /// one write that puts the stage waiting to resume its session with
     /// the question then the answer as its words, recorded on the
     /// stop-short with `act`, who gave it, its key and when, the start's
-    /// count of answers raised and each hold on the stage ended.
+    /// count of answers raised, its last ask moved to the answer's and
+    /// each hold on the stage ended.
     pub(crate) fn answer_hibernated(
         &self,
         place: &PlaceId,
@@ -161,11 +162,18 @@ impl Engine {
             words,
             act,
             handed: false,
+            asks: true,
         };
-        let _claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND, &taking) {
+        let claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND, &taking) {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };
+        // The answer's ask, which the resumed start counts from
+        // (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let ask = claimed
+            .ask()
+            .cloned()
+            .unwrap_or_else(|| self.ask_now(&held, index));
         let answer = AnswerHeld {
             words: words.to_string(),
             act,
@@ -187,6 +195,7 @@ impl Engine {
             take_move(held, answering.made.as_ref());
             if let Some(start) = held.stages[index].start.as_mut() {
                 start.answered += 1;
+                start.asked = Some(ask.clone());
             }
             let on = HoldOn::Stage {
                 stage: name.clone(),
