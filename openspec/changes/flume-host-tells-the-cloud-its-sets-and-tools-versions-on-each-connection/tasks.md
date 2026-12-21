@@ -2,7 +2,7 @@
 
 ## 1. Version 5 of the pinned copy
 
-- [ ] 1.1 `crates/flume-host-socket/src/lib.rs`'s doc says that flume host sends `v1.Capacity`, `v2.Repositories`, `v4.Capacity` and `v5.Versions` under `boomdrive.host.report`, `v5.Versions` only where the cloud named 5 in a `v4.Spoken`, and no message of version 6 or 7 (design 1). The new test `version_fives_versions_and_tools_take_their_forms` in `crates/flume-host-socket/tests/examples.rs` checks each instance through `flume_host_socket::check` and holds the scenarios "Versions that read" and "Versions that do not read", each refusal naming `v5.Versions` and its place, and each taken instance reading through `v5::Versions`. No file under `src/generated/` and no schema file changes. Check: `devenv shell -- cargo test -p flume-host-socket --test examples version_fives_versions_and_tools_take_their_forms`.
+- [x] 1.1 `crates/flume-host-socket/src/lib.rs`'s doc says that flume host sends `v1.Capacity`, `v2.Repositories`, `v4.Capacity` and `v5.Versions` under `boomdrive.host.report`, `v5.Versions` only where the cloud named 5 in a `v4.Spoken`, and no message of version 6 or 7 (design 1). The new test `version_fives_versions_and_tools_take_their_forms` in `crates/flume-host-socket/tests/examples.rs` checks each instance through `flume_host_socket::check` and holds the scenarios "Versions that read" and "Versions that do not read", each refusal naming `v5.Versions` and its place, and each taken instance reading through `v5::Versions`. No file under `src/generated/` and no schema file changes. Check: `devenv shell -- cargo test -p flume-host-socket --test examples version_fives_versions_and_tools_take_their_forms`.
 
 ## 2. The host's configuration reads `[set]`
 

@@ -1155,3 +1155,131 @@ fn version_sevens_follows_take_their_forms() {
         );
     }
 }
+
+/// One tool of version 5, `name` at `version`.
+fn tool(name: &str, version: &str) -> Value {
+    json!({ "name": name, "version": version })
+}
+
+/// The host's versions of version 5: the set at `set`, or null, and
+/// `tools`.
+fn versions(set: Value, tools: Vec<Value>) -> Value {
+    json!({ "set": set, "tools": tools })
+}
+
+/// `count` tools of version 5, each named for its place, at `1.0.0`.
+fn tools(count: usize) -> Vec<Value> {
+    (0..count)
+        .map(|n| tool(&format!("tool-{n}"), "1.0.0"))
+        .collect()
+}
+
+/// host-socket-schema's "Versions that read" and "Versions that do not
+/// read": the set's version is a version or null, each tool's name is 1
+/// to 64 lowercase letters, digits and `-`, a letter or a digit first, a
+/// version 1 to 64 characters, a digit first, then letters, digits, `.`,
+/// `+`, `_` and `-`, the host names 1 to 64 tools, and the message and
+/// each tool hold no field they do not name
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions).
+#[test]
+fn version_fives_versions_and_tools_take_their_forms() {
+    let flume = || vec![tool("flume", "0.51.4")];
+    let longest = format!("0{}", "1".repeat(63));
+    for (case, taken) in [
+        ("the set at 0.55.4", versions("0.55.4".into(), flume())),
+        ("no set", versions(Value::Null, flume())),
+        (
+            "the set at 0.56.0-beta.1+build.7",
+            versions("0.56.0-beta.1+build.7".into(), flume()),
+        ),
+        (
+            "the set at a version of 64 characters",
+            versions(longest.clone().into(), flume()),
+        ),
+        (
+            "a tool at 0-unstable-2026-12-01",
+            versions(
+                "0.55.4".into(),
+                vec![tool("sluice", "0-unstable-2026-12-01")],
+            ),
+        ),
+        (
+            "a tool named claude-code",
+            versions("0.55.4".into(), vec![tool("claude-code", "2.1.4")]),
+        ),
+        ("64 tools", versions("0.55.4".into(), tools(64))),
+    ] {
+        assert_eq!(
+            fails_in("v5", "Versions", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        check("v5.Versions", &taken).unwrap_or_else(|refused| panic!("{case}: {refused}"));
+        let read: v5::Versions = serde_json::from_value(taken.clone())
+            .unwrap_or_else(|error| panic!("v5.Versions refuses {case}: {error}"));
+        assert_eq!(serde_json::to_value(&read).unwrap(), taken, "{case}");
+    }
+
+    let mut host = versions("0.55.4".into(), flume());
+    host["host"] = "deneb".into();
+    let mut path = tool("flume", "0.51.4");
+    path["path"] = "/run/current-system/sw/bin/flume".into();
+    for (case, instance, at) in [
+        (
+            "the set at v0.55.4",
+            versions("v0.55.4".into(), flume()),
+            "/set",
+        ),
+        (
+            "the set at the empty string",
+            versions("".into(), flume()),
+            "/set",
+        ),
+        (
+            "the set at a version of 65 characters",
+            versions(format!("{longest}1").into(), flume()),
+            "/set",
+        ),
+        (
+            "a tool at latest",
+            versions("0.55.4".into(), vec![tool("sluice", "latest")]),
+            "/tools/0/version",
+        ),
+        ("no tool", versions("0.55.4".into(), vec![]), "/tools"),
+        ("65 tools", versions("0.55.4".into(), tools(65)), "/tools"),
+        (
+            "a tool named Sluice",
+            versions("0.55.4".into(), vec![tool("Sluice", "0.125.0")]),
+            "/tools/0/name",
+        ),
+        (
+            "a tool named -flume",
+            versions("0.55.4".into(), vec![tool("-flume", "0.51.4")]),
+            "/tools/0/name",
+        ),
+        (
+            "a tool named `flume host`",
+            versions("0.55.4".into(), vec![tool("flume host", "0.51.4")]),
+            "/tools/0/name",
+        ),
+        ("a field `host` beside the versions'", host, ""),
+        (
+            "a field `path` beside a tool's",
+            versions("0.55.4".into(), vec![path]),
+            "/tools/0",
+        ),
+    ] {
+        let refused =
+            check("v5.Versions", &instance).expect_err(&format!("the check takes {case}"));
+        let words = refused.to_string();
+        assert!(
+            words.contains("v5.Versions") && words.contains(at),
+            "{case}: {refused}"
+        );
+        let failed = fails_in("v5", "Versions", &instance);
+        assert!(
+            !failed.is_empty() && failed.iter().all(|failure| failure.at == at),
+            "{case}: {failed:?}"
+        );
+    }
+}

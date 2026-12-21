@@ -9,9 +9,11 @@
 //! holds no schema of its own
 //! (a-tool-builds-each-schema-only-from-its-pinned-set).
 //!
-//! flume host sends `v1.Capacity`, `v2.Repositories` and `v4.Capacity`,
-//! under `boomdrive.host.report`, and no message of version 5, 6 or 7; the
-//! cloud sends `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken` and
+//! flume host sends `v1.Capacity`, `v2.Repositories`, `v4.Capacity` and
+//! `v5.Versions`, under `boomdrive.host.report`, `v5.Versions` only where
+//! the cloud named 5 in a `v4.Spoken`
+//! (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions),
+//! and no message of version 6 or 7; the cloud sends `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken` and
 //! `v7.DriveFollows`, under `boomdrive.account.write`
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
