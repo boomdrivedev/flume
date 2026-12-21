@@ -384,7 +384,11 @@ fn unready(readiness: &Readiness) -> String {
 
 impl Engine {
     /// A report's path: under the place's own folder for `{{state}}`, or
-    /// inside the place.
+    /// inside the place. Only a place launched before a report had to lie
+    /// in the place's own folder holds one inside it, and it reads it there
+    /// as its launch read its kind
+    /// (a-steps-report-is-written-where-no-gate-reads,
+    /// a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     pub(crate) fn report_path(&self, place: &PlaceRecord, path: &str) -> String {
         match path.strip_prefix("{{state}}") {
             Some(rest) => format!("{}{rest}", self.store.folder(&place.id)),

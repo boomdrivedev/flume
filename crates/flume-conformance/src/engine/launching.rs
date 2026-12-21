@@ -55,6 +55,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_with_two_agents,
         },
         Scenario {
+            name: "launch: a repository's kind notes whose stage write delivers report:notes.md, inside the place, is refused naming the kind, the stage, the path and {{state}}, nothing made",
+            cites: &["4", "24"],
+            run: a_report_inside_the_place,
+        },
+        Scenario {
+            name: "launch: a kind whose stage delivers report:{{state}}/../notes.md, and another's report:{{state}}, are each refused naming the stage and the path, nothing made",
+            cites: &["4", "24", "128"],
+            run: a_report_that_leaves_the_places_own_folder,
+        },
+        Scenario {
+            name: "launch: a repository's kind whose stage delivers committed:notes.md makes its place and begins its stage",
+            cites: &["24"],
+            run: a_committed_report_inside_the_place,
+        },
+        Scenario {
             name: "launch: a brief a later stage asks for and the launch lacks refuses it",
             cites: &["S22", "4", "27"],
             run: a_brief_a_later_stage_asks_for,
@@ -1160,6 +1175,106 @@ fn a_stage_with_two_agents(_: &()) -> Outcome {
         "the refusal names no kind: {reason}"
     );
     nothing_made(&world)
+}
+
+/// A repository's kind named `name` whose one stage `stage`, which does not
+/// land, delivers `deliverable`.
+fn delivering(name: &str, stage_name: &str, deliverable: Deliverable) -> Kind {
+    kind(
+        name,
+        false,
+        vec![stage(stage_name, Some(deliverable), "write {{brief}}")],
+    )
+}
+
+/// launching's "A report inside the place": a report lies in the place's
+/// own folder, so a stage that delivers one inside the place refuses the
+/// launch whole (a-steps-report-is-written-where-no-gate-reads).
+fn a_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![delivering(
+            "notes",
+            "write",
+            Deliverable::Report {
+                path: "notes.md".into(),
+            },
+        )],
+    );
+    let reason = refused(&world.engine.launch(&launch("notes", "one", Some("x"))))?;
+    ensure!(
+        reason.contains("the kind repo/notes@1")
+            && reason.contains("stage write")
+            && reason.contains("report notes.md,")
+            && reason.contains("{{state}}"),
+        "the refusal names not the kind, the stage, the path and {{state}}: {reason}"
+    );
+    nothing_made(&world)
+}
+
+/// launching's "A report that leaves the place's own folder": a path under
+/// `{{state}}` that climbs out of it by `..`, or names the folder itself,
+/// refuses its launch (a-steps-report-is-written-where-no-gate-reads).
+fn a_report_that_leaves_the_places_own_folder(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![
+            delivering(
+                "climbs",
+                "write",
+                Deliverable::Report {
+                    path: "{{state}}/../notes.md".into(),
+                },
+            ),
+            delivering(
+                "folder",
+                "read",
+                Deliverable::Report {
+                    path: "{{state}}".into(),
+                },
+            ),
+        ],
+    );
+    for (name, stage, path) in [
+        ("climbs", "write", "{{state}}/../notes.md"),
+        ("folder", "read", "{{state}}"),
+    ] {
+        let reason = refused(&world.engine.launch(&launch(name, "one", Some("x"))))?;
+        ensure!(
+            reason.contains(&format!("stage {stage}"))
+                && reason.contains(&format!("report {path},")),
+            "the refusal of {name} names not its stage and its path: {reason}"
+        );
+        nothing_made(&world)?;
+    }
+    Ok(())
+}
+
+/// launching's "A committed report inside the place": a committed report
+/// lies inside the place, in a commit, so its launch is made and its stage
+/// begins (a-steps-report-is-written-where-no-gate-reads).
+fn a_committed_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![delivering(
+            "notes",
+            "write",
+            Deliverable::CommittedReport {
+                path: "notes.md".into(),
+            },
+        )],
+    );
+    let place = launched(&world.engine.launch(&launch("notes", "one", Some("x"))))?;
+    ensure_eq!(makes(&world.place.log), 1, "makes");
+    ensure_eq!(
+        place.stages[0].state,
+        StageState::Begun,
+        "the stage, its prompt sent at the launch"
+    );
+    Ok(())
 }
 
 fn a_brief_a_later_stage_asks_for(_: &()) -> Outcome {

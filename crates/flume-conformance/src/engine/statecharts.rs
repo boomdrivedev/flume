@@ -204,6 +204,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_file_no_rule_gives,
         },
         Scenario {
+            name: "statechart: a stage-template state main.work delivering report:out/notes.md, inside the place, refuses the launch naming the state and the path, nothing made",
+            cites: &["4", "24", "175"],
+            run: a_statechart_stages_report_inside_the_place,
+        },
+        Scenario {
             name: "statechart: a join by a count above the agents listed refuses the launch naming the state and its join",
             cites: &["4", "175"],
             run: a_count_above_the_agents_listed,
@@ -624,6 +629,27 @@ fn a_file_no_rule_gives(_: &()) -> Outcome {
     ensure!(
         reason.contains("main.work") && reason.contains("{{file}}"),
         "the refusal names not the state and the part: {reason}"
+    );
+    Ok(())
+}
+
+/// launching's "A statechart stage's report inside the place": a report
+/// lies in the place's own folder, for a statechart stage as for a simple
+/// one (a-steps-report-is-written-where-no-gate-reads).
+fn a_statechart_stages_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    let mut kind = one(&one_stage(false, "stage", ON_PASSED), listed(1));
+    if let Some(chart) = kind.statechart.as_mut() {
+        chart.stages.values_mut().for_each(|stage| {
+            stage.deliverables = vec![Deliverable::Report {
+                path: "out/notes.md".into(),
+            }]
+        });
+    }
+    let reason = refused_whole(&world, kind)?;
+    ensure!(
+        reason.contains("main.work") && reason.contains("report out/notes.md,"),
+        "the refusal names not the state and the path: {reason}"
     );
     Ok(())
 }
