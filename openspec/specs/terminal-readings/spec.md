@@ -7,12 +7,12 @@ What the core reads from an agent's terminal for a part its profile does not bui
 
 ### Requirement: A part its profile does not build is read from the terminal
 
-Where an agent's profile does not build received, asking, own work or last words, the core SHALL read that part from the terminal its start recorded, and SHALL ask the profile nothing of it. Where the profile builds the part, the core SHALL read it from the profile alone, and never from the terminal (`flume-runs-every-program-its-terminal-can-start-under-a-profile`, `the-agent-seam-answers-from-the-programs-own-record-or-says-unknown`).
+Where an agent's profile does not build received, asking, own work, ended or last words, the core SHALL read that part from the terminal its start recorded, and SHALL ask the profile nothing of it. Where the profile builds the part, the core SHALL read it from the profile alone, and never from the terminal (`flume-runs-every-program-its-terminal-can-start-under-a-profile`, `the-agent-seam-answers-from-the-programs-own-record-or-says-unknown`).
 
 #### Scenario: Nothing of the five asked of a profile that does not build them
 
-- **WHEN** a fix runs over a fake agent scripted to read the four from its terminal: the fake terminal sees its prompt's turn, then reads it asking, then waiting at two settles a minute apart with its deliverable committed, and status is asked at each settle
-- **THEN** the stage delivers, and the fake agent's log holds no `received`, `asking`, `own_work` or `last_words` read of its start
+- **WHEN** a fix runs over a fake agent scripted to read the five from its terminal: the fake terminal sees its prompt's turn, then reads it asking, then waiting at two settles a minute apart with its deliverable committed, and status is asked at each settle
+- **THEN** the stage delivers, and the fake agent's log holds no `received`, `asking`, `own_work`, `ended` or `last_words` read of its start
 
 #### Scenario: A profile that builds them reads no question from the terminal
 
@@ -96,11 +96,11 @@ Where the agent's profile does not build own work, the core SHALL read its own w
 
 ### Requirement: An agent's end and last words are read from its terminal
 
-The core SHALL read every agent's end from the watch its terminal armed, whatever parts its profile builds, and never from the agent's own record (`one-observation-says-whether-a-starts-agent-lives`). Where the profile does not build last words, an end that carries the agent's last words SHALL carry what the terminal shows of the agent, none where it shows nothing (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`, `a-lost-stage-waits-for-its-caller`).
+Where the agent's profile does not build ended, the core SHALL read the agent stopped from its terminal alone. Where it does not build last words, an end that carries the agent's last words SHALL carry what the terminal shows of the agent, none where it shows nothing (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`, `a-lost-stage-waits-for-its-caller`).
 
 #### Scenario: Lost with its screen
 
-- **WHEN** a begun fix's agent reads last words from its terminal, the fake terminal shows `amp: out of credits` and then sends its program's exit, with nothing delivered
+- **WHEN** a begun fix's agent reads ended and last words from its terminal, the fake terminal shows `amp: out of credits` and then reads it stopped, with nothing delivered
 - **THEN** code is reported lost, its end's last words `amp: out of credits`
 
 #### Scenario: Stuck with its screen
@@ -114,8 +114,8 @@ A stage whose agent's profile builds none of the agent seam's parts SHALL start 
 
 #### Scenario: S73 over the fakes
 
-- **WHEN** a fix runs over a fake agent scripted to start through the launcher, to read the four from its terminal and to offer no hooks; the fake terminal reads its program in the launcher's process 41 and sees the prompt's turn; and its agent commits and is read waiting at two settles a minute apart
-- **THEN** code starts and begins; status names started, received, asking, own work, last words, send-back, guard and on-quiet degraded with the agent, each with how it is read; and code delivers
+- **WHEN** a fix runs over a fake agent scripted to start through the launcher, to read the five from its terminal and to offer no hooks; the fake terminal reads its program in the launcher's process 41 and sees the prompt's turn; and its agent commits and is read waiting at two settles a minute apart
+- **THEN** code starts and begins; status names started, received, asking, own work, ended, last words, send-back, guard and on-quiet degraded with the agent, each with how it is read; and code delivers
 
 #### Scenario: amp under the pinned herdr
 

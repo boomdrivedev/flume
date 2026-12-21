@@ -27,8 +27,8 @@ the host queue's (56, 70).
 Status SHALL give a place's current agent with its identity, its
 settings each with the layer it came from and its variables each from
 its account, each value as written but a variable's, which status names
-with the value `<set>` and never gives, its state, its observation beside
-its record where they differ, whether it works past its limit, and the command to run under a terminal that prints it,
+with the value `<set>` and never gives, its state and whether it works
+past its limit, and the command to run under a terminal that prints it,
 which names the file holding its environment and holds no value of it
 (32, 56; records 0017, 0020).
 
@@ -41,11 +41,6 @@ which names the file holding its environment and holds no value of it
 
 - **WHEN** the stage's account gives `CLAUDE_CODE_OAUTH_TOKEN`, and the launch, status as text and as JSON, and a settle are asked
 - **THEN** no answer holds the token's value, and it is in no file of flume's state but the printed command's environment file, which the host's user alone may read (32, 56)
-
-#### Scenario: An observation in both forms
-
-- **WHEN** the unit test `status_gives_an_agents_observation` renders an agent observed living and working with its record the same, and one observed exited with code 3 whose record holds it living since 09:41
-- **THEN** the JSON form gives the first's `observation` and no `recorded`, and the second's `observation` exited with its code and `recorded` living with its time; the person's form gives `lives, working` and `exited with code 3; recorded living at 09:41`
 
 ### Requirement: Status says what a waiting place waits on
 
@@ -907,8 +902,8 @@ Status SHALL give, with the current agent, each part of the agent seam that its 
 
 #### Scenario: A profile that reads the five from its terminal
 
-- **WHEN** status is asked of a place whose fake agent reads received, asking, own work and last words from its terminal and builds every other part
-- **THEN** the agent's `degraded` gives `received`, `asking`, `own_work` and `last_words` in that order, each with how flume reads it from the terminal, and the person's form a line for each, as `own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then`
+- **WHEN** status is asked of a place whose fake agent reads received, asking, own work, ended and last words from its terminal and builds every other part
+- **THEN** the agent's `degraded` gives `received`, `asking`, `own_work`, `ended` and `last_words` in that order, each with how flume reads it from the terminal, and the person's form a line for each, as `own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then`
 
 ### Requirement: Status names an agent the host held in no scope
 
