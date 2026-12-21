@@ -102,6 +102,13 @@ model = "sonnet"
 [repos."~/Code/upstream-fork"]
 stream = "personal"
 
+[set]
+version = "0.55.4"
+
+[set.tools]
+boom = "0.38.0"
+sluice = "0.125.0"
+
 [streams.personal]
 
 [streams.work]

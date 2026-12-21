@@ -15,10 +15,11 @@
 //! (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach,
 //! weir-attach-forms-the-address-of-each-socket-at-the-clouds-origin). Each
 //! frame is text holding one message of a version of the socket's schema
-//! that flume host speaks, `v1.Capacity`, `v2.Repositories` or
-//! `v4.Capacity`
+//! that flume host speaks, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`
+//! or `v5.Versions`, each formed through the Rust of the pinned copy of
+//! the published schemas
 //! (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema,
-//! flume-hosts-socket-schema-is-a-crate-of-its-own). The capacity goes
+//! a-tool-builds-each-schema-only-from-its-pinned-set). The capacity goes
 //! first on each connection, and again only when it changes, under a new
 //! id; the WebSocket protocol's own pings keep the socket
 //! (flume-host-keeps-its-socket-alive-with-websocket-pings). A socket that
@@ -94,12 +95,31 @@
 //! version 1 carries changed, so a change of the waiting stages alone sends
 //! it nothing.
 //!
+//! Version 5 carries the host's versions: `set`, the managed layer's `[set]
+//! version`, or null where the configuration gives no `[set]`, and `tools`,
+//! each tool that `[set.tools]` names with its version but `flume`, and
+//! `flume` at the version its package names, where it names one, each once
+//! and sorted by name. They are the host's, so every account's socket
+//! carries the same under the same id, read with the capacity at each
+//! reading ([`HostVersions`]). A connection sends no `v5.Versions` until the
+//! cloud names version 5 in a `v4.Spoken` on it. At the first such
+//! `v4.Spoken` it sends the host's versions, after the account's
+//! `v4.Capacity` where that `v4.Spoken` names 4 too, and from then on again
+//! at each change of them, under a new id; a connection opened again sends
+//! them whole, under the id they were last sent with where they did not
+//! change. Where no tool is left to name, none goes, and the cloud keeps
+//! the versions it last applied
+//! (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+//! each-machine-tells-the-cloud-its-sets-version-and-each-tools,
+//! each-tool-offers-only-schema-versions-the-cloud-speaks,
+//! the-host-object-keeps-each-hosts-last-versions).
+//!
 //! Its tasks are weir-resident's, its waits tokio's, and the core's calls
 //! run through [`Tasks::core`]
 //! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
 //! a-residents-core-stays-synchronous-behind-a-tokio-edge). The cloud is no
 //! seam: this module holds the code that reaches it, and the core gives the
-//! capacity alone (code-outside-a-profile-names-no-tool).
+//! capacity and the host's set alone (code-outside-a-profile-names-no-tool).
 
 use super::attach::{account_files, Accounts};
 use super::follows::Follows;
@@ -108,8 +128,8 @@ use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use flume_core::{HostCapacity, RoomWanted, StreamCapacity};
-use flume_host_socket::{v1, v2, v3, v4, v7};
-use flume_seams::{Follow, FollowedRepository};
+use flume_host_socket::{v1, v2, v3, v4, v5, v7};
+use flume_seams::{Follow, FollowedRepository, SetVersions};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -351,6 +371,58 @@ pub fn listed_frame(id: &str, capacity: &v4::Capacity) -> String {
         args: capacity,
     })
     .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))
+}
+
+/// The name of flume's own tool among the host's versions.
+pub const FLUME: &str = "flume";
+
+/// The host's versions of version 5, formed from `set`, the managed
+/// layer's `[set]`, and `own`, flume's own version, the one its package
+/// names: `set` the set's version, null where there is no set; `tools` each
+/// tool the set names with its version but `flume`, and `flume` at `own`
+/// where it is given one, each once and sorted by name. None where no tool
+/// is left, since version 5 carries at least one, and then the cloud shows
+/// no version for the host
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// flume-reads-the-sets-versions-from-its-managed-layers-set-table,
+/// a-tool-reads-its-version-from-the-package-that-installed-it).
+pub fn versions(set: Option<&SetVersions>, own: Option<&str>) -> Option<v5::Versions> {
+    let mut tools: BTreeMap<&str, &str> = set
+        .map(|set| {
+            set.tools
+                .iter()
+                .filter(|(name, _)| name.as_str() != FLUME)
+                .map(|(name, version)| (name.as_str(), version.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(own) = own {
+        tools.insert(FLUME, own);
+    }
+    if tools.is_empty() {
+        return None;
+    }
+    Some(v5::Versions {
+        set: set.map(|set| set.version.clone()),
+        tools: tools
+            .into_iter()
+            .map(|(name, version)| v5::Tool {
+                name: name.to_string(),
+                version: v5::Version(version.to_string()),
+            })
+            .collect(),
+    })
+}
+
+/// The frame `{"id", "name": "v5.Versions", "args"}` of `versions` under
+/// the id `id`, as its JSON.
+pub fn versions_frame(id: &str, versions: &v5::Versions) -> String {
+    serde_json::to_string(&Frame {
+        id,
+        name: v5::Versions::NAME,
+        args: versions,
+    })
+    .unwrap_or_else(|error| unreachable!("versions always write as JSON: {error}"))
 }
 
 /// The frame `{"id", "name": "v2.Repositories", "args"}` of the drive
@@ -738,6 +810,12 @@ impl Reported {
         self.spoken.contains(&4)
     }
 
+    /// Whether the cloud named version 5 in a `v4.Spoken` on this
+    /// connection.
+    pub fn speaks_five(&self) -> bool {
+        self.spoken.contains(&5)
+    }
+
     /// The drives of the account's `host.toml`, as a set.
     fn drives(&self) -> BTreeSet<String> {
         self.drives.iter().cloned().collect()
@@ -879,6 +957,71 @@ impl Capacities {
         self.last = Some(capacity);
         self.carried = Some(args);
         Some(words)
+    }
+}
+
+/// The host's versions as each socket sends them: the id and the frame of
+/// their `v5.Versions`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentVersions {
+    pub id: String,
+    pub frame: String,
+}
+
+/// The host's versions that each socket follows: flume's own version, the
+/// one its package names, the args of the `v5.Versions` last formed, and
+/// the channel that holds them as they are sent, under their id. The
+/// channel is the host's, so it keeps the last versions and their id
+/// across each socket's connections
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions).
+pub struct HostVersions {
+    own: Option<String>,
+    last: Option<Value>,
+    sender: watch::Sender<Option<SentVersions>>,
+}
+
+impl HostVersions {
+    /// No versions formed yet, flume's own version `own`, none where its
+    /// package names none
+    /// (a-tool-reads-its-version-from-the-package-that-installed-it).
+    pub fn of(own: Option<String>) -> HostVersions {
+        HostVersions {
+            own,
+            last: None,
+            sender: watch::Sender::new(None),
+        }
+    }
+
+    /// The channel each socket follows.
+    pub fn follow(&self) -> watch::Receiver<Option<SentVersions>> {
+        self.sender.subscribe()
+    }
+
+    /// Forms the host's versions of `set`, the set as a reading of the
+    /// host's configuration gives it, and flume's own version
+    /// ([`versions`]). Versions that differ from those formed before go
+    /// into the channel under a new id, a random UUID of version 4; where
+    /// no tool is left to name, the channel holds none. Versions the same
+    /// as those before keep their id and move nothing. Gives whether the
+    /// channel moved. flume host compares only its own readings, to find a
+    /// change.
+    pub fn read(&mut self, set: Option<&SetVersions>) -> bool {
+        let formed = versions(set, self.own.as_deref());
+        let args = formed.as_ref().map(|versions| {
+            serde_json::to_value(versions)
+                .unwrap_or_else(|error| unreachable!("versions always write as JSON: {error}"))
+        });
+        if args == self.last {
+            return false;
+        }
+        let sent = formed.map(|versions| {
+            let id = uuid::Uuid::new_v4().to_string();
+            let frame = versions_frame(&id, &versions);
+            SentVersions { id, frame }
+        });
+        self.sender.send_replace(sent);
+        self.last = args;
+        true
     }
 }
 
@@ -1337,12 +1480,37 @@ fn listed_due(
     Some(frame)
 }
 
+/// The host's `v5.Versions` due on a connection: none until the cloud named
+/// version 5 in a `v4.Spoken` on it, or while `versions` holds none; else
+/// the versions `versions` holds, where the connection has not sent them
+/// under their id, `sent`, which then takes their id
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks).
+fn versions_due(
+    reported: &Reported,
+    versions: &watch::Receiver<Option<SentVersions>>,
+    sent: &mut Option<String>,
+) -> Option<String> {
+    if !reported.speaks_five() {
+        return None;
+    }
+    let held = versions.borrow().clone()?;
+    if sent.as_deref() == Some(held.id.as_str()) {
+        return None;
+    }
+    *sent = Some(held.id);
+    Some(held.frame)
+}
+
 /// One connection of the account's socket: the drives of the account's
 /// `host.toml` read as it opens; the capacity of version 1 the channel
 /// holds first, then again at each change of the channel that changes what
 /// version 1 carries, until the cloud names version 4 in a `v4.Spoken`; from
 /// then on the account's `v4.Capacity` ([`listed_due`]) at that `v4.Spoken`
-/// and at each change of it, and no `v1.Capacity`; each frame of the cloud's
+/// and at each change of it, and no `v1.Capacity`; once the cloud names
+/// version 5 in a `v4.Spoken`, the host's versions `versions` holds
+/// ([`versions_due`]) at that `v4.Spoken`, after the account's
+/// `v4.Capacity`, and at each move of `versions` to versions under an id
+/// it has not sent; each frame of the cloud's
 /// read, and once the cloud has sent a `v2.Drives`, the repositories due
 /// ([`Reported::due`]) after each `v2.Drives` and at each change of
 /// `repositories`; a ping every [`PING_EVERY`], until it drops, the cloud
@@ -1352,6 +1520,7 @@ async fn connection(
     talk: &Talk<'_>,
     socket: &mut Socket,
     capacity: &mut watch::Receiver<Option<Sent>>,
+    versions: &mut watch::Receiver<Option<SentVersions>>,
     repositories: &mut watch::Receiver<Option<Held>>,
     last: &mut LastListed,
     stop: &tokio_util::sync::CancellationToken,
@@ -1371,11 +1540,15 @@ async fn connection(
     }
     // Whether this connection has sent a `v4.Capacity`.
     let mut listed_here = false;
+    // The id of the `v5.Versions` this connection last sent.
+    let mut sent_v5: Option<String> = None;
+    versions.borrow_and_update();
     repositories.borrow_and_update();
     let mut pings = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
     pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut awaiting: Option<Instant> = None;
     let mut following = true;
+    let mut versioning = true;
     let mut reporting = true;
     loop {
         tokio::select! {
@@ -1423,6 +1596,7 @@ async fn connection(
                         listed_here = true;
                         due.push(frame);
                     }
+                    due.extend(versions_due(&reported, versions, &mut sent_v5));
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);
                     }
@@ -1462,6 +1636,17 @@ async fn connection(
                 }
                 Err(_) => following = false,
             },
+            moved = versions.changed(), if versioning => match moved {
+                Ok(()) => {
+                    versions.borrow_and_update();
+                    if let Some(frame) = versions_due(&reported, versions, &mut sent_v5) {
+                        if let Err(why) = send(socket, Message::text(frame)).await {
+                            return Closed::Dropped(why);
+                        }
+                    }
+                }
+                Err(_) => versioning = false,
+            },
             _ = pings.tick() => {
                 if let Err(why) = send(socket, Message::Ping(Default::default())).await {
                     return Closed::Dropped(why);
@@ -1491,11 +1676,14 @@ async fn connection(
 /// cloud's frames, keeps its drives and their registered repositories in
 /// the account's `host.toml` through the core's calls of `tasks`, hands
 /// each drive's follows to `follows`, and sends the repositories that
-/// `repositories` holds once the cloud has spoken version 2. It keeps the
-/// account's `v4.Capacity` last sent, and its id, across its connections.
+/// `repositories` holds once the cloud has spoken version 2, and the host's
+/// versions that `versions` holds once it has spoken version 5. It keeps
+/// the account's `v4.Capacity` last sent, and its id, across its
+/// connections, and `versions` keeps the host's.
 pub async fn hold(
     attached: Attached,
     mut capacity: watch::Receiver<Option<Sent>>,
+    mut versions: watch::Receiver<Option<SentVersions>>,
     mut repositories: watch::Receiver<Option<Held>>,
     follows: Follows,
     tasks: Tasks,
@@ -1541,6 +1729,7 @@ pub async fn hold(
                     &talk,
                     &mut socket,
                     &mut capacity,
+                    &mut versions,
                     &mut repositories,
                     &mut last,
                     &stop,
@@ -1616,10 +1805,23 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// start and at each move of `changed`, which moves after each settle, at
 /// each commit a store takes and at each event in flume's state folder, it
 /// reads the capacity from a core `build` builds, through [`Tasks::core`],
-/// and the accounts folder of `accounts`. For each `host.toml` there it
+/// and the accounts folder of `accounts`. In the same call of the core as
+/// the capacity it reads the host's set, of which and of flume's own
+/// version, the one `versions` was given, it forms the host's
+/// `v5.Versions` at each reading, into the channel of `versions` that
+/// every account's socket follows: under a new id where they differ from
+/// those before, keeping their id and moving nothing where they are the
+/// same, and none where no tool is left to name
+/// ([`HostVersions::read`];
+/// flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// flume-reads-the-sets-versions-from-its-managed-layers-set-table,
+/// a-tool-reads-its-version-from-the-package-that-installed-it). So a
+/// switch of the set that does not start flume host again still reaches
+/// the cloud at its next reading. For each `host.toml` there it
 /// holds one socket, [`hold`], in a scope of its own under the stop token
-/// of `tasks`, each carrying the same capacity, following the same
-/// `repositories` and handing each drive's follows to the same `follows`. A file that goes stops its socket's scope; a file
+/// of `tasks`, each carrying the same capacity and the same versions,
+/// following the same `repositories` and handing each drive's follows to
+/// the same `follows`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
 /// refusal stopped it, and flume host's own write of its drives or their
 /// registered repositories, whose time its socket keeps ([`Written`]),
@@ -1629,8 +1831,10 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// nothing reads a key. Each capacity that leaves a stream out is said in
 /// one line, and a capacity or a folder that cannot be read is said once
 /// while its words stand.
+#[allow(clippy::too_many_arguments)]
 pub async fn carry(
     build: Build,
+    mut versions: HostVersions,
     accounts: Accounts,
     repositories: Arc<Repositories>,
     follows: Follows,
@@ -1647,9 +1851,11 @@ pub async fn carry(
     loop {
         changed.borrow_and_update();
         let built = build.clone();
-        let read = crate::resident::core(&tasks, move || built().map(|core| core.capacity()))
-            .await
-            .and_then(|read| read);
+        let read = crate::resident::core(&tasks, move || {
+            built().map(|core| (core.capacity(), core.set_versions()))
+        })
+        .await
+        .and_then(|read| read);
         let ended: BTreeSet<PathBuf> = held
             .iter()
             .filter(|(_, holding)| holding.socket.is_finished())
@@ -1687,7 +1893,8 @@ pub async fn carry(
             }
             unread = words;
         }
-        if let Ok(capacity) = read {
+        if let Ok((capacity, set)) = read {
+            versions.read(set.as_ref());
             if let Some(left_out) = capacities.read(capacity) {
                 if !left_out.is_empty() {
                     say(&line(
@@ -1725,10 +1932,11 @@ pub async fn carry(
                         ..Attached::of(&accounts, &path)
                     };
                     let follow = capacities.follow();
+                    let versioned = versions.follow();
                     let given = repositories.follow();
                     let (on, said, handed) = (scope.clone(), say.clone(), follows.clone());
-                    let socket =
-                        scope.spawn(move |_| hold(attached, follow, given, handed, on, said));
+                    let socket = scope
+                        .spawn(move |_| hold(attached, follow, versioned, given, handed, on, said));
                     held.insert(
                         path,
                         Holding {
