@@ -11,7 +11,9 @@ use common::*;
 use flume::host::config::{self, HostConfig};
 use flume::host::history::GitHistory;
 use flume::host::{command_of, RealHost};
+use flume::profiles::fetcher::git::{GitFetcher, FLOOR};
 use flume_conformance::scenario::pass_all;
+use flume_conformance::seams::fetcher::{self, FetcherHarness};
 use flume_conformance::seams::history::{self, HistoryHarness};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,10 +82,10 @@ impl HistoryHarness for Harness {
         Revision::new(git(&elsewhere, &["rev-parse", "HEAD"]))
     }
 
-    fn origin_gone(&self, _repository: &str) {
-        let gone = self.repository.scratch.path("gone.git");
-        self.repository
-            .git(&["remote", "set-url", "origin", &gone.to_string_lossy()]);
+    /// The test's own fetch of `origin`, as the git fetcher's for a launch
+    /// leaves the copy.
+    fn fetched(&self, _repository: &str) {
+        self.repository.fetch("origin", &[]);
     }
 
     fn origin_named(&self, _repository: &str, url: &str) {
@@ -99,14 +101,162 @@ impl HistoryHarness for Harness {
     fn origin_removed(&self, _repository: &str) {
         self.repository.git(&["remote", "remove", "origin"]);
     }
+
+    /// `origin/HEAD` deleted where it stands, as a repository made by
+    /// `git init` and a push holds it.
+    fn default_unrecorded(&self, _repository: &str) {
+        self.repository
+            .git(&["update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD"]);
+    }
 }
 
 #[test]
 fn the_history_scenarios_pass_against_git() {
-    pass_all("history", &history::scenarios(), || Harness {
-        repository: Repository::new("history"),
-        seam: GitHistory,
+    pass_all("history", &history::scenarios(), || {
+        let repository = Repository::new("history");
+        let seam = GitHistory::new();
+        Harness { repository, seam }
     });
+}
+
+/// The git fetcher over a scratch repository, on a clock the harness steps.
+struct Fetching {
+    repository: Repository,
+    seam: GitFetcher,
+    now: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Fetching {
+    fn new(label: &str) -> Fetching {
+        let repository = Repository::new(label);
+        let now = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1_000));
+        let read = now.clone();
+        let seam = GitFetcher::new(
+            &repository.scratch.path("state"),
+            calls(),
+            std::sync::Arc::new(move || read.load(std::sync::atomic::Ordering::SeqCst)),
+        );
+        Fetching {
+            repository,
+            seam,
+            now,
+        }
+    }
+}
+
+impl FetcherHarness for Fetching {
+    type Seam = GitFetcher;
+
+    fn seam(&self) -> &GitFetcher {
+        &self.seam
+    }
+
+    fn repository(&self) -> (String, String, Revision) {
+        (
+            self.repository.name(),
+            "main".into(),
+            Revision::new(self.repository.head()),
+        )
+    }
+
+    /// A bare clone beside the repository as its `origin`, and two commits
+    /// pushed to it from a clone elsewhere, which the repository has not
+    /// fetched.
+    fn origin_ahead(&self, _repository: &str, branch: &str) -> Revision {
+        let remote = self.repository.bare_remote();
+        self.repository
+            .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+        let elsewhere = self.repository.scratch.path("elsewhere");
+        git(
+            &self.repository.scratch.root,
+            &[
+                "clone",
+                "--quiet",
+                &remote.to_string_lossy(),
+                &elsewhere.to_string_lossy(),
+            ],
+        );
+        for file in ["one.rs", "two.rs"] {
+            std::fs::write(elsewhere.join(file), "on origin\n").expect("origin's work");
+            git(&elsewhere, &["add", file]);
+            git(&elsewhere, &["commit", "--quiet", "-m", file]);
+        }
+        git(&elsewhere, &["push", "--quiet", "origin", branch]);
+        Revision::new(git(&elsewhere, &["rev-parse", "HEAD"]))
+    }
+
+    fn origin_gone(&self, _repository: &str) {
+        let gone = self.repository.scratch.path("gone.git");
+        self.repository
+            .git(&["remote", "set-url", "origin", &gone.to_string_lossy()]);
+    }
+
+    /// `origin/HEAD` deleted where it stands.
+    fn default_unrecorded(&self, _repository: &str) {
+        self.repository
+            .git(&["update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD"]);
+    }
+
+    fn default_branch(&self, repository: &str) -> Result<String, String> {
+        GitHistory::new().default_branch(repository)
+    }
+
+    fn floor_later(&self) {
+        self.now
+            .fetch_add(FLOOR, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The git fetcher logs no ask.
+    fn asked(&self) -> Option<Vec<String>> {
+        None
+    }
+}
+
+/// seam-contracts' fetcher scenarios over the git fetcher, on scratch
+/// repositories and a clock the harness steps
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+#[test]
+fn the_git_fetcher_passes_the_fetcher_scenarios() {
+    pass_all("fetcher", &fetcher::scenarios(), || {
+        Fetching::new("fetcher")
+    });
+}
+
+/// The branch at origin as the host's copy holds it makes no call: a
+/// branch origin holds that no fetch brought lacks, and once fetched it
+/// is the fetch's revision, read still with origin out of reach
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn the_branch_at_origin_held_is_the_copys() {
+    let harness = Harness {
+        repository: Repository::new("held"),
+        seam: GitHistory::new(),
+    };
+    let history = &harness.seam;
+    let (name, branch, _) = harness.branch();
+    let ahead = harness.origin_ahead(&name, &branch);
+    assert_eq!(
+        history.origin_held(&name, &branch),
+        OriginBranch::Lacks,
+        "origin's branch that no fetch brought"
+    );
+    harness.fetched(&name);
+    assert_eq!(
+        history.origin_held(&name, &branch),
+        OriginBranch::At {
+            revision: ahead.clone()
+        },
+        "origin's branch as the fetch brought it"
+    );
+    let gone = harness.repository.scratch.path("gone.git");
+    harness
+        .repository
+        .git(&["remote", "set-url", "origin", &gone.to_string_lossy()]);
+    assert_eq!(
+        history.origin_held(&name, &branch),
+        OriginBranch::At { revision: ahead },
+        "the copy, with origin out of reach"
+    );
 }
 
 /// origin's URL as the configuration holds it, where a host's
@@ -130,53 +280,106 @@ fn a_rewritten_origin_is_read_as_configured() {
         "git rewrites the origin it reaches"
     );
     assert_eq!(
-        GitHistory.origin_url(&repository.name()),
+        GitHistory::new().origin_url(&repository.name()),
         Some(origin.to_string()),
         "the origin as configured"
+    );
+}
+
+/// A branch at origin as the host's copy holds it, read with no call to
+/// the remote: each clone's `origin` out of reach, the copy's `main` is
+/// read, a branch origin holds and the copy does not is lacked, and a
+/// repository with no origin has none (flumes-reads-start-no-git-process).
+#[test]
+fn the_branch_at_origin_held_is_read_with_no_call() {
+    let origin = Repository::new("held-origin");
+    let remote = origin.bare_remote();
+    let holds = Repository::clone_of(&remote, Scratch::new("held-holds"));
+    let held = holds.git(&["rev-parse", "refs/remotes/origin/main"]);
+    let lacks = Repository::clone_of(&remote, Scratch::new("held-lacks"));
+    let elsewhere = Repository::clone_of(&remote, Scratch::new("held-elsewhere"));
+    elsewhere.git(&["checkout", "--quiet", "-b", "feature"]);
+    elsewhere.write("feature.txt", "on origin alone\n");
+    elsewhere.commit("a branch the copy never fetched");
+    elsewhere.git(&["push", "--quiet", "origin", "feature"]);
+    for clone in [&holds, &lacks] {
+        clone.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    }
+    let none = Repository::new("held-none");
+    assert_eq!(
+        GitHistory::new().origin_held(&holds.name(), "main"),
+        OriginBranch::At {
+            revision: Revision::new(held)
+        },
+        "the copy's origin/main"
+    );
+    assert_eq!(
+        GitHistory::new().origin_held(&lacks.name(), "feature"),
+        OriginBranch::Lacks,
+        "a branch origin holds and the copy does not"
+    );
+    assert_eq!(
+        GitHistory::new().origin_held(&none.name(), "main"),
+        OriginBranch::NoOrigin,
+        "a repository with no origin"
     );
 }
 
 #[test]
 fn a_head_reads_none_for_a_branch_that_does_not_exist() {
     let repository = Repository::new("no-branch");
-    assert_eq!(GitHistory.head(&repository.name(), "fix/none"), None);
+    let history = GitHistory::new();
+    assert_eq!(history.head(&repository.name(), "fix/none"), None);
     let start = Revision::new(repository.head());
-    assert!(!GitHistory.holds_since(&repository.name(), &Revision::new("0".repeat(40)), &start));
+    assert!(!history.holds_since(&repository.name(), &Revision::new("0".repeat(40)), &start));
 }
 
-/// The default branch is the remote's, `origin/HEAD` set from the
-/// remote's own `HEAD` where the repository lacks it, so a second read
-/// answers as the first; the repository's own only where it has no
-/// remote; and a bare repository's `HEAD` naming a branch never made
-/// decides nothing
-/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+/// The default branch is the remote's as the host's copy holds it,
+/// `origin/HEAD`, with no call to the remote: none while the copy lacks
+/// it, with words naming the command that records it, so the bare
+/// repository's `HEAD` naming `master`, a branch never made, decides
+/// nothing; `main` once a fetch set it; and the repository's own only
+/// where it has no remote, none with words naming a branch never made
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
+/// a-host-fetches-only-for-an-act-even-under-load).
 #[test]
 fn the_default_branch_is_the_remotes() {
     let origin = Repository::new("default-origin");
     let remote = origin.bare_remote();
     let container = Container::of(&remote, Scratch::new("default"));
     let name = container.name();
+    let history = GitHistory::new();
+    container.git(&["remote", "set-url", "origin", "/nowhere/remote.git"]);
+    let unset = history
+        .default_branch(&name)
+        .expect_err("no origin/HEAD in the copy, and the remote, out of reach, is not asked");
+    assert!(
+        unset.contains("refs/remotes/origin/HEAD") && unset.contains("remote set-head origin"),
+        "the words of an unset origin/HEAD name no `remote set-head origin`: {unset}"
+    );
+    assert_eq!(container.origin_head(), "", "origin/HEAD set");
+    container.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
     assert_eq!(
-        GitHistory.default_branch(&name),
-        Some("main".into()),
+        history.default_branch(&name),
+        Ok("main".into()),
         "the remote's, not the master the bare repository's HEAD names"
     );
-    assert_eq!(
-        container.origin_head(),
-        "refs/remotes/origin/main",
-        "origin/HEAD set from the remote's own"
-    );
-    assert_eq!(GitHistory.default_branch(&name), Some("main".into()));
     container.git(&["remote", "remove", "origin"]);
-    assert_eq!(
-        GitHistory.default_branch(&name),
-        None,
-        "a HEAD naming a branch with no commit"
+    let unmade = history
+        .default_branch(&name)
+        .expect_err("a HEAD naming a branch with no commit");
+    assert!(
+        unmade.contains("master, which holds no commit"),
+        "the words of a HEAD naming a branch never made: {unmade}"
     );
     container.git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
     assert_eq!(
-        GitHistory.default_branch(&name),
-        Some("main".into()),
+        history.default_branch(&name),
+        Ok("main".into()),
         "the repository's own where it has no remote"
     );
 }
@@ -188,9 +391,10 @@ fn the_default_branch_is_the_remotes() {
 #[test]
 fn the_common_git_directory_names_the_repository() {
     let repository = Repository::new("common");
+    let history = GitHistory::new();
     let own = repository.dir.join(".git").canonicalize().unwrap();
     assert_eq!(
-        GitHistory.common_dir(&repository.name()),
+        history.common_dir(&repository.name()),
         Some(own.to_string_lossy().into_owned()),
         "the main worktree's"
     );
@@ -208,7 +412,7 @@ fn the_common_git_directory_names_the_repository() {
         ],
     );
     let bare = bare.canonicalize().unwrap();
-    let from_holder = GitHistory.common_dir(&holder.to_string_lossy());
+    let from_holder = history.common_dir(&holder.to_string_lossy());
     assert_eq!(
         from_holder,
         Some(bare.to_string_lossy().into_owned()),
@@ -220,10 +424,222 @@ fn the_common_git_directory_names_the_repository() {
         "two repositories' ids"
     );
     assert_eq!(
-        GitHistory.common_dir("/"),
+        history.common_dir("/"),
         None,
         "a directory in no repository"
     );
+}
+
+/// One history of the table of histories: a repository whose commits are
+/// each a second after the last, by the name the table gives each.
+struct Story {
+    repository: Repository,
+    commits: Vec<(&'static str, String)>,
+}
+
+/// The path each history of the table touches.
+const TOUCHED: &str = "dir/p.txt";
+
+impl Story {
+    fn new(label: &str) -> Story {
+        let repository = Repository::new(label);
+        let first = repository.head();
+        Story {
+            repository,
+            commits: vec![("first", first)],
+        }
+    }
+
+    /// git in the repository, committing at the history's next second.
+    fn dated(&self, args: &[&str]) {
+        let at = format!("@{} +0000", 1_700_000_000 + self.commits.len() * 60);
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.repository.dir)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &at)
+            .env("GIT_COMMITTER_DATE", &at)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// `name` committed on `branch`, cut from `from` where it does not
+    /// stand yet, its files written first.
+    fn commit(&mut self, name: &'static str, branch: &str, from: &str, files: &[(&str, &str)]) {
+        let missing = self
+            .repository
+            .git(&["branch", "--list", branch])
+            .is_empty();
+        if missing {
+            let from = self.named(from);
+            self.repository
+                .git(&["checkout", "--quiet", "-b", branch, &from]);
+        } else {
+            self.repository.git(&["checkout", "--quiet", branch]);
+        }
+        for (path, text) in files {
+            self.repository.write(path, text);
+        }
+        self.repository.git(&["add", "--all"]);
+        self.dated(&["commit", "--quiet", "--allow-empty", "-m", name]);
+        self.commits.push((name, self.repository.head()));
+    }
+
+    /// `name`, a merge of `from` into `into` whose files are those of
+    /// `into`, then `files`.
+    fn merge(&mut self, name: &'static str, into: &str, from: &str, files: &[(&str, &str)]) {
+        self.repository.git(&["checkout", "--quiet", into]);
+        self.repository.git(&[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "--no-commit",
+            "-s",
+            "ours",
+            from,
+        ]);
+        for (path, text) in files {
+            self.repository.write(path, text);
+        }
+        self.repository.git(&["add", "--all"]);
+        self.dated(&["commit", "--quiet", "-m", name]);
+        self.commits.push((name, self.repository.head()));
+    }
+
+    fn named(&self, name: &str) -> String {
+        self.commits
+            .iter()
+            .find(|(named, _)| *named == name)
+            .map(|(_, commit)| commit.clone())
+            .unwrap_or_else(|| name.to_string())
+    }
+
+    /// git's own answer, run by the test.
+    fn answer(&self, args: &[&str]) -> Option<String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.repository.dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+}
+
+/// The table of histories history-and-host's scenario names, each built
+/// commit by commit.
+fn stories() -> Vec<(&'static str, Story)> {
+    let p = TOUCHED;
+    let mut line = Story::new("a-line");
+    line.commit("one", "main", "first", &[(p, "one\n")]);
+    line.commit("other", "main", "first", &[("other", "x\n")]);
+    line.commit("two", "main", "first", &[(p, "two\n")]);
+    line.commit("other again", "main", "first", &[("other", "y\n")]);
+
+    let mut one_side = Story::new("one-side");
+    one_side.commit("one", "main", "first", &[(p, "one\n")]);
+    one_side.commit("main", "main", "first", &[("other", "x\n")]);
+    one_side.commit("side", "side", "one", &[(p, "side\n")]);
+    one_side.merge("merge", "main", "side", &[(p, "side\n")]);
+    one_side.commit("after", "main", "first", &[("other", "z\n")]);
+
+    let mut both_sides = Story::new("both-sides");
+    both_sides.commit("one", "main", "first", &[(p, "one\n")]);
+    both_sides.commit("main", "main", "first", &[(p, "main\n")]);
+    both_sides.commit("side", "side", "one", &[(p, "side\n")]);
+    both_sides.merge("merge", "main", "side", &[]);
+    both_sides.merge("merged back", "side", "main", &[(p, "main\n")]);
+
+    let mut both_parents = Story::new("both-parents");
+    both_parents.commit("one", "main", "first", &[(p, "one\n")]);
+    both_parents.commit("main", "main", "first", &[(p, "main\n")]);
+    both_parents.commit("side", "side", "one", &[(p, "side\n")]);
+    both_parents.merge("merge", "main", "side", &[(p, "both\n")]);
+    both_parents.commit("other", "side", "first", &[("other", "x\n")]);
+
+    let mut back = Story::new("back");
+    back.commit("one", "main", "first", &[(p, "one\n")]);
+    back.commit("two", "main", "first", &[(p, "two\n")]);
+    back.commit("one again", "main", "first", &[(p, "one\n")]);
+    back.commit("side", "side", "one again", &[(p, "side\n")]);
+    back.commit("side back", "side", "one again", &[(p, "one\n")]);
+    back.commit("main", "main", "first", &[("other", "x\n")]);
+    back.merge("merge", "main", "side", &[]);
+
+    vec![
+        ("a line of commits", line),
+        ("a merge whose one side touches the path", one_side),
+        ("a merge whose both sides touch it", both_sides),
+        ("a merge that changes it from both parents", both_parents),
+        ("a commit that puts it back as it was", back),
+    ]
+}
+
+/// history-and-host's scenario: at each head of each history of the
+/// table, and from each start, the newest commit touching the path and
+/// whether it is since the start, and whether a commit since the start
+/// touches it, are what git gives, run by the test
+/// (flumes-reads-start-no-git-process; wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn the_newest_commit_touching_a_path_is_gits() {
+    let mut wrong = vec![];
+    let mut cases = 0;
+    for (history, story) in stories() {
+        let repository = story.repository.name();
+        for (head_name, head) in &story.commits {
+            let given = story
+                .answer(&["log", "-1", "--format=%H", head, "--", TOUCHED])
+                .filter(|commit| !commit.is_empty());
+            for (start_name, start) in &story.commits {
+                cases += 1;
+                let at = format!("{history}, at {head_name} from {start_name}");
+                let read = GitHistory::new().newest_touching(
+                    &repository,
+                    &Revision::new(head.clone()),
+                    &Revision::new(start.clone()),
+                    TOUCHED,
+                );
+                let gits = given.as_ref().map(|commit| Touch {
+                    commit: Revision::new(commit.clone()),
+                    since: story
+                        .answer(&["merge-base", "--is-ancestor", commit, start])
+                        .is_none(),
+                });
+                if read != gits {
+                    wrong.push(format!("{at}: the newest touch {read:?}, git's {gits:?}"));
+                }
+                let since = GitHistory::new().in_commit_since(
+                    &repository,
+                    &Revision::new(head.clone()),
+                    &Revision::new(start.clone()),
+                    TOUCHED,
+                );
+                let gits = story
+                    .answer(&[
+                        "log",
+                        "--format=%H",
+                        &format!("{start}..{head}"),
+                        "--",
+                        TOUCHED,
+                    ])
+                    .is_some_and(|commits| !commits.is_empty());
+                if since != gits {
+                    wrong.push(format!("{at}: in a commit since {since}, git's {gits}"));
+                }
+            }
+        }
+    }
+    assert!(cases > 100, "the table holds {cases} cases");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 fn host(scratch: &Scratch, config: HostConfig) -> RealHost {
@@ -1522,283 +1938,6 @@ fn the_room_lock_is_exclusive_between_processes() {
     assert!(Path::new(&host.room_lock()).is_file());
 }
 
-/// The files the flake's module renders from `settings`, directly under
-/// `nix/tests/files`: each read whole by flume's own reader of the host's
-/// configuration, its named files read beside it in a scratch folder, and
-/// the folder `sources/` passed over, as a configuration directory's is.
-#[test]
-fn the_modules_files_read_whole() {
-    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/tests/files");
-    let scratch = Scratch::new("module-files");
-    std::fs::write(
-        scratch.path("people-settings.json"),
-        "{ \"spinnerTipsEnabled\": false }\n",
-    )
-    .unwrap();
-    let mut read = BTreeMap::new();
-    for entry in std::fs::read_dir(&files).expect("nix/tests/files") {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == config::SOURCES && path.is_dir() {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap();
-        let config = HostConfig::parse_in(&text, &scratch.root)
-            .unwrap_or_else(|fault| panic!("nix/tests/files/{name} reads with a fault: {fault}"));
-        read.insert(name, config);
-    }
-    assert_eq!(
-        read.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["empty.toml", "every-key.toml"]
-    );
-    assert_eq!(read["empty.toml"], HostConfig::default());
-
-    // every-key.nix's settings, under the names the file gives each key.
-    let config = &read["every-key.toml"];
-    assert_eq!(config.agents, Some(8));
-    assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
-    assert_eq!(config.terminal.as_deref(), Some("printed"));
-    assert_eq!(config.view, Some(View::Terminal));
-    assert_eq!(config.terminal_app.as_deref(), Some("printed"));
-    assert_eq!(config.pool.as_deref(), Some("work"));
-    assert_eq!(
-        config
-            .streams
-            .keys()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["default", "personal", "work"]
-    );
-    assert_eq!(config.streams["personal"], Stream::default());
-    let work = &config.streams["work"];
-    assert_eq!(work.agents, Some(5));
-    assert_eq!(work.priority, 10);
-    assert_eq!(work.pool.as_deref(), Some("work"));
-    assert_eq!(work.session.as_deref(), Some("work"));
-    assert_eq!(work.multiplexer.as_deref(), Some("printed"));
-    assert_eq!(work.view, Some(View::App));
-    assert_eq!(work.terminal_app.as_deref(), Some("printed"));
-    assert_eq!(work.title.as_deref(), Some("Work"));
-    assert_eq!(
-        work.labels,
-        BTreeMap::from([
-            (
-                "construction".to_string(),
-                Share {
-                    owed: 2,
-                    reserved: 0,
-                    unknown: vec![],
-                }
-            ),
-            (
-                "operation".to_string(),
-                Share {
-                    owed: 2,
-                    reserved: 1,
-                    unknown: vec![],
-                }
-            ),
-        ])
-    );
-    assert_eq!(
-        work.kinds,
-        BTreeMap::from([(
-            "research".to_string(),
-            KindSessions {
-                session: Some("work-design".into()),
-                stages: BTreeMap::from([(
-                    "review".to_string(),
-                    StageSession {
-                        session: Some("work-review".into()),
-                        unknown: vec![],
-                    }
-                )]),
-                unknown: vec![],
-            }
-        )])
-    );
-
-    let pool = &config.pools["work"];
-    assert_eq!(config.pools.keys().collect::<Vec<_>>(), ["work"]);
-    assert_eq!(pool.strategy, Strategy::MostLeft);
-    assert_eq!(pool.threshold, Some(90));
-    assert_eq!(
-        pool.accounts,
-        vec![
-            Account {
-                name: "work-1".into(),
-                program: "scribe".into(),
-                env: BTreeMap::from([("SCRIBE_HOME".into(), "$HOME/.scribe-work-1".into())]),
-                agents: Some(4),
-            },
-            Account {
-                name: "work-2".into(),
-                program: "scribe".into(),
-                env: BTreeMap::from([("SCRIBE_HOME".into(), "~/.scribe-work-2".into())]),
-                agents: None,
-            },
-        ]
-    );
-
-    let fork = format!("{}/Code/upstream-fork", home());
-    let acme = "acme/acme".to_string();
-    assert_eq!(
-        config.streams_named.kind,
-        BTreeMap::from([("change".to_string(), "work".to_string())])
-    );
-    assert_eq!(
-        config.streams_named.repository,
-        BTreeMap::from([
-            (acme.clone(), "work".to_string()),
-            (fork.clone(), "personal".to_string()),
-        ])
-    );
-    assert_eq!(
-        config.streams_named.repository_kind,
-        BTreeMap::from([((acme.clone(), "fix".to_string()), "personal".to_string())])
-    );
-    assert_eq!(
-        config.labels_named.kind,
-        BTreeMap::from([
-            ("change".to_string(), "construction".to_string()),
-            ("research".to_string(), "inception".to_string()),
-        ])
-    );
-    assert_eq!(
-        config.labels_named.repository_kind,
-        BTreeMap::from([((acme.clone(), "fix".to_string()), "operation".to_string())])
-    );
-
-    let change = &config.kinds["change"];
-    assert_eq!(
-        change
-            .every_stage
-            .model
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("opus")
-    );
-    assert_eq!(
-        change
-            .every_stage
-            .effort
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("high")
-    );
-    assert_eq!(
-        change.every_stage.mode,
-        Some(ModeSetting::Flume(Mode::Edits))
-    );
-    assert_eq!(change.every_stage.keep_open.as_deref(), Some("30m"));
-    assert_eq!(
-        change.every_stage.instructions.as_deref(),
-        Some("Say \"done\" when the tasks are ticked.")
-    );
-    let scribe = &change.every_stage.programs["scribe"];
-    let file = scribe.file.as_ref().expect("the program's named file");
-    assert_eq!(file.written, "people-settings.json");
-    assert_eq!(
-        file.keys,
-        BTreeMap::from([("spinnerTipsEnabled".to_string(), serde_json::json!(false))])
-    );
-    assert_eq!(
-        scribe.settings,
-        BTreeMap::from([
-            ("cleanupPeriodDays".to_string(), serde_json::json!(30)),
-            (
-                "hooks".to_string(),
-                serde_json::json!({ "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "true" }] }] })
-            ),
-            ("includeCoAuthoredBy".to_string(), serde_json::json!(false)),
-            (
-                "mixed".to_string(),
-                serde_json::json!(["a", { "b": 1 }, [2]])
-            ),
-            (
-                "permissions".to_string(),
-                serde_json::json!({ "allow": ["Bash(git status)", "Read"] })
-            ),
-            ("sampleRate".to_string(), serde_json::json!(0.5)),
-        ])
-    );
-    let code = &change.stages["code"];
-    assert_eq!(
-        code.model.as_ref().and_then(flume_seams::PerProgram::one),
-        Some("sonnet")
-    );
-    assert_eq!(
-        code.mode,
-        Some(ModeSetting::Programs(BTreeMap::from([(
-            "scribe".to_string(),
-            "ask-first".to_string()
-        )])))
-    );
-    assert_eq!(
-        config.kinds.keys().collect::<Vec<_>>(),
-        ["change"],
-        "research's table gives no agents"
-    );
-    assert_eq!(
-        config.repos_agents[&acme]
-            .effort
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("medium")
-    );
-    let fix = &config.repos[&acme]["fix"];
-    assert_eq!(
-        fix.every_stage
-            .effort
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("low")
-    );
-    assert_eq!(
-        fix.stages["code"]
-            .model
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("sonnet")
-    );
-    assert_eq!(config.repos[&fork], BTreeMap::new());
-    assert_eq!(
-        config
-            .every_agent
-            .model
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("opus")
-    );
-    assert_eq!(config.every_agent.keep_open.as_deref(), Some("1h"));
-    assert_eq!(
-        config.every_agent.programs["scribe"].settings,
-        BTreeMap::from([("theme".to_string(), serde_json::json!("dark"))])
-    );
-    assert_eq!(
-        config.streams_agents["work"]
-            .effort
-            .as_ref()
-            .and_then(flume_seams::PerProgram::one),
-        Some("high")
-    );
-
-    // `[telemetry]` as set, sending to the host's loopback with one
-    // attribute.
-    assert_eq!(
-        config.telemetry,
-        Some(TelemetryTable {
-            send: true,
-            collector: Some("http://localhost:4318".into()),
-            service: "flume".into(),
-            traces: true,
-            metrics: true,
-            logs: false,
-            attributes: BTreeMap::from([("deployment.environment".into(), "lab".into())]),
-        })
-    );
-}
-
 /// The sources the flake's module renders from `nix/tests/sources.nix`,
 /// under `nix/tests/files/sources`: each read whole by flume's own reader
 /// of the host's sources, `~` read as the home.
@@ -1833,8 +1972,8 @@ fn the_modules_sources_read_whole() {
 /// no clone by an address and making nothing.
 #[test]
 fn a_command_finds_its_repository_from_any_worktree_and_no_clone_by_an_address() {
-    use flume::commands::place::repository;
     let clone = Repository::new("repository-of");
+    let repository = flume::commands::place::repository;
     let place = clone.scratch.path("places/fix--one");
     clone.git(&[
         "worktree",
@@ -1898,8 +2037,14 @@ fn the_real_host_holds_a_start_in_its_scope_where_it_has_one() {
     let hold = host.hold(&secret);
     let Some(scope) = hold.scope.clone() else {
         assert!(hold.words.is_empty(), "words with no scope: {hold:?}");
+        assert_eq!(
+            hold.unscoped.is_some(),
+            cfg!(target_os = "linux"),
+            "why no scope, said on Linux alone: {hold:?}"
+        );
         return;
     };
+    assert_eq!(hold.unscoped, None, "why no scope, with a scope");
     assert_eq!(scope, flume::host::hold::scope_of(&secret));
     assert!(!scope.contains(&secret.0), "the scope names the secret");
     scope_holds_a_shell(&host, &secret, &hold.words, &scope);

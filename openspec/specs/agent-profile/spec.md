@@ -46,7 +46,8 @@ its identity, secret, the plugin's version and the session, and
 received from the start's received ack, carrying the submitted prompt's
 digest; only where no ack can come SHALL it read received from the
 transcript's user turn or queued `enqueue` record (38, 77, 89, 135;
-record 0016).
+record 0016). The plugin's version SHALL be the revision of the binary
+that wrote the plugin.
 
 #### Scenario: A bare resume
 
@@ -60,8 +61,8 @@ record 0016).
 
 #### Scenario: A plugin of another version
 
-- **WHEN** the started ack names a plugin version other than the binary's
-- **THEN** status reports the difference with the agent
+- **WHEN** the started ack names a plugin version other than the binary's revision
+- **THEN** status reports the difference with the agent, naming the plugin's revision and the binary's
 
 ### Requirement: The stop check, the guard and on-quiet through hooks
 
@@ -85,7 +86,7 @@ refusal. It SHALL never refuse `git merge` into the place's branch.
 
 #### Scenario: An agent merges the base for a conflict
 
-- **WHEN** the PreToolUse hook gets `git fetch origin && git merge 4f2a9c1` in the place
+- **WHEN** the hooks test `an_agent_merges_the_base_for_a_conflict` runs the PreToolUse hook for a fix's agent with `git merge 4f2a9c1`, the revision the merge queue tested against, which the host's clone holds
 - **THEN** it allows the command and records no refusal (112)
 
 #### Scenario: A conversation's agent stops
@@ -159,12 +160,11 @@ nothing else
 
 The Claude Code profile's `spent` SHALL read yes only where the
 StopFailure hook recorded `rate_limit` with words that open as the
-pinned release's usage-limit messages do, with the reset their
-` · resets <when> (<zone>)` part names, or, for a budget, their
-` · your <limit> resets <when> (<zone>)` part, read in that zone from
-when the hook ran. Words that name no reset, or one in
-another form, SHALL read yes with none; a `rate_limit` with other words
-SHALL read no (146, 151, C.4).
+pinned release's usage-limit messages do, with the reset that their
+`resets <when> (<zone>)` part names, read in that zone from when the
+hook ran, `when` a time, or a date and a time joined by ` at ` or `, `.
+Such words naming no reset so SHALL read yes with none; a `rate_limit`
+with other words SHALL read no (146, 151, C.4).
 
 #### Scenario: A session limit with a time of day
 
@@ -175,6 +175,16 @@ SHALL read no (146, 151, C.4).
 
 - **WHEN** the hook ran on 2026-11-05 at 20:40 UTC and recorded `rate_limit` with "You've hit your weekly limit · resets Nov 8 at 12am (America/New_York)"
 - **THEN** `spent` reads yes until 2026-11-08 at 05:00 UTC (151, C.4)
+
+#### Scenario: A weekly limit with a date joined by a comma
+
+- **WHEN** the hook ran on 2026-12-18 at 00:14 UTC and recorded `rate_limit` with "You've hit your weekly limit · resets Dec 22, 7am (America/New_York)"
+- **THEN** `spent` reads yes until 2026-12-22 at 12:00 UTC (151, C.4)
+
+#### Scenario: A date in another year joined by a comma
+
+- **WHEN** the hook ran on 2026-12-30 at 18:00 in London and the words say "resets Jan 3, 2027, 9am (Europe/London) · progress saved"
+- **THEN** `spent` reads yes until 2027-01-03 at 09:00 in London (151)
 
 #### Scenario: A reset past midnight
 
@@ -193,7 +203,7 @@ SHALL read no (146, 151, C.4).
 
 #### Scenario: A reset in a form the release does not write
 
-- **WHEN** the words are "You've hit your weekly limit · resets Nov 2, 3:30pm (UTC) · progress saved"
+- **WHEN** the words are "You've hit your weekly limit · resets Monday (UTC) · progress saved"
 - **THEN** `spent` reads yes with no reset (146, 151, C.4)
 
 #### Scenario: A model under high load
@@ -804,3 +814,83 @@ The PreToolUse hook SHALL refuse a submit, merge or push only in a session whose
 
 - **WHEN** the hooks test `an_agent_tries_to_push` runs the PreToolUse hook for a fix's agent with `git add -A && git push origin HEAD`
 - **THEN** it refuses the command, and status lists the refused act
+
+### Requirement: The Claude Code profile names each task of its own work
+
+The Claude Code profile SHALL give each task of its own work that runs, read from the start's own part of the transcript: a shell or an agent started in the background and not finished, a shell Claude Code moved there at its bound among them, by its task's id, with the `description` of the call that started it and that call's time by the host's clock, each none where the transcript gives none (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
+
+#### Scenario: A shell moved into the background at its bound
+
+- **WHEN** the unit test `a_shell_moved_into_the_background_is_named` reads a transcript whose Bash call `Pin resvg and add export`, made at `2026-12-11T23:42:03.770Z`, timed out after 120 000 milliseconds into the background task `bxkqrt10o`, with no notification of its end
+- **THEN** own work reads yes and its one task is `bxkqrt10o`, described `Pin resvg and add export`, since `2026-12-11T23:42:03Z`; once the transcript holds the task's notification, it names none
+
+### Requirement: The guard refuses a call to a remote where the host's fetcher is sluice
+
+The PreToolUse hook SHALL refuse a shell command that runs `git fetch`, `git pull`, `git ls-remote` or `git remote update`, wherever the line runs it, where the host's managed configuration names sluice as the host's fetcher, whatever the place's binding names, and record the refusal. It SHALL read that fact from the host's fetcher that reads each act's base. Status SHALL list it among the place's refused acts (`flume-reads-whether-a-host-runs-sluice-from-one-fact`).
+
+#### Scenario: An agent fetches
+
+- **WHEN** the hooks test `an_agent_tries_to_fetch` runs the PreToolUse hook for a fix's agent over the fakes, whose fake fetcher names the refresh `fetcher-refresh` and whose merge queue names the refresh `queue-refresh`, with `git fetch origin main`
+- **THEN** it refuses the command, status lists `git fetch` under the place's `refused_acts`, and the place is still at its code stage
+
+#### Scenario: A merge queue that names no refresh
+
+- **WHEN** the hooks test `a_fetch_is_refused_where_the_merge_queue_names_no_refresh` runs the PreToolUse hook for a fix's agent with `git fetch origin main`, the fake merge queue set to keep no copy and the fake fetcher naming `fetcher-refresh`
+- **THEN** it refuses the command, and status lists `git fetch` under the place's `refused_acts`
+
+#### Scenario: The core reads the host's fetcher
+
+- **WHEN** the hooks test `the_core_answers_what_keeps_a_places_copy` asks the core what keeps a fix's place's copy as it was launched, then for a place that does not stand, then with the fake merge queue set to keep no copy, then with the fake fetcher set to fetch for flume itself
+- **THEN** the answers are kept with `queue-refresh` and the merge queue's copy of `origin` aged at the host's clock; kept with `fetcher-refresh` and copies that could not be read, naming that no such place stands; kept with `fetcher-refresh` and the fake fetcher's copies; and not kept
+
+#### Scenario: Each call to a remote wherever a line runs it
+
+- **WHEN** the unit test `calls_to_a_remote_are_found_wherever_a_line_runs_them` reads `git fetch`, `git -C ../x -c a.b=c fetch --all`, `git pull --rebase`, `git ls-remote --symref origin HEAD`, `git remote update`, `git remote -v update origin`, `cd x && git fetch`, `devenv shell -- git pull`, `timeout 30 git ls-remote origin`, `bash -c 'git fetch && git merge FETCH_HEAD'` and `echo $(git ls-remote origin)`
+- **THEN** each names its act: `git fetch`, `git pull`, `git ls-remote` or `git remote update`
+
+#### Scenario: A mention or a read of the copy is no call to a remote
+
+- **WHEN** the unit test `no_mention_or_read_of_the_copy_is_a_call_to_a_remote` reads `git merge origin/main`, `git log origin/main`, `git remote -v`, `git remote add mirror ../m`, `echo 'git fetch'`, `grep -n "git pull" README.md`, `git help fetch`, `git log --grep fetch`, `git commit -m 'fetch the base'` and `sluice refresh main`
+- **THEN** it names no act for any of them
+
+### Requirement: A refusal of a call to a remote names the refresh and the copy's age
+
+The words of a refused call to a remote SHALL name the act, say that the host's fetcher alone calls the remote, and name the refresh and each copy of the place's repository as `flume status` prints it: the place's merge queue's refresh and copies where its merge queue names a refresh, else the host's fetcher's. Where the copies could not be read, the words SHALL say so, with why, and still name the refresh.
+
+#### Scenario: The refusal's words
+
+- **WHEN** `an_agent_tries_to_fetch` reads the refusal, the fake merge queue keeping the copy of `origin` last fetched at a time it gives
+- **THEN** the words name `git fetch`, `queue-refresh`, and `copy of origin: fetched` with that time, and do not name `fetcher-refresh`
+
+#### Scenario: The host's fetcher's refresh
+
+- **WHEN** `a_fetch_is_refused_where_the_merge_queue_names_no_refresh` reads the refusal, the fake fetcher keeping the copy of `origin` last fetched at a time it gives
+- **THEN** the words name `git fetch`, `fetcher-refresh`, and `copy of origin: fetched` with that time
+
+#### Scenario: Copies that could not be read
+
+- **WHEN** the hooks test `a_refusal_names_copies_that_could_not_be_read` runs the PreToolUse hook with `git pull` for a fix's agent, the fake merge queue's copies set to could not be read with its words
+- **THEN** it refuses the command, its words name `git pull`, `queue-refresh` and the fake's words, and status lists `git pull`
+
+### Requirement: A call to a remote goes where flume fetches for itself
+
+The PreToolUse hook SHALL let a call to a remote go, and record nothing, where the host's managed configuration names `git` as the host's fetcher or names none, whatever the place's merge queue names; and where flume's core cannot be built, or was built with no host's fetcher (`flume-reads-whether-a-host-runs-sluice-from-one-fact`).
+
+#### Scenario: A host whose fetcher is flume's own
+
+- **WHEN** the hooks test `a_fetch_goes_where_flume_fetches_for_itself` runs the PreToolUse hook for a fix's agent with `git fetch origin main`, the fake fetcher set to fetch for flume itself and the fake merge queue naming `queue-refresh`
+- **THEN** it allows the command, and status lists no refused act
+
+#### Scenario: A merge queue that keeps no copy
+
+- **WHEN** `a_fetch_goes_where_flume_fetches_for_itself` then sets the fake merge queue to keep no copy and runs `git fetch origin main` again, the fake fetcher still set to fetch for flume itself
+- **THEN** it allows the command, and status lists no refused act
+
+### Requirement: The guard of a call to a remote acts only in a place's own session
+
+The PreToolUse hook SHALL refuse a call to a remote only in a session whose start names the place's branch, as it refuses a push. In a standing role's session, whose place has no branch, and in a session flume did not start, it SHALL refuse no call to a remote and record nothing.
+
+#### Scenario: A standing role's fetch
+
+- **WHEN** the unit test `a_start_with_no_branch_is_not_guarded` runs the PreToolUse hook for a start of flume's whose environment names no branch, with `git fetch origin` and with `git pull`
+- **THEN** it allows each, and records no refusal

@@ -1062,10 +1062,23 @@ pub trait Kinds: Send + Sync {
     /// of its own.
     fn flumes_own(&self) -> Vec<Packaged>;
 
-    /// The repository's binding, read at its default branch's current
-    /// revision
-    /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+    /// The repository's binding, read at its default branch as the host's
+    /// copy holds it, with no call to a remote
+    /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch,
+    /// a-host-fetches-only-for-an-act-even-under-load).
     fn read_binding(&self, repository: &str) -> BindingRead;
+
+    /// The repository's binding read at `branch` as the host's copy holds
+    /// it, `origin/<branch>` as the last fetch left it, else the
+    /// repository's own branch, with no call to a remote: what an offer's
+    /// decision reads where the copy names no default branch
+    /// (flumes-reads-start-no-git-process). A profile that reads none
+    /// refuses.
+    fn read_binding_on(&self, _repository: &str, branch: &str) -> BindingRead {
+        BindingRead::CouldNotRead {
+            reason: format!("its kinds profile reads no binding at a branch, {branch} among them"),
+        }
+    }
 
     /// The repository's binding as it holds its default branch, fetching
     /// nothing

@@ -93,7 +93,78 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             cites: &["62", "223"],
             run: a_file_written_once::<H>,
         },
+        Scenario {
+            name: "store: a kept branch's record is read and written by its repository and branch",
+            cites: &["102", "103"],
+            run: a_kept_branchs_record::<H>,
+        },
     ]
+}
+
+/// The seam-contracts spec's scenario "A kept branch's record by its
+/// repository and branch": one branch name in two repositories is two
+/// records, and removing one leaves the other
+/// (one-live-place-for-each-repository-kind-and-name).
+fn a_kept_branchs_record<H: StoreHarness>(harness: &H) -> Outcome {
+    let first_repository = harness.repository();
+    let second_repository = format!("{first_repository}-second");
+    let key = |repository: &str| HostKey::Kept {
+        repository: repository.to_string(),
+        branch: "fix/one".into(),
+    };
+    let record = |repository: &str, head: &str| {
+        HostDocument::Kept(KeptBranch {
+            kind: "fix".into(),
+            name: "one".into(),
+            place: PlaceId::new(format!("{repository}/places/fix--one")),
+            head: Revision::new(head),
+            kept_at: 47_400,
+        })
+    };
+    let first = record(&first_repository, "c1");
+    let second = record(&second_repository, "c2");
+    let at = written(
+        harness
+            .seam()
+            .write_host(&key(&first_repository), None, Some(&first)),
+    )?;
+    written(
+        harness
+            .seam()
+            .write_host(&key(&second_repository), None, Some(&second)),
+    )?;
+    let document = |repository: &str| {
+        harness
+            .seam()
+            .read_host(&key(repository))
+            .map(|read| read.document)
+    };
+    ensure_eq!(
+        document(&first_repository),
+        Some(first.clone()),
+        "the first repository's record"
+    );
+    ensure_eq!(
+        document(&second_repository),
+        Some(second.clone()),
+        "the second repository's record"
+    );
+    written(
+        harness
+            .seam()
+            .write_host(&key(&first_repository), Some(at), None),
+    )?;
+    ensure_eq!(
+        document(&first_repository),
+        None,
+        "the first repository's record once removed"
+    );
+    ensure_eq!(
+        document(&second_repository),
+        Some(second),
+        "the second repository's record once the first is removed"
+    );
+    Ok(())
 }
 
 /// The seam-contracts spec's scenario "A file written once".
@@ -304,6 +375,8 @@ fn the_hosts_own_documents<H: StoreHarness>(harness: &H) -> Outcome {
                 words: Some("You've hit your session limit".into()),
                 recorded_at: 100,
                 unread: false,
+                again: false,
+                window: None,
             }),
             reading: Some(AccountReading {
                 taken_at: 90,

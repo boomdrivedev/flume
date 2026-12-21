@@ -62,8 +62,9 @@ let
   # A span as flume reads `ends_expire`: `<n>`, `<n>s`, `<n>m` or `<n>h`,
   # `<n>` from 1.
   span = types.strMatching "0*[1-9][0-9]*[smh]?";
-  # A path on the host as a source's file names one: absolute, or under
-  # `~`.
+  # A path on the host as a source's file, `host.clones` and
+  # `host.main_checkouts` name one, and
+  # as flume reads it: absolute, or under `~`.
   located = types.strMatching "/.*|~|~/.*";
   view = types.enum [
     "terminal"
@@ -79,6 +80,7 @@ let
     agents = unset positive "The stream's agents running at once, within the host's bound, a whole number from 1; the host's bound alone where unset (70, 143).";
     priority = unset types.int "The stream's priority among streams, a whole number, negative allowed, a stream of higher priority starting first; flume's 0 where unset (143).";
     pool = unset types.str "The pool the stream's agents start under; the host's where unset.";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of the usage windows of an account of the stream's pool, past which the account takes no new start of the stream's agents until that window resets; the pool's threshold alone holds where unset (185).";
     session = unset types.str "The terminal session the stream's agents open in; the stream's name where unset.";
     multiplexer = unset types.str "The terminal profile the stream binds; the host's where unset.";
     terminal_app = unset types.str "The window profile the stream binds; the host's where unset.";
@@ -101,6 +103,7 @@ let
     program = unset types.str "The agent program the account runs.";
     env = unset (types.attrsOf types.str) "The account's environment, each value as written, a variable of the host user's login environment named by `$NAME` (29). It holds no credential.";
     agents = unset positive "The agents running under the account at once, a whole number from 1; no bound of its own where unset (144).";
+    usage = unset types.str "The path of the host's own reading of the account, `{read_at, windows}`, each window `{name, used, resets_at}`; `~` and `$NAME` read against the host user's login environment. flume reads it at each choice and in status, and takes it where it is newer than a session's report; no host's reading where unset (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).";
   };
 
   pool = {
@@ -109,7 +112,7 @@ let
       "least-busy"
       "most-left"
     ]) "How the pool chooses an account for a start.";
-    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets; flume's 90 where unset (185).";
+    threshold = unset (types.ints.between 1 100) "A whole percent, from 1 to 100, of any of an account's usage windows, past which the account takes no new start until that window resets; flume's 100 where unset (an-account-past-its-threshold-takes-no-new-start).";
     accounts = unset (types.listOf (table account)) "The pool's accounts, in order.";
   };
 
@@ -178,6 +181,11 @@ in
           terminal_app = unset types.str "The window profile the host binds; the printed window where unset (188).";
           view = unset view "How the host's streams are shown, `terminal` or `app` (186).";
           pin = unset (types.listOf types.str) "The keys the local layer may not set, each a dotted key (C.7).";
+          fetcher = unset types.str "The profile of the host's fetcher, through which each act reads its base and a launch records a default branch its copy lacks: `git`, flume fetching for itself at a launch alone, one time in each floor of 10 seconds, or `sluice`, which a host whose sluice host answers the head ask names, sluice host then fetching for every act. flume fetches for itself at a launch alone where unset. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
+          clones = unset located "The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`, an absolute path or one beginning `~`, the home; flume host finds the repository of a launch the cloud offers there alone. None where unset, and the host then lacks the repository of every offer. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
+          main_checkouts = unset located "The root of each drive's main checkouts, the checkout `<main_checkouts>/<owner>/<name>` of each repository a drive keeps, and of each drive's VS Code workspace beside them where the host's own host.toml asks, an absolute path or one beginning `~`, the home. flume host keeps none where unset. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
+          inbox = unset types.str "The profile of the host's inbox, which keeps each follow of a drive whose sources the host runs, `sources`, as a source of the drive's settings: `millpond`, which reads and records the drive's settings with `millpond settings`. None where unset, and the host keeps no drive's follows; a `sources` that names a drive while it is unset is refused. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
+          sources = unset (types.listOf types.str) "The ids of the drives whose sources this host runs: each follow of a drive named here becomes a source of the drive's settings on this host, through the host's inbox, `inbox`, and a follow that ends leaves it. The configurer names each drive on one host of the drive. None where unset, and the host records no drive's follows. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
         }) "`[host]`.";
         streams = unset (tables stream) "The host's streams, `[streams.<stream>]` (143).";
         pools = unset (tables pool) "The host's pools, `[pools.<pool>]` (144).";

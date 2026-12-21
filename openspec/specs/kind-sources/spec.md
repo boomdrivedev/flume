@@ -52,8 +52,8 @@ launch naming the directory (4, 154, 159, 191).
 
 #### Scenario: A file taking flume's own source's name
 
-- **WHEN** the sources directory holds `flume.toml` giving a `kinds_dir` that holds `change@9`, and a launch names `flume/change@2`
-- **THEN** the launch runs flume's own change@2, and a launch of `flume/change@9` is refused naming the versions flume holds (154)
+- **WHEN** the sources directory holds `flume.toml` giving a `kinds_dir` that holds `change@12`, and a launch names `flume/change@2`
+- **THEN** the launch runs flume's own change@2, and a launch of `flume/change@12` is refused naming the versions flume holds (154)
 
 #### Scenario: A kinds_dir not yet written
 
@@ -189,7 +189,7 @@ version (156, 157).
 #### Scenario: The hashes recorded
 
 - **WHEN** the check reads flume's own kinds
-- **THEN** fix@1, fix@2, chore@1, chore@2 and change@1 to change@6 each hash to the value the check records, fix@1, chore@1 and change@1 to change@3 to the values recorded before change@4, chore@2 and fix@2, those and change@4, chore@2 and fix@2 to the values recorded before change@5, and all of them and change@5 to the values recorded before change@6 (156)
+- **THEN** fix@1, fix@2, chore@1, chore@2 and change@1 to change@7 each hash to the value the check records, fix@1, chore@1 and change@1 to change@3 to the values recorded before change@4, chore@2 and fix@2, those and change@4, chore@2 and fix@2 to the values recorded before change@5, all of them and change@5 to the values recorded before change@6, and all of them and change@6 to the values recorded before change@7 (156)
 
 #### Scenario: A lock of flume's own at another hash
 

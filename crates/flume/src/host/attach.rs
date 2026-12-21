@@ -466,9 +466,15 @@ impl Accounts {
     }
 
     /// Each drive that a `host.toml` of the accounts folder that reads
-    /// names, in order of its id ([`attached_drives`]).
+    /// names, by its id, in order of the id ([`attached_drives`]); never a
+    /// drive `host`, whose store id, `flume_host`, names flume's store of
+    /// the host (a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+    /// no-drives-id-is-host).
     pub fn drives(&self) -> Vec<String> {
         attached_drives(&self.folder)
+            .into_iter()
+            .map(|drive| drive.id)
+            .collect()
     }
 }
 
@@ -539,17 +545,35 @@ fn attaching(accounts: &Path, drive: &str) -> Result<Option<(PathBuf, Attachment
 }
 
 /// Each drive that a `host.toml` under `accounts` that reads names, by
-/// its id, each once, in order of the id; none where the folder does not
-/// exist or cannot be read. A file that does not read names no drive
-/// (a-places-drive-is-the-one-its-launch-names).
-pub fn attached_drives(accounts: &Path) -> Vec<String> {
-    let drives: std::collections::BTreeSet<String> = account_files(accounts)
+/// its id with the name the first file to name it gives, in the order of
+/// the accounts' ids, each once, in order of the id; none where the folder
+/// does not exist or cannot be read. A file that does not read names no
+/// drive (a-places-drive-is-the-one-its-launch-names). A drive `host` is
+/// left out.
+pub fn attached_drives(accounts: &Path) -> Vec<AttachedDrive> {
+    let mut drives: std::collections::BTreeMap<String, Option<String>> =
+        std::collections::BTreeMap::new();
+    for attachment in account_files(accounts)
         .unwrap_or_default()
         .iter()
         .filter_map(|path| read_attachment(path).ok().flatten())
-        .flat_map(|attachment| attachment.drives.into_iter().map(|drive| drive.id))
-        .collect();
-    drives.into_iter().collect()
+    {
+        // A drive `host` would have the store id `flume_host`, which names
+        // flume's store of the host, so the host serves no such drive
+        // (a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+        // no-drives-id-is-host).
+        for drive in attachment
+            .drives
+            .into_iter()
+            .filter(|drive| drive.id != flume_seams::HOST_STORE)
+        {
+            drives.entry(drive.id).or_insert(drive.name);
+        }
+    }
+    drives
+        .into_iter()
+        .map(|(id, name)| AttachedDrive { id, name })
+        .collect()
 }
 
 /// The path of each account's `host.toml` under `accounts` that stands,
@@ -1033,24 +1057,51 @@ pub(crate) mod tests {
     // The checks, in their order, each sending nothing.
 
     /// seam-contracts' "The host's attachments": the drives of two
-    /// accounts' files, each once in order of its id; a file that does not
-    /// read names none; and an accounts folder that does not exist, none.
+    /// accounts' files, each once in order of its id with the name its
+    /// file gives it; a drive that a later account's file names again
+    /// keeps the first file's name; a file that does not read names none;
+    /// and an accounts folder that does not exist, none.
     #[test]
     fn the_attached_drives_are_each_drive_an_accounts_host_toml_names() {
         let host = host("attached-drives");
-        for (account, drives) in [("acct-1", &["drv-b"][..]), ("acct-2", &["drv-c", "drv-a"])] {
+        let written = |account: &str, drives: &[&str], named: &[(&str, &str)]| {
             let file = host.file(account);
             std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
-            write_attachment(&file, &attachment_of(HOST_ID, account, drives)).expect("host.toml");
-        }
+            let mut attachment = attachment_of(HOST_ID, account, drives);
+            for drive in &mut attachment.drives {
+                drive.name = named
+                    .iter()
+                    .find(|(id, _)| *id == drive.id)
+                    .map(|(_, name)| name.to_string());
+            }
+            write_attachment(&file, &attachment).expect("host.toml");
+        };
+        written("acct-1", &["drv-b"], &[]);
+        written("acct-2", &["drv-c", "drv-a"], &[("drv-a", "vpp")]);
+        let drive = |id: &str, name: Option<&str>| AttachedDrive {
+            id: id.to_string(),
+            name: name.map(str::to_string),
+        };
+        let read = vec![
+            drive("drv-a", Some("vpp")),
+            drive("drv-b", None),
+            drive("drv-c", None),
+        ];
+        assert_eq!(attached_drives(&host.accounts), read);
+        written(
+            "acct-3",
+            &["drv-a", "drv-b"],
+            &[("drv-a", "atlas"), ("drv-b", "atlas")],
+        );
         assert_eq!(
             attached_drives(&host.accounts),
-            vec!["drv-a", "drv-b", "drv-c"]
+            read,
+            "a later account's file names no drive anew"
         );
         host.write("acct-0", "not an attachment");
         assert_eq!(
             attached_drives(&host.accounts),
-            vec!["drv-a", "drv-b", "drv-c"],
+            read,
             "a file that does not read names no drive"
         );
         assert!(attached_drives(&host.root.join("none")).is_empty());

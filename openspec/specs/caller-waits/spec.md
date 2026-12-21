@@ -124,6 +124,27 @@ stop-short it waits on (43, 130, 193).
 - **WHEN** a place waits for a day on a hold with its caller's words
 - **THEN** status gives the hold and since when, never says it stalled, and no recipient and no answerer is delivered a stall
 
+### Requirement: A place whose answer is being taken waits on no caller
+
+While a take on the answer to the stop-short a place waits on holds,
+the place SHALL wait on no move of its caller's and SHALL never be
+stalled: status SHALL give the take, who gives the answer, since when,
+the command and host that took it and when it lapses, in place of the
+move, and name it on a stall of that stop-short; the inbox SHALL give
+the place to no one as waiting. The wait SHALL keep its since, so a
+take let go leaves the place stalled at once past its bound (42, 56,
+75, 130).
+
+#### Scenario: A take past the stall's bound
+
+- **WHEN** construct ended short needing an answer, and a take of `east/ops`'s whose command lives holds for six minutes of the fake clock
+- **THEN** the settle records no stall, status gives the take with no wait on the caller and not stalled, and the line reads `answer being taken`
+
+#### Scenario: A take on another host lapses
+
+- **WHEN** a take on another host holds past the stall's bound, then lapses
+- **THEN** no stall is recorded while it holds, and the settle that lets it go reads the place stalled at once
+
 ### Requirement: A place waiting for room is never stalled
 
 A stage waiting for room SHALL wait on the host and not on its caller:

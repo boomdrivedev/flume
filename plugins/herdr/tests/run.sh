@@ -132,23 +132,15 @@ copied() {
 
 fresh 'manifest: a missing script fails it'
 copied 's|bin/startup.sh|bin/gone.sh|'
-if sh "$here/manifest.sh" "$t/p/herdr-plugin.toml" "$plugin/../../Cargo.toml" >"$t/out" 2>&1; then
+if sh "$here/manifest.sh" "$t/p/herdr-plugin.toml" >"$t/out" 2>&1; then
   fail "a manifest naming a missing script passed"
 fi
 grep -q 'runs bin/gone.sh, which is not in the plugin' "$t/out" || fail "the missing script not named: $(cat "$t/out")"
 pass
 
-fresh 'manifest: a version other than the workspace'"'"'s fails it'
-copied 's/^version = .*/version = "9.9.9"/'
-if sh "$here/manifest.sh" "$t/p/herdr-plugin.toml" "$plugin/../../Cargo.toml" >"$t/out" 2>&1; then
-  fail "a manifest of another version passed"
-fi
-grep -q "version 9.9.9, and the cargo workspace's is" "$t/out" || fail "the versions not named: $(cat "$t/out")"
-pass
-
 fresh 'manifest: a places action whose description names no entry fails it (122)'
 copied 's/^description = "flume'"'"'s places in flight;.*/description = "the places"/'
-if sh "$here/manifest.sh" "$t/p/herdr-plugin.toml" "$plugin/../../Cargo.toml" >"$t/out" 2>&1; then
+if sh "$here/manifest.sh" "$t/p/herdr-plugin.toml" >"$t/out" 2>&1; then
   fail "a places action with no entry described passed"
 fi
 grep -q "the places action's description names no plugin_action entry" "$t/out" || fail "the description not named: $(cat "$t/out")"

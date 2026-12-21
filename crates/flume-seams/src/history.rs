@@ -1,5 +1,7 @@
 //! Git's history, which the core reads beside the seams. It is no seam:
-//! every repository flume serves is a git repository.
+//! every repository flume serves is a git repository. It reads the host's
+//! copy and makes no call to a remote: the host's fetcher makes each one
+//! (flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
@@ -12,19 +14,20 @@ pub struct Touch {
     pub since: bool,
 }
 
-/// A branch as the repository's remote `origin` holds it, read after
-/// flume's own fetch of it
-/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+/// A branch as the host's copy of the repository's remote `origin` holds
+/// it, with no call to the remote
+/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
+/// flumes-reads-start-no-git-process).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginBranch {
-    /// `origin/<branch>` as the fetch left it.
+    /// `origin/<branch>` as the copy holds it.
     At { revision: Revision },
     /// The repository has no remote `origin`.
     NoOrigin,
-    /// `origin` holds no such branch.
+    /// `origin` holds no such branch, or the copy holds none of it.
     Lacks,
-    /// The fetch failed for another cause, in git's words.
+    /// The read failed for another cause, in git's words.
     Refused { reason: String },
 }
 
@@ -34,9 +37,14 @@ pub trait History: Send + Sync {
     /// The branch's head, if the branch exists.
     fn head(&self, repository: &str, branch: &str) -> Option<Revision>;
 
-    /// The branch at the repository's `origin`, fetched first, so a copy
-    /// of it the host holds is never read in its place.
-    fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch;
+    /// The branch at the repository's `origin` as the host's copy holds
+    /// it, `refs/remotes/origin/<branch>` as the last fetch left it, with
+    /// no call to the remote: `Lacks` where the copy holds no such ref,
+    /// `NoOrigin` where the repository has no `origin`. A read, which an
+    /// offer's decision makes in place of a fetch
+    /// (flumes-reads-start-no-git-process,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch;
 
     /// The repository's `remote.origin.url` as its configuration holds
     /// it, a folder holding a bare repository beside its worktrees read
@@ -80,9 +88,20 @@ pub trait History: Send + Sync {
     /// which its id is taken; none when git cannot say.
     fn common_dir(&self, repository: &str) -> Option<String>;
 
-    /// The repository's default branch, the one its common git
-    /// directory's `HEAD` names; none when git cannot say.
-    fn default_branch(&self, repository: &str) -> Option<String>;
+    /// The repository's default branch, as the host's copy holds it, with
+    /// no call to a remote; where git names none, the words saying why, as
+    /// a copy whose `origin/HEAD` is unset gives them
+    /// (a-host-fetches-only-for-an-act-even-under-load).
+    fn default_branch(&self, repository: &str) -> Result<String, String>;
+
+    /// A branch the host's copy names, read with no call to a remote and
+    /// no git process: the branch the repository's own `HEAD` names where
+    /// it, or origin's copy of it, holds a commit; else the first by name
+    /// of origin's branches the copy holds; else the first of its own;
+    /// none where the copy holds no branch. What an offer's decision
+    /// reads its binding at where the copy names no default branch
+    /// (flumes-reads-start-no-git-process).
+    fn named_branch(&self, repository: &str) -> Option<String>;
 
     /// Whether `name` is a valid branch name.
     fn valid_branch(&self, name: &str) -> bool;

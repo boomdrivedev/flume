@@ -53,6 +53,19 @@ host`, kept running (record 0082; core.13).
 - **WHEN** `nix:test` evaluates a nix-darwin system, and a NixOS system, each with `services.flume.package` null
 - **THEN** neither declares a launchd agent or a unit for flume
 
+### Requirement: flume host's unit outlives a memory kill in its cgroup
+
+On NixOS, flume host's unit SHALL set `OOMPolicy=continue`, so a memory
+kill of any process in its cgroup, an agent's that the host could hold
+in no scope of its own among them, never stops flume host. Its
+`KillMode` SHALL stay `process`
+(`a-memory-kill-ends-only-the-work-it-kills-in`).
+
+#### Scenario: A memory kill in flume host's cgroup on NixOS
+
+- **WHEN** `nix:test` evaluates a NixOS system of x86_64-linux with `services.flume.enable` set and `services.flume.user` alice
+- **THEN** the user unit `flume-host` sets `OOMPolicy` `continue` and `KillMode` `process`
+
 ### Requirement: settings names the managed file's tables and keys
 
 `services.flume.settings` SHALL be free-form TOML whose keys are the
@@ -79,15 +92,14 @@ record 0063).
 The module SHALL declare no key flume does not read at the revision it
 is built from, so a stream's `points` and `pace` pass undeclared until
 flume reads them (record 0025), and an account's `usage`, which flume
-refuses, passes undeclared (record 0062). It SHALL declare no word
-written before the current one, so `host.terminal` and a label's
-`reserve` and `keep_free`, which flume refuses, pass undeclared (record
-0055; record 0063).
+reads, is declared. It SHALL declare no word written before the current
+one, so `host.terminal` and a label's `reserve` and `keep_free`, which
+flume refuses, pass undeclared (record 0055; record 0063).
 
 #### Scenario: The declared keys
 
 - **WHEN** `nix:test` reads the options `services.flume.settings` declares
-- **THEN** `host` declares `multiplexer` and `ends_expire` and no `terminal`, a label declares `owed` and `reserved` and neither `reserve` nor `keep_free`, a stream declares neither `points` nor `pace`, and an account declares `name`, `program`, `env` and `agents` and no `usage`
+- **THEN** `host` declares `multiplexer` and `ends_expire` and no `terminal`, a label declares `owed` and `reserved` and neither `reserve` nor `keep_free`, a stream declares neither `points` nor `pace`, and an account declares `name`, `program`, `env`, `agents` and `usage`
 - **AND** `host.terminal`, which flume reads as `multiplexer` and refuses beside it, passes undeclared to be refused
 
 ### Requirement: An unset key is left out and an undeclared key passes
@@ -398,7 +410,7 @@ its range and what holds where it is unset (record 0063; principles
 
 #### Scenario: Each number says its unit, range and default
 
-- **WHEN** `nix:test` reads the descriptions of `host.agents`, `host.ends_expire`, a stream's `agents` and `priority`, a label's `owed` and `reserved`, a pool's `threshold`, an account's `agents` and the agents table
+- **WHEN** `nix:test` reads the descriptions of `host.agents`, `host.ends_expire`, a stream's `agents`, `priority` and `threshold`, a label's `owed` and `reserved`, a pool's `threshold`, an account's `agents` and the agents table
 - **THEN** each says what its number counts, its range, `from 1`, `from 0`, `from 1 to 100`, a whole number for `priority` with which way it orders, or seconds, minutes and hours for a time, and what holds where it is unset (70, 143, 181, 185, 198, C.7)
 
 ### Requirement: settings declares the telemetry table
@@ -436,3 +448,47 @@ installs SHALL come before anything in `~/.local/bin`
 
 - **WHEN** `nix:test` evaluates a NixOS system of x86_64-linux with `services.flume.enable` set and `services.flume.user` alice
 - **THEN** the `PATH` of the user unit `flume-host` is alice's profiles, then `/run/wrappers/bin`, `/run/current-system/sw/bin` and `/nix/var/nix/profiles/default/bin`, then `%h/.local/bin`
+
+### Requirement: settings types a stream's threshold
+
+`services.flume.settings` SHALL declare a stream's `threshold`, typed as
+a whole number from 1 to 100 as a pool's is, null unless set, since
+flume reads a stream's threshold from 1 to 100
+(`a-stream-may-hold-its-own-threshold-below-its-pools`).
+
+#### Scenario: A stream's threshold out of range
+
+- **WHEN** `nix:test` evaluates the options with `settings.streams.vpp.threshold = 101`, and again with `settings.streams.vpp.threshold = 0`
+- **THEN** each evaluation fails, and `settings.streams.vpp.threshold = 60` renders `threshold = 60` under `[streams.vpp]`
+
+### Requirement: settings declares the host's fetcher
+
+The module SHALL declare `host.fetcher`, a word naming the profile of the host's fetcher, whose description says that flume fetches for itself at a launch alone where it is unset, and that a host whose sluice host answers the head ask names `sluice`. It SHALL be null unless set, and left out of the file where null.
+
+#### Scenario: The fetcher rendered
+
+- **WHEN** `nix:test` renders `settings` holding `host.fetcher = "sluice"`, then `settings` that leaves it unset
+- **THEN** the first file holds `fetcher = "sluice"` under `[host]`, and the second holds no `fetcher`
+
+### Requirement: settings declares the host's inbox and the drives whose sources it runs
+
+The module SHALL declare `host.inbox`, a word naming the profile of the host's inbox, and `host.sources`, a list of drives' ids, whose descriptions say that each follow of a named drive becomes a source of the drive's settings on this host, that the configurer names each drive on one host, and that the managed layer alone gives each. Each SHALL be null unless set, and left out of the file where null.
+
+#### Scenario: The inbox and the sources rendered
+
+- **WHEN** `nix:test` renders `settings` holding `host.inbox = "millpond"` and `host.sources = [ "drv-a" ]`, then `settings` that leaves both unset
+- **THEN** the first file holds `inbox = "millpond"` and `sources = ["drv-a"]` under `[host]`, and the second holds neither
+
+### Requirement: settings declares the root of the host's main checkouts
+
+The module SHALL declare `host.main_checkouts`, an absolute path or one beginning `~`, as `host.clones` is declared, whose description says that it holds each drive's main checkouts and their workspaces, that flume host keeps none where it is unset, and that the managed layer alone gives it. It SHALL be null unless set, and left out of the file where null. A path under no home SHALL fail evaluation.
+
+#### Scenario: The root rendered
+
+- **WHEN** `nix:test` renders `settings` holding `host.main_checkouts = "~/Code"`, then `settings` that leaves it unset
+- **THEN** the first file holds `main_checkouts = "~/Code"` under `[host]`, and the second holds no `main_checkouts`
+
+#### Scenario: A root under no home
+
+- **WHEN** `nix:test` evaluates `settings` holding `host.main_checkouts = "Code"`
+- **THEN** evaluation fails naming `services.flume.settings.host.main_checkouts`

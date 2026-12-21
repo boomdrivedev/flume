@@ -15,6 +15,50 @@ fn a_trace(trace: &str) -> TraceHeld {
 }
 
 #[test]
+fn a_drives_stream_is_its_name_else_its_id() {
+    let drive = |id: &str, name: Option<&str>| AttachedDrive {
+        id: id.into(),
+        name: name.map(str::to_string),
+    };
+    let streams = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(id, stream)| (id.to_string(), stream.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        drive_streams(&[drive("drv-a", Some("vpp"))]),
+        streams(&[("drv-a", "vpp")]),
+        "a drive by its name"
+    );
+    assert_eq!(
+        drive_streams(&[
+            drive("drv-a", Some("vpp")),
+            drive("drv-b", Some("vpp")),
+            drive("drv-c", None),
+            drive("drv-d", Some("atlas")),
+            drive("drv-e", Some("")),
+        ]),
+        streams(&[
+            ("drv-a", "drv-a"),
+            ("drv-b", "drv-b"),
+            ("drv-c", "drv-c"),
+            ("drv-d", "atlas"),
+            ("drv-e", "drv-e"),
+        ]),
+        "two drives of one name and a drive with no name, each by its id"
+    );
+    assert!(drive_streams(&[]).is_empty(), "no drive");
+    let world = crate::telemetry::tests::World::new();
+    world.host.set_attached_drives(&["drv-a", "drv-b"]);
+    world.host.name_drive("drv-a", "vpp");
+    let engine = world.engine();
+    assert_eq!(engine.drive_stream("drv-a").as_deref(), Some("vpp"));
+    assert_eq!(engine.drive_stream("drv-b").as_deref(), Some("drv-b"));
+    assert_eq!(engine.drive_stream("drv-z"), None, "a drive not attached");
+}
+
+#[test]
 fn a_place_is_named_by_its_trace_alone() {
     // A document that names no trace has no id in the store, and the
     // store holds nothing of it.
@@ -1068,4 +1112,102 @@ fn a_wait_that_moved_on_takes_no_move() {
     assert_eq!(asked_of(&moved), vec![]);
     assert_eq!(changed_of(&moved), vec![(id, vec![])]);
     assert_eq!(bring_into_line(&store, &document), vec![]);
+}
+
+/// The lease that each event in `events` names, as its arguments hold it.
+fn leases_of(events: &[Event]) -> Vec<serde_json::Value> {
+    events
+        .iter()
+        .map(|event| event.args()["lease"].clone())
+        .collect()
+}
+
+/// launch-offers' "A place from an offer runs the offer's launch under its
+/// lease": every event that the core makes of a place takes its lease from
+/// the store's `PlaceLaunched` of the place, in place of none; a place the
+/// store launched under no lease, and a place of `local`, whose store is
+/// not read for it, name none
+/// (each-leased-event-names-its-lease-and-each-act-runs-once).
+#[test]
+fn a_leased_places_events_name_its_lease() {
+    use flume_fakes::*;
+    use std::sync::Arc;
+    let git = FakeGit::new();
+    let host = Arc::new(FakeHost::default());
+    let drives = Arc::new(FakeDriveStores::default());
+    let store = drives.open("drv-a");
+    store.speak(VERSIONS);
+    let engine = crate::Engine::new(
+        Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+        Arc::new(FakeTerminal::new(host.clone())),
+        Arc::new(FakeStore::default()),
+        drives.clone(),
+        Arc::new(FakeHistory::new(git)),
+        host,
+        crate::Defaults::default(),
+    );
+    let mut document = held();
+    document.place.drive = "drv-a".into();
+    document.trace = Some(a_trace("0af7651916cd43dd8448eb211c80319c"));
+    let mut launched = facts_of_held(&document).expect("a place with a trace");
+    let lease = LeaseFacts {
+        launch: "c0ffee00-1234-4abc-9def-0123456789ab".into(),
+        number: 3,
+    };
+    launched.lease = Some(lease.clone());
+    store.seed(&[launched.launched_event()]);
+    let named = serde_json::json!({ "launch": lease.launch, "number": 3 });
+
+    let at = 1_764_494_400;
+    let run_id = run_id_of("a secret", at);
+    let made: Vec<Event> = [
+        started_of(&document, "code", 1, &run_id, at),
+        stage_ended_of(&document, &run_id, 1, StageState::Delivered, at),
+        priority_changed_of(&document, 4, at),
+        wait_began_of(&document, "code", at),
+        wait_ended_of(&document, "code", at),
+    ]
+    .into_iter()
+    .map(|event| event.expect("an event of a place with a trace"))
+    .collect();
+    assert!(leases_of(&made).iter().all(serde_json::Value::is_null));
+    let leased = engine.leased(&document, made.clone());
+    assert_eq!(leases_of(&leased), vec![named.clone(); made.len()]);
+    for (was, now) in made.iter().zip(&leased) {
+        assert_eq!(was.name(), now.name());
+        let (mut was, mut now) = (was.args(), now.args());
+        was["lease"] = serde_json::Value::Null;
+        now["lease"] = serde_json::Value::Null;
+        assert_eq!(was, now, "each other fact stays");
+    }
+
+    // The place's end, committed by its act, names the lease too. The end
+    // is read by its generated name, held to the definition
+    // (a-reader-names-each-event-by-its-stores-generated-definition).
+    let place_ended = name_of::<v1::PlaceEnded>();
+    assert_eq!(unclassed(&[place_ended], &[]), Vec::<&str>::new());
+    engine
+        .commit_end(&document, "dropped", None)
+        .expect("the end taken");
+    let ended = store
+        .events()
+        .into_iter()
+        .filter(|event| event.name() == place_ended)
+        .collect::<Vec<_>>();
+    assert_eq!(leases_of(&ended), [named]);
+
+    // A place the store launched under no lease names none.
+    let mut unleased = document.clone();
+    unleased.trace = Some(a_trace("4bf92f3577b34da6a3ce929d0e0e4736"));
+    store.seed(&[facts_of_held(&unleased).expect("a place").launched_event()]);
+    let events = engine.leased(&unleased, made.clone());
+    assert!(leases_of(&events).iter().all(serde_json::Value::is_null));
+
+    // A place of local names none, and its store is not read for it.
+    let mut local = document.clone();
+    local.place.drive = LOCAL_DRIVE.into();
+    let reads = drives.local().log.calls().len();
+    let events = engine.leased(&local, made);
+    assert!(leases_of(&events).iter().all(serde_json::Value::is_null));
+    assert_eq!(drives.local().log.calls().len(), reads);
 }

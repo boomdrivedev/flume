@@ -5,6 +5,10 @@
 //! change `plan` in `east` waits on construct's stop-short naming `ops`.
 //! The fakes keep construct's agent open for its answer, which the
 //! printed command cannot (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+//! A launch's `--take-up` runs over the same fakes, which stand for the
+//! repository of a scratch folder that `--repository` names.
+
+mod common;
 
 use flume::commands;
 use flume_conformance::engine::caller_acts::asks_ops;
@@ -493,6 +497,12 @@ fn a_target_names_an_address_or_a_place() {
     );
 }
 
+/// The child call of a command over the fakes: the kit's scripted call,
+/// which answers no git, since a place named by its location runs none.
+fn no_git() -> Result<flume::git::ChildCall, String> {
+    Ok(std::sync::Arc::new(weir_resident::kit::Scripted::default()))
+}
+
 /// What `flume relay` wrote, line by line as JSON, serving the place
 /// `place` over `world` with `input`, and its exit.
 fn relay(world: &World, place: &str, input: &str) -> (Vec<Value>, u8) {
@@ -682,7 +692,9 @@ fn each_commands_help_says_its_words() {
     // with its checks and no agent, only a conflict or a failure launching its
     // fix, and host's that it holds a socket to the cloud of each account the
     // host is attached to and a host attached to none opens none, citing no
-    // claim and naming no hosting; none names a word of ours, launch's names
+    // claim and naming no hosting, and clone's that it gives the folder of
+    // the host's clone of a repository and when it was last fetched and
+    // fetches nothing; none names a word of ours, launch's names
     // no `--caller`, and needs' never says "cannot deliver past"
     // (flumes-pages-and-help-speak-to-any-hosts-operator).
     let world = World::new();
@@ -733,6 +745,10 @@ fn each_commands_help_says_its_words() {
         ("take", "only a conflict or a failure launches its fix"),
         ("host", "It holds a socket to the cloud of each account the host is attached to"),
         ("host", "a host attached to no account opens none"),
+        ("clone", "<REPOSITORY>"),
+        ("clone", "The folder of the host's clone of the repository at the address `<owner>/<name>`"),
+        ("clone", "when that clone was last fetched, read from the clone and the fetcher's record"),
+        ("clone", "It fetches nothing"),
     ] {
         let words = help(&world, command);
         assert!(
@@ -923,12 +939,13 @@ fn mcp(world: &World, env: &[(&str, &str)], requests: &[Value]) -> Vec<Value> {
                 .map(|(_, value)| value.to_string())
         },
         &|| Ok(world.engine()),
+        &no_git,
         None,
-        // The server and the host each of the tree's release, so no call
-        // is refused for its release
+        // The server and the host each of one release, so no call is
+        // refused for its release
         // (an-older-flume-mcp-server-refuses-each-call).
-        flume::VERSION,
-        &|| Ok(flume::VERSION.to_string()),
+        Some("0.47.0"),
+        &|| Ok("0.47.0".to_string()),
     );
     String::from_utf8(output)
         .expect("the replies")
@@ -1109,4 +1126,107 @@ fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
             .is_some_and(|reason| reason.contains("names no repository")),
         "{lines}"
     );
+}
+
+/// command-line's "A kept branch refused and then taken up": a fix
+/// launched through the command line with its stage held, so no agent
+/// starts, a commit made on its branch, and the fix dropped and tidied, its
+/// branch kept and printed; then a launch of the same fix naming no head,
+/// refused naming the branch and its head with nothing made, and one
+/// naming that head with `--take-up`, which answers the place on the
+/// branch at that head. The conformance world's fakes stand for the
+/// repository a scratch folder holds, which `--repository` names
+/// (one-live-place-for-each-repository-kind-and-name).
+#[test]
+fn a_launch_takes_up_the_branch_flume_kept_by_its_head() {
+    let scratch = common::Repository::new("take-up");
+    let folder = scratch.name();
+    let repository = commands::place::repository(Some(&scratch.dir)).expect("the repository");
+    let world = World::new();
+    world.git.init(&repository, "main");
+    world.kinds.set_binding(
+        &repository,
+        Binding {
+            place: Some("trees".into()),
+            change: Some("plans".into()),
+            merge_queue: Some("queue".into()),
+            claims: None,
+        },
+    );
+    let launch = |more: &[&str]| -> Vec<String> {
+        [
+            "--repository",
+            &folder,
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--base",
+            "main",
+            "--brief",
+            "x",
+            "--hold",
+            "code",
+        ]
+        .iter()
+        .chain(more)
+        .map(|word| word.to_string())
+        .collect()
+    };
+    let first = match answered(&world, &words(&launch(&["--json"]))) {
+        Answer::Launched { place } => place,
+        other => panic!("the first launch answered {other:?}"),
+    };
+    let id = PlaceId::new(first.place.0.clone());
+    let head = world.git.commit(&repository, "fix/one", &["fixed.rs"]);
+
+    let (tidied, code) = run(&world, &["drop", &id.0, "--force"]);
+    assert_eq!(code, 0, "the drop: {tidied}");
+    assert!(
+        tidied.contains(&format!("kept the branch fix/one of {id}")),
+        "the drop's tidy printed no kept branch: {tidied}"
+    );
+    assert!(world.held(&id).is_none(), "the dropped place is held");
+
+    let (refusal, code) = run(&world, &words(&launch(&[])));
+    assert_ne!(code, 0, "the launch naming no head: {refusal}");
+    assert!(
+        refusal.contains("fix/one") && refusal.contains(&head.0),
+        "the refusal names not the branch and its head: {refusal}"
+    );
+    assert!(
+        world.held(&id).is_none(),
+        "a refused launch holds the place"
+    );
+    assert!(
+        !world.place.exists(&id.0),
+        "a refused launch made a worktree"
+    );
+    assert_eq!(world.place.log.count("make"), 1, "makes");
+
+    let taken = match answered(&world, &words(&launch(&["--take-up", &head.0, "--json"]))) {
+        Answer::Launched { place } => place,
+        other => panic!("the take-up answered {other:?}"),
+    };
+    assert_eq!(
+        (taken.place, taken.branch.as_str()),
+        (id.clone(), "fix/one")
+    );
+    assert_eq!(
+        world.place.log.of("take_up"),
+        vec![format!("take_up {repository} fix/one {head} {id}")],
+        "the take-ups"
+    );
+    assert_eq!(
+        world.git.branch_head(&repository, "fix/one"),
+        Some(head),
+        "the branch's head"
+    );
+    assert_eq!(world.place.log.count("make"), 1, "makes");
+}
+
+/// `words` as the command's words.
+fn words(words: &[String]) -> Vec<&str> {
+    words.iter().map(String::as_str).collect()
 }

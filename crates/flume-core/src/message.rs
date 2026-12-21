@@ -4,9 +4,10 @@
 //! each part a word and neither `.` nor `..`. Otherwise it is a place, as
 //! every command names one. A message to an address that one source of
 //! the host declares, with a run, a standing agent or carried, is
-//! recorded at once through weir's `record` as a delivery of the store of
-//! `local`
-//! (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local). Its
+//! recorded at once through weir's `record` as a delivery of flume's store
+//! of the host, `flume_host`, which belongs to no drive
+//! (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
+//! a-hosts-own-bookkeeping-stays-apart-from-every-drive). Its
 //! key is `message/<stream>/<role>/<token>`, its one reader is the
 //! address, and its message is a first line naming who sent it and then
 //! the words. It expires after `[host] ends_expire`. The act then wakes
@@ -236,14 +237,14 @@ impl Engine {
     }
 
     /// Records, through weir's `record`, the message `words` to `address`
-    /// from `from` as a delivery of the store of `local`: under a key of
-    /// its own token, its one reader the address, expiring the host's span
-    /// after now, committed there and numbered by that store's settled
-    /// order. It answers its key, or why it was not recorded, as where the
-    /// store of `local` speaks no version of deliveries or refuses it.
-    /// flume's log names the delivery recorded, its drive, its number, its
-    /// reader and its expiry
-    /// (a-message-to-a-roles-address-is-a-delivery-of-the-store-of-local,
+    /// from `from` as a delivery of flume's store of the host,
+    /// `flume_host`: under a key of its own token, its one reader the
+    /// address, expiring the host's span after now, committed there and
+    /// numbered by that store's settled order. It answers its key, or why
+    /// it was not recorded, as where the store of the host speaks no
+    /// version of deliveries or refuses it. flume's log names the delivery
+    /// recorded, its store, its number, its reader and its expiry
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host,
     /// a-delivery-is-recorded-once-per-key-and-never-changes).
     pub(crate) fn record_message(
         &self,
@@ -252,13 +253,15 @@ impl Engine {
         words: &str,
     ) -> Result<String, String> {
         let refused = |why: &str| format!("the message to {address} was not recorded: {why}");
-        if !self.drives.store(LOCAL_DRIVE).speaks(DELIVERIES) {
+        let host = self.drives.store(HOST_STORE);
+        if !host.speaks(DELIVERIES) {
             return Err(refused(&format!(
-                "the store of the drive {LOCAL_DRIVE} speaks no version of flume's store that \
-                 holds a delivery"
+                "flume's store of the host, {}, speaks no version of flume's store that holds a \
+                 delivery",
+                host.id()
             )));
         }
-        let store = self.read_store(LOCAL_DRIVE).map_err(|why| refused(&why))?;
+        let store = self.read_store(HOST_STORE).map_err(|why| refused(&why))?;
         // A token another message holds is drawn again, so two messages
         // never share a key
         // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
@@ -279,9 +282,9 @@ impl Engine {
             self.host.ends_expire(),
         ) {
             Ok(Recorded::Add(delivery)) => {
-                self.commit_deliveries(LOCAL_DRIVE, &[delivery.into()])
+                self.commit_deliveries(HOST_STORE, &[delivery.into()])
                     .map_err(|why| refused(&why))?;
-                self.log_recorded(LOCAL_DRIVE, "a message", std::slice::from_ref(&key));
+                self.log_recorded(HOST_STORE, "a message", std::slice::from_ref(&key));
                 Ok(key)
             }
             Ok(Recorded::Held { .. }) => Ok(key),

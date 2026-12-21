@@ -8,29 +8,44 @@
 //! login environment, a start's hold and its end, which [`hold`] makes,
 //! the room lock at `$XDG_STATE_HOME/flume/room.lock`,
 //! and the lock `flume kinds lock` holds while it writes a lock of kinds,
-//! at `$XDG_STATE_HOME/flume/kinds-lock.lock`. It reads no file a host writes
-//! for an account's reading
+//! at `$XDG_STATE_HOME/flume/kinds-lock.lock`, and the host's own reading
+//! of an account from the file its `usage` names, which [`usage`] reads
+//! and nothing writes
 //! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 //! Its attachments to the cloud are [`attach`]'s, and flume host's socket
 //! to the cloud of each of them, which carries the host's capacity and the
 //! repositories of each drive the attachment names, is [`socket`]'s. The
 //! repositories that a client gives flume host for each drive are
-//! [`repositories`]'s. No tool is named here
+//! [`repositories`]'s. The keeper of each drive's follows, which records
+//! them as the drive's sources through the host's inbox on the host whose
+//! configuration names the drive, is [`follows`]'s, and [`keep_follows`]
+//! starts it with flume host. The host's one clone of a repository, under the
+//! root of clones its configuration names, is [`clones`]'s. The main
+//! checkout of each repository of each drive, and each drive's workspace
+//! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
+//! keeper with flume host, by what [`keeping_of_host`] reads at each keep
+//! (flume-host-keeps-a-main-checkout-of-each-repository). No tool is
+//! named here
 //! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
+pub mod checkouts;
+pub mod clones;
 pub mod config;
+pub mod follows;
 pub mod history;
 pub mod hold;
 pub mod process;
 pub mod repositories;
 pub mod roles;
 pub mod socket;
+pub mod usage;
 
+use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
-    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, LabelHeld, Pool,
-    PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
+    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
+    Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
     StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
@@ -40,6 +55,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use weir_resident::tasks::Tasks;
 
 /// The system a profile is built for: macOS, or any other, so a profile
 /// whose program differs between them holds both paths on any host.
@@ -333,6 +349,10 @@ impl Host for RealHost {
         started(pid).is_some_and(|now| now == start)
     }
 
+    fn machine(&self) -> String {
+        machine_name()
+    }
+
     fn bound(&self) -> Option<u32> {
         self.config.agents
     }
@@ -427,6 +447,13 @@ impl Host for RealHost {
         self.login_environment().get(name).cloned()
     }
 
+    /// The host's reading in the file at `path` as it stands now, read
+    /// and never written
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+    fn usage(&self, path: &str) -> Result<HostUsage, String> {
+        usage::read(Path::new(path))
+    }
+
     /// The sources as this command read the configuration: each command
     /// reads them as they stand
     /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
@@ -446,13 +473,25 @@ impl Host for RealHost {
         Some(dir.join(config::KINDS_LOCK).to_string_lossy().into_owned())
     }
 
-    /// Each drive that a `host.toml` of the accounts folder names, read as
-    /// the files stand; none where the folder cannot be found or read
+    /// Each drive that a `host.toml` of the accounts folder names, with
+    /// the name the first file to name it gives, read as the files stand;
+    /// none where the folder cannot be found or read
     /// (a-hosts-attachment-lies-in-flumes-configuration-folder).
-    fn attached_drives(&self) -> Vec<String> {
+    fn attached_drives(&self) -> Vec<flume_seams::AttachedDrive> {
         attach::accounts()
             .map(|accounts| attach::attached_drives(&accounts))
             .unwrap_or_default()
+    }
+
+    /// The folder of the host's one clone of `repository` under the root
+    /// of clones that the configuration names, `[host] clones`, as this
+    /// command read it: where a bare repository stands at
+    /// `<root>/<owner>/<name>/<name>.git`; none with no root named
+    /// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository).
+    fn clone_of(&self, repository: &str) -> Option<String> {
+        let root = self.config.clones.as_deref()?;
+        clones::clone_of(Path::new(root), repository)
+            .map(|folder| folder.to_string_lossy().into_owned())
     }
 
     /// A line appended to `$XDG_STATE_HOME/flume/flume.log` with the
@@ -502,6 +541,49 @@ impl Host for RealHost {
     fn end_hold(&self, secret: &Secret) -> HoldEnded {
         hold::end(secret, self.login_environment())
     }
+}
+
+/// Starts the keeper of the main checkouts ([`checkouts::keeper`]) on
+/// `tasks`, so it ends with them: one keep at its start and one each
+/// minute, one at a time on the blocking pool, by what `read` gives at
+/// each, each line said through `lines` after `flume host: `
+/// (flume-host-keeps-a-main-checkout-of-each-repository,
+/// residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+pub fn keep_checkouts(tasks: &Tasks, read: checkouts::ReadKeeping, lines: Say) {
+    checkouts::keeper(tasks, read, lines);
+}
+
+/// What flume host keeps its main checkouts by at each keep: the host's
+/// configuration read as it stands, both its layers, its `[host] clones`
+/// and `[host] main_checkouts`, and the host's accounts' folder, each git
+/// process started through `calls`, flume host's children
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub fn keeping_of_host(calls: crate::git::ChildCall) -> checkouts::ReadKeeping {
+    Arc::new(move || {
+        let config = HostConfig::of_host()?;
+        Ok(checkouts::Keeping {
+            calls: calls.clone(),
+            clones: config.clones.map(PathBuf::from),
+            main_checkouts: config.main_checkouts.map(PathBuf::from),
+            accounts: attach::accounts()?,
+        })
+    })
+}
+
+/// Starts the keeper of each drive's follows ([`follows::keep`]) on
+/// `tasks`, so it ends with them, and gives the connections' end of it:
+/// the host's configuration read as it stands at each recording, both its
+/// layers, and the inbox that [`crate::profiles::inbox`] builds from its
+/// `[host] inbox`, each line said through `say`
+/// (a-drive-follows-releases-by-one-choice-and-one-yes,
+/// a-hosts-configuration-names-the-drives-whose-sources-it-runs).
+pub fn keep_follows(tasks: &Tasks, say: Say) -> follows::Follows {
+    let (handed, heard) = follows::Follows::channel();
+    let read: follows::ReadConfig = Arc::new(HostConfig::of_host);
+    let bind: follows::BindInbox = Arc::new(crate::profiles::inbox);
+    let on = tasks.clone();
+    tasks.spawn(move |_| follows::keep(heard, read, bind, on, say));
+    handed
 }
 
 #[cfg(test)]

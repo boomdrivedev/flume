@@ -8,7 +8,8 @@
 //! agent's own stop-short keeps it. A stage whose agent works past the
 //! limit is reported so. One whose agent flume cannot read past it is
 //! reported once to the place's recipients, naming what flume could not
-//! read. A stage whose agent stopped with nothing
+//! read, and one whose agent waits on its own work past it, counted from
+//! the wait, naming each task of that work. A stage whose agent stopped with nothing
 //! delivered is reported lost. flume ends none of their agents
 //! (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
 //! A conversation is read only for lost. After a restart, an agent that
@@ -153,6 +154,11 @@ impl Engine {
         // reading it at work
         // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
         let unread = reading.unread_only();
+        // An agent waiting on its own work is not quiet, so its stage is
+        // neither ended nor read stuck; past its working limit, counted
+        // from the wait, flume reports it once to the place's recipients
+        // (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+        let on_own_work = reading.on_own_work();
         if unread && start.unread_since.is_none() {
             self.log(&format!(
                 "flume cannot read {} of the agent {identity} of {id}: it is not quiet, so its stage is not read stuck",
@@ -171,6 +177,11 @@ impl Engine {
             match (unread, start.unread_since) {
                 (true, None) => start.unread_since = Some(now),
                 (false, Some(_)) => start.unread_since = None,
+                _ => {}
+            }
+            match (on_own_work, start.own_work_since) {
+                (true, None) => start.own_work_since = Some(now),
+                (false, Some(_)) => start.own_work_since = None,
                 _ => {}
             }
             if start.last_head != facts.head {
@@ -203,6 +214,9 @@ impl Engine {
         });
         if unread {
             self.report_unread(id, &identity, now, limit, &reading.unread());
+        }
+        if on_own_work {
+            self.report_own_work(id, &identity, now, limit, &reading.own_tasks);
         }
         // A stage read stuck ends short in flume's words, so its place waits
         // on its caller and does not hang. Its agent is quiet, and is kept
@@ -256,6 +270,63 @@ impl Engine {
                 start: start.n,
                 since,
                 unread: unread.to_vec(),
+            };
+            if held.ends.iter().any(|end| end.same(&of)) {
+                return Step::Keep(());
+            }
+            held.ends.push(EndHeld {
+                of,
+                read_at: now,
+                delivery_recorded: false,
+                answer: None,
+                claim: None,
+            });
+            Step::Write(())
+        });
+    }
+
+    /// Records, once for the start under `identity`, the report that a
+    /// settle at `now` read its agent waiting on its own work past its
+    /// stage's working `limit`, counted from the latest of the settles'
+    /// first reading of it so, the stage's beginning, the last answer its
+    /// agent took in its session and the head's last move, so an agent's
+    /// work before its wait counts for none of it. The report is an end of
+    /// the place owed to each of its recipients, naming `tasks`, each task
+    /// of its own work its profile named. The agent is not quiet, so its
+    /// stage is not ended or read stuck and the agent is not ended. A start
+    /// whose own work a reading saw end before its limit, or that has its
+    /// report, records none
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said,
+    /// a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+    /// each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    fn report_own_work(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        now: Seconds,
+        limit: Seconds,
+        tasks: &[OwnTask],
+    ) {
+        self.update(id, |held| {
+            let Some(index) = held.index_of(identity) else {
+                return Step::Keep(());
+            };
+            let stage = &held.stages[index];
+            let Some(start) = stage.start.as_ref().filter(|start| start.live) else {
+                return Step::Keep(());
+            };
+            let Some(since) = start.own_work_since else {
+                return Step::Keep(());
+            };
+            let from = working_from(start, last_answer(held, index, start)).max(since);
+            if now.saturating_sub(from) < limit {
+                return Step::Keep(());
+            }
+            let of = EndOf::OwnWork {
+                stage: stage.name.clone(),
+                start: start.n,
+                since,
+                tasks: tasks.to_vec(),
             };
             if held.ends.iter().any(|end| end.same(&of)) {
                 return Step::Keep(());

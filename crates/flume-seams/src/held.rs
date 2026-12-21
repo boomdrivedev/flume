@@ -126,6 +126,13 @@ pub struct HeldState {
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done_moves: Vec<MoveDone>,
+    /// Each live control of the place that flume host did, with its words,
+    /// written by the act's own write that changed the place's priority,
+    /// and let go of once flume's store holds the host's answer of it; a
+    /// move is no act and records nothing; an empty list is not written
+    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub done_controls: Vec<crate::ControlDone>,
     /// For a base place, its caller's newest take of its base into its
     /// branch through the merge queue, and how many it asked; nothing is
     /// written for a place asked none, and a held state written before
@@ -144,14 +151,18 @@ pub struct HeldState {
 
 /// A start's hold as the place records it: the start's identity, its
 /// secret, by which the host ends the hold, the scope its hold made, none
-/// where the host made none, and when the host answered its end ended,
-/// none until it does (every-process-of-a-stages-agent-ends-with-the-agent).
+/// where the host made none, why the host made none where it holds its
+/// starts in scopes, and when the host answered its end ended, none until
+/// it does (every-process-of-a-stages-agent-ends-with-the-agent,
+/// a-memory-kill-ends-only-the-work-it-kills-in).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldHeld {
     pub identity: Identity,
     pub secret: Secret,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unscoped: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<Seconds>,
 }
@@ -946,10 +957,19 @@ pub struct ConfirmedBy {
     pub at: Seconds,
 }
 
-/// An answer being taken for a stop-short: who gives it and the key it
-/// named, as its command names them, when it was claimed, and until when
-/// the claim holds, past which a later answer may take the stop-short, as
-/// when the command that claimed it was ended before it let go.
+/// An answer being taken for a stop-short, its take: who gives it and the
+/// key it named, as its command names them, when it was claimed, and until
+/// when the claim holds, past which a later answer may take the
+/// stop-short; the host it was taken on and the command of flume's that
+/// took it, its process's id and start, so a reused id never reads as the
+/// same process; the answer's words and the act they came by; whether
+/// they are handed to the session of the agent kept open, and when they
+/// were last sent there. All but the sending are written before any word
+/// is typed, so the next settle or answer on that host settles a take
+/// whose command ended before it recorded the answer or let it go
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+/// A take written before names no host, command or words, and holds until
+/// it lapses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerClaim {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -958,6 +978,30 @@ pub struct AnswerClaim {
     pub key: Option<EndKey>,
     pub at: Seconds,
     pub until: Seconds,
+    /// The host it was taken on, by the name its machine gives it; none
+    /// where the host gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The command of flume's that took it, as the host names a command:
+    /// its process's id and start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+    /// The answer's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    /// The act the words came by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<Act>,
+    /// Whether the words are handed to the session of the agent kept open,
+    /// rather than carried by a fresh agent or a resume, which record them
+    /// in the write that starts it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handed: bool,
+    /// When the words were last sent to the agent kept open, written before
+    /// each sending: typed into its terminal, or put on its start for its
+    /// program to take. None while nothing was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Seconds>,
 }
 
 /// An answer to a stop-short: the caller's words, the act they came by,
@@ -1058,6 +1102,7 @@ impl EndHeld {
             EndOf::Submission { .. }
             | EndOf::Take { .. }
             | EndOf::Unread { .. }
+            | EndOf::OwnWork { .. }
             | EndOf::Stall { .. } => {}
         }
         let mut every = recipients.to_vec();
@@ -1143,8 +1188,9 @@ impl EndHeld {
 
 /// What ended: a stage's start, ended, lost, never begun or stuck; a
 /// submission's outcome from the merge queue; a stall; a start whose agent
-/// flume could not read past its stage's working limit, each with what
-/// flume read of it; or the place's work, by a drop or a done.
+/// flume could not read past its stage's working limit, or whose agent
+/// waited on its own work past it, each with what flume read of it; or the
+/// place's work, by a drop or a done.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum EndOf {
@@ -1225,6 +1271,27 @@ pub enum EndOf {
         /// What flume could not read of the agent, as status names it.
         unread: Vec<String>,
     },
+    /// A start whose agent a settle read waiting, asking no one, with its
+    /// own work running, past its stage's working limit counted from the
+    /// wait: its stage, its start's number, since when it was read so and
+    /// each task of its own work its profile named. The agent is not
+    /// quiet, so its stage is not read stuck and the agent is not ended;
+    /// this is the one report of it for its start, as an agent working
+    /// past its limit is reported
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said,
+    /// a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    OwnWork {
+        stage: String,
+        /// The start's number.
+        start: u32,
+        /// Since when the settles read its agent waiting on its own work.
+        since: Seconds,
+        /// Each task of its own work its profile named, none where it
+        /// names none.
+        #[serde(default)]
+        tasks: Vec<crate::OwnTask>,
+    },
     /// A base place's take of its base that did not land: its number, and
     /// the merge queue's verdict on it, failed, in conflict, refused or
     /// withdrawn. A landed take is no end.
@@ -1294,6 +1361,7 @@ impl EndOf {
                 format!("submission {submit} {}", KeyOutcome::of(verdict).word())
             }
             EndOf::Unread { stage, start, .. } => format!("unread {stage} {start}"),
+            EndOf::OwnWork { stage, start, .. } => format!("own work {stage} {start}"),
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over, .. } => format!("over {}", over.word()),
@@ -1324,6 +1392,10 @@ impl EndOf {
                 stage: stage.clone(),
                 start: *start,
             },
+            EndOf::OwnWork { stage, start, .. } => EndKey::OwnWork {
+                stage: stage.clone(),
+                start: *start,
+            },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
@@ -1337,7 +1409,9 @@ impl EndOf {
 /// so a second stop-short of one start kept open is a key of its own;
 /// `submission/<n>/<outcome>`; `take/<n>`, a base place's take that did
 /// not land; `unread/<stage>/<start>`, a start whose agent flume could not
-/// read past its stage's working limit; `stall/<since>`; or
+/// read past its stage's working limit; `own-work/<stage>/<start>`, a
+/// start whose agent waited on its own work past that limit;
+/// `stall/<since>`; or
 /// `over/<dropped|done>`,
 /// a landing keyed by its submission alone. Each notice, collected
 /// end, waiting place and status gives it, and an answer names the
@@ -1363,6 +1437,10 @@ pub enum EndKey {
         stage: String,
         start: u32,
     },
+    OwnWork {
+        stage: String,
+        start: u32,
+    },
     Stall {
         since: Seconds,
     },
@@ -1372,7 +1450,7 @@ pub enum EndKey {
 }
 
 /// The forms an end's key takes, as a refusal names them.
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, stall/<since>, or over/<dropped|done>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, stall/<since>, or over/<dropped|done>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1394,6 +1472,7 @@ impl std::fmt::Display for EndKey {
             }
             EndKey::Take { take } => write!(f, "take/{take}"),
             EndKey::Unread { stage, start } => write!(f, "unread/{stage}/{start}"),
+            EndKey::OwnWork { stage, start } => write!(f, "own-work/{stage}/{start}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
         }
@@ -1445,6 +1524,14 @@ impl std::str::FromStr for EndKey {
                 if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
             {
                 EndKey::Unread {
+                    stage: stage.join("/"),
+                    start: small(start)?,
+                }
+            }
+            ["own-work", stage @ .., start]
+                if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
+            {
+                EndKey::OwnWork {
                     stage: stage.join("/"),
                     start: small(start)?,
                 }
@@ -2777,6 +2864,11 @@ pub struct StartHeld {
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread_since: Option<Seconds>,
+    /// Since when the settles have read its agent waiting, asking no one,
+    /// with its own work running; none while they read it otherwise
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_work_since: Option<Seconds>,
 }
 
 /// When settles read a start's agent waiting: `since`, the first that did

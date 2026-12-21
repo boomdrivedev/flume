@@ -4,6 +4,7 @@
 //! act reads and decides again. So two acts on one place leave it as one
 //! of them would (flume-host-decides-each-places-events-in-turn).
 
+use crate::answer_takes::answer_take;
 use crate::base::base_place;
 use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
@@ -44,11 +45,26 @@ impl Engine {
     /// and answers that the place exists
     /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub fn create(&self, state: &HeldState) -> Result<u64, String> {
+        self.create_under(state, None)
+    }
+
+    /// Writes a new place's first held state, as [`Engine::create`] does,
+    /// its `PlaceLaunched` naming `lease` where it is given: the lease of
+    /// the take that a place from an offer runs under
+    /// (each-leased-event-names-its-lease-and-each-act-runs-once).
+    pub(crate) fn create_under(
+        &self,
+        state: &HeldState,
+        lease: Option<&flume_seams::LeaseFacts>,
+    ) -> Result<u64, String> {
         let mut first = state.clone();
         let signals = self.trace(None, &mut first);
         let speaks = self.drive_of(&first.place).speaks(crate::drive::WAITS);
         let launched = crate::drive::launched_of(&first, speaks)
             .ok_or_else(|| format!("the launch of {} named no trace", state.place.id))?;
+        let launched = crate::drive::under_lease(vec![launched], lease)
+            .pop()
+            .expect("one launch");
         self.commit(&first, launched)?;
         match self.store.write(&state.place.id, None, Some(&first)) {
             Written::Written { version } => {
@@ -79,11 +95,13 @@ impl Engine {
         }
     }
 
-    /// Commits `event` of the place `held` to flume's store. When the store
+    /// Commits `event` of the place `held` to flume's store, under the
+    /// lease that the store's launch of the place names. When the store
     /// refuses, it answers the store's words and names the place.
     fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
         let drive = self.drive_of(&held.place);
-        drive.commit(&[event]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![event]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused the place {}: {why}",
                 drive.id(),
@@ -220,7 +238,8 @@ impl Engine {
 
     /// Commits the events of a write of the place `next` to flume's store
     /// in one batch, its ends of runs first, then its waits for room's
-    /// begins and ends, then its ends' deliveries; it commits nothing where
+    /// begins and ends, each under the lease that the store's launch of
+    /// the place names, then its ends' deliveries; it commits nothing where
     /// the write makes none. When the store refuses the batch, it answers
     /// the store's words and names the place.
     fn commit_write(
@@ -243,6 +262,7 @@ impl Engine {
         let drive = self.drive_of(&next.place);
         let mut events = ends;
         events.extend(waits);
+        let mut events = self.leased(next, events);
         events.extend(deliveries);
         drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
@@ -395,7 +415,7 @@ impl Engine {
 
     /// A new id of `digits` hex digits, made from a secret of the host. So
     /// the fakes give fixed ids.
-    fn new_id(&self, digits: usize) -> String {
+    pub(crate) fn new_id(&self, digits: usize) -> String {
         use sha2::{Digest, Sha256};
         let digest = Sha256::digest(self.host.secret().0.as_bytes());
         let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -578,12 +598,16 @@ pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Opt
 }
 
 /// The move that the place waits on its caller for, as status, the place's
-/// line and the list give it. It is the move that the last settle or act
-/// wrote. For a base place, it reads the move again from `on_branch`, the
+/// line and the list give it: none while a take on the answer to the
+/// stop-short it waits on holds, as the last settle or act left it. It is
+/// the move that the last settle or act wrote. For a base place, it reads the move again from `on_branch`, the
 /// live places on its branch now
 /// (status-reads-each-fact-where-it-lives-and-changes-nothing). When that
 /// move is the one written, it keeps since when and whether it stalled.
 pub(crate) fn waiting_now(held: &HeldState, on_branch: Option<usize>) -> Option<Waiting> {
+    if answer_take(held).is_some() {
+        return None;
+    }
     if base_place(&held.place.kind) {
         waiting_read(held, on_branch, None)
     } else {
@@ -633,7 +657,8 @@ fn waiting_read(
 /// still waits on the same move, reads them. The stall then goes out as a
 /// new stall would.
 ///
-/// A hold with words never stalls. A stage that waits for room is no move
+/// A hold with words never stalls, nor a place while a take on the answer
+/// to its stop-short holds. A stage that waits for room is no move
 /// of its caller (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 /// A base place's wait on the places on its branch is also no move of its
 /// caller.
@@ -644,6 +669,11 @@ pub(crate) fn read_stall(
     answerer: &dyn Fn(&HeldState) -> Option<String>,
 ) {
     refresh_waiting(next, now, on_branch);
+    // A place whose stop-short's answer is being taken waits on no move of
+    // its caller's while the take holds, and its wait keeps its since.
+    if answer_take(next).is_some() {
+        return;
+    }
     let Some(waiting) = &next.waiting else {
         return;
     };

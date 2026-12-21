@@ -18,13 +18,13 @@ takes them from the first of these that gives any:
 
 1. `--recipient`, once per recipient: a terminal's session by its name,
    or a role's address, `<stream>/<role>`, of any stream
-   ([roles and wake](/flume/guides/roles-and-wake/));
+   ([roles and wake](/guides/roles-and-wake/));
 2. `$FLUME_RECIPIENT` in the launching command's environment;
 3. the terminal session the launch ran in: under herdr,
    `herdr:<pane>@<socket>`, the pane that ran `flume launch`;
 4. the answerer behind the place's stream, the role a source of the host
    declares to stand behind it
-   ([the answerer behind a stream](/flume/guides/roles-and-wake/#the-answerer-behind-a-stream)).
+   ([the answerer behind a stream](/guides/roles-and-wake/#the-answerer-behind-a-stream)).
 
 A launch that finds none of the four is refused, with nothing made, so
 no place runs with nobody to tell:
@@ -120,7 +120,7 @@ nothing is ever typed.
 Where the recipient's program takes words by its own channel at its
 wait, as flume's Claude Code plugin can, flume types nothing: the agent
 takes what is pending for it itself
-([the deliver part](/flume/guides/claude-code/#the-deliver-part)). Status shows each end, whom it was handed to,
+([the deliver part](/guides/claude-code/#the-deliver-part)). Status shows each end, whom it was handed to,
 and whom it is pending for, each recipient under it:
 
 ```text
@@ -137,8 +137,9 @@ $ flume confirm fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered --rec
 fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered confirmed by me at 1794150120
 ```
 
-A recipient holds one **position** in each store, the store of each
-drive and the store of `local`, which holds every message: a confirm
+A recipient holds one **position** in each store: one in the store of
+each drive, and one in the store of the host, which belongs to no
+drive, never syncs, and holds every message: a confirm
 moves its position in the store that holds the key, delivering each
 earlier delivery of that store owed to it, and leaves its positions in
 the other stores where they stood. `flume inbox --confirm` and `flume
@@ -219,7 +220,7 @@ A session that starts runs it to catch up on what it missed. Under
 herdr, flume's Claude Code plugin does that at a session's start, as the
 pane the session runs in, confirming on receipt, and hands the agent
 what the inbox gives
-([a session of your own](/flume/guides/claude-code/#a-session-of-your-own)).
+([a session of your own](/guides/claude-code/#a-session-of-your-own)).
 Reading `flume status` hands nothing over and confirms nothing.
 
 ### The end of a place's work
@@ -381,7 +382,7 @@ work is work a stage before the agent's own must do again. From the
 kind's last stage it starts the kind's fix round on its own, as a failed
 submission does, where the fix round is a stage before it, as a
 change's `code` is before its `verify`
-([kinds](/flume/guides/kinds/#how-a-kind-runs-through)). From any other
+([kinds](/guides/kinds/#how-a-kind-runs-through)). From any other
 stage, and from a last stage that is its kind's fix round, as fix's and
 chore's `code` is, no stage before it can do the work again: the place
 waits on its answer as a question does, the findings its question.
@@ -389,7 +390,7 @@ waits on its answer as a question does, the findings its question.
 A stop-short is a stage's agent's one way to ask. Every prompt's way to
 stop short says so: the agent writes no card and no message to a person
 itself, since whoever answers the question decides whether it is a
-person's ([prompt parts](/flume/reference/prompt-parts/#what-flume-adds)).
+person's ([prompt parts](/reference/prompt-parts/#what-flume-adds)).
 
 ### Asking a role
 
@@ -431,16 +432,28 @@ stream. Status names the role it asked:
   stage construct: ended_short, started 1 times, asking west/ops, saying: Is west's deploy of the parser still running?
 ```
 
+Found work is work for a stage before the agent's own, not a question,
+so status, the inbox and a session's words give the role a stop-short
+that found work named as handed the words, not asked:
+
+```text
+  stage verify: ended_short, started 1 times, handed to west/ops, saying: The parser's tests fail on the staging queue.
+```
+
+A question only the caller can settle, a design choice, a ruling or a
+fact outside the repository, is a stop-short that needs an answer,
+never found work.
+
 With no `--to`, the end goes to the place's recipients. flume reads
 nothing of the words to choose a role: the agent picks, and a role that
 takes a question not its own passes it on
-([an answering run's way with a question](/flume/guides/roles-and-wake/#an-answering-runs-way-with-a-question)).
+([an answering run's way with a question](/guides/roles-and-wake/#an-answering-runs-way-with-a-question)).
 
 ## The agent kept open
 
 The agent that stopped short needing an answer stays open for it, for
 an hour unless its `keep_open` setting says otherwise ([how long an
-agent is kept open](/flume/guides/agent-settings/#how-long-an-agent-is-kept-open)).
+agent is kept open](/guides/agent-settings/#how-long-an-agent-is-kept-open)).
 Its stage still reads ended short, waiting on its answer. Its notice
 says until when:
 
@@ -592,13 +605,21 @@ submits the place's head again and starts no agent. A message answers a
 stage only while its agent is kept open; otherwise only a retry
 restarts a stage that ended.
 
+A place runs one stage at a time, and a stage that waits for room is
+that one run. A retry of a stage that waits for room ends that wait,
+and its fresh run starts, or waits again at the back of the queue with
+your words alone. The earlier wait's words go nowhere. A start that
+would run beside the place's one run is refused, naming that run. A
+statechart kind's stage runs its sessions side by side as its join
+says, and each session is a run of its own.
+
 ### A lost conversation
 
 A conversation's stage reads `<stage> lost` when its agent stops with
 nothing delivered, as when the host or the terminal restarts. Its
 retry goes on in the lost agent's session, with its conversation as it
 stood ([the conversation
-carried](/flume/guides/agent-settings/#the-conversation-carried)):
+carried](/guides/agent-settings/#the-conversation-carried)):
 
 ```console
 $ flume retry ask--the-parsers-history --stage talk --words "Carry on where we stopped."
@@ -636,6 +657,7 @@ waiting place the inbox gives and status give:
 | a submission's | `submission/<n>/<outcome>`, as `submission/1/landed` |
 | a base place's take that didn't land | `take/<n>`, as `take/1` |
 | an agent flume could not read past its stage's working limit, reported once for its start | `unread/<stage>/<start>`, as `unread/code/1` |
+| an agent waiting on its own work past its stage's working limit, counted from the wait, reported once for its start | `own-work/<stage>/<start>`, as `own-work/code/1` |
 | a stall's | `stall/<since>`, as `stall/1793288141` |
 
 A stop-short's key names its start, so a fresh agent that asks again
@@ -661,11 +683,28 @@ refused: the stop-short stage/construct/1/ended-short of the place ~/.local/shar
 
 Two answers given at once are taken once as well. Before an answer is
 typed into the agent kept open, or before a fresh agent is started to
-carry one that names its key, flume claims the stop-short for it. A
-second answer that finds the claim is refused with nothing typed,
-naming who gives the first and when it was claimed. The claim goes once
-the first answer is recorded, or once the agent did not take it, so a
-later answer is then taken.
+carry one that names its key, flume claims the stop-short for it: the
+take, naming who gives the answer, this host, the command that took it
+and the answer's words. A second answer that finds the take is refused
+with nothing typed, naming who gives the first, since when, and when
+the take lapses. The take goes once the first answer is recorded, or
+once the agent did not take it, so a later answer is then taken.
+
+While a take holds, status gives it in place of the move, the place's
+line reads `answer being taken`, and the place is not stalled:
+
+```text
+  an answer to stage/construct/1/ended-short is being taken, given by east/ops at 1793288012, taken by the command 4242@1793287990.123456 on deneb, and its take lapses at 1793288912
+```
+
+A command can end before it records the answer, as one stopped under
+its caller's timeout does. The next settle of the place, or the next
+answer, on the same host then reads the agent kept open. Where the
+take's words reached it, flume records them as the answer, given by the
+take's giver at the take's time, and the stage goes on. Where they did
+not, flume lets the take go, and the next answer is typed and recorded.
+An answer is never typed twice. A take made on another host holds until
+it lapses.
 
 A key naming another stage than the retry's, or an answer with no
 words, is refused too, and a key in any other form is refused naming
@@ -686,7 +725,8 @@ recipient, role or answerer may see the question.
 
 `flume message <stream>/<role> <words>` leaves your words at a role's
 address as a delivery, beside the ends pending for it. flume records it
-at once, keyed `message/<stream>/<role>/<token>`, its first line naming
+at once in its store of the host, `flume_host`, keyed
+`message/<stream>/<role>/<token>`, its first line naming
 who sent it, `ops messages east/planner:`, or `A message to
 east/planner:` where the command names no one, and answers with the
 key:
@@ -723,7 +763,7 @@ place whose work is not over that reports to it:
 
 flume's MCP server takes the same message by its `message` tool, and
 a role's session launches its projects as places by its `launch` tool
-([the Claude Code plugin](/flume/guides/claude-code/)).
+([the Claude Code plugin](/guides/claude-code/)).
 
 ## Stalls
 

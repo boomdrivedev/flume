@@ -34,7 +34,7 @@
 //! does not take is refused with nothing recorded, the stage waiting on
 //! its answer still.
 
-use crate::acts::{asked, Answering};
+use crate::acts::{asked, Answering, Taking};
 use crate::question_moves::take_move;
 use crate::reading::AgentReading;
 use crate::start::Starts;
@@ -98,11 +98,16 @@ impl Engine {
             state: StageState::EndedShort,
             answered: kept.start.answered,
         };
-        let _claimed = match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND))
-        {
-            Ok(claimed) => claimed,
-            Err(reason) => return Answer::refused(reason),
+        let taking = Taking {
+            words,
+            act,
+            handed: true,
         };
+        let _claimed =
+            match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND), &taking) {
+                Ok(claimed) => claimed,
+                Err(reason) => return Answer::refused(reason),
+            };
         let handed = match self.hand(
             id,
             &kept.start,
@@ -113,59 +118,20 @@ impl Engine {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };
+        let answer = AnswerHeld {
+            words: words.to_string(),
+            act,
+            at,
+            session: Some(handed),
+            by: answering.by.clone(),
+            key: answering.key.clone(),
+        };
         let recorded = self
             .update(id, |held| {
-                let Some(end) = kept.end_in(held) else {
+                if !kept.carry_on(held, answer.clone()) {
                     return Step::Keep(false);
-                };
-                // The agent took the answer while it was kept open. A
-                // settle that read it let go since, its session ended, as
-                // the settle its own quiet starts reads it once it
-                // delivers on the answer and ends, ended it after it took
-                // the answer: the stage carries on under its start, live
-                // again, and the settle that follows reads its end as any
-                // running stage's.
-                let ended = end.closed.is_some_and(|closed| {
-                    matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane
-                });
-                let stage = &mut held.stages[kept.index];
-                let name = stage.name.clone();
-                let Some(start) = stage.start.as_ref().filter(|start| start.live || ended) else {
-                    return Step::Keep(false);
-                };
-                let (n, answered) = (start.n, start.answered);
-                let Some(end) = held.ends.iter_mut().rev().find(|end| {
-                    end.answer.is_none()
-                        && matches!(
-                            &end.of,
-                            EndOf::Stage { stage, start, state: StageState::EndedShort, answered: count, .. }
-                                if *stage == name && *start == n && *count == answered
-                        )
-                }) else {
-                    return Step::Keep(false);
-                };
-                end.answer = Some(AnswerHeld {
-                    words: words.to_string(),
-                    act,
-                    at,
-                    session: Some(handed),
-                    by: answering.by.clone(),
-                    key: answering.key.clone(),
-                });
-                end.claim = None;
-                take_move(held, answering.made.as_ref());
-                let stage = &mut held.stages[kept.index];
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = true;
-                    start.answered += 1;
-                    start.first_quiet = None;
-                    start.past_limit = false;
-                    start.unread_since = None;
                 }
-                stage.state = StageState::Begun;
-                stage.end = None;
-                let on = HoldOn::Stage { stage: name };
-                held.holds.retain(|hold| hold.on != on);
+                take_move(held, answering.made.as_ref());
                 Step::Write(true)
             })
             .unwrap_or(false);
@@ -274,7 +240,7 @@ impl Engine {
         if let Some(agent) = self.agent(&start.program) {
             let folder = self.store.folder(id);
             if let Spent::Yes { until, words } = agent.spent(&folder, &start.identity) {
-                self.record_spent(account, until, &words);
+                self.record_spent(account, until, &words, start.started_at);
                 return true;
             }
         }
@@ -495,7 +461,7 @@ pub(crate) struct Kept {
 impl Kept {
     /// The stage at `at`, else the current stage, where it ended short
     /// needing an answer and its agent is kept open.
-    fn at(held: &HeldState, at: Option<usize>) -> Option<Kept> {
+    pub(crate) fn at(held: &HeldState, at: Option<usize>) -> Option<Kept> {
         let index = at.or(held.current)?;
         let stage = &held.stages[index];
         if held.phase != Phase::Live || stage.state != StageState::EndedShort {
@@ -530,5 +496,56 @@ impl Kept {
             .end
             .as_mut()
             .filter(|end| same && end.open_until == self.end.open_until)
+    }
+
+    /// Records `answer`, which the agent took while it was kept open, on
+    /// the stop-short it stopped with, and carries the stage on under the
+    /// same start, begun again, its quiet and its limit read afresh, each
+    /// hold on the stage ended: false, nothing changed, where the place
+    /// moved on or the stop-short holds an answer.
+    pub(crate) fn carry_on(&self, held: &mut HeldState, answer: AnswerHeld) -> bool {
+        let Some(end) = self.end_in(held) else {
+            return false;
+        };
+        // A settle that read the agent let go since, its session ended, as
+        // the settle its own quiet starts reads it once it delivers on the
+        // answer and ends, ended it after it took the answer: the stage
+        // carries on under its start, live again, and the settle that
+        // follows reads its end as any running stage's.
+        let ended = end.closed.is_some_and(|closed| {
+            matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane
+        });
+        let stage = &mut held.stages[self.index];
+        let name = stage.name.clone();
+        let Some(start) = stage.start.as_ref().filter(|start| start.live || ended) else {
+            return false;
+        };
+        let (n, answered) = (start.n, start.answered);
+        let Some(end) = held.ends.iter_mut().rev().find(|end| {
+            end.answer.is_none()
+                && matches!(
+                    &end.of,
+                    EndOf::Stage { stage, start, state: StageState::EndedShort, answered: count, .. }
+                        if *stage == name && *start == n && *count == answered
+                )
+        }) else {
+            return false;
+        };
+        end.answer = Some(answer);
+        end.claim = None;
+        let stage = &mut held.stages[self.index];
+        if let Some(start) = stage.start.as_mut() {
+            start.live = true;
+            start.answered += 1;
+            start.first_quiet = None;
+            start.past_limit = false;
+            start.unread_since = None;
+            start.own_work_since = None;
+        }
+        stage.state = StageState::Begun;
+        stage.end = None;
+        let on = HoldOn::Stage { stage: name };
+        held.holds.retain(|hold| hold.on != on);
+        true
     }
 }

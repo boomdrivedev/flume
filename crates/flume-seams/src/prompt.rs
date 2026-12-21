@@ -36,10 +36,16 @@ pub enum PromptPart {
     /// The file a session's rule gave it, for a session of a stage whose
     /// agents are named by a rule.
     File,
+    /// The command that runs in the place the checks its merge queue
+    /// names for what the place's head touched, as the bound merge
+    /// queue's profile gives it; nothing where the repository binds no
+    /// merge queue or the place has no branch
+    /// (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    Checks,
 }
 
 impl PromptPart {
-    pub const ALL: [PromptPart; 17] = [
+    pub const ALL: [PromptPart; 18] = [
         PromptPart::Brief,
         PromptPart::Name,
         PromptPart::Kind,
@@ -57,6 +63,7 @@ impl PromptPart {
         PromptPart::Notes,
         PromptPart::Session,
         PromptPart::File,
+        PromptPart::Checks,
     ];
 
     pub fn name(self) -> &'static str {
@@ -78,6 +85,7 @@ impl PromptPart {
             PromptPart::Notes => "notes",
             PromptPart::Session => "session",
             PromptPart::File => "file",
+            PromptPart::Checks => "checks",
         }
     }
 

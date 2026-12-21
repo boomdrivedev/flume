@@ -34,6 +34,54 @@ use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
 use weir_resident::sync::Backend;
 use weir_resident::tasks::Tasks;
 
+/// A place's launch, version 1's, which the tests below search the store's
+/// event log for, as each name they search for is its generated type's
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+const LAUNCHED: &str = name_of::<v1::PlaceLaunched>();
+
+/// A run's end, version 1's.
+const STAGE_ENDED: &str = name_of::<v1::StageEnded>();
+
+/// A run's end that failed, version 2's.
+const FAILED_END: &str = name_of::<v2::StageEnded>();
+
+/// A move's answer.
+const MOVE_ANSWERED: &str = name_of::<v1::MoveAnswered>();
+
+/// A live control's answer.
+const CONTROL_ANSWERED: &str = name_of::<v1::LiveControlAnswered>();
+
+/// Each name that the tests below search the store's event log for.
+const SEARCHED: [&str; 5] = [
+    LAUNCHED,
+    STAGE_ENDED,
+    FAILED_END,
+    MOVE_ANSWERED,
+    CONTROL_ANSWERED,
+];
+
+/// drive-store-profile's "The names searched held to the definition": the
+/// names that the tests search the event log for, and the check of them as
+/// read answers nothing
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+#[test]
+fn the_logs_searches_are_held_to_the_definition() {
+    assert_eq!(
+        SEARCHED,
+        [
+            "v1.PlaceLaunched",
+            "v1.StageEnded",
+            "v2.StageEnded",
+            "v1.MoveAnswered",
+            "v1.LiveControlAnswered",
+        ]
+    );
+    // The tests that search for a launch commit version 1's launch, so
+    // version 3's is never in their log.
+    let passed_over = [name_of::<v3::PlaceLaunched>()];
+    assert_eq!(unclassed(&SEARCHED, &passed_over), Vec::<&str>::new());
+}
+
 /// flume's store, opened on tasks of its own as flume host opens it.
 struct Opened {
     drive: Arc<LiveStoreDrive>,
@@ -139,11 +187,14 @@ impl DriveStoreHarness for Harness {
 }
 
 /// The drive store seam's scenarios over the profile, drive-store-profile's
-/// "A store as the cloud speaks it and a store of every version" among
-/// them: the harness opens each store through `profiles::drive_store`,
-/// which speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses
-/// `v3.PlaceLaunched`, and opens it again speaking every version where a
-/// scenario asks it.
+/// "A store as the cloud speaks it and a store of every version",
+/// `offers_takes_and_declines_in_settled_order` and
+/// `launch_and_end_events_after_a_number` among them: the harness opens
+/// each store in a scratch state folder of its own through
+/// `profiles::drive_store`, which speaks versions 1, 2, 4 and 5 and not
+/// version 3, takes a `v4.Delivery` and a `v5.LaunchDeclined` and refuses
+/// `v3.PlaceLaunched`, and opens it again speaking every version, 1 to 5,
+/// where a scenario asks it.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {
@@ -283,6 +334,251 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
     });
 }
 
+/// drive-store-profile's "Launch and end events of a store of local" and
+/// "Read again after an opening": a store of `local` opened speaking every
+/// version gives the launch and end events of every writer after a number,
+/// each with its number in the store's settled order, the numbers rising,
+/// and no delivery; read after the end's number, the second place's launch
+/// alone; and once shut and opened again, the same three with the same
+/// numbers (a-reader-keeps-its-own-position).
+#[test]
+fn the_profile_reads_its_launch_and_end_events_after_a_number() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let weir_delivery::Recorded::Add(delivery) = weir_delivery::record(
+            &[],
+            "fix--store-drives/0a1b2c3d/stage/code/1/delivered",
+            "fix--store-drives delivered",
+            &["ops"],
+            "2026-11-30T09:20:00Z",
+            604_800,
+        )
+        .expect("recorded") else {
+            panic!("a first record held its key");
+        };
+        let mut place = a_place(PLACE);
+        place.ended = Some(EndedFacts {
+            outcome: "dropped".into(),
+            commit: None,
+            ended_at: "2026-11-30T09:25:00Z".into(),
+        });
+        let mut second = launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other-drives");
+        second.launch.stream = Some("work".into());
+        second.launch.priority = Some(5);
+        let launches = vec![
+            place.launched_event(),
+            place.ended_event().expect("its end"),
+            second.launched_event(),
+        ];
+        assert_eq!(launches[2].name(), "v3.PlaceLaunched");
+        let events = vec![
+            launches[0].clone(),
+            delivery_event(delivery.into()),
+            launches[1].clone(),
+            launches[2].clone(),
+        ];
+        let drive = opened.drive.clone();
+        let (first, after) = kit
+            .tasks()
+            .core(move || {
+                for event in &events {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                let first = drive.launches(0).expect("read after 0");
+                let after = drive.launches(first[1].number).expect("read after the end");
+                (first, after)
+            })
+            .await;
+        let read: Vec<Event> = first
+            .iter()
+            .map(|numbered| numbered.event.clone())
+            .collect();
+        assert_eq!(read, launches, "read after 0");
+        assert!(
+            first.windows(2).all(|pair| pair[0].number < pair[1].number),
+            "{first:?}"
+        );
+        assert_eq!(after, first[2..].to_vec(), "read after the end's number");
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let drive = again.drive.clone();
+        let reread = kit
+            .tasks()
+            .core(move || drive.launches(0).expect("read after 0 again"))
+            .await;
+        assert_eq!(reread, first, "read again after an opening");
+        again.stop().await;
+    });
+}
+
+/// Planning's offer of `LAUNCH` at `lease`, expiring at `expires_at`.
+fn offered(lease: i64, expires_at: &str) -> Event {
+    Event::read(
+        "v1.LaunchOffered",
+        serde_json::json!({
+            "launch": LAUNCH,
+            "lease": lease,
+            "expires_at": expires_at,
+            "repository": "acme/atlas",
+            "kind": "flume/fix@2",
+            "name": "store-drives",
+            "brief": "Give each drive its store.",
+            "base": "main",
+            "stream": null,
+            "priority": 0,
+            "intent": null,
+            "hold_submission": false,
+        }),
+    )
+    .expect("an offer")
+}
+
+const LAUNCH: &str = "c0ffee00-1234-4abc-9def-0123456789ab";
+
+/// The place of another host's take.
+const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+/// drive-store-profile's "Offers, takes and declines of a store of local"
+/// and "Read again after an opening": a store of `local` has no backend,
+/// so its whole log is settled and every writer's event in it is given,
+/// planning's offers and another host's take as its sync would bring
+/// them, and the host's own decline; and the store opened again gives
+/// the same (one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let at = "2026-12-11T09:30:00Z";
+        let brought = vec![
+            offered(1, "2026-12-11T10:00:00Z"),
+            lease_taken_event(LAUNCH, 1, OTHER, Some("hst-other"), at),
+            offered(2, "2026-12-11T11:00:00Z"),
+        ];
+        let declined = launch_declined_event(
+            LAUNCH,
+            2,
+            "hst-this",
+            "room",
+            "a stage waits for room in the stream work",
+            at,
+        );
+        let drive = opened.drive.clone();
+        let offers = kit
+            .tasks()
+            .core(move || {
+                for event in &brought {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                drive.commit(&[declined]).expect("the decline");
+                drive.offers().expect("the offers")
+            })
+            .await;
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        let offer = &offers[0];
+        assert_eq!(offer.lease, 2);
+        assert_eq!(offer.expires_at(2), Some("2026-12-11T11:00:00Z"));
+        let first = offer.number(1).expect("lease 1");
+        let takes: Vec<(&str, Option<&str>)> = first
+            .takes
+            .iter()
+            .map(|take| (take.place.as_str(), take.host.as_deref()))
+            .collect();
+        assert_eq!(takes, [(OTHER, Some("hst-other"))]);
+        let second = offer.number(2).expect("lease 2");
+        let declines: Vec<(&str, &str, &str)> = second
+            .declines
+            .iter()
+            .map(|decline| {
+                (
+                    decline.host.as_str(),
+                    decline.lack.as_str(),
+                    decline.words.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            declines,
+            [(
+                "hst-this",
+                "room",
+                "a stage waits for room in the stream work"
+            )]
+        );
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let drive = again.drive.clone();
+        let reread = kit
+            .tasks()
+            .core(move || drive.offers().expect("the offers again"))
+            .await;
+        assert_eq!(reread, offers, "read again after an opening");
+        again.stop().await;
+    });
+}
+
+/// The place of the host's own take.
+const OURS: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
+
+/// The rows that the wait on `drive`'s offers follows, as they stand.
+async fn offers_and_takes(drive: &LiveStoreDrive) -> Vec<String> {
+    let stop = tokio_util::sync::CancellationToken::new();
+    drive
+        .follow_offers()
+        .expect("the wait on the offers")
+        .until(&stop, |rows| Some(rows.clone()))
+        .await
+        .expect("the rows of the offers and takes")
+}
+
+/// drive-store-profile's "Two takes of one lease in a store of local" and
+/// "Two takes read again after an opening": a store of `local` has no
+/// backend, so its log is its settled order. Of another host's take of a
+/// lease, brought as its sync would bring it, and the host's own take
+/// after it, the `leases` table keeps the first, and so does the store
+/// opened again (a-lease-goes-to-the-first-take-in-the-stores-order).
+#[test]
+fn the_leases_table_keeps_the_first_take_of_each_lease() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let brought = vec![
+            offered(1, "2026-12-11T10:00:00Z"),
+            lease_taken_event(LAUNCH, 1, OTHER, Some("hst-other"), "2026-12-11T09:30:00Z"),
+        ];
+        let ours = lease_taken_event(LAUNCH, 1, OURS, Some("hst-this"), "2026-12-11T09:30:01Z");
+        let drive = opened.drive.clone();
+        let taken = kit
+            .tasks()
+            .core(move || {
+                for event in &brought {
+                    drive
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                drive.commit(&[ours]).expect("the host's own take")
+            })
+            .await;
+        assert_eq!(taken, 1, "the host's own take is committed");
+        let rows = offers_and_takes(&opened.drive).await;
+        assert_eq!(
+            rows,
+            [
+                format!("{LAUNCH} 1 2026-12-11T10:00:00Z"),
+                format!("{LAUNCH} 1 {OTHER} hst-other"),
+            ],
+            "the offer's row and its lease's one row, the first take's"
+        );
+        opened.stop().await;
+        let again = Opened::of_every_version(kit.state()).await;
+        let reread = offers_and_takes(&again.drive).await;
+        assert_eq!(reread, rows, "read again after an opening");
+        again.stop().await;
+    });
+}
+
 /// The store's folder: the store of `local`, opened with no attachment,
 /// has no backend (an-unattached-host-keeps-one-drive-of-its-own-named-local).
 #[test]
@@ -324,7 +620,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
         opened.stop().await;
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert!(
-            memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
+            memchr::memmem::find(&log, LAUNCHED.as_bytes()).is_some(),
             "the event log holds no PlaceLaunched"
         );
     });
@@ -446,7 +742,7 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
         )
         .expect("the event log");
         assert!(
-            memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
+            memchr::memmem::find(&log, LAUNCHED.as_bytes()).is_some(),
             "the event log holds no PlaceLaunched"
         );
     });
@@ -681,14 +977,16 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
     schema["examples"].as_array().cloned().unwrap_or_default()
 }
 
-/// drive-store-profile's "Each event of version 3" and "A place beside its
-/// deliveries": through the profile opened speaking every version of the
-/// schema and through the fold, the examples of each event of a place,
-/// version 3's among them, and of each of version 4's, which make no
-/// table, then a
-/// change of priority, the begin of two waits, the end of one and the
-/// place's end, give the same places
-/// (each-event-of-a-place-holds-its-own-facts).
+/// drive-store-profile's "Each event of version 3", "A place beside its
+/// deliveries" and "A place with a move answered not done": through the
+/// profile opened speaking every version of the schema and through the
+/// fold, the examples of each event of a place, version 3's among them, and
+/// of each of version 4's, which make no table, then a change of priority,
+/// the begin of two waits, the end of one, a move of a place answered not
+/// done, and the places' ends, give the same places, the moved place in its
+/// launch's stream
+/// (each-event-of-a-place-holds-its-own-facts,
+/// a-launch-fixes-what-its-place-runs).
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
@@ -736,6 +1034,7 @@ fn the_tables_give_what_the_events_mean() {
             (4, "Handover"),
             (4, "Confirmation"),
             (4, "Known"),
+            (5, "LaunchDeclined"),
         ] {
             let mut examples = examples_in(version, event);
             match (version, event) {
@@ -792,6 +1091,25 @@ fn the_tables_give_what_the_events_mean() {
                                     "ended_at": "2026-12-08T09:40:00Z" }),
             ),
         ]);
+        // drive-store-profile's "A place with a move answered not done": the
+        // second place of version 3, launched in work, is asked to move to
+        // personal, which a host answers not done.
+        let personal = ControlFacts {
+            id: "ctl-personal".into(),
+            act: ControlActFacts::Move {
+                place: STREAMED[1].into(),
+                stream: "personal".into(),
+            },
+            at: "2026-12-08T09:36:00Z".into(),
+            answers: vec![],
+        };
+        let refused = ControlAnswerFacts {
+            done: false,
+            words: Some("the launch fixes a place's stream".into()),
+            host: Some("hst-a".into()),
+            at: "2026-12-08T09:37:00Z".into(),
+        };
+        events.extend([personal.asked_event(), personal.answered_event(&refused)]);
         let mut second = examples_in(1, "PlaceEnded")[1].clone();
         second["place"] = STREAMED[1].into();
         events.push(read("v1.PlaceEnded", second));
@@ -863,7 +1181,7 @@ fn the_tables_give_what_the_events_mean() {
                 (Some("default"), Some(9), 2),
                 (Some("work"), Some(5), 0)
             ],
-            "each place's stream, priority and waits"
+            "each place's stream, priority and waits, the place asked to move in work"
         );
         let waits: Vec<(&str, Option<&str>)> = folded[2]
             .waits
@@ -957,7 +1275,7 @@ fn a_repeated_launch_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.PlaceLaunched").count(),
+            memchr::memmem::find_iter(&log, LAUNCHED.as_bytes()).count(),
             1,
             "the PlaceLaunched events the event log holds"
         );
@@ -1020,7 +1338,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.StageEnded").count(),
+            memchr::memmem::find_iter(&log, STAGE_ENDED.as_bytes()).count(),
             1,
             "the StageEnded events the event log holds"
         );
@@ -1064,9 +1382,9 @@ fn a_failed_runs_end_of_version_two_is_kept() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v2.StageEnded").count(),
+            memchr::memmem::find_iter(&log, FAILED_END.as_bytes()).count(),
             1,
-            "the v2.StageEnded events the event log holds"
+            "the {FAILED_END} events the event log holds"
         );
     });
 }
@@ -1122,7 +1440,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
         let folder = kit.state().join(STORES).join("flume_local");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            memchr::memmem::find_iter(&log, b"v1.MoveAnswered").count(),
+            memchr::memmem::find_iter(&log, MOVE_ANSWERED.as_bytes()).count(),
             1,
             "the MoveAnswered events the event log holds"
         );
@@ -1190,5 +1508,206 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
         );
         assert_eq!(wait.seen(), Vec::<String>::new());
         assert_eq!(unanswered, vec![]);
+    });
+}
+
+/// drive-store-profile's "Controls and their answers": a store of `local`
+/// speaking every version takes a `pause` `ctl-1`, a `reprioritise`
+/// `ctl-2`, an answer of `ctl-1` naming `hst-a` and one naming no host,
+/// and gives `ctl-1` and then `ctl-2` in the store's settled order,
+/// `ctl-1` with its two answers and `ctl-2` with none
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn the_profile_gives_the_live_controls_in_settled_order() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::of_every_version(kit.state()).await;
+        let asked = opened.drive.clone();
+        let control = |id: &str, act: ControlActFacts| ControlFacts {
+            id: id.into(),
+            act,
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |host: Option<&str>| ControlAnswerFacts {
+            done: true,
+            words: None,
+            host: host.map(str::to_string),
+            at: "2026-12-11T09:00:05Z".into(),
+        };
+        let mut pause = control(
+            "ctl-1",
+            ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+        );
+        let priority = control(
+            "ctl-2",
+            ControlActFacts::Reprioritise {
+                place: PLACE.into(),
+                priority: 5,
+            },
+        );
+        pause.answers = vec![answer(Some("hst-a")), answer(None)];
+        let events = vec![
+            pause.asked_event(),
+            priority.asked_event(),
+            pause.answered_event(&pause.answers[0]),
+            pause.answered_event(&pause.answers[1]),
+        ];
+        let controls = kit
+            .tasks()
+            .core(move || {
+                for event in &events {
+                    asked
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                asked.controls().expect("the controls")
+            })
+            .await;
+        assert_eq!(controls, vec![pause, priority]);
+        opened.stop().await;
+    });
+}
+
+/// drive-store-profile's "An answer committed twice": a `pause`, its answer
+/// done naming `hst-a`, its answer not done naming `hst-a`, then a
+/// `reprioritise` with its answer done and an answer of it naming `hst-b`:
+/// the store's event log holds one answer of each, and the profile gives
+/// the pause answered done by `hst-a`
+/// (every-act-of-flume-is-safe-to-repeat,
+/// flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn a_repeated_answer_of_a_control_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let control = |id: &str, act: ControlActFacts| ControlFacts {
+            id: id.into(),
+            act,
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |done: bool, host: &str| ControlAnswerFacts {
+            done,
+            words: (!done).then(|| "flume host runs no stream work".to_string()),
+            host: Some(host.into()),
+            at: "2026-12-11T09:00:05Z".into(),
+        };
+        let pause = control(
+            "ctl-pause",
+            ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+        );
+        let priority = control(
+            "ctl-priority",
+            ControlActFacts::Reprioritise {
+                place: PLACE.into(),
+                priority: 5,
+            },
+        );
+        let (taken, controls) = kit
+            .tasks()
+            .core(move || {
+                let taken = [
+                    asked.commit(&[pause.asked_event()]),
+                    asked.commit(&[pause.answered_event(&answer(true, "hst-a"))]),
+                    asked.commit(&[pause.answered_event(&answer(false, "hst-a"))]),
+                    asked.commit(&[
+                        priority.asked_event(),
+                        priority.answered_event(&answer(true, "hst-a")),
+                    ]),
+                    asked.commit(&[priority.answered_event(&answer(true, "hst-b"))]),
+                ];
+                (taken, asked.controls().expect("the controls"))
+            })
+            .await;
+        assert_eq!(taken, [Ok(1), Ok(1), Ok(0), Ok(2), Ok(0)]);
+        let answers: Vec<Vec<(bool, Option<&str>)>> = controls
+            .iter()
+            .map(|control| {
+                control
+                    .answers
+                    .iter()
+                    .map(|answer| (answer.done, answer.host.as_deref()))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            answers,
+            [vec![(true, Some("hst-a"))], vec![(true, Some("hst-a"))]]
+        );
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert_eq!(
+            memchr::memmem::find_iter(&log, CONTROL_ANSWERED.as_bytes()).count(),
+            2,
+            "the LiveControlAnswered events the event log holds"
+        );
+    });
+}
+
+/// drive-store-profile's "A control committed and answered": the wait on
+/// the controls that no host named `hst-a` answered wakes at once at a
+/// `pause` committed to the open store and gives it, gives it still after
+/// its answer by `hst-b`, and gives none after its answer by `hst-a`
+/// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+#[test]
+fn a_control_committed_wakes_the_wait_on_the_controls() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        let stop = tokio_util::sync::CancellationToken::new();
+        let mut wait = drive
+            .follow_controls(Some("hst-a"))
+            .expect("the wait on the controls");
+        assert_eq!(wait.seen(), Vec::<String>::new());
+        let pause = ControlFacts {
+            id: "ctl-pause".into(),
+            act: ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = |host: &str| ControlAnswerFacts {
+            done: true,
+            words: None,
+            host: Some(host.into()),
+            at: "2026-12-11T09:00:05Z".into(),
+        };
+        let commit = |events: Vec<Event>| {
+            let asked = drive.clone();
+            kit.tasks().core(move || {
+                asked.commit(&events).expect("the commit");
+            })
+        };
+        // The control wakes the wait at once, not at its minute.
+        let before = tokio::time::Instant::now();
+        commit(vec![pause.asked_event()]).await;
+        wait.changed(&stop).await.expect("the wait wakes");
+        assert_eq!(
+            tokio::time::Instant::now(),
+            before,
+            "the wait woke at its minute"
+        );
+        assert_eq!(wait.seen(), vec![pause.id.clone()]);
+        // Another host's answer leaves it the host's to do.
+        commit(vec![pause.answered_event(&answer("hst-b"))]).await;
+        assert_eq!(wait.seen(), vec![pause.id.clone()]);
+        // The host's own answer wakes the wait, and it gives none.
+        commit(vec![pause.answered_event(&answer("hst-a"))]).await;
+        wait.changed(&stop).await.expect("the wait wakes");
+        assert_eq!(
+            tokio::time::Instant::now(),
+            before,
+            "the wait woke at its minute"
+        );
+        assert_eq!(wait.seen(), Vec::<String>::new());
     });
 }

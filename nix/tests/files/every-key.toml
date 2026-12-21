@@ -12,10 +12,15 @@ effort = "high"
 
 [host]
 agents = 8
+clones = "~/.local/share/boomdrive/repositories"
 ends_expire = "48h"
+fetcher = "sluice"
+inbox = "millpond"
+main_checkouts = "~/Code"
 multiplexer = "printed"
 pin = ["streams.work.agents"]
 pool = "work"
+sources = ["drv-a"]
 terminal_app = "printed"
 view = "terminal"
 
@@ -106,6 +111,7 @@ pool = "work"
 priority = 10
 session = "work"
 terminal_app = "printed"
+threshold = 60
 title = "Work"
 view = "app"
 

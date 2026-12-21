@@ -390,6 +390,20 @@ impl Kinds for FakeKinds {
             })
     }
 
+    /// The binding [`FakeKinds::set_binding`] left, whatever the branch,
+    /// logged with it.
+    fn read_binding_on(&self, repository: &str, branch: &str) -> BindingRead {
+        self.log
+            .push(format!("read_binding_on {repository} {branch}"));
+        lock(&self.state)
+            .bindings
+            .get(repository)
+            .cloned()
+            .unwrap_or(BindingRead::Read {
+                binding: Binding::default(),
+            })
+    }
+
     fn read_binding_held(&self, repository: &str) -> BindingHeld {
         self.log.push(format!("read_binding_held {repository}"));
         let state = lock(&self.state);

@@ -30,9 +30,9 @@ The sluice profile SHALL submit a place from its worktree by one `submit` ask on
 ### Requirement: Read, base and the place's data
 
 The profile SHALL read each branch's newest entry as "One read for every
-branch asked at once" says; answer the base at `origin/<base>` after one
-fetch where `.config/sluice.toml` lands the base on a remote and the
-local base otherwise; and give the place profile the readiness, `sluice
+branch asked at once" says; answer where the base lives, on the remote
+`.config/sluice.toml` lands it on and the host's own branch otherwise,
+with no fetch; and give the place profile the readiness, `sluice
 equip <base> --at <revision> --json` with the reading of its steps, the
 teardown (`sluice release`) and the base's ref, reading no `[tests]` key
 for a place (9, 11, 20, 126, C.1, C.6, core.3).
@@ -44,8 +44,8 @@ for a place (9, 11, 20, 126, C.1, C.6, core.3).
 
 #### Scenario: A fetch that fails
 
-- **WHEN** the base lands on a remote that refuses the fetch
-- **THEN** base answers why, and the launch is refused naming it (9, core.7)
+- **WHEN** the base lands on a remote that refuses the host's fetcher
+- **THEN** the profile answers the remote it lives on, the fetcher answers why, and the launch is refused naming it (9, core.7)
 
 #### Scenario: What the policy says of a place
 
@@ -67,13 +67,14 @@ for a place (9, 11, 20, 126, C.1, C.6, core.3).
 The profile's base SHALL answer that sluice lands no such base where
 `.config/sluice.toml` names no table for the base, its own or a
 pattern's, or no revision of the base holds a policy, so the core reads
-the base at origin; and SHALL answer the local base where the base's
-table names no remote, sluice landing it there (126, C.1, C.6).
+the base at origin; and SHALL answer that the base lives in the host's
+own branch where the base's table names no remote, sluice landing it
+there (126, C.1, C.6).
 
 #### Scenario: A base the policy names no table for
 
 - **WHEN** base is asked of `trial`, a branch made from main whose policy names a table for main alone
-- **THEN** it answers that sluice lands no such base, and main's at a revision (126, C.6)
+- **THEN** it answers that sluice lands no such base, and that main lives on the remote its table names (126, C.6)
 
 ### Requirement: sluice makes and removes a base place's branch
 
@@ -126,18 +127,23 @@ inbox SHALL start it again, and the place SHALL land the same (46, 124,
 
 ### Requirement: sluice forecasts a base place's branch
 
-The sluice profile SHALL answer forecast by `sluice submit <base>
---check --head <branch> --json` run in the repository, with every
-multiplexer's session stripped and `GIT_TERMINAL_PROMPT=0`: exit 0 with
-`conflict` null as clear, exit 2 with `conflict` as in conflict, and any
-other answer as could not read with its `error.message` or its errors.
-It SHALL pass `--check` to no submit, and the forecast SHALL leave no
-entry in sluice's records (203, 210, C.6; sluice 64; core.6).
+The sluice profile SHALL answer forecast by asking sluice host's socket
+`forecast` of the base, the branch its head and the repository its
+folder and worktree, starting no program: code 0 with `conflict` null
+as clear, code 2 with `conflict` as in conflict, and any other answer,
+or no sluice host on the socket, as could not read with its words. The
+forecast SHALL submit nothing and leave no entry in sluice's records
+(203, 210, C.6; sluice 64; core.6; `flumes-reads-start-no-git-process`).
 
 #### Scenario: A base place's branch forecast over a scratch repository
 
 - **WHEN** the pinned sluice lands `main` and `train/*` of a scratch repository with a stand-in origin, flume opens `train/a` from `main`, a fix lands a change to `README.md` on `train/a`, and flume forecasts `train/a` onto `main`; then a change to `README.md` lands on `main` and flume forecasts again
 - **THEN** the first forecast answers clear with `main`'s revision; the second answers in conflict on `README.md` with `main`'s new revision and no entry ahead; and `sluice status main --all --json` gives no submission of `train/a` after either (203, 210; sluice 64)
+
+#### Scenario: A forecast starts no program
+
+- **WHEN** the unit test `the_forecast_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice` gives the profile a `sluice` that is no program, and a stand-in sluice host on its socket answers a forecast in conflict on `README.md`, then the stand-in is gone and the profile forecasts again
+- **THEN** the first forecast answers in conflict on `README.md` with the answer's head and base, the stand-in read the ask `forecast` naming the base, the branch as head and the repository as folder and worktree, and the second forecast could not read, naming the socket
 
 ### Requirement: sluice's forecast is read as a conflicting submission's words are
 
@@ -390,3 +396,86 @@ Where sluice host answers a submit with sluice's `claimed` refusal, its code 7 a
 
 - **WHEN** the unit test `a_submit_sluice_refuses_as_claimed_is_refused_in_its_words` submits a place through a stand-in sluice host that answers the submit with code 7 and sluice's `claimed` document naming the worktree, `fix/one` and a socket
 - **THEN** the submit is refused, its words sluice's message naming the worktree, `fix/one` and the socket
+
+### Requirement: sluice's checks are `sluice exec <base>`
+
+The sluice profile SHALL give a place's checks as `sluice exec <base>`,
+the place's base as its one argument and no command after it, which
+runs under sluice's bound the checks the base's policy requires for the
+projects the worktree's head affects. It SHALL form the command with no
+`sluice` command run and no ask of sluice host
+(`an-agent-checks-its-places-changes-with-the-merge-queues-own-command`).
+
+#### Scenario: A place on a bolt
+
+- **WHEN** the profile gives the checks of a place whose base is `bolt/a-piece`, through a stand-in sluice host that logs every ask
+- **THEN** the answer is `sluice exec bolt/a-piece`, with nothing after it, the stand-in logged no ask, and no `sluice` command ran
+
+### Requirement: The base as the copy holds it
+
+The profile SHALL give a base where `.config/sluice.toml` lands it as
+the host's copy holds it, with no call to a remote: `<remote>/<base>`
+where it lands the base on a remote, the local base where it lands it
+locally, and that sluice lands no such base otherwise. A tracking ref
+the copy lacks SHALL be refused, naming it
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`; 126, C.1).
+
+#### Scenario: Bolts read with no call
+
+- **WHEN** a clone whose `origin` counts each `upload-pack`, its policy landing `train/*` on `origin`, has each of five bolts read as the copy holds it 100 times
+- **THEN** each read gives the bolt's head at `origin/train/<bolt>` as the clone's fetch left it, and `origin` answers no call
+
+#### Scenario: A bolt the copy lacks
+
+- **WHEN** a bolt that origin gained after the clone's last fetch is read as the copy holds it
+- **THEN** the read answers that sluice lands no such base, the copy holding no policy at the bolt's revision, and `origin` answers no call
+
+### Requirement: The age of each copy, from sluice host
+
+The profile SHALL give the age of each remote's copy of a repository
+as the `copies` list of sluice host's `sluice/overview@1` gives it:
+each remote, when its last answered fetch began and ended, and the
+words of a refusal that stands. An overview with no `copies` SHALL be
+answered as could not be read, naming it
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`).
+
+#### Scenario: The copies of a repository
+
+- **WHEN** the stand-in sluice host's overview gives `copies` naming `origin`, begun at `2026-12-12T10:00:00Z`, ended at `2026-12-12T10:00:02Z`, with no refusal
+- **THEN** the profile gives that one copy, and asked sluice host `overview` once
+
+#### Scenario: An overview with no copies
+
+- **WHEN** the stand-in sluice host's overview gives no `copies`
+- **THEN** the profile answers could not read, naming `copies`
+
+### Requirement: A repository's submissions and copies from one overview
+
+The profile SHALL read a repository's submissions and its copies,
+asked together, from one ask of sluice host's overview, and with no
+branch asked SHALL ask no base's records
+(`sluice-host-alone-fetches-and-only-when-an-act-asks`,
+`flume-reads-sluices-records-on-sluice-hosts-socket`).
+
+#### Scenario: A repository read once
+
+- **WHEN** the stand-in sluice host's overview names `main` and `train/x` and gives `copies`, and the profile reads the repository for `fix/one`, then another repository for no branch
+- **THEN** the first read gives what read-submission and copies give, asking `overview` once and then `status` of `main` and of `train/x`, and the second gives no submission and the one copy, asking `overview` alone
+
+### Requirement: sluice's refresh is `sluice refresh`
+
+The sluice profile SHALL give a place's refresh as `sluice refresh`, the command that has sluice host, the host's one fetcher of the repository, bring each remote's copy up, run in the place's worktree. It SHALL form it as text, asking sluice host nothing and running no `sluice` command (`the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch`, `an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`).
+
+#### Scenario: A place's refresh
+
+- **WHEN** the unit test `a_places_refresh_is_sluice_refresh` asks the profile for the refresh of a place on `bolt/a-piece` over a stand-in sluice host that logs every ask
+- **THEN** the answer is `sluice refresh`, the stand-in logged no ask, and no `sluice` command ran
+
+### Requirement: Where sluice lands a base is read with no call
+
+The sluice profile SHALL say where a base lives from the policy as the host's copy holds it, with no git process, no call to a remote and no `sluice` command: the remote its table names, the host's own branch where it names none, that sluice lands no such base, or why the policy could not be read (`sluice-host-alone-fetches-and-only-when-an-act-asks`, point 10).
+
+#### Scenario: Where each base lives, with no call
+
+- **WHEN** the unit test `where_a_base_lives_is_read_with_no_call` reads where `main`, landed on `origin`, `local`, landed in the host's refs, and `trial`, named by no table, live, in a clone whose `origin` counts each `upload-pack`, and the profile's `sluice` is no program
+- **THEN** `main` lives on `origin`, `local` in the host's own branch, and sluice lands no `trial`, `origin` answers no call, and no program ran

@@ -32,7 +32,8 @@ pub(crate) enum Claim {
 }
 
 /// A command stage's run written as live, its script still to run: its
-/// identity and secret, the place, the command's words, the terminal of
+/// identity and secret, the place and its id in flume's store, which the
+/// run reads as `FLUME_PLACE_ID`, the command's words, the terminal of
 /// its stream and the session it runs in.
 pub(crate) struct RunClaim {
     identity: Identity,
@@ -40,6 +41,9 @@ pub(crate) struct RunClaim {
     /// The words of its hold, which its terminal runs its program after.
     hold: Vec<String>,
     place: PlaceRef,
+    /// The place's id in flume's store, the `store_id` status gives it
+    /// (a-place-is-named-in-flumes-store-by-its-trace).
+    place_id: String,
     words: Vec<String>,
     terminal: Arc<dyn Terminal>,
     opens_in: Option<SessionHeld>,
@@ -107,8 +111,16 @@ pub(crate) enum Start {
     WaitingForRoom,
     /// The prompt asks for a part with nothing to fill it.
     Refused(PromptPart),
-    /// Another agent of the place's is live.
-    AgentLive,
+    /// Another run holds the place, with the words that name it: its
+    /// stage, its run and its state. Nothing is opened, and a wait for
+    /// room of a stage that does not hold the place ends
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    Holds(String),
+    /// The session's stage no longer works at the entry it was recorded
+    /// for, with the words that say so: nothing is written and nothing
+    /// opened
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    Over(String),
     /// The terminal refused to open the agent.
     NotOpened(String),
     /// flume's store refused the start's run, with its words: no start is
@@ -116,6 +128,11 @@ pub(crate) enum Start {
     /// the next settle, its words kept
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
+    /// The place's lease is past its expiry by the host's clock, with the
+    /// words that say so: nothing is written and nothing opened, and the
+    /// stage starts at a settle once a renewal moves the expiry
+    /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+    Lapsed(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks.
     Unresolved(String),
@@ -177,6 +194,62 @@ impl StartReason {
     }
 }
 
+/// The run that holds the place `held` against a start of the stage at
+/// `index`, by its index, with words that name its stage, its run and its
+/// state: for a simple kind's place, its live start, whichever stage's,
+/// or its current stage, another than `index`, while it waits for room;
+/// for a statechart kind's place, the session's own live start, since its
+/// sessions run side by side as their join says. None where no run holds
+/// it (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)> {
+    let live = if held.place.kind.is_statechart() {
+        held.live_starts().find(|(at, _)| *at == index)
+    } else {
+        held.live_starts().next()
+    };
+    let (at, run) = match live {
+        Some((at, start)) => (at, start.n),
+        None if held.place.kind.is_statechart() => return None,
+        None => {
+            let at = held
+                .current
+                .filter(|&at| at != index && held.stages[at].state == StageState::WaitingForRoom)?;
+            // The run that waits is the start its stage will make, or the
+            // hibernated start a resume goes on with.
+            let stage = &held.stages[at];
+            let last = stage.start.as_ref().map_or(0, |start| start.n);
+            let resumes = stage
+                .room
+                .as_ref()
+                .and_then(|room| room.carry.as_ref())
+                .is_some_and(|carry| carry.cause == CarryCause::Hibernated);
+            let run = if resumes { last } else { last + 1 };
+            (at, run)
+        }
+    };
+    let stage = &held.stages[at];
+    Some((
+        at,
+        format!(
+            "the stage {}'s run {run} holds the place {}, {}: a place runs one stage at a time",
+            stage.name,
+            held.place.id,
+            stage.state.word()
+        ),
+    ))
+}
+
+/// Takes the stage out of its wait for room, its words and its carry
+/// gone with it, so the write that does so ends the wait in flume's store
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+/// A stage that does not wait is left as it stands.
+pub(crate) fn end_wait(stage: &mut StageHeld) {
+    if stage.state == StageState::WaitingForRoom {
+        stage.state = StageState::NotReached;
+        stage.room = None;
+    }
+}
+
 /// `first`, then `words` when there are any, joined by a blank line.
 fn then_words(first: String, words: Option<&str>) -> String {
     match words {
@@ -234,10 +307,29 @@ fn another_program(account: &str, program: &str, earlier: &str) -> String {
     )
 }
 
+/// Begins the count of `stage` at its entry where it holds none: a stage
+/// that waits to make the start `start`, at `at`, the branch's head then
+/// `head` and `made_from` lines of `made.jsonl` held then. So what is made
+/// in the place while the stage waits for room counts as its own, and a
+/// stage that started at once counts from that start, as
+/// [`carried_count`] begins it
+/// (a-deliverable-counts-only-when-made-since-its-stage-started).
+fn entered(stage: &mut StageHeld, start: u32, at: Seconds, head: &Revision, made_from: usize) {
+    if stage.counts.is_none() {
+        stage.counts = Some(Counted {
+            start,
+            at,
+            head: head.clone(),
+            made_from,
+        });
+    }
+}
+
 /// The count a start of `stage` carries, its own point `own` where it
 /// begins one: a stage with no count, never started, delivered since, sent
 /// back to by a fix round or held before stages kept their count, begins
-/// its count at this start, which carries none; a repetition given a group
+/// its count at this start, which carries none, unless it waited for room
+/// since, which began its count at its entry; a repetition given a group
 /// carries the count of the stage's last start where that start was given
 /// the same group, by number and title, and counts from itself otherwise;
 /// every other start, a repetition given no group among them, carries the
@@ -377,7 +469,15 @@ impl Engine {
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
-        let change = self.bound(place).ok().and_then(|bound| bound.change);
+        let bound = self.bound(place).ok();
+        let change = bound.as_ref().and_then(|bound| bound.change.clone());
+        // The place's checks are its bound merge queue's, formed and never
+        // run; a place with no branch, a standing role's, has none
+        // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+        let checks = bound
+            .and_then(|bound| bound.merge_queue)
+            .filter(|_| !place.branch.is_empty())
+            .map(|merge_queue| merge_queue.checks(&place.place_ref()));
         // A stage that proposes is told its origin and its wait on the
         // person's round just before the way to stop short, wherever its
         // template puts that way
@@ -420,6 +520,7 @@ impl Engine {
                 PromptPart::Session | PromptPart::File => {
                     session_part(part, held.stages[index].session.as_ref())
                 }
+                PromptPart::Checks => checks.clone(),
             }
         };
         let mut text = render(&stage.prompt, fill)?;
@@ -534,6 +635,21 @@ impl Engine {
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace);
         };
+        if let Some(words) = self.lease_lapsed(&read.state) {
+            return Err(Start::Lapsed(words));
+        }
+        // A session of a statechart stage's entry that is over starts no
+        // agent, whatever would start it: a retry, a wait for room, or the
+        // start after a spent account or an unsettled agent. Before any
+        // other session starts, the agent of each such session is ended as
+        // a stop with no force would, so none works on beside it
+        // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+        if let Some(words) = crate::chart::over(&read.state, index) {
+            return Err(Start::Over(words));
+        }
+        if read.state.chart.is_some() {
+            self.end_over_agents(id, &read.state, index);
+        }
         // A command stage's session is no agent's: its run takes a path of
         // its own.
         if read.state.stages[index]
@@ -558,8 +674,8 @@ impl Engine {
         // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
         let stage = read.state.declared(index);
         let pool_room = queue
-            .pool_of(&place.stream.name)
-            .and_then(|pool| queue.pools.get(pool));
+            .stream_pool(&place.stream.name)
+            .and_then(|(_, room)| room);
         let reading = match (
             queue.stream(&place.stream.name).fault,
             self.stream_terminal(&place.stream.name),
@@ -864,16 +980,41 @@ impl Engine {
                     }
                 }
             }
-            // A simple kind's place has one agent at a time; a statechart
-            // kind's runs one per session, never two of the same
+            // A simple kind's place has one run at a time, a run that waits
+            // for room among them; a statechart kind's runs one per session,
+            // never two of the same. A start beside it is refused, naming
+            // the run that holds the place, and a wait for room that is not
+            // that run ends, so no wait outlives the start it would make
             // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
-            let live = if held.place.kind.is_statechart() {
-                held.live_starts().any(|(at, _)| at == index)
-            } else {
-                held.live_starts().next().is_some()
-            };
-            if live {
-                return Step::Write(Err(Start::AgentLive));
+            if let Some((holder, words)) = holding(held, index) {
+                if holder != index {
+                    end_wait(&mut held.stages[index]);
+                }
+                return Step::Write(Err(Start::Holds(words)));
+            }
+            // A statechart session waits while the agent of a session whose
+            // entry is over stands, read not quiet when it was to be ended
+            // above. Its count has not begun, so nothing that agent commits
+            // counts as this session's
+            // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+            // a-deliverable-counts-only-when-made-since-its-stage-started).
+            if held.place.kind.is_statechart()
+                && held
+                    .live_starts()
+                    .any(|(at, _)| !crate::chart::works(held, at))
+            {
+                if let Admit::Queue(queue) = admit {
+                    let stage = &mut held.stages[index];
+                    stage.state = StageState::WaitingForRoom;
+                    stage.room = Some(RoomWait {
+                        order: queue.next_order(),
+                        words: words.clone(),
+                        carry: after.clone(),
+                        ..RoomWait::default()
+                    });
+                    held.current = Some(index);
+                }
+                return Step::Write(Err(Start::WaitingForRoom));
             }
             let (resolution, (terminal, named), opens_in) = match &resolution {
                 Ok((resolution, terminal, opens_in)) => (resolution, terminal, opens_in),
@@ -970,6 +1111,7 @@ impl Engine {
                 if matches!(chosen, Choice::Wait)
                     || queue.must_wait(
                         id,
+                        crate::drive::drive_of(&held.place),
                         &held.place.stream.name,
                         label.as_ref().map(|label| label.name.as_str()),
                         Some(&programs.able),
@@ -984,6 +1126,9 @@ impl Engine {
                         carry: after.clone(),
                         ..RoomWait::default()
                     });
+                    if resumes.is_none() {
+                        entered(stage, identity.start, now, &head, made_from);
+                    }
                     held.current = Some(index);
                     return Step::Write(Err(Start::WaitingForRoom));
                 }
@@ -1006,6 +1151,7 @@ impl Engine {
                             carry: after.clone(),
                             ..RoomWait::default()
                         });
+                        entered(stage, identity.start, now, &head, made_from);
                         held.current = Some(index);
                     }
                     return Step::Write(Err(Start::Unrecorded(format!(
@@ -1176,6 +1322,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
@@ -1227,11 +1374,13 @@ impl Engine {
     /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     /// It resolves no settings, chooses no account and asks no room, since
     /// a run is no agent and counts against no bound. It fills no prompt.
-    /// It takes the next identity and a fresh secret, and a start's record
-    /// that names the command's program, no account, and the digests of
-    /// `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`. It commits its
-    /// `StageStarted` before the start is written, and marks the start a
-    /// command's. A stream whose multiplexer names a terminal profile the
+    /// It reads the place's id in flume's store from its trace, which the
+    /// run's `StageStarted` names as its place. It takes the next identity
+    /// and a fresh secret, and a start's record that names the command's
+    /// program, no account, and the digests of `FLUME_AGENT`,
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, its one resolved
+    /// variable the place's id. It commits its `StageStarted` before the
+    /// start is written, and marks the start a command's. A stream whose multiplexer names a terminal profile the
     /// resolver does not carry refuses it, as it refuses an agent's start.
     fn claim_run(
         &self,
@@ -1261,8 +1410,8 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Keep(Err(Start::NoPlace));
             }
-            if held.live_starts().any(|(at, _)| at == index) {
-                return Step::Write(Err(Start::AgentLive));
+            if let Some((_, words)) = holding(held, index).filter(|(at, _)| *at == index) {
+                return Step::Write(Err(Start::Holds(words)));
             }
             let Some(words) = held.stages[index]
                 .session
@@ -1288,6 +1437,12 @@ impl Engine {
                 .history
                 .head(&held.place.repository, &held.place.branch)
                 .unwrap_or_else(|| held.place.base_revision.clone());
+            let Some(place_id) = crate::drive::store_id(held.trace.as_ref()) else {
+                return Step::Keep(Err(Start::Unrecorded(format!(
+                    "the place {} names no trace; the run starts again at the next settle",
+                    held.place.id
+                ))));
+            };
             let identity = self.next_identity(held, index);
             if let Err(why) = self.commit_run(held, index, identity.start, now) {
                 return Step::Keep(Err(Start::Unrecorded(format!(
@@ -1300,7 +1455,10 @@ impl Engine {
             let start_record = start_record(
                 &program,
                 None,
-                &BTreeMap::new(),
+                &BTreeMap::from([(
+                    crate::start_record::PLACE_ID_VARIABLE.to_string(),
+                    place_id.clone(),
+                )]),
                 &[],
                 &identity,
                 &held.place.location,
@@ -1365,6 +1523,7 @@ impl Engine {
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
+                own_work_since: None,
             });
             if !held
                 .terminals
@@ -1380,6 +1539,7 @@ impl Engine {
                 secret,
                 hold: hold.words,
                 place: held.place.place_ref(),
+                place_id,
                 words,
                 terminal: terminal.clone(),
                 opens_in: opens_in.clone(),
@@ -1395,7 +1555,8 @@ impl Engine {
     }
 
     /// Commits `StageStarted` of the stage's run `run` under a new run id,
-    /// taken at `at`; or the store's words, naming the place. A run the
+    /// taken at `at`, under the lease that the store's launch of the place
+    /// names; or the store's words, naming the place. A run the
     /// store holds is a repeat, which it takes nothing of
     /// (every-act-of-flume-is-safe-to-repeat).
     fn commit_run(
@@ -1409,7 +1570,8 @@ impl Engine {
         let started = crate::drive::started_of(held, stage, run, &self.new_run_id(), at)
             .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
         let drive = self.drive_of(&held.place);
-        drive.commit(&[started]).map(|_| ()).map_err(|why| {
+        let events = self.leased(held, vec![started]);
+        drive.commit(&events).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
                 drive.id(),
@@ -1548,7 +1710,8 @@ impl Engine {
     /// command's one file in the place's own folder, readable by the
     /// host's user alone. It asks the stream's terminal to run `/bin/sh`
     /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
-    /// `FLUME_PLACE` and `FLUME_STAGE`, with no prompt and no kind, and
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID`, the place's id in flume's store,
+    /// and `FLUME_STAGE`, with no prompt and no kind, and
     /// builds nothing through the agent seam. A terminal that refuses the
     /// run, or a run that never comes up, fails it with the terminal's
     /// words, since the command stopped with no exit recorded.
@@ -1558,6 +1721,7 @@ impl Engine {
             secret,
             hold,
             place,
+            place_id,
             words,
             terminal,
             opens_in,
@@ -1579,6 +1743,7 @@ impl Engine {
                     crate::start_record::PLACE_VARIABLE.to_string(),
                     place.location.clone(),
                 ),
+                (crate::start_record::PLACE_ID_VARIABLE.to_string(), place_id),
                 (
                     crate::start_record::STAGE_VARIABLE.to_string(),
                     identity.stage.clone(),
@@ -1758,13 +1923,16 @@ fn under(folder: &str, path: &str) -> bool {
 }
 
 /// The place's record of a start's hold, recorded in the write that
-/// records the start, before its terminal opens it, and not ended
-/// (every-process-of-a-stages-agent-ends-with-the-agent).
+/// records the start, before its terminal opens it, and not ended, with
+/// why the host made no scope where it says why
+/// (every-process-of-a-stages-agent-ends-with-the-agent,
+/// a-memory-kill-ends-only-the-work-it-kills-in).
 fn hold_held(identity: &Identity, secret: &Secret, hold: &StartHold) -> HoldHeld {
     HoldHeld {
         identity: identity.clone(),
         secret: secret.clone(),
         scope: hold.scope.clone(),
+        unscoped: hold.unscoped.clone(),
         ended_at: None,
     }
 }
@@ -1820,5 +1988,78 @@ impl Starts for HeldState {
                 .filter(|start| start.live)
                 .map(|start| (index, start))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flume_fakes::*;
+
+    /// An engine over fakes whose resolver binds the fake merge queue
+    /// `queue`, with that merge queue and an agent to give the way to
+    /// stop short.
+    fn engine() -> (Engine, Arc<FakeMergeQueue>, FakeAgent) {
+        let git = FakeGit::new();
+        let host = Arc::new(FakeHost::default());
+        let resolver = Arc::new(FakeResolver::new(Arc::new(FakeKinds::default())));
+        resolver.bind_no_tool_place(Arc::new(FakePlace::new(git.clone())));
+        let queue = Arc::new(FakeMergeQueue::new(git.clone()));
+        resolver.bind_merge_queue("queue", queue.clone());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        let agent = FakeAgent::new(terminal.clone());
+        let engine = Engine::new(
+            resolver,
+            terminal,
+            Arc::new(FakeStore::default()),
+            Arc::new(FakeDriveStores::default()),
+            Arc::new(FakeHistory::new(git)),
+            host,
+            crate::Defaults::default(),
+        );
+        (engine, queue, agent)
+    }
+
+    #[test]
+    fn a_prompts_checks_are_its_merge_queues() {
+        // `{{checks}}` fills with the bound merge queue's checks for the
+        // place, formed and never run, and nothing fills it where the
+        // binding names no merge queue
+        // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command,
+        // a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        let (engine, queue, agent) = engine();
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.stages[0].prompt = "run {{checks}} once\n\n{{needs}}".into();
+        let identity = Identity {
+            repository: "0a1b2c3d4e5f".into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        let fill = |held: &HeldState| {
+            engine.fill(
+                held,
+                0,
+                &identity,
+                None,
+                Some(&agent),
+                None,
+                &[],
+                &BTreeMap::new(),
+                None,
+            )
+        };
+        held.place.binding = Binding {
+            merge_queue: Some("queue".into()),
+            ..Binding::default()
+        };
+        assert_eq!(held.place.base, "main");
+        let text = fill(&held).expect("the prompt filled");
+        assert!(text.starts_with("run queue-checks main once\n\n"), "{text}");
+        assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
+        held.place.binding = Binding::default();
+        assert_eq!(fill(&held), Err(PromptPart::Checks), "no merge queue bound");
+        assert_eq!(queue.log.calls(), Vec::<String>::new(), "the fake's log");
     }
 }

@@ -1,18 +1,25 @@
 //! A place's stream (each-place-runs-in-one-stream-that-the-host-declares):
-//! chosen once, at its launch, the launch's, else the one the host's
-//! configuration names for its repository and kind, for its repository,
-//! for its kind, else `default`; kept with where it came from, and given
-//! by status. A launch naming a stream the host does not declare is
+//! chosen once, at its launch, the launch's, else its intent's affinity's,
+//! else the one the host's configuration names for its repository and
+//! kind, for its repository, for its kind, else its drive's own where an
+//! attachment of the host names its drive, else `default`; kept with where
+//! it came from, and given by status. Each attached drive's stream stands
+//! among the host's streams, named by the drive's name, else by its id
+//! where it has none or another attached drive has the same, and takes the
+//! host's settings unless the host declares it
+//! (an-attached-drives-places-run-in-a-stream-of-the-drives-own). A launch naming a stream the host does not declare is
 //! refused whole, and a place keeps its stream when the host's
 //! configuration moves its repository to another
 //! (a-launch-fixes-what-its-place-runs). A place's intent is its launch's
 //! name, else its repository and base. Status gives each stream's agents
 //! running, bound, room and queue.
 
+use super::account_pools::{account, account_of, on, pool};
+use super::launching::{attached_to, naming};
 use super::settling::{construct_begun, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, TitleFrom, TitleHeld};
+use flume_core::{Answer, RoomWanted, TitleFrom, TitleHeld};
 use flume_fakes::FakeWindow;
 use flume_seams::*;
 use std::sync::Arc;
@@ -63,6 +70,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "streams: a later place of an intent naming no stream runs in its affinity's stream, from the intent, over the host's word for its repository",
             cites: &["143", "147"],
             run: a_later_place_of_an_intent,
+        },
+        Scenario {
+            name: "streams: a place of an attached drive named vpp runs in vpp, from drive, and a place naming no drive in default, status giving each with where it came from",
+            cites: &["143"],
+            run: a_place_of_an_attached_drive,
+        },
+        Scenario {
+            name: "streams: the host's word for a repository comes before the stream of the drive a place's launch names",
+            cites: &["143"],
+            run: the_hosts_word_over_the_drives,
+        },
+        Scenario {
+            name: "streams: each attached drive's stream stands among the host's streams, named by the drive's name, else by its id where it has none or shares one, and an open of its session shows it",
+            cites: &["143", "186"],
+            run: each_attached_drive_has_its_stream,
+        },
+        Scenario {
+            name: "streams: a drive's stream the host does not declare takes the host's bound, pool and multiplexer, priority zero and its name as its title, and opens in the session named by it",
+            cites: &["143", "56"],
+            run: a_drives_stream_takes_the_hosts_settings,
+        },
+        Scenario {
+            name: "streams: a drive's stream the host declares keeps its own bound, a second place of the drive waiting on it",
+            cites: &["143", "70"],
+            run: a_declared_drives_stream_keeps_its_settings,
         },
         Scenario {
             name: "streams: the host's facts give a stream's session and its labels' shares, a kind's label in any repository with where it came from, and each value of the configuration with its layer, as the core reads them",
@@ -181,11 +213,12 @@ fn nothing_made(world: &World, kind: &str, name: &str) -> Outcome {
 }
 
 fn an_undeclared_stream(_: &()) -> Outcome {
-    let world = World::new();
+    let world = attached_to(&["drv-a"]);
+    world.host.name_drive("drv-a", "vpp");
     two_streams(&world);
     let reason = refused(&world.engine.launch(&Launch {
         stream: Some("nightly".into()),
-        ..launch("fix", "one", Some("x"))
+        ..naming("one", Some("drv-a"))
     }))?;
     ensure!(
         reason.contains("nightly") && reason.contains("not declared"),
@@ -437,6 +470,233 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
         other.stream,
         stream("work", StreamFrom::HostRepository),
         "another intent's place's stream"
+    );
+    Ok(())
+}
+
+/// A world attached to each of `drives`, each named as `names` gives it.
+fn drives_named(drives: &[&str], names: &[(&str, &str)]) -> World {
+    let world = attached_to(drives);
+    for (drive, name) in names {
+        world.host.name_drive(drive, name);
+    }
+    world
+}
+
+/// The names of the host's streams as status gives them, in its order.
+fn status_streams(world: &World) -> Result<Vec<String>, String> {
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered no status".into());
+    };
+    Ok(host.streams.into_iter().map(|stream| stream.name).collect())
+}
+
+/// streams' "A place of an attached drive": `drv-a` named `vpp`, no
+/// stream declared, a fix naming `drv-a` and one naming no drive.
+fn a_place_of_an_attached_drive(_: &()) -> Outcome {
+    let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
+    let one = launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
+    let two = launched(&world.engine.launch(&naming("two", None)))?;
+    ensure_eq!(
+        one.stream,
+        stream("vpp", StreamFrom::Drive),
+        "the fix of drv-a"
+    );
+    ensure_eq!(
+        two.stream,
+        stream(DEFAULT_STREAM, StreamFrom::Default),
+        "the fix of no drive"
+    );
+    for (name, expected, from) in [("one", "vpp", "drive"), ("two", DEFAULT_STREAM, "default")] {
+        let status = world.status(&World::id("fix", name))?;
+        let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+        ensure_eq!(
+            (
+                json["stream"]["name"].as_str(),
+                json["stream"]["from"].as_str()
+            ),
+            (Some(expected), Some(from)),
+            format!("fix--{name}'s stream in the JSON form")
+        );
+    }
+    ensure_eq!(
+        held_stream(&world, &World::id("fix", "one"))?,
+        stream("vpp", StreamFrom::Drive),
+        "the held state's stream"
+    );
+    Ok(())
+}
+
+/// streams' "The host's word over the drive's".
+fn the_hosts_word_over_the_drives(_: &()) -> Outcome {
+    let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
+    two_streams(&world);
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
+    let place = launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
+    ensure_eq!(
+        place.stream,
+        stream("work", StreamFrom::HostRepository),
+        "the fix of drv-a"
+    );
+    Ok(())
+}
+
+/// streams' "Two drives, each its stream", with an open of the session
+/// `vpp` over the fake window, and "Two drives of one name".
+fn each_attached_drive_has_its_stream(_: &()) -> Outcome {
+    let world = drives_named(&["drv-a", "drv-b"], &[("drv-a", "vpp"), ("drv-b", "atlas")]);
+    ensure_eq!(
+        status_streams(&world)?,
+        vec!["atlas", "default", "vpp"],
+        "status's streams"
+    );
+    let Answer::Opened(opened) = world.engine.open_session(Some("vpp")) else {
+        return Err("the open of vpp opened nothing".into());
+    };
+    ensure_eq!(
+        (opened.stream.as_str(), opened.session.clone()),
+        (
+            "vpp",
+            SessionHeld {
+                name: Some("vpp".into()),
+                from: SessionFrom::StreamName,
+            }
+        ),
+        "the stream and session opened"
+    );
+    ensure_eq!(
+        world.window.log.of("show"),
+        vec!["show fake-terminal attach vpp titled vpp".to_string()],
+        "the window's shows"
+    );
+    world.host.set_attached_drives(&["drv-a", "drv-b", "drv-c"]);
+    world.host.name_drive("drv-a", "vpp");
+    world.host.name_drive("drv-b", "vpp");
+    ensure_eq!(
+        status_streams(&world)?,
+        vec!["default", "drv-a", "drv-b", "drv-c"],
+        "status's streams with two drives of one name and one of none"
+    );
+    Ok(())
+}
+
+/// streams' "A drive's stream that the host does not declare": `[host]
+/// agents = 4` and `pool = "work"`, `drv-a` named `vpp`.
+fn a_drives_stream_takes_the_hosts_settings(_: &()) -> Outcome {
+    let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
+    world.host.set_bound(Some(4));
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", None)],
+    );
+    world.host.set_host_pool(Some("work"));
+    world.host.set_host_display(Some("fake"), None, None);
+    launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    let agent = World::identity("fix", "one", "code", 1);
+    ensure_eq!(
+        world.terminal.opened_at(&agent),
+        Some(OpenIn::Session { name: "vpp".into() }),
+        "where the fix's agent opened"
+    );
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.agent.and_then(|agent| agent.session),
+        Some(SessionHeld {
+            name: Some("vpp".into()),
+            from: SessionFrom::StreamName,
+        }),
+        "the agent's session"
+    );
+    ensure_eq!(
+        account_of(&world, &id, "code"),
+        on("work", "work-1"),
+        "the agent's account"
+    );
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered no status".into());
+    };
+    let vpp = host
+        .streams
+        .iter()
+        .find(|stream| stream.name == "vpp")
+        .ok_or("the host's streams give no vpp")?;
+    ensure_eq!(
+        (vpp.priority, vpp.bound, vpp.running),
+        (0, None, 1),
+        "vpp's priority, bound and agents running"
+    );
+    ensure_eq!(
+        (vpp.multiplexer.clone(), vpp.title.clone()),
+        (
+            ProfileHeld {
+                profile: "fake".into(),
+                from: NamedBy::Host,
+            },
+            TitleHeld {
+                title: "vpp".into(),
+                from: TitleFrom::StreamName,
+            }
+        ),
+        "vpp's multiplexer and title"
+    );
+    Ok(())
+}
+
+/// streams' "The host declares the drive's stream": `[streams.vpp]
+/// agents = 1`, `drv-a` named `vpp`, two fixes of `drv-a`.
+fn a_declared_drives_stream_keeps_its_settings(_: &()) -> Outcome {
+    let world = drives_named(&["drv-a"], &[("drv-a", "vpp")]);
+    world.host.set_stream(
+        "vpp",
+        Some(Stream {
+            agents: Some(1),
+            ..Stream::default()
+        }),
+    );
+    let mut places = vec![];
+    for name in ["one", "two"] {
+        let place = launched(&world.engine.launch(&naming(name, Some("drv-a"))))?;
+        ensure_eq!(
+            place.stream,
+            stream("vpp", StreamFrom::Drive),
+            format!("fix--{name}'s stream")
+        );
+        let id = World::id("fix", name);
+        world.settle(&id);
+        places.push(id);
+    }
+    ensure!(
+        world
+            .stage_state(&places[0], "code")
+            .is_some_and(StageState::running),
+        "the first fix's code does not run"
+    );
+    ensure_eq!(
+        world.stage_state(&places[1], "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered no status".into());
+    };
+    ensure_eq!(
+        host.queue
+            .iter()
+            .map(|queued| (queued.place.clone(), queued.wants.clone()))
+            .collect::<Vec<_>>(),
+        vec![(
+            places[1].clone(),
+            RoomWanted::Stream {
+                stream: "vpp".into(),
+                bound: 1
+            }
+        )],
+        "the host's queue"
     );
     Ok(())
 }

@@ -1,12 +1,19 @@
 //! Scratch repositories for the profiles' tests. Every git call a test
 //! makes, and every one the profile under test makes from this process,
-//! runs isolated: no system or global configuration, no credential
-//! helper, no prompt, and no repository but the scratch one named.
+//! runs isolated: no system configuration, no global one but the fence of
+//! the tests' git, no credential helper, no prompt, and no repository but
+//! the scratch one named. It reaches only the remotes the tests make
+//! (git_fence). The process reads nothing of its host's: its home is its
+//! own (own_home).
 
 #![allow(dead_code)]
 
+pub mod checkouts;
 pub mod engine;
 pub mod flume_host;
+pub mod git_fence;
+pub mod own_home;
+pub mod refresh_host;
 pub mod resident;
 pub mod system_startup;
 pub mod window;
@@ -19,9 +26,10 @@ use std::sync::Once;
 static ISOLATED: Once = Once::new();
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// Sets this test process's git environment once, before any git runs:
-/// the profiles under test inherit it.
+/// Sets this test process's git environment once, before any git runs,
+/// and its own home (own_home): the profiles under test inherit them.
 pub fn isolate() {
+    own_home::isolate();
     ISOLATED.call_once(|| {
         for name in [
             "GIT_DIR",
@@ -31,22 +39,32 @@ pub fn isolate() {
             "GIT_OBJECT_DIRECTORY",
             "GIT_ALTERNATE_OBJECT_DIRECTORIES",
             "GIT_CEILING_DIRECTORIES",
+            "GIT_ALLOW_PROTOCOL",
         ] {
             std::env::remove_var(name);
         }
-        for (name, value) in GIT_ISOLATED {
+        for (name, value) in git_isolated() {
             std::env::set_var(name, value);
         }
     });
 }
 
-/// The git environment every test process runs under: no system or
-/// global configuration, no credential helper, no prompt, and the tests'
-/// own identity. A program a terminal starts with the login environment
+/// The git environment every test process runs under: no system
+/// configuration, the fence of the tests' git as the global one
+/// (git_fence), no credential helper, no prompt, and the tests' own
+/// identity. A program a terminal starts with the login environment
 /// alone, as Rex's blocks are, is given it by that environment.
-pub const GIT_ISOLATED: [(&str, &str); 13] = [
+pub fn git_isolated() -> Vec<(&'static str, String)> {
+    let fence = git_fence::config().to_string_lossy().into_owned();
+    std::iter::once(("GIT_CONFIG_GLOBAL", fence))
+        .chain(GIT_ISOLATED.map(|(name, value)| (name, value.to_string())))
+        .collect()
+}
+
+/// [`git_isolated`] but its global configuration, the fence's, which is
+/// written once for the test process.
+const GIT_ISOLATED: [(&str, &str); 12] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GIT_ASKPASS", "/usr/bin/false"),
     ("SSH_ASKPASS", "/usr/bin/false"),
@@ -59,6 +77,40 @@ pub const GIT_ISOLATED: [(&str, &str); 13] = [
     ("GIT_COMMITTER_NAME", "flume tests"),
     ("GIT_COMMITTER_EMAIL", "tests@flume.invalid"),
 ];
+
+/// The child call of a test: weir-resident's `Direct` on the scratch
+/// state folder `state`, made where it does not stand, as a command makes
+/// its own (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub fn direct(state: &Path) -> flume::git::ChildCall {
+    flume::profiles::direct(state).expect("the test's child call")
+}
+
+/// A test's child call on a scratch state folder of its own: a `Direct`
+/// on it, the folder removed once the last holder of the child call drops
+/// it.
+pub fn calls() -> flume::git::ChildCall {
+    let state = Scratch::new("state");
+    let direct = weir_resident::children::Direct::new(&state.root).expect("the test's child call");
+    std::sync::Arc::new(OwnState {
+        direct,
+        _state: state,
+    })
+}
+
+/// A `Direct` that owns its scratch state folder.
+struct OwnState {
+    direct: weir_resident::children::Direct,
+    _state: Scratch,
+}
+
+impl weir_resident::children::Run for OwnState {
+    fn output(
+        &self,
+        call: weir_resident::children::Call,
+    ) -> std::io::Result<weir_resident::children::Ended> {
+        self.direct.output(call)
+    }
+}
 
 /// A directory of its own under the system's temporary directory,
 /// removed when dropped.
@@ -114,6 +166,51 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+/// git's fetch in `dir`, git's options `options` before it and `args`
+/// after it, from a remote the test made: the one way the tests fetch, so
+/// that the fence of the files that run git's calls to a remote lists one
+/// file of the tests' (.config/ast-grep/rules/git-remote-calls.yml).
+pub fn fetch(dir: &Path, options: &[&str], args: &[&str]) -> String {
+    let mut line = options.to_vec();
+    line.push("fetch");
+    line.extend_from_slice(args);
+    git(dir, &line)
+}
+
+/// git's `ls-remote` of `remote` in `dir`, isolated, with `args` after
+/// the remote: how it ended, whatever it gave, for a test that reads a
+/// remote it made or proves the fence refuses one it did not make.
+pub fn ls_remote(dir: &Path, remote: &str, args: &[&str]) -> std::process::Output {
+    isolate();
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["ls-remote", remote])
+        .args(args)
+        .output()
+        .expect("git runs")
+}
+
+/// The revision at which the remote `remote`, which the test made, holds
+/// the branch `branch`, by git's `ls-remote` in `dir`; none where it holds
+/// no such branch.
+pub fn on_remote(dir: &Path, remote: &Path, branch: &str) -> Option<String> {
+    let output = ls_remote(
+        dir,
+        &remote.to_string_lossy(),
+        &[&format!("refs/heads/{branch}")],
+    );
+    assert!(
+        output.status.success(),
+        "git ls-remote {} in {}: {}",
+        remote.display(),
+        dir.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let line = String::from_utf8_lossy(&output.stdout);
+    line.split_whitespace().next().map(str::to_string)
+}
+
 /// A scratch repository with a worktree, on `main`.
 pub struct Repository {
     pub scratch: Scratch,
@@ -140,6 +237,14 @@ impl Repository {
 
     pub fn git(&self, args: &[&str]) -> String {
         git(&self.dir, args)
+    }
+
+    /// The remote `remote`, which the test made, fetched with `args` after
+    /// its name: each of the refs `args` names, or every branch.
+    pub fn fetch(&self, remote: &str, args: &[&str]) -> String {
+        let mut line = vec!["--quiet", remote];
+        line.extend_from_slice(args);
+        fetch(&self.dir, &[], &line)
     }
 
     /// Writes `text` at `path` in the worktree.
@@ -229,13 +334,11 @@ impl Container {
             &["init", "--quiet", "--bare", "--initial-branch=master"],
         );
         container.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-        container.git(&[
-            "-c",
-            "remote.origin.followRemoteHEAD=never",
-            "fetch",
-            "--quiet",
-            "origin",
-        ]);
+        fetch(
+            &container.dir.join("project.git"),
+            &["-c", "remote.origin.followRemoteHEAD=never"],
+            &["--quiet", "origin"],
+        );
         container.git(&[
             "worktree",
             "add",

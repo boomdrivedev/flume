@@ -527,7 +527,7 @@ The fake drive store SHALL hold each event of a commit to its version's JSON Sch
 
 ### Requirement: The fake stores keep each drive's events apart
 
-The fakes SHALL give a fake drive store for each drive a test opens, each one the fake drive store, which keeps its own events and holds each to its schema. The fake for `local` SHALL be open in every world. The fake host SHALL script the drives its attachments name, none unless a test sets them.
+The fakes SHALL give a fake drive store for each drive a test opens, each one the fake drive store, which keeps its own events and holds each to its schema. The fake for `local` and the fake store of the host, `flume_host`, SHALL be open in every world, the fake store of the host listed as no drive. The fake host SHALL script the drives its attachments name, none unless a test sets them.
 
 #### Scenario: Two drives' fakes
 
@@ -537,7 +537,7 @@ The fakes SHALL give a fake drive store for each drive a test opens, each one th
 #### Scenario: A world's stores
 
 - **WHEN** a test builds the conformance suite's world and opens no store
-- **THEN** the core reads one drive, `local`, and the fake host names no attached drive
+- **THEN** the core reads one drive, `local`, the fake store of the host `flume_host` is open beside it, and the fake host names no attached drive
 
 ### Requirement: The fake merge queue scripts a take
 
@@ -677,12 +677,12 @@ The fake claim store SHALL name the origin a test gives it for a place, or refus
 
 ### Requirement: The fake host scripts a hold and its end
 
-The fake host SHALL give, where a test scripts a scope, the hold words `/host/bin/hold <secret> --` and the scope `hold-<secret>`, and none of either otherwise. It SHALL log each hold asked and each end, with its secret; answer each end ended, or the words a test scripts for its next end; and run what a test gives it during its next end, once.
+The fake host SHALL give, where a test scripts a scope, the hold words `/host/bin/hold <secret> --` and the scope `hold-<secret>`, and none of either otherwise, with the words a test scripts for why it made no scope. It SHALL log each hold asked and each end, with its secret; answer each end ended, or the words a test scripts for its next end; and run what a test gives it during its next end, once.
 
 #### Scenario: A scope, an end that leaves a process, and what runs during an end
 
-- **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
-- **THEN** the first hold has no words and no scope, the second has `/host/bin/hold s2 --` and `hold-s2`, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds both holds and both ends in order
+- **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts `no user manager` for why it makes no scope and asks for a hold of `s1` again, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
+- **THEN** the first hold has no words, no scope and no why, the second has none of the first two and `no user manager`, the third has `/host/bin/hold s2 --` and `hold-s2` and no why, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds the three holds and both ends in order
 
 ### Requirement: The fake claim store scripts the sends of each drive
 
@@ -715,3 +715,82 @@ The fakes SHALL give a submitter that records each act it is asked, the act, the
 
 - **WHEN** the test `the_fake_submitter_records_each_act` asks a fake submitter to claim a place's worktree, to submit it as a retry and to release it, then scripts its words and asks it to take a base
 - **THEN** the first three are answered made, the take is answered with the scripted words, and the fake gives the four acts in order with their places and the retry
+
+### Requirement: The fake drive store settles its own commits when a test lets it
+
+The fake drive store SHALL give offers, takes and declines of its own and another writer's events in its settled order. While a test holds its settling, it SHALL keep each of its own commits unsettled, in its copy and out of its offers, and SHALL settle them after the other writers' events taken meanwhile once the test lets it, as a sync's rebase orders them.
+
+#### Scenario: Another writer's take settles first
+
+- **WHEN** the test `the_fake_drive_store_settles_its_commits_after_another_writers` holds the fake's settling, commits an offer's take, takes another host's take of the same lease as another writer, reads the offers, then lets the fake settle and reads them again
+- **THEN** the first read gives the other host's take alone, and the second gives the other host's take first and the fake's own second
+
+### Requirement: The fake host gives the clones a test sets
+
+The fake host SHALL give the folder of its clone of a repository that a test sets by its `owner/name`, and none for any other.
+
+#### Scenario: A clone set and one not set
+
+- **WHEN** the test `the_fake_host_gives_the_clones_a_test_sets` sets the fake host's clone of `acme/atlas` and asks it for `acme/atlas` and `acme/other`
+- **THEN** it gives the folder set for the first and none for the second
+
+### Requirement: The fake merge queue gives its checks
+
+The fake merge queue SHALL give a place's checks as `queue-checks
+<base>`, the place's base after it, naming no tool, and SHALL log no
+call for them, since forming a command is no act of the merge queue
+(`code-outside-a-profile-names-no-tool`).
+
+#### Scenario: The fake's checks asked
+
+- **WHEN** a test asks the fake merge queue for the checks of a place on `main`
+- **THEN** the answer is `queue-checks main`, the fake's log holds no call, and its record holds no submission
+
+### Requirement: The fake merge queue gives its refresh
+
+The fake merge queue SHALL give a place's refresh as `queue-refresh`, naming no tool, and none once a test sets it to keep no copy. It SHALL log no call for either, since forming a command is no act of the merge queue (`code-outside-a-profile-names-no-tool`).
+
+#### Scenario: The fake's refresh asked
+
+- **WHEN** the unit test `the_fake_gives_its_refresh_unless_it_keeps_no_copy` asks the fake merge queue for the refresh of a place on `main`, then sets it to keep no copy and asks again
+- **THEN** the first answer is `queue-refresh`, the second is none, and the fake's log holds no call
+
+### Requirement: The fake fetcher answers from the fake git and logs each ask
+
+The fake fetcher SHALL answer each head from the fake git's state of the remote, bringing the copy to it as a fetch would, and each record by setting the default branch the fake git was made with. A test SHALL script a remote's refusal, and read back each ask, `head <repository> <remote> <branch> <act>` or `record_default_branch <repository>`, in order. The fake merge queue's base scripted at a revision SHALL live on a remote of the fake git.
+
+#### Scenario: A head, a refusal and a record
+
+- **WHEN** a test sets the fake git's `origin` `main` at `R2`, reads its head for a launch, scripts `origin` to refuse, reads it for a take, and records the default branch of a repository whose copy names none
+- **THEN** the first head is `R2` and the copy's `origin/main` is `R2`, the second is refused in the scripted words, the record sets the default branch, and the log gives `head /r origin main launch`, `head /r origin main take` and `record_default_branch /r` in order
+
+#### Scenario: A base the fake merge queue scripts
+
+- **WHEN** a test scripts the fake merge queue's base `main` at `d00d`
+- **THEN** the merge queue says `main` lives on its remote, and the fake fetcher's head of `main` there is `d00d`
+
+### Requirement: The fake host scripts the host's reading of an account
+
+The fake host SHALL give the host's reading of an account, or why there
+is none, by the path a test scripts it at, a path no test scripted
+answering that the file is missing, and SHALL log each read with its
+path; it reads no file (106, 184).
+
+#### Scenario: A scripted reading
+
+- **WHEN** a test scripts a reading at one path and a refusal at another, and the fake host is asked for those and a third
+- **THEN** it gives the reading, the refusal's words and `the file is missing`, and its log gives `usage` and each path in order (106, 184)
+
+### Requirement: The fake inbox keeps each drive's follows and logs each ask
+
+The fake inbox SHALL keep each drive's last set of follows in memory, answer `Alike` to a set equal to the drive's kept set, taken as a set, and `Recorded` to any other, keeping it. A test SHALL script a drive's refusal, hold a drive's ask until the test lets it go, and read back each ask, its drive and its follows, in order.
+
+#### Scenario: Recorded, alike and refused
+
+- **WHEN** the unit test `the_fake_inbox_keeps_each_drives_follows` asks the fake inbox to keep one follow of `atlas`, the same follow again, scripts `atlas` to refuse with `held`, and asks a second follow
+- **THEN** the answers are `Recorded`, `Alike` and the refusal `held`, the kept set of `atlas` is the first follow alone, and the log gives three asks naming `atlas` in order
+
+#### Scenario: A held ask
+
+- **WHEN** the same test holds `boreas`'s asks, asks to keep a follow of `boreas` on another thread, and then lets it go
+- **THEN** the ask answers only after the test lets it go, and answers `Recorded`

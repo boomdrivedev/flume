@@ -31,6 +31,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: followed_while_in_flight,
         },
         Scenario {
+            name: "settle: a watch that hears its merge queue follows the repository of a place that waits on its caller after the merge queue refused its submit, none before the submit and none once its caller dropped it and it was tidied",
+            cites: &["124", "203", "225"],
+            run: followed_while_refused,
+        },
+        Scenario {
             name: "settle: a delivered stage whose next waits on its caller starts nothing more",
             cites: &["S7", "47", "70", "17", "I6"],
             run: s7_two_held_places,
@@ -1322,6 +1327,52 @@ fn followed_while_in_flight(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The repositories a watch that hears its merge queue follows: none
+/// while a chore works, its repository's while it waits on its caller
+/// after the merge queue refused its submit, since the base's records may
+/// still decide it, and none once its caller dropped it and it was tidied
+/// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+fn followed_while_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("the queue is closed".into())]);
+    let id = World::id("chore", "one");
+    let mut chore = launch("chore", "one", Some("bump it"));
+    chore.recipients = vec!["ops".into()];
+    launched(&world.engine.launch(&chore))?;
+    world.settle(&id);
+    ensure!(
+        world.engine.followed().is_empty(),
+        "a repository followed while the chore works"
+    );
+    world.commit("chore/one", &["chore.rs"]);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "the chore submitted");
+    let ours = world.held(&id).ok_or("the chore is gone")?.submission;
+    ensure!(
+        matches!(ours.verdict, Some(Verdict::Refused { .. })) && ours.waiting.is_some(),
+        "the chore's submit is not refused: {ours:?}"
+    );
+    ensure_eq!(
+        world.engine.followed().into_iter().collect::<Vec<_>>(),
+        vec![REPOSITORY.to_string()],
+        "the repositories followed while it waits after the refusal"
+    );
+    let answer = world.engine.drop_place(&id, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the drop was refused: {answer:?}"
+    );
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the dropped chore is kept");
+    ensure!(
+        world.engine.followed().is_empty(),
+        "a repository followed once the chore was dropped"
+    );
+    Ok(())
+}
+
 /// A chore named `name` for the recipient `ops`, its code stage delivered
 /// and its agent ended, the place submitted at its agent's settle.
 fn chore_submitted(world: &World, name: &str) -> Result<PlaceId, String> {
@@ -2170,7 +2221,7 @@ fn back_in_the_queue(_: &()) -> Outcome {
 fn a_retry_past_a_held_landing(_: &()) -> Outcome {
     let world = World::with_every_own_version();
     // A bare change runs change@5 here, the newest simple version, whose
-    // code a send-back reaches: change@6 is left out.
+    // code a send-back reaches: change@6 and change@7 are left out.
     let mut own: Vec<Kind> = crate::fake_harness::flumes_own()
         .into_iter()
         .filter(|kind| !kind.is_statechart())

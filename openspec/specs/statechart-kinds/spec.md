@@ -176,6 +176,11 @@ deliverable naming neither SHALL be read the same for every session
 - **WHEN** a stage of two sessions delivers `committed:results/{{file}}` and only `results/personas/a.md` is committed
 - **THEN** the session for `personas/a.md` reads delivered and the other does not (24, 175)
 
+#### Scenario: A session's second start delivers on its first start's commit
+
+- **WHEN** the conformance scenario "a session's second start, a retry after its first start committed, stopped short and was let go at its time" retries `main.build#2/1` with words once its first start's agent committed, stopped short needing an answer and was let go
+- **THEN** the second start's agent makes no commit and goes quiet, and the session delivers at the head of the first start's commit (25, 49, 175)
+
 ### Requirement: A stage's end
 
 A stage SHALL end passed once its join is met by sessions that
@@ -260,6 +265,19 @@ oldest answer unapplied, applied once (74, 130, 176, core.54).
 - **WHEN** a caller answers a region whose state carries no decision, then answers a standing decision twice before a settle
 - **THEN** the first is refused naming the region, the second taken, and the third refused naming the answer taken, who gave it and when (176, core.54)
 
+### Requirement: An answer to a decision ends each agent first
+
+The answer to a decision is a retry of the entry the decision offers:
+before it is recorded, each agent that runs in the place SHALL be ended
+as a stop with no force ends one, with its record, and the answer SHALL
+be refused, recording nothing, naming an agent that is not quiet and
+`flume stop <place> --force` (31, 49, 51, 176).
+
+#### Scenario: An answer ends each agent first
+
+- **WHEN** the conformance scenario "an answer to a decision first ends each agent that runs in the place" answers `retry` to `main`'s decision while the agent of the stopped `main.work#1/1` works on, then once it is quiet
+- **THEN** the first answer is refused, recording nothing, naming that agent and `flume stop <place> --force`; the second ends the agent before it is recorded, and once applied `main.work#2/1` is the one agent that runs (31, 51, 176)
+
 ### Requirement: A simple kind's place runs as before
 
 A place of a simple kind SHALL run by flume's own rules whatever
@@ -271,3 +289,49 @@ core.41).
 
 - **WHEN** a place of flume's own change@2, its held state written before this change, is settled after it while its code stage repeats
 - **THEN** its next repetition, its verify stage and its submission run as before, and no tick is made for it (21, 140, 177, S77)
+
+### Requirement: A session of an entry that is over starts no agent
+
+A session whose stage no longer works at its entry SHALL start no agent, and a retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and the retry that runs each, `flume retry <place> --stage <session>`, or, where no entry works, each decision standing and its answer. Before a session starts, flume SHALL end each live agent of such a session as a stop with no force would, and the session SHALL wait, its count not begun, while one works on (30, 31, 49, 175).
+
+#### Scenario: A retry of an entry that is over
+
+- **WHEN** the conformance scenario "a retry naming a session of a stage's entry that is over is refused" retries `main.build#1/1` once test found work and build was entered again
+- **THEN** the retry is refused naming `main.build#2/1`, no agent opens, and `main.build#1/1` stays delivered (30, 49, 175)
+
+#### Scenario: A decision's retry, then the older entry's
+
+- **WHEN** the conformance scenario "a decision's retry, then a retry with words of the entry the decision ended, runs one agent" answers `retry` to the decision `main.work#1/1`'s stop left standing, then retries `main.work#1/1` with words, unforced and forced, as a caller did on 2026-12-18
+- **THEN** the answer starts `main.work#2/1`; each retry is refused naming `main.work#2/1` and `flume retry <place> --stage main.work#2/1`, no agent opens, and `main.work#2/1` is the one agent that runs (30, 49, 176)
+
+### Requirement: A retry of a session ends each agent but its entry's
+
+A place SHALL run the agents of one stage entry at a time. A retry
+naming a session or a stage's path SHALL first end each agent that runs
+in the place but the other sessions of the entry it runs, as a stop
+ends one and with its record, one that is not quiet only when forced
+(30, 31, 49, 51, 175).
+
+#### Scenario: A retry of the live entry ends each agent first
+
+- **WHEN** the conformance scenario "a retry of the live entry first ends each agent that runs in the place" retries `main.test#1/1` while it waits on build's session that works on under a join of `any`, unforced, then forced, then retries it again once its agent is kept open for its answer
+- **THEN** the unforced retry is refused naming build's agent and the force that ends it; the forced one ends that agent, its session read stopped, and opens test's; the last closes test's kept-open agent before its fresh agent opens, and one agent runs in the place throughout (30, 31, 49, 51, 175)
+
+#### Scenario: An earlier agent ended before a later session starts
+
+- **WHEN** the conformance scenario "an agent of a passed stage's session working on holds the next stage's session waiting" passes build under a join of `any` while its other session's agent works, and that agent commits test's report before it is quiet
+- **THEN** test's session waits until that agent is quiet and ended, then starts, and does not deliver on the report the agent committed (25, 30, 31, 175)
+
+### Requirement: A session that waits for room is its one run
+
+Each session SHALL have at most one run, a session that waits for room counting as that run. Before a session starts, flume SHALL end the wait for room of each session whose stage no longer works at its entry (30, 49, 70, 175).
+
+#### Scenario: A retry of a session that waits for room
+
+- **WHEN** the conformance scenario "a retry naming a session that waits for room ends its wait" holds the host's room so `main.build#1/1` waits, then retries it with words twice
+- **THEN** each retry ends the wait and the session alone waits anew since that retry, with its words, status's current run is `main.build#1/1`, and once room frees one agent opens, given the last retry's words and not the first's (30, 49, 70, 175)
+
+#### Scenario: A waiting session of a passed stage
+
+- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, build's second session waits for room while its first works, and the first delivers so build passes under a join of `any`
+- **THEN** build's second session reads stopped, and the store holds its `RoomWaitEnded` before test's session's `StageStarted` (30, 70, 175)

@@ -1,11 +1,15 @@
 # The module's settings, over options.nix evaluated alone beside a
 # system's `assertions`: every key renders its file, and only the keys
-# flume reads are declared. An account's `usage` is not among them, since
-# flume refuses it
+# flume reads are declared, an account's `usage` among them
 # (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 # An undeclared key passes as written, two modules' tables merge into one
 # file, and a string shaped as a credential fails, naming its path and
-# never its value. A source of `sources` passes an undeclared key to its
+# never its value. `host.clones`, the root of the host's clones, is
+# written under `[host]` where set and left out where unset, and a root
+# flume refuses fails. `host.main_checkouts`, the root of the main
+# checkouts, is written under `[host]` where set and left out where unset.
+# `host.inbox` and `host.sources` are written under
+# `[host]` where set and left out where unset. A source of `sources` passes an undeclared key to its
 # file as written, and a token in it fails the same way, and a source's
 # name flume would refuse fails, naming its option and why. A mistyped
 # key's failure is read by its words in nix/tests/scripts.sh.
@@ -103,6 +107,11 @@ let
       words = [ "from 0" ];
     }
     {
+      name = "a stream's threshold";
+      option = streamKeys.threshold;
+      words = [ "1 to 100" ];
+    }
+    {
       name = "a pool's threshold";
       option = poolKeys.threshold;
       words = [ "1 to 100" ];
@@ -134,6 +143,24 @@ let
   merged = [
     { repos."acme/acme".stream = "work"; }
     { streams.work.agents = 5; }
+  ];
+
+  # The root of the host's clones, named under the home and absolute, and
+  # a `[host]` that names none.
+  homed = t.rooted.settings.host.clones;
+  rooted = given: text [ { host.clones = given; } ];
+  unrooted = builtins.fromTOML (text [ { host.agents = 4; } ]);
+  # A host that runs the sources of one drive, through the millpond inbox.
+  followed = {
+    host.inbox = "millpond";
+    host.sources = [ "drv-a" ];
+  };
+  # Each root flume refuses, as nix/tests/fails.nix's clonesUnderNoHome
+  # reads one's failure by its words.
+  unrootable = [
+    "repositories"
+    "~other/repositories"
+    3
   ];
 
   token = "sk-ant-oat01-a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8i9J0";
@@ -216,11 +243,29 @@ in
       !(builtins.tryEval (text [ { streams.work.agents = 0; } ])).success
     ) "settings.streams.work.agents = 0 evaluates";
 
+  "A stream's threshold out of range" =
+    t.expect (
+      !(builtins.tryEval (text [ { streams.vpp.threshold = 0; } ])).success
+    ) "settings.streams.vpp.threshold = 0 evaluates"
+    ++ t.expect (
+      !(builtins.tryEval (text [ { streams.vpp.threshold = 101; } ])).success
+    ) "settings.streams.vpp.threshold = 101 evaluates"
+    ++
+      t.expect (lib.hasInfix "[streams.vpp]\nthreshold = 60\n" (text [ { streams.vpp.threshold = 60; } ]))
+        "settings.streams.vpp.threshold = 60 renders ${
+          builtins.toJSON (text [ { streams.vpp.threshold = 60; } ])
+        }";
+
   "Each number says its unit, range and default" = lib.concatMap says numbers;
 
   "Only the keys flume reads are declared" =
     t.expect (hostKeys ? multiplexer) "host declares no multiplexer"
     ++ t.expect (hostKeys ? ends_expire) "host declares no ends_expire"
+    ++ t.expect (hostKeys ? clones) "host declares no clones"
+    ++ t.expect (hostKeys ? main_checkouts) "host declares no main_checkouts"
+    ++ t.expect (hostKeys ? fetcher) "host declares no fetcher"
+    ++ t.expect (hostKeys ? inbox) "host declares no inbox"
+    ++ t.expect (hostKeys ? sources) "host declares no sources"
     ++ t.expect (!(hostKeys ? terminal)) "host declares terminal, the word written before multiplexer"
     ++ t.expect (labelKeys ? owed) "a label declares no owed"
     ++ t.expect (labelKeys ? reserved) "a label declares no reserved"
@@ -243,9 +288,93 @@ in
             "env"
             "name"
             "program"
+            "usage"
           ]
         )
-        "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env and agents and refuses usage";
+        "an account declares ${toString (lib.attrNames accountKeys)}, where flume reads name, program, env, agents and usage";
+
+  "The root of the host's clones" =
+    t.expect (failures [ { host.clones = homed; } ] == [ ])
+      "settings.host.clones = ${builtins.toJSON homed} fails: ${
+        toString (failures [ { host.clones = homed; } ])
+      }"
+    ++ t.expect (
+      rooted homed == t.rooted.text
+    ) "settings.host.clones = ${builtins.toJSON homed} renders ${builtins.toJSON (rooted homed)}"
+    ++
+      t.expect ((builtins.fromTOML (rooted "/srv/repositories")).host.clones == "/srv/repositories")
+        "settings.host.clones = \"/srv/repositories\" renders ${builtins.toJSON (rooted "/srv/repositories")}"
+    ++ t.expect (
+      !(unrooted.host ? clones)
+    ) "a [host] that sets no clones renders one: ${builtins.toJSON unrooted}"
+    ++ lib.concatMap (
+      given:
+      t.expect (
+        !(builtins.tryEval (rooted given)).success
+      ) "settings.host.clones = ${builtins.toJSON given} evaluates"
+    ) unrootable;
+
+  # host-module's "The root rendered": `host.main_checkouts` set renders
+  # under `[host]`, and left unset renders no `main_checkouts`.
+  "The root of the host's main checkouts" =
+    t.expect (failures [ { host.main_checkouts = "~/Code"; } ] == [ ])
+      "settings.host.main_checkouts = \"~/Code\" fails: ${
+        toString (failures [ { host.main_checkouts = "~/Code"; } ])
+      }"
+    ++
+      t.expect
+        (lib.hasInfix "[host]\nmain_checkouts = \"~/Code\"\n" (text [
+          { host.main_checkouts = "~/Code"; }
+        ]))
+        "settings.host.main_checkouts = \"~/Code\" renders ${
+          builtins.toJSON (text [ { host.main_checkouts = "~/Code"; } ])
+        }"
+    ++ t.expect (
+      !(unrooted.host ? main_checkouts)
+    ) "a [host] that sets no main_checkouts renders one: ${builtins.toJSON unrooted}";
+
+  # host-module's "The fetcher rendered": `host.fetcher` set renders
+  # under `[host]`, and left unset renders no `fetcher`.
+  "The host's fetcher" =
+    t.expect (failures [ { host.fetcher = "sluice"; } ] == [ ])
+      "settings.host.fetcher = \"sluice\" fails: ${toString (failures [ { host.fetcher = "sluice"; } ])}"
+    ++
+      t.expect (lib.hasInfix "[host]\nfetcher = \"sluice\"\n" (text [ { host.fetcher = "sluice"; } ]))
+        "settings.host.fetcher = \"sluice\" renders ${
+          builtins.toJSON (text [ { host.fetcher = "sluice"; } ])
+        }"
+    ++ t.expect (
+      !(unrooted.host ? fetcher)
+    ) "a [host] that sets no fetcher renders one: ${builtins.toJSON unrooted}"
+    ++
+      t.expect
+        (
+          lib.hasInfix "flume fetches for itself at a launch alone where unset" hostKeys.fetcher.description
+          && lib.hasInfix "sluice" hostKeys.fetcher.description
+        )
+        "host.fetcher's description says not what holds unset and the sluice profile: ${hostKeys.fetcher.description}";
+
+  # host-module's "The inbox and the sources rendered": `host.inbox` and
+  # `host.sources` set render under `[host]`, and left unset render
+  # neither.
+  "The host's inbox and the drives whose sources it runs" =
+    t.expect (failures [ followed ] == [ ])
+      "settings.host.inbox and settings.host.sources fail: ${toString (failures [ followed ])}"
+    ++ t.expect (lib.hasInfix "[host]\ninbox = \"millpond\"\nsources = [\"drv-a\"]\n" (text [
+      followed
+    ])) "settings.host.inbox and settings.host.sources render ${builtins.toJSON (text [ followed ])}"
+    ++ t.expect (
+      !(unrooted.host ? inbox) && !(unrooted.host ? sources)
+    ) "a [host] that sets neither inbox nor sources renders one: ${builtins.toJSON unrooted}"
+    ++
+      t.expect
+        (
+          lib.hasInfix "becomes a source of the drive's settings on this host" hostKeys.sources.description
+          && lib.hasInfix "names each drive on one host" hostKeys.sources.description
+          && lib.hasInfix "managed layer alone gives it" hostKeys.sources.description
+          && lib.hasInfix "managed layer alone gives it" hostKeys.inbox.description
+        )
+        "host.inbox's and host.sources' descriptions say not what each does and whose it is: ${hostKeys.inbox.description} ${hostKeys.sources.description}";
 
   "A key the module does not declare" =
     t.expect (failures undeclared == [ ]) "the undeclared keys fail: ${toString (failures undeclared)}"

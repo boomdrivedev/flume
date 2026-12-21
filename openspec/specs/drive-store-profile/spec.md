@@ -154,7 +154,7 @@ The profile SHALL open a drive's store speaking flume-events' spoken versions, a
 #### Scenario: A store as the cloud speaks it and a store of every version
 
 - **WHEN** the test `the_drive_store_profile_passes_the_drive_store_scenarios` opens a store of `local` through `profiles::drive_store`, and the harness opens one speaking every version of the schema
-- **THEN** the first speaks versions 1, 2 and 4, takes a `v4.Delivery` and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3 and 4 and takes it
+- **THEN** the first speaks versions 1, 2, 4 and 5, takes a `v4.Delivery` and a `v5.LaunchDeclined` and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3, 4 and 5 and takes it
 
 ### Requirement: The profile reads its delivery events in its settled order
 
@@ -178,3 +178,108 @@ The profile SHALL take each event of version 4 into its event log and into no ta
 
 - **WHEN** the test `the_tables_give_what_the_events_mean` commits a place's events and the examples of each event of version 4 through the profile opened speaking every version and through the fold
 - **THEN** the profile's `places` equals the fold's
+
+### Requirement: The profile gives the live controls in the store's settled order
+
+The profile SHALL give each live control that its store holds, each with every host's answer of it. It SHALL read the controls from the store's log of every writer in the store's settled order: those the cloud confirmed, up to the upstream head, where the store has a backend, and the whole log where it has none. It SHALL read the answers from the whole log, the host's own unconfirmed answers among them.
+
+#### Scenario: Controls and their answers
+
+- **WHEN** the test `the_profile_gives_the_live_controls_in_settled_order` opens a store of `local` speaking every version, commits a `pause` `ctl-1`, a `reprioritise` `ctl-2`, an answer of `ctl-1` naming `hst-a` and one naming no host
+- **THEN** the profile gives `ctl-1` and then `ctl-2`, `ctl-1` with its two answers and `ctl-2` with none
+
+### Requirement: The profile gives a wait on the live controls
+
+The profile SHALL give a wait through weir-resident on the controls of its store that a host has not answered, which a commit that changes them wakes, whether flume committed it or the store's sync brought it (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
+
+#### Scenario: A control committed and answered
+
+- **WHEN** the test `a_control_committed_wakes_the_wait_on_the_controls` opens flume's store through the profile in weir-resident's kit, takes the wait on the controls that no host named `hst-a` answered, and commits a `pause` to the open store, then its answer naming `hst-b`, then its answer naming `hst-a`
+- **THEN** the wait wakes after the control and gives it, gives it still after the answer of `hst-b`, and gives none after the answer of `hst-a`
+
+### Requirement: The profile's commit holds a control's answer against the store
+
+The profile SHALL hold each `LiveControlAnswered` of a commit against the controls of its whole log, as the guard of a repeated commit says, under the profile's lock, so two commits at once never take one answer twice.
+
+#### Scenario: An answer committed twice
+
+- **WHEN** the test `a_repeated_answer_of_a_control_commits_nothing` commits a `pause` through the profile, then its answer done naming `hst-a`, then its answer not done naming `hst-a`, then a `reprioritise` with its answer done and an answer of it naming `hst-b`
+- **THEN** the store's event log holds one answer of the pause and one of the reprioritise, and the profile gives the pause answered done by `hst-a`
+
+### Requirement: The tables hold each live control and its answers
+
+The profile's tables SHALL hold each live control by its id, with its act and its time, and each answer of it by the control and the host, with whether it was done, its words and its time. A live control SHALL change no place's row, as the fold changes no place.
+
+#### Scenario: A place with a move answered not done
+
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits, through the profile and through the fold, a place's `v3.PlaceLaunched` in `work`, and a `move` of it to `personal` answered not done
+- **THEN** the profile's `places` equals the fold's, giving the place its launch's stream `work`
+
+### Requirement: The profile reads each launch's offers, takes and declines in its settled order
+
+The profile SHALL give each launch's offers, takes and declines from LiveStore's stream of the store's events, of every writer: those the cloud confirmed where the store has a backend, in their order there, and every event of its log where it has none. It SHALL give no event of the host's that waits for the cloud to confirm it (`one-host-at-a-time-holds-a-launchs-numbered-lease`).
+
+#### Scenario: Offers, takes and declines of a store of local
+
+- **WHEN** the test `the_profile_reads_offers_takes_and_declines_in_settled_order` opens a store of `local` speaking every version, brings planning's offer at lease 1, another host's take of it and an offer at lease 2 as its sync would, commits the host's own decline of lease 2, and reads the offers
+- **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the other host's take, and lease 2 holds the host's decline with its lack and words
+
+#### Scenario: Read again after an opening
+
+- **WHEN** the same store is shut, opened again and its offers read
+- **THEN** they are the same
+
+### Requirement: The profile takes version 5's event into no table
+
+The profile SHALL take `v5.LaunchDeclined` into its event log and into no table, so the places that its tables give are the fold's whatever declines the store holds (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: A place beside a decline
+
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits a place's events and the examples of `v5.LaunchDeclined` through the profile opened speaking every version and through the fold
+- **THEN** the profile's `places` equals the fold's
+
+### Requirement: The leases table keeps the first take of each lease
+
+The profile's `leases` table SHALL hold, for each launch's numbered lease, the first take of it in the order the store materializes its log, and a later take of the same lease SHALL change no row, so the table names the holder that the fold's first take and the cloud's broker name (`a-lease-goes-to-the-first-take-in-the-stores-order`, `one-host-at-a-time-holds-a-launchs-numbered-lease`).
+
+#### Scenario: Two takes of one lease in a store of local
+
+- **WHEN** the test `the_leases_table_keeps_the_first_take_of_each_lease` opens a store of `local` speaking every version, brings planning's offer at lease 1 and another host's take of it as its sync would, commits the host's own take of lease 1, and reads the rows that the wait on the store's offers follows
+- **THEN** the lease's one row names the other host's place and host
+
+#### Scenario: Two takes read again after an opening
+
+- **WHEN** the same store is shut, opened again and the wait's rows read
+- **THEN** they are the same
+
+### Requirement: The profile reads its launch and end events in its settled order
+
+The profile SHALL give the `PlaceLaunched` and `PlaceEnded` events of every writer of its store after a number, each with its number in the store's settled order, from LiveStore's stream of the store's events: those the cloud confirmed where the store has a backend, and every event of its log where it has none (`a-reader-keeps-its-own-position`).
+
+#### Scenario: Launch and end events of a store of local
+
+- **WHEN** the test `the_profile_reads_its_launch_and_end_events_after_a_number` opens a store of `local` speaking every version, commits a place's `v1.PlaceLaunched`, a `v4.Delivery`, the place's end and a second place's `v3.PlaceLaunched`, then reads the launch and end events after 0 and after the end's number
+- **THEN** the first read gives the two launches and the end, each with a number, the numbers rising, and no delivery; the second gives the second place's launch alone
+
+#### Scenario: Read again after an opening
+
+- **WHEN** the same store is shut, opened again and read after 0
+- **THEN** it gives the same three events with the same numbers
+
+### Requirement: The profile reads each event it selects by its generated name
+
+The profile SHALL take the name of each event that it selects from the store's log, a live control's ask and its answer, a delivery's four events, and a launch's offer, a take and a decline, from the event's generated type, never from a string it spells. A test SHALL hold each of its selections to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The profile's selections held to the definition
+
+- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read
+- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; and `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and the check names nothing of any
+
+### Requirement: The profile's tests search the store's log by generated names
+
+Each test of the profile that searches the store's event log for an event's name SHALL take the name from the event's generated type, and one test SHALL hold the names searched to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The names searched held to the definition
+
+- **WHEN** the test `the_logs_searches_are_held_to_the_definition` checks the names that the profile's tests search the event log for as read, with `v3.PlaceLaunched` passed over, since those tests commit version 1's launch
+- **THEN** the names searched are `v1.PlaceLaunched`, `v1.StageEnded`, `v2.StageEnded`, `v1.MoveAnswered` and `v1.LiveControlAnswered`, and the check names nothing

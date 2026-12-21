@@ -5,13 +5,18 @@
 //! of that repository, at the location the one place profile makes it at
 //! (a-place-is-a-git-worktree-under-flumes-own-data-directory). git is no
 //! tool a profile chooses, so nothing here names one
-//! (code-outside-a-profile-names-no-tool).
+//! (code-outside-a-profile-names-no-tool). Each is read in flume's own
+//! process, with no git process (flumes-reads-start-no-git-process); the
+//! record of a default branch the copy lacks alone runs git, through the
+//! command's child call
+//! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
-use crate::git::Git;
+use crate::git::Reader;
 use crate::host::config;
+use crate::host::history::GitHistory;
 use crate::profiles::place::git_worktree;
 use crate::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume_seams::{Fetcher, History, PlaceId, Store};
 use std::path::{Path, PathBuf};
 
 /// The repository the command runs in: `given`'s, or the working
@@ -27,21 +32,18 @@ pub fn repository(given: Option<&Path>) -> Result<String, String> {
     let directory = directory
         .canonicalize()
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let git = Git::at(&directory.to_string_lossy());
-    if git.path() != directory {
+    let reader = Reader::at(&directory.to_string_lossy());
+    if reader.path() != directory {
         // The directory holds the bare repository its worktrees share.
         return Ok(directory.to_string_lossy().into_owned());
     }
-    let common = git
-        .text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .map_err(|_| {
-            format!(
-                "{} is in no repository, and holds none beside its worktrees",
-                directory.display()
-            )
-        })?;
-    let common = PathBuf::from(common.trim());
-    let common = common.canonicalize().unwrap_or(common);
+    let common = reader.common_dir().map_err(|_| {
+        format!(
+            "{} is in no repository, and holds none beside its worktrees",
+            directory.display()
+        )
+    })?;
+    let common = PathBuf::from(common);
     // The repository's own git directory, or the bare one its worktrees
     // share: either way the repository is the directory above it.
     let holder = common.parent();
@@ -59,9 +61,8 @@ pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
         None => std::env::current_dir()
             .map_err(|error| format!("the working directory cannot be read: {error}"))?,
     };
-    Git::at(&directory.to_string_lossy())
-        .text(&["rev-parse", "--show-toplevel"])
-        .map(|top| top.trim().to_string())
+    Reader::at(&directory.to_string_lossy())
+        .top()
         .map_err(|reason| {
             format!(
                 "{} is in no working copy, whose lock flume kinds lock writes; --host writes the host's: {reason}",
@@ -98,12 +99,30 @@ fn held(place: &PlaceId) -> bool {
 }
 
 /// The base a launch naming none is cut from: the repository's default
-/// branch, the remote's where it has one and its own only where it has
-/// none.
-pub fn default_base(repository: &str) -> Result<String, String> {
-    Git::at(repository).default_branch().map_err(|reason| {
+/// branch as the host's copy names it, the remote's where it has one and
+/// its own only where it has none; where the copy names none, recorded by
+/// one ask of the host's fetcher, so the core's own read finds it with no
+/// call, then read as an offer's decision reads it, the branch the copy
+/// names where the record set none; refused only in the fetcher's words or
+/// where the copy names no branch at all
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+pub fn default_base(repository: &str, fetcher: &dyn Fetcher) -> Result<String, String> {
+    let history = GitHistory::new();
+    let refused = |reason: String| {
         format!("the launch names no base, and {repository} names no default branch: {reason}")
-    })
+    };
+    if let Ok(branch) = history.default_branch(repository) {
+        return Ok(branch);
+    }
+    fetcher.record_default_branch(repository).map_err(refused)?;
+    history
+        .default_branch(repository)
+        .or_else(|reason| {
+            history
+                .named_branch(repository)
+                .ok_or_else(|| format!("{reason}, and it holds no branch"))
+        })
+        .map_err(refused)
 }
 
 /// `path` from the working directory where it is relative.

@@ -8,13 +8,16 @@
 //! among their ` · ` parts, `when` as that release's reset formatter writes
 //! it in en-US and `zone` the IANA name it resolved. The formatter writes a
 //! reset within a day as a time of day, `5pm`, and a later one as a date
-//! and a time joined by ` at `, `Nov 8 at 12am`, the year after the day
-//! where it is not the year of the formatter's clock, `Jan 3, 2027 at 9am`:
-//! its options are its program's, and the join is ICU 78's for en-US, the
-//! ICU the release carries in its Linux build and links as the system's on
-//! macOS. Every fragment of the release this reading rests on is in
-//! [`fragments`], which a test of the check-tools layer finds byte for byte
-//! in the release the tree pins.
+//! and a time, the year after the day where it is not the year of the
+//! formatter's clock: its options are its program's, and the join is the
+//! ICU's the release runs under. ICU 78, which the release carries in its
+//! Linux build and links as the system's on macOS, joins them with ` at `,
+//! `Nov 8 at 12am`, `Jan 3, 2027 at 9am`; another ICU joins them with
+//! `, `, `Dec 22, 7am`, `Jan 3, 2027, 9am`, and both are read
+//! (a-held-seat-takes-no-start-before-the-reset-its-reading-names). Every
+//! fragment of the release this reading rests on is in [`fragments`], which
+//! a test of the check-tools layer finds byte for byte in the release the
+//! tree pins.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone};
 use chrono_tz::Tz;
@@ -51,8 +54,13 @@ const RESETS: &str = "resets ";
 /// budget opens so, the limit's name and then [`RESETS`] after it.
 const YOUR: &str = "your ";
 
-/// What joins a date to its time where the reset is more than a day off.
+/// What ICU 78 joins a date to its time with where the reset is more than
+/// a day off.
 const AT: &str = " at ";
+
+/// What another ICU joins a date to its time with, and what parts a date
+/// from its year.
+const COMMA: &str = ", ";
 
 /// The source fragments of 2.1.322 the reading rests on, each named and
 /// as the release's program holds it: its list of the openings, the
@@ -107,7 +115,7 @@ pub fn usage_limit(error: &str, words: &str) -> bool {
 
 /// The reset the words name by the host's clock, read in the zone they
 /// name from `at`, when the hook ran; none where they name none, name
-/// one in a form 2.1.322 does not write, or name a zone `chrono-tz` does
+/// one in no form the release's formatter writes, or name a zone `chrono-tz` does
 /// not know.
 pub fn reset(words: &str, at: u64) -> Option<u64> {
     let part = words.split(PART).find_map(|part| {
@@ -119,7 +127,7 @@ pub fn reset(words: &str, at: u64) -> Option<u64> {
     let (when, zone) = part.strip_suffix(')')?.rsplit_once(" (")?;
     let zone: Tz = zone.parse().ok()?;
     let ran = zone.timestamp_opt(i64::try_from(at).ok()?, 0).single()?;
-    let reset = match when.split_once(AT) {
+    let reset = match date_and_time(when) {
         None => {
             // A time of day, within a day of when the words were written:
             // the first such time in the zone no more than a minute before
@@ -136,7 +144,7 @@ pub fn reset(words: &str, at: u64) -> Option<u64> {
             // A date more than a day off, its year only where it is not
             // the year the words were written in.
             let time = time_of_day(time)?;
-            let (day, year) = match day.rsplit_once(", ") {
+            let (day, year) = match day.rsplit_once(COMMA) {
                 Some((day, year)) if year.len() == 4 => (day, year.parse().ok()?),
                 Some(_) => return None,
                 None => (day, ran.year()),
@@ -149,6 +157,14 @@ pub fn reset(words: &str, at: u64) -> Option<u64> {
         }
     };
     u64::try_from(reset).ok()
+}
+
+/// The date and the time of `when` where it is a date and a time, joined
+/// by ` at `, `Nov 8 at 12am`, else by the last `, `, `Nov 8, 12am`, `Jan
+/// 3, 2027, 9am`; none where it is a time of day alone, which holds
+/// neither.
+fn date_and_time(when: &str) -> Option<(&str, &str)> {
+    when.split_once(AT).or_else(|| when.rsplit_once(COMMA))
 }
 
 /// The months as en-US writes them short.
@@ -238,10 +254,50 @@ mod tests {
 
     #[test]
     fn a_date_joined_by_a_comma() {
-        // A form 2.1.322 does not write: no reset, so an hour.
         let words = hit("weekly limit", Some("Nov 2, 3:30pm (UTC)"), true);
         assert!(usage_limit(RATE_LIMIT, &words));
-        assert_eq!(reset(&words, at("UTC", 2026, 10, 29, 9, 0)), None);
+        assert_eq!(
+            reset(&words, at("UTC", 2026, 10, 29, 9, 0)),
+            Some(at("UTC", 2026, 11, 2, 15, 30))
+        );
+    }
+
+    #[test]
+    fn the_briefs_weekly_limit_joined_by_a_comma() {
+        // boomdrive-ops' words of 2026-12-18, read then as no reset and so
+        // an hour (a-held-seat-takes-no-start-before-the-reset-its-reading-names).
+        let words = "You've hit your weekly limit \u{b7} resets Dec 22, 7am (America/New_York)";
+        let ran = at("UTC", 2026, 12, 18, 0, 14);
+        assert!(usage_limit(RATE_LIMIT, words));
+        assert_eq!(reset(words, ran), Some(at("UTC", 2026, 12, 22, 12, 0)));
+    }
+
+    #[test]
+    fn a_date_in_another_year_joined_by_a_comma() {
+        let words = hit(
+            "weekly limit",
+            Some("Jan 3, 2027, 9am (Europe/London)"),
+            true,
+        );
+        let ran = at("Europe/London", 2026, 12, 30, 18, 0);
+        assert_eq!(
+            reset(&words, ran),
+            Some(at("Europe/London", 2027, 1, 3, 9, 0))
+        );
+    }
+
+    #[test]
+    fn a_reset_in_a_form_no_release_writes() {
+        for when in [
+            "Monday (UTC)",
+            "Nov 2, (UTC)",
+            "Nov 2, 3:30 (UTC)",
+            "Nov, 3pm (UTC)",
+        ] {
+            let words = hit("weekly limit", Some(when), true);
+            assert!(usage_limit(RATE_LIMIT, &words));
+            assert_eq!(reset(&words, at("UTC", 2026, 10, 29, 9, 0)), None, "{when}");
+        }
     }
 
     #[test]

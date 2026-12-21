@@ -4,7 +4,8 @@
 The checks a change to flume is held to and how they run: the commit
 hooks, treefmt, the root project and each crate's and part's moon
 project, the tools the tree pins, the layers `check-fast`, `check-tools`
-and `check-live` and the branches that require each, and CI.
+and `check-live` and the branches that require each, and the checks that
+main's gate adds on the pool and on deneb.
 
 ## Requirements
 
@@ -37,36 +38,63 @@ check-fast layer (core.21).
 ### Requirement: The tree's tools are the versions it pins
 
 Every tool a gate task runs SHALL be the version `devenv.nix` or
-`.prototools` pins, Claude Code, OpenSpec, herdr and sluice among them,
-and `root:toolchain` SHALL fail when rustc, cargo, clippy or rustfmt is
-not the build `.prototools` pins (core.22).
+`.prototools` pins, Claude Code, OpenSpec, herdr, sluice and git-cliff
+among them, and `root:toolchain` SHALL fail when rustc, cargo, clippy or
+rustfmt is not the build `.prototools` pins, and when git-cliff is not
+the version `devenv.nix` pins (core.22).
 
 #### Scenario: A toolchain from outside the pin
 
 - **WHEN** `root:toolchain` runs with a rustc on PATH other than the pinned one first
 - **THEN** it fails naming the tool and both versions
 
-### Requirement: Three layers, the gate and CI
+#### Scenario: git-cliff at its pin
 
-The checks SHALL be tagged `check-fast`, `check-tools` or `check-live`,
-and each format, lint, typecheck and schema-generated task
-`check-static` beside its layer's tag. `.config/sluice.toml` SHALL
-require `#check-static` alone of every branch, under the sandboxed
-executor, so no test and no nix or site build runs in a gate, and cargo
-builds no program there but the one `events:schema-generated` runs. CI
-SHALL run `:#check-fast` on Linux and macOS in the devenv shell
-(core.21, core.22).
+- **WHEN** `root:toolchain` runs in the devenv shell
+- **THEN** it names git-cliff at the version that `devenv.nix` pins
+- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
+
+#### Scenario: proto is devenv.nix's
+
+- **WHEN** `nix:test` reads the version of proto that `.moon/toolchains.yml` names, which moon reads, and the `version` of the proto that `devenv.nix` builds
+- **THEN** the two are one version
+- **AND** where `.moon/toolchains.yml` names another version, the case fails and names proto and the two versions
+
+### Requirement: Three layers and the gate
+
+Each check SHALL carry one layer, `check-fast`, `check-tools` or
+`check-live`, and each that reads only what a change declares, with no
+key and no network, and each calls task, `check-static` beside it.
+`.config/sluice.toml` SHALL require `#check-static` and `#check-fast` of
+every branch, and no other tag
+(`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
+core.21, core.22).
 
 #### Scenario: The layers each task is in
 
 - **WHEN** `root:layers` reads every project's tasks
 - **THEN** every task carries exactly one of the three layer tags, or none with a comment saying why the gate cannot run it
-- **AND** each task named `format`, `lint`, `typecheck` or `schema-generated` carries `check-static` beside a layer tag, and no other task carries it
+- **AND** each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls` carries `check-static` beside a layer tag, and another task carries it only where the comment above it names `a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`
+
+#### Scenario: The root's reads of the declarations
+
+- **WHEN** `root:layers` reads the tasks `root:layers`, `root:targets`, `root:versions`, `root:release`, `root:marketplace`, `root:specs`, `root:changes`, `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`
+- **THEN** each carries `check-static` beside `check-fast`, its comment naming the claim, so every gate runs it
+
+#### Scenario: A task in the static layer with no reason
+
+- **WHEN** `root:layers` reads a task that carries `check-static`, is no format, lint, typecheck, schema-generated, calls or fence task, and whose comment does not name the claim
+- **THEN** it fails, naming the file, the task and the claim
 
 #### Scenario: flume's policy
 
 - **WHEN** `root:layers` reads `.config/sluice.toml`
-- **THEN** `[branches."bolt/*"]` and `[branches.main]` each require `#check-static` and nothing else
+- **THEN** `[branches."bolt/*"]` and `[branches.main]` each require `#check-static` and `#check-fast`, and neither requires another tag
+
+#### Scenario: A branch that requires a slow layer or leaves out the fast one
+
+- **WHEN** `root:layers` reads a `.config/sluice.toml` whose `main` requires `#check-tools`, and one whose branches require `#check-static` alone
+- **THEN** it fails, naming the branch and `#check-tools`, and each branch that does not require `#check-fast`
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
@@ -88,12 +116,12 @@ its input left as typed (215); the operator runs them by hand, outside
 - **WHEN** the live walkthrough wakes the standing role `w/ops`, whose talk reads its inbox and waits, types words into the talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
 - **THEN** the talk's transcript holds each message in a user turn and the word each asks for in its answers, holds the words typed in no user turn, the pane's input holds them once the talk waits again, and status gives each message handed to `w/ops` by `message` alone (54, 214, 215, C.4)
 
-### Requirement: The commit hooks take a commit git revert wrote as CI does
+### Requirement: The commit hooks take a commit git revert wrote as the gate does
 
 The commit-msg hook SHALL take a message `git revert` wrote, its first
-line starting `Revert "`, as CI's conventional check skips the commit by
+line starting `Revert "`, as `root:commits` skips the commit by
 `convco check --ignore-reverts`, and SHALL hand every other message to
-convco, so a session and CI hold a commit to one rule (core.22).
+convco, so a session and the gate hold a commit to one rule (core.22).
 
 #### Scenario: A revert committed after `--no-commit`
 
@@ -105,13 +133,13 @@ convco, so a session and CI hold a commit to one rule (core.22).
 The flake SHALL be the moon project `nix`, at `nix/`, listed in
 `.moon/workspace.yml` with `language: 'nix'`. Its `format`, `lint`,
 `typecheck` and `test` tasks SHALL be in the check-fast layer. Its
-`build` task SHALL be in no layer, with a comment above it saying the
-gate's sandbox denies the daemon and the network it needs (core.21).
+`build` task SHALL be in no layer, with a comment above it saying that
+main's gate requires it by name on deneb alone (core.21).
 
 #### Scenario: The build task's layer
 
 - **WHEN** `root:layers` reads the `nix` project's tasks
-- **THEN** `format`, `lint`, `typecheck` and `test` each carry `check-fast`, and `build` carries none with a comment above it saying why the gate cannot run it
+- **THEN** `format`, `lint`, `typecheck` and `test` each carry `check-fast`, and `build` carries none with a comment above it saying why it is in no layer
 
 ### Requirement: The flake's checks need neither the network nor the daemon
 
@@ -130,16 +158,19 @@ SHALL refuse to run where those are not given.
 - **WHEN** `nix:test`'s script cases run `nix/check.sh test` with `FLUME_FLAKE_INPUTS` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
 
-### Requirement: CI builds the flake's package
+### Requirement: main's gate builds the flake's package on deneb
 
-CI SHALL run `nix:build` in the devenv shell on Linux and macOS for each
-pull request and each push to main, so a package that no longer builds
-fails before a release carries it.
+`.config/sluice.toml` SHALL require `nix:build` of `main`, on main's
+system `macos-arm64`, which deneb alone runs, its host giving the run the
+nix daemon's socket and Nix's cache, so a package that no longer builds
+fails before a version carries it. No pool SHALL run it, and no workflow
+SHALL install Nix to build it
+(`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages`).
 
-#### Scenario: The workflow's build job
+#### Scenario: A candidate of main
 
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** a job `flake` runs on `ubuntu-latest` and `macos-latest` on each pull request and each push to main, and its step runs `devenv shell -- moon run nix:build`
+- **WHEN** main's gate tests a candidate
+- **THEN** it runs `nix:build` on deneb, beside `#check-static` and `#check-fast`, and the candidate lands only once the package builds
 
 ### Requirement: The flake's tools are the versions the tree pins
 
@@ -170,17 +201,54 @@ not given (record 0059).
 - **WHEN** `sh scripts/install.sh` runs in `site/` with `FLUME_SITE_PACKAGES` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
 
-### Requirement: CI's conventional check runs the hook's convco
+### Requirement: Every gate builds the site's archive on the pool
 
-CI's conventional check SHALL run `convco check --ignore-reverts` with
-the convco of the nixpkgs `devenv.lock` pins, the one the commit-msg
-hook runs, and never the flake registry's, so a session and CI hold a
-commit to one convco (core.22).
+`.config/sluice.toml` SHALL require `site:release` of `main` and of
+`bolt/*` on `linux-x64` alone, which the pool `forge` runs by
+`.github/workflows/sluice.yml`
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
+`site:release` SHALL install the packages `site/bun.lock` locks for the
+build, frozen, with the pool's network, build the site, and pack
+`dist/` as `site/site.tar.gz`, the output of timber's component `site`
+(`a-site-is-a-component-that-timber-publishes-and-applies`).
 
-#### Scenario: The workflow's conventional job
+#### Scenario: A candidate of main or of a bolt that changes the site
 
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the job `conventional` reads the nixpkgs `devenv.lock` pins and runs `convco check --ignore-reverts` from it, and names no `nixpkgs#convco` of the registry
+- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the run job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
+
+### Requirement: Cheap checks run on the hosts and the pool's on proto
+
+`.config/sluice.toml`'s `[place]` SHALL run `#check-static`,
+`#check-fast` and `nix:*` on the hosts, and `site:release` in the pool
+`forge` alone, as the person ruled on 2026-12-20: "Cheap on the host;
+Linux and heavy tests on GitHub's pool"
+(`a-policy-lists-where-a-check-may-run`). `forge` SHALL name the setup
+`proto` alone (`a-pool-names-the-setup-of-its-machines`).
+
+#### Scenario: Where a candidate's checks run
+
+- **WHEN** main's gate or a bolt's tests a candidate
+- **THEN** the hosts run `#check-static`, `#check-fast` and main's `nix:build`, and the pool `forge`, set up by proto, runs `site:release`
+
+### Requirement: The gate checks the commits' messages with the hook's convco
+
+`root:commits`, in the check-fast layer, SHALL run `convco check
+--ignore-reverts` under `.versionrc` over each commit since the newest
+`v*` tag that `HEAD` reaches, by the convco the commit-msg hook runs,
+which `devenv.nix` names as `convcoVersion` and asserts against the
+hook's package, so a session and the gate hold a commit to one convco
+and a commit that skipped the hook does not land (core.22).
+
+#### Scenario: The commits as they land
+
+- **WHEN** `root:commits` runs over the tree
+- **THEN** convco checks each commit since the newest `v*` tag that `HEAD` reaches, but merges and reverts, and it passes
+
+#### Scenario: A commit that is not conventional
+
+- **WHEN** a commit since that tag says `fixed it` with no type
+- **THEN** `root:commits` fails, and convco names the commit
 
 ### Requirement: The root project checks what spans the tree and reads no Markdown
 
@@ -225,37 +293,6 @@ unchecked, and write nothing in the tree (core.59).
 - **WHEN** `root:changes` runs over two open changes that each add a requirement of one name to one spec, each with a task left unchecked
 - **THEN** it passes, and the tree's specs and changes are as they were before it ran
 
-### Requirement: CI tries a download GitHub turns away again
-
-CI SHALL run each step that downloads from GitHub, the devenv shell's
-inputs, the flake's, the nixpkgs convco comes from and the crates of
-weir, through `try-again.sh`. `try-again.sh` SHALL run its command
-again where it fails and the last lines of its output say HTTP 429 or a
-5xx, or GitHub's rate limit, up to three runs in all, pausing a minute
-before the second and two before the third, and SHALL exit with the
-command's own status at once on any other failure and on the third
-refusal.
-
-#### Scenario: A download GitHub turned away once
-
-- **WHEN** `root:try-again` runs `try-again.sh` over a stand-in whose first run fails saying nix's `HTTP error 429` and GitHub's "rate-limited", and whose second passes
-- **THEN** the stand-in runs twice, `try-again.sh` pauses 60 seconds between, says it was turned away at run 1 of 3, and exits 0
-
-#### Scenario: A download GitHub turned away at every run
-
-- **WHEN** `root:try-again` runs `try-again.sh` over a stand-in that fails each run with status 7 saying GitHub's "API rate limit exceeded"
-- **THEN** the stand-in runs three times, `try-again.sh` pauses 60 and then 120 seconds, says it was turned away at each of 3 runs, and exits 7
-
-#### Scenario: A failure that is no refusal
-
-- **WHEN** `root:try-again` runs `try-again.sh` over a stand-in that fails a check, one that fails with GitHub's `HTTP error 403` and no rate limit, and one that fails a check forty lines after a refusal nix tried again
-- **THEN** each stand-in runs once, `try-again.sh` pauses not at all, and exits with the stand-in's status
-
-#### Scenario: The workflow's downloads from GitHub
-
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** every step of the jobs `fast` and `flake` that enters the devenv shell, the job `conventional`'s `nix shell` of convco and the job `binaries`' `cargo build` each run through `sh try-again.sh`
-
 ### Requirement: The tools layer runs its tests all at once
 
 The `flume:tools` task SHALL run its tests as many at once as libtest
@@ -292,44 +329,82 @@ folder, and SHALL name the tasks and the folder (core.21).
 - **WHEN** `root:targets` reads the tree
 - **THEN** it passes, and `flume:tools`, `flume:live`, `flume:cloud`, `plugin-claude:test` and `conformance:coverage` each build in a folder of their own under `target/`
 
-### Requirement: Releases take turns and read their version as they start
+### Requirement: The gate counts the calls to a remote
 
-The runs of `ci.yml` for pushes to main SHALL take turns in the
-concurrency group `release`, and none SHALL cancel a run in progress.
-No job SHALL name a group of its own. The job `version` SHALL run
-`next-version.sh` on the tags present as its run starts. It gives the
-next version after each release, or nothing where a release already
-holds each commit of the run.
+The tasks `conformance:calls` and `flume:calls` SHALL run the count of
+the calls to a remote under load, over the fakes on the fake host's
+clock and over real git with an `origin` that counts each
+`upload-pack`, each in `target/calls`, each tagged `check-static`
+beside `check-fast`. The count SHALL hold the reads, which ask the
+host's fetcher nothing, and the acts, each of which asks it once
+(`a-host-fetches-only-for-an-act-even-under-load`).
 
-#### Scenario: One push
+#### Scenario: The counts in the gate
 
-- **WHEN** `root:next-version` runs `next-version.sh` at a fix since the release `v0.1.0`
-- **THEN** it prints `v0.1.1`
+- **WHEN** `moon run :#check-static` runs
+- **THEN** it runs `conformance:calls` and `flume:calls`, and each passes: the reads with a count of 0, each act with one ask of the fetcher, the sluice fetcher with no call to `origin`, and the git fetcher with one call for the launches within one floor
 
-#### Scenario: Two pushes
+### Requirement: The gate fences the files that run git's calls to a remote
 
-- **WHEN** `root:next-version` runs `next-version.sh` at a second fix, after the release of the first fix pushed `v0.1.1`
-- **THEN** it prints `v0.1.2`
+The task `root:fence`, tagged `check-static` beside `check-fast`, SHALL
+prove each rule of `.config/ast-grep/rules/git-remote-calls.yml` by its
+cases, then fail, naming the file and the line, where a file the rules
+do not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`.
+The rules SHALL list `crates/flume/src/git.rs`,
+`crates/flume/tests/common/mod.rs` and `.github/workflows/sluice.yml`
+alone (`a-host-fetches-only-for-an-act-even-under-load`).
 
-#### Scenario: A late run
+#### Scenario: The pool's sign-head job
 
-- **WHEN** `root:next-version` runs `next-version.sh` at the first fix, after the release of the second fix pushed `v0.1.2`
-- **THEN** it prints nothing
+- **WHEN** `root:fence` reads `.github/workflows/sluice.yml`, whose job `sign-head` fetches the pull request's head it signs, on a runner and never on a host
+- **THEN** the YAML rule's list holds the file, and the scan passes
 
-#### Scenario: No bump
+#### Scenario: The tree as it is
 
-- **WHEN** `root:next-version` runs `next-version.sh` at a chore since the newest release
-- **THEN** it prints nothing
+- **WHEN** `root:fence` runs over the tree
+- **THEN** each rule's cases pass, and the scan finds no call outside the files the rules list
 
-#### Scenario: The group of the workflow
+#### Scenario: A call outside the fence
 
-- **WHEN** `nix:test` reads `.github/workflows/ci.yml`
-- **THEN** the group of the workflow is `release` for a push and one for each run of a pull request, with `cancel-in-progress: false`
-- **AND** no job names a group of its own
-- **AND** the job `version` runs `sh next-version.sh` under the git-cliff of the nixpkgs that `devenv.lock` pins
+- **WHEN** a Rust file outside the list builds git's arguments as `["fetch", "origin"]`, or a shell script runs `git -C x pull`
+- **THEN** `root:fence` fails, naming each file and line
 
-#### Scenario: git-cliff at its pin
+#### Scenario: A rule with no case
 
-- **WHEN** `root:toolchain` runs in the devenv shell
-- **THEN** it names git-cliff at the version that `devenv.nix` pins
-- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
+- **WHEN** a rule has no cases, or a case names no rule
+- **THEN** `root:fence` fails, naming the rules and the rules whose cases passed
+
+### Requirement: Each test's git reaches only the remotes the tests make
+
+Every git a test runs, flume's own among them, SHALL read the fence of
+`tests/git-fence.gitconfig` as its global configuration: it SHALL reach
+a repository under the tests' folder, by its path or by `file://`, and a
+server on the loopback, and SHALL fail before it reaches any other
+remote. The Rust tests' folder SHALL be the system's temporary folder,
+and a shell test's its own scratch folder
+(`a-host-fetches-only-for-an-act-even-under-load`).
+
+#### Scenario: A remote the test made
+
+- **WHEN** a test's git lists a bare repository the test made, by its path and by `file://`
+- **THEN** it reaches it
+
+#### Scenario: A remote no test made
+
+- **WHEN** a test's git lists GitHub by https and by ssh, an http address off the loopback, this checkout by its path and by `file://`, or a path that climbs with `..`
+- **THEN** git refuses each, naming a transport not allowed
+- **AND** flume's own fetch of GitHub, run in the test's process, is refused alike
+
+### Requirement: A task that needs the devenv shell carries devenv
+
+Each check-fast task that runs a tool, or reads a variable, that only
+the devenv shell gives SHALL carry the tag `devenv` beside `check-fast`,
+so it is known to run in a host's devenv shell and on no pool set up by
+proto alone. `root:layers` SHALL
+fail, naming the task, where a task carries `devenv` without
+`check-fast`.
+
+#### Scenario: The devenv tag
+
+- **WHEN** `root:layers` reads every project's tasks
+- **THEN** each task that carries `devenv` carries `check-fast` too

@@ -45,6 +45,10 @@ pub struct World {
     /// (a-places-drive-is-the-one-its-launch-names).
     pub drives: Arc<FakeDriveStores>,
     pub history: Arc<FakeHistory>,
+    /// The host's fetcher every engine of the world reads each act's base
+    /// through, over the fake git on the fake host's clock
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    pub fetcher: Arc<FakeFetcher>,
     /// The claims of the hand-overs in flight, one list every engine of
     /// the world shares, as flume host holds them for every process
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -75,7 +79,7 @@ impl Default for World {
 
 impl World {
     /// A repository on `main` binding the fake place, change and merge
-    /// queue, flume's own kinds but change@4 to change@6, chore@2 and fix@2,
+    /// queue, flume's own kinds but change@4 to change@11, chore@2 and fix@2,
     /// agents run by the fake agent, and the engine's own terminal and the
     /// fake window by the names the fake host's display gives where nothing
     /// names one.
@@ -100,7 +104,7 @@ impl World {
                 .filter(|kind| {
                     !matches!(
                         (kind.name.as_str(), kind.version),
-                        ("change", 4..=6) | ("chore", 2) | ("fix", 2)
+                        ("change", 4..=11) | ("chore", 2) | ("fix", 2)
                     )
                 })
                 .collect(),
@@ -125,6 +129,7 @@ impl World {
         let drive = drives.local();
         let claims = Arc::new(FakeClaims::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
+        let fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
         resolver.bind_place("trees", place.clone());
@@ -152,6 +157,7 @@ impl World {
             host.clone(),
             defaults.clone(),
         )
+        .with_fetcher(fetcher.clone())
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone());
@@ -170,6 +176,7 @@ impl World {
             drive,
             drives,
             history,
+            fetcher,
             claims,
             worktree_claims,
             submitter: None,
@@ -192,7 +199,7 @@ impl World {
     }
 
     /// A world as `new` makes it holding every version of flume's own
-    /// kinds, change@4 to change@6, chore@2 and fix@2 among them, its fake
+    /// kinds, change@4 to change@11, chore@2 and fix@2 among them, its fake
     /// agent mapping `full`, which those give each stage's agent, to `full`
     /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
@@ -227,6 +234,7 @@ impl World {
             self.host.clone(),
             self.defaults.clone(),
         )
+        .with_fetcher(self.fetcher.clone())
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone());
@@ -363,7 +371,8 @@ impl World {
     }
 
     /// Every delivery event the stores of the world's drives hold, each
-    /// open store's in order of its drive, each in its store's order.
+    /// open store's in order of its drive, and then the store of the
+    /// host's, each in its store's order.
     pub fn deliveries(&self) -> Vec<weir_delivery::Event> {
         self.numbered()
             .into_iter()
@@ -373,13 +382,24 @@ impl World {
     }
 
     /// Each open store's delivery events with their numbers, by its drive,
-    /// as the store gives them; none of a store that cannot be read.
+    /// and then the store of the host's under `host`, as the store gives
+    /// them; none of a store that cannot be read
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
-        self.drives
-            .open_stores()
+        self.stores()
             .into_iter()
             .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?)))
             .collect()
+    }
+
+    /// Each store the world's host keeps, by the word an engine reads it
+    /// under: each open drive's store in order of its drive, and then the
+    /// store of the host under `host`
+    /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
+    pub fn stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
+        let mut stores = self.drives.open_stores();
+        stores.push((HOST_STORE.to_string(), self.drives.host()));
+        stores
     }
 
     /// The delivery event of each delivery under `key`, its hand-overs and
@@ -405,12 +425,13 @@ impl World {
     }
 
     /// What the stores hold of each delivery now, as an engine reads them,
-    /// each store that speaks the version of deliveries read whole and one
-    /// that cannot be read named so, the host's readers with storage of
-    /// their own kept apart (a-reader-keeps-its-own-position).
+    /// the store of the host's among them, each store that speaks the
+    /// version of deliveries read whole and one that cannot be read named
+    /// so, the host's readers with storage of their own kept apart
+    /// (a-reader-keeps-its-own-position).
     pub fn owing(&self) -> Owing {
         let mut read = flume_core::deliveries::Read::default();
-        for (drive, store) in self.drives.open_stores() {
+        for (drive, store) in self.stores() {
             if !store.speaks(DELIVERIES) {
                 continue;
             }
@@ -988,4 +1009,164 @@ fn run_ends_of(held: &HeldState, stored: &PlaceFacts) -> Vec<Event> {
         }
     }
     events
+}
+
+/// The host's id that the `host.toml` of the drive planning offers into
+/// names, of the cloud's form: `hst-` and 32 hexadecimal digits.
+pub const HOST_ID: &str = "hst-0123456789abcdef0123456789abcdef";
+
+/// Another host of the same drive, as the cloud names it.
+pub const OTHER_HOST: &str = "hst-fedcba9876543210fedcba9876543210";
+
+/// The drive planning offers launches into, which the host's attachments
+/// name.
+pub const OFFERED_DRIVE: &str = "drv-offers";
+
+/// The repository's address that planning's offers name, whose clone the
+/// fake host keeps at the world's repository where a scenario sets it
+/// ([`World::keep_clone`]).
+pub const OFFERED: &str = "acme/atlas";
+
+/// One offer of planning's, as `v1.LaunchOffered` gives it: by default
+/// the kind `fix` named `store-drives` in `acme/atlas` on `main`, with a
+/// brief, in no stream named, at priority 0.
+#[derive(Clone, Debug)]
+pub struct Offer {
+    pub launch: String,
+    pub lease: i64,
+    pub expires_at: Seconds,
+    pub repository: String,
+    pub kind: String,
+    pub name: String,
+    pub brief: String,
+    pub base: Option<String>,
+    pub stream: Option<String>,
+    pub priority: i64,
+    pub intent: Option<String>,
+    pub hold_submission: bool,
+}
+
+impl Offer {
+    /// The offer of `launch` at the lease `lease`, expiring at
+    /// `expires_at` by the fake host's clock.
+    pub fn new(launch: &str, lease: i64, expires_at: Seconds) -> Offer {
+        Offer {
+            launch: launch.into(),
+            lease,
+            expires_at,
+            repository: OFFERED.into(),
+            kind: "fix".into(),
+            name: "store-drives".into(),
+            brief: "Give each drive its store.".into(),
+            base: Some("main".into()),
+            stream: None,
+            priority: 0,
+            intent: None,
+            hold_submission: false,
+        }
+    }
+
+    /// `v1.LaunchOffered` of the offer.
+    pub fn event(&self) -> Event {
+        Event::read(
+            "v1.LaunchOffered",
+            serde_json::json!({
+                "launch": self.launch,
+                "lease": self.lease,
+                "expires_at": rfc3339_of(self.expires_at),
+                "repository": self.repository,
+                "kind": self.kind,
+                "name": self.name,
+                "brief": self.brief,
+                "base": self.base,
+                "stream": self.stream,
+                "priority": self.priority,
+                "intent": self.intent,
+                "hold_submission": self.hold_submission,
+            }),
+        )
+        .unwrap_or_else(|refused| panic!("an offer that fits its schema: {refused}"))
+    }
+}
+
+impl World {
+    /// flume's store of the drive planning offers into, open, and the
+    /// host's attachments naming the drive, as a `host.toml` of it does.
+    pub fn offers_drive(&self) -> Arc<FakeDriveStore> {
+        self.host.set_attached_drives(&[OFFERED_DRIVE]);
+        self.drives.open(OFFERED_DRIVE)
+    }
+
+    /// The fake host keeps its clone of `acme/atlas` at the world's
+    /// repository.
+    pub fn keep_clone(&self) {
+        self.host.set_clone(OFFERED, Some(REPOSITORY));
+    }
+
+    /// Planning's offer, brought into the offered drive's store settled,
+    /// as its sync brings another writer's events.
+    pub fn bring_offer(&self, offer: &Offer) {
+        self.offers_drive().commit_as_another_host(&[offer.event()]);
+    }
+
+    /// `host`'s take of lease `lease` of `launch` for the place `place`,
+    /// brought into the offered drive's store settled, as its sync brings
+    /// another writer's events.
+    pub fn bring_take(&self, launch: &str, lease: i64, place: &str, host: &str) {
+        let take = lease_taken_event(
+            launch,
+            lease,
+            place,
+            Some(host),
+            &rfc3339_of(self.host.now()),
+        );
+        self.offers_drive().commit_as_another_host(&[take]);
+    }
+
+    /// flume host decides the offered drive's offers as the host
+    /// `HOST_ID`, as its lead does.
+    pub fn decide_offers(&self) -> Result<flume_core::OffersDecided, String> {
+        self.engine().decide_offers(OFFERED_DRIVE, HOST_ID)
+    }
+
+    /// Each take the offered drive's store's copy holds, settled or not,
+    /// by its launch, its lease's number, its place and its host.
+    pub fn takes(&self) -> Vec<(String, i64, String, Option<String>)> {
+        self.offers_drive()
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::LeaseTaken(take) => Some((
+                    take.launch.0.clone(),
+                    take.lease,
+                    take.place.0.clone(),
+                    take.host.clone(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Each decline the offered drive's store's copy holds, settled or
+    /// not, by its launch, its lease's number, its host, its lack and its
+    /// words.
+    pub fn declines(&self) -> Vec<(String, i64, String, String, String)> {
+        self.offers_drive()
+            .events()
+            .into_iter()
+            .filter_map(|event| match &event {
+                Event::LaunchDeclined(decline) => Some((
+                    decline.launch.0.clone(),
+                    decline.lease,
+                    decline.host.clone(),
+                    event.args()["lack"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    decline.words.clone(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
 }

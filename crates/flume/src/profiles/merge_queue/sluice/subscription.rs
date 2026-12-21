@@ -14,7 +14,7 @@
 //! (clients-never-fetch-or-start-a-tool;
 //! the-service-manager-starts-each-resident).
 //!
-//! On the connection flume says `{"hello":"flume/<version>"}`, reads
+//! On the connection flume says its hello ([`crate::version::hello`]), reads
 //! sluice host's answer, asks `{"ask":"subscribe"}`, and sends
 //! `{"add":"<folder>"}` and `{"remove":"<folder>"}` as the repositories it
 //! follows change, each folder the repository's as the profile's commands
@@ -27,7 +27,7 @@
 //! settle has just read it. An `error` line, or a line flume cannot read,
 //! ends the subscription with its words.
 
-use crate::git::Git;
+use crate::git::Reader;
 use crate::resident::Subscribes;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,7 +93,7 @@ fn key(folder: &Path) -> String {
 /// The folder sluice is asked about for `repository`, the one the
 /// profile's commands run in.
 fn folder_of(repository: &str) -> String {
-    Git::at(repository).path().to_string_lossy().into_owned()
+    Reader::at(repository).path().to_string_lossy().into_owned()
 }
 
 /// What flume reads of a folder's overview: each branch's name, records'
@@ -236,8 +236,7 @@ async fn connect(socket: &Path) -> Result<Held, String> {
         folders: BTreeMap::new(),
         read: BTreeMap::new(),
     };
-    held.send(&serde_json::json!({ "hello": format!("flume/{}", crate::VERSION) }))
-        .await?;
+    held.send(&crate::version::hello()).await?;
     let named = tokio::time::timeout(HELLO_WAIT, held.lines.next_line())
         .await
         .map_err(|_| {
@@ -451,10 +450,7 @@ mod tests {
             let (heard, stop) = (heard.clone(), stop.clone());
             tokio::spawn(async move { Subscription::at(socket).hold(following, heard, stop).await })
         };
-        assert_eq!(
-            next(&mut received).await,
-            json!({"hello": format!("flume/{}", crate::VERSION)})
-        );
+        assert_eq!(next(&mut received).await, crate::version::hello());
         assert_eq!(next(&mut received).await, json!({"ask": "subscribe"}));
         assert_eq!(next(&mut received).await, json!({"add": one}));
 

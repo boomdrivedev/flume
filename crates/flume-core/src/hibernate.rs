@@ -32,7 +32,7 @@
 //! the account the hibernated agent ran under while it is usable, and
 //! afresh otherwise.
 
-use crate::acts::{asked, waited_key, Answering};
+use crate::acts::{asked, waited_key, Answering, Taking};
 use crate::open_sessions::waits_on_answer;
 use crate::question_moves::take_move;
 use crate::start::{Start, StartReason};
@@ -157,7 +157,12 @@ impl Engine {
             .and_then(|end| end.words.clone())
             .unwrap_or_default();
         let name = stage.name.clone();
-        let _claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND) {
+        let taking = Taking {
+            words,
+            act,
+            handed: false,
+        };
+        let _claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND, &taking) {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };
@@ -284,11 +289,11 @@ impl Engine {
                 "the resumed stage's prompt asks for {}, which has nothing to fill it",
                 part.name()
             )),
-            Start::AgentLive => Err(format!("an agent of the place {place} is live")),
+            Start::Holds(words) => Err(words),
             Start::NotOpened(reason) => {
                 Err(format!("the terminal did not open the agent: {reason}"))
             }
-            Start::Unrecorded(reason) => Err(reason),
+            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
             Start::NoPlace => Err(format!("no place {place} stands on this host")),
         }

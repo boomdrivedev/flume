@@ -12,6 +12,7 @@ code prints; its value is made up.
 | file | answers | written from, at `44e33d4` |
 |---|---|---|
 | `overview.json` | `sluice overview --json`, naming `main` and `train/x` | `document_held` in `crates/sluice/src/overview.rs`, each branch a `BranchView` of `crates/sluice-core/src/overview.rs` |
+| `overview-copies.json` | the same overview with its top-level `copies`: `origin`, its last answered fetch begun at `2026-12-12T10:00:00Z` and ended at `2026-12-12T10:00:02Z`, with no refusal | the shape that sluice's `sluice-host-gives-the-age-of-its-copy-of-each-repository` settled with flume on 2026-12-12, an added key of `sluice/overview@1` |
 | `status-main.json` | `sluice status main --all --json`: the place's `fix/one` entry #7, refused, and the base place's `train/x` entry #9 by `from.head`, refused, each with no `refused`; and an earlier withdrawn #5 of `fix/one` | `status_json` in `crates/sluice/src/lib.rs`, each record `decided_document(sub, None)`, which gives a refused record no `notice`, since `Submission::decided` gives none for `State::Refused`, and no `refused` |
 | `status-main-refused-words.json` | the same, each refused record carrying `refused {words, at}` | `report` in `crates/sluice/src/lib.rs`, which adds `refused` from `landing_refusal` |
 | `status-train-x.json` | `sluice status train/x --all --json`, its queue empty | `status_json` |

@@ -5,14 +5,15 @@
 //! that marker. The lists only grow, so the units that write the profiles
 //! stay apart.
 
+use crate::git::ChildCall;
 use crate::host::config::{self, HostConfig};
 use crate::host::history::GitHistory;
 use crate::host::{self, RealHost};
 use flume_core::{Defaults, Engine};
 use flume_seams::{
-    Agent, Binding, BranchRemoved, Change, Checkout, Kinds, MakeOutcome, MergeQueue, Moved, Place,
-    PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver, Revision, Settings, Terminal,
-    Window,
+    Agent, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds, MakeOutcome,
+    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver,
+    Revision, Settings, TakenUp, Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
@@ -53,6 +54,17 @@ pub mod terminal {
 // ---- the merge queue seam's profiles: a profile unit appends its module line below ----
 pub mod merge_queue {
     pub mod sluice;
+}
+
+// ---- the host's fetcher's profiles: a profile unit appends its module line below ----
+pub mod fetcher {
+    pub mod git;
+    pub mod sluice;
+}
+
+// ---- the host's inbox's profiles: a profile unit appends its module line below ----
+pub mod inbox {
+    pub mod millpond;
 }
 
 // ---- the claim store's profiles: a profile unit appends its module line below ----
@@ -113,8 +125,11 @@ pub fn defaults() -> Defaults {
 /// - the terminal and the window by their names
 ///
 /// A name that the resolver does not hold resolves to nothing, and the
-/// core refuses that name.
-#[derive(Clone, Debug, Default)]
+/// core refuses that name. Each profile that runs git, the place and the
+/// merge queue profiles, and git's history start each git process through
+/// the resolver's child call
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+#[derive(Clone)]
 pub struct BuiltIn {
     /// The login environment that the steps of a place run in. Where none
     /// is given, the steps run in the host user's own.
@@ -122,6 +137,17 @@ pub struct BuiltIn {
     /// The terminal profiles built for this command. The clones of the
     /// resolver share them.
     terminals: Arc<Terminals>,
+    /// The child call of the process that builds the core.
+    calls: ChildCall,
+}
+
+impl fmt::Debug for BuiltIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BuiltIn")
+            .field("login", &self.login)
+            .field("terminals", &self.terminals)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The terminal profiles that a command built, by name. The command builds
@@ -147,15 +173,19 @@ impl fmt::Debug for Terminals {
 }
 
 impl BuiltIn {
-    /// The profiles built in. The steps of a place run in the host user's
-    /// login environment.
-    pub fn new() -> BuiltIn {
-        BuiltIn::default()
+    /// The profiles built in, their git run through `calls`. The steps of
+    /// a place run in the host user's login environment.
+    pub fn new(calls: ChildCall) -> BuiltIn {
+        BuiltIn {
+            login: None,
+            terminals: Arc::default(),
+            calls,
+        }
     }
 
-    /// The profiles built in. The steps of a place run in exactly
-    /// `variables`.
-    pub fn with_login(variables: &[(&str, &str)]) -> BuiltIn {
+    /// The profiles built in, their git run through `calls`. The steps of
+    /// a place run in exactly `variables`.
+    pub fn with_login(calls: ChildCall, variables: &[(&str, &str)]) -> BuiltIn {
         BuiltIn {
             login: Some(
                 variables
@@ -164,7 +194,13 @@ impl BuiltIn {
                     .collect(),
             ),
             terminals: Arc::default(),
+            calls,
         }
+    }
+
+    /// The child call that the profiles start each git process through.
+    pub fn calls(&self) -> &ChildCall {
+        &self.calls
     }
 
     /// The same profiles, with the terminals' records under flume's state
@@ -237,6 +273,7 @@ impl Resolver for BuiltIn {
                 merge_queue: binding.merge_queue.clone(),
                 login: self.login.clone(),
                 own: self.login_data().map(|data| data.join("flume")),
+                calls: self.calls.clone(),
             })),
             Some(_) => None,
         }
@@ -360,6 +397,7 @@ struct BoundPlace {
     merge_queue: Option<String>,
     login: Option<Vec<(String, String)>>,
     own: Option<PathBuf>,
+    calls: ChildCall,
 }
 
 /// The name of the step that fails where flume cannot read the merge
@@ -428,9 +466,9 @@ impl BoundPlace {
                     .iter()
                     .map(|(name, value)| (name.as_str(), value.as_str()))
                     .collect();
-                GitWorktree::with_login(data, Login::given(&variables))
+                GitWorktree::with_login(data, Login::given(&variables), &self.calls)
             }
-            None => GitWorktree::new(data),
+            None => GitWorktree::new(data, &self.calls),
         };
         match &self.own {
             Some(own) => profile.with_own(own),
@@ -453,6 +491,11 @@ impl Place for BoundPlace {
     ) -> MakeOutcome {
         self.bound(PlaceData::default())
             .make(repository, revision, branch, location)
+    }
+
+    fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
+        self.bound(PlaceData::default())
+            .take_up(repository, branch, head, location)
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
@@ -599,7 +642,9 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
     }
 }
 
-/// The core over the profiles built in, for one command on this host.
+/// The core over the profiles built in, for one command on this host, each
+/// of its git processes started through `calls`, the child call of the
+/// process that builds it.
 ///
 /// - flume's state is in `$XDG_STATE_HOME/flume`.
 /// - The host's configuration is `$XDG_CONFIG_HOME/flume/config.toml`,
@@ -611,16 +656,32 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 /// The core hands its signals to the command's telemetry. The managed
 /// layer's `[telemetry]` chose that telemetry when the command built its
 /// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
-pub fn core() -> Result<Engine, String> {
+pub fn core(calls: ChildCall) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
     Ok(core_over(
         &config::flume_state()?,
         config,
         host::recipient(),
-        BuiltIn::new(),
+        BuiltIn::new(calls),
     )?
     .with_telemetry(telemetry))
+}
+
+/// The child call of a process with no runtime: weir-resident's `Direct`
+/// on flume's state folder `state`, which is made where it does not
+/// stand; refused with words that name the folder where it cannot be made
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub fn direct(state: &Path) -> Result<ChildCall, String> {
+    std::fs::create_dir_all(state)
+        .and_then(|()| weir_resident::children::Direct::new(state))
+        .map(|direct| Arc::new(direct) as ChildCall)
+        .map_err(|error| {
+            format!(
+                "flume's child call on its state folder {} could not be made: {error}",
+                state.display()
+            )
+        })
 }
 
 /// The core over `resolver`, with flume's [`defaults`]. The core gets:
@@ -629,7 +690,7 @@ pub fn core() -> Result<Engine, String> {
 ///   terminal that `resolver` gives by that name is the core's own
 ///   (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened)
 /// - the store in flume's state directory `state`
-/// - git's history
+/// - git's history, its git run through the child call of `resolver`
 /// - the host with `config` and `recipient`, and the login environment
 ///   that `resolver` was given, where it was given one
 pub fn core_over(
@@ -639,6 +700,7 @@ pub fn core_over(
     resolver: BuiltIn,
 ) -> Result<Engine, String> {
     let login = resolver.login.clone();
+    let calls = resolver.calls.clone();
     let resolver = resolver.over(state);
     let terminal = resolver.terminal_named(config.terminal.as_deref(), state)?;
     core_built(
@@ -646,6 +708,7 @@ pub fn core_over(
         config,
         recipient,
         Arc::new(resolver),
+        calls,
         login,
         terminal,
     )
@@ -659,7 +722,9 @@ pub fn core_over(
 ///   reaches the core's own
 ///   (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened)
 /// - the store in `state`
-/// - git's history
+/// - git's history, which starts no git
+/// - the host's fetcher that `config` names, [`fetcher`], its git run
+///   through `calls` and its floor read on the host's clock
 /// - the host with `config` and `recipient`, and exactly `login` as the
 ///   host user's login environment, where `login` is given
 ///
@@ -669,6 +734,7 @@ pub fn core_with(
     config: HostConfig,
     recipient: Option<String>,
     resolver: Arc<dyn Resolver>,
+    calls: ChildCall,
     login: Option<Vec<(String, String)>>,
 ) -> Result<Engine, String> {
     let named = config.terminal.as_deref();
@@ -676,7 +742,7 @@ pub fn core_with(
         Some(own) => own,
         None => terminal(named, state, login.as_deref())?,
     };
-    core_built(state, config, recipient, resolver, login, own)
+    core_built(state, config, recipient, resolver, calls, login, own)
 }
 
 /// The core over `resolver` and the host's own `terminal`, as
@@ -686,13 +752,17 @@ fn core_built(
     config: HostConfig,
     recipient: Option<String>,
     resolver: Arc<dyn Resolver>,
+    calls: ChildCall,
     login: Option<Vec<(String, String)>>,
     terminal: Arc<dyn Terminal>,
 ) -> Result<Engine, String> {
+    let named = config.fetcher.clone();
     let mut host = RealHost::new(state, config, recipient);
     if let Some(login) = &login {
         host = host.with_login(login);
     }
+    let host = Arc::new(host);
+    let fetcher = fetcher(state, named.as_deref(), calls, clock_of(host.clone()))?;
     Ok(Engine::new(
         resolver,
         terminal,
@@ -703,10 +773,14 @@ fn core_built(
         Arc::new(crate::served::SocketDrives::new(crate::served::socket_of(
             state,
         ))),
-        Arc::new(GitHistory),
-        Arc::new(host),
+        Arc::new(GitHistory::new()),
+        host,
         defaults(),
     )
+    // Each act reads its base through the host's fetcher, which the host's
+    // configuration names
+    // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    .with_fetcher(fetcher)
     // Every process reaches the claims of the hand-overs in flight through
     // flume host's socket, and flume host gives its own cores the claims it
     // holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -719,6 +793,100 @@ fn core_built(
     .with_submitter(Arc::new(crate::served::SocketSubmitter::new(
         crate::served::socket_of(state),
     ))))
+}
+
+/// The host's fetcher that `named`, `[host] fetcher` of the managed
+/// layer, names: [`fetcher::sluice`] for `sluice`, which asks sluice host;
+/// [`fetcher::git`] for `git` or where it names none, flume's own fetch at
+/// a launch alone, its records in flume's state folder `state`, its git run
+/// through `calls`, its floor read on `clock`, the host's. Any other word
+/// is refused naming `host.fetcher` and the two profiles
+/// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
+/// each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+pub fn fetcher(
+    state: &Path,
+    named: Option<&str>,
+    calls: ChildCall,
+    clock: fetcher::git::Clock,
+) -> Result<Arc<dyn Fetcher>, String> {
+    Ok(match fetcher_profile(named)? {
+        fetcher::sluice::NAME => Arc::new(fetcher::sluice::SluiceFetcher::new()),
+        _ => Arc::new(fetcher::git::GitFetcher::new(state, calls, clock)),
+    })
+}
+
+/// The name of the profile of the host's fetcher that `named` binds:
+/// `sluice` or `git`, `git` where it names none; any other word refused
+/// naming `host.fetcher` and the two profiles.
+pub fn fetcher_profile(named: Option<&str>) -> Result<&'static str, String> {
+    match named {
+        None | Some(fetcher::git::NAME) => Ok(fetcher::git::NAME),
+        Some(fetcher::sluice::NAME) => Ok(fetcher::sluice::NAME),
+        Some(other) => Err(format!(
+            "host.fetcher names {other}, which is no fetcher's profile: it is {} or {}",
+            fetcher::sluice::NAME,
+            fetcher::git::NAME
+        )),
+    }
+}
+
+/// The host's inbox that `named`, `[host] inbox` of the managed layer,
+/// names: [`inbox::millpond`] for `millpond`, which runs millpond from
+/// `PATH`; none where it names none, and then the host keeps no drive's
+/// follows; any other word refused naming `host.inbox` and the profiles
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
+/// a-drive-follows-releases-by-one-choice-and-one-yes).
+pub fn inbox(named: Option<&str>) -> Result<Option<Arc<dyn flume_seams::inbox::Inbox>>, String> {
+    let Some(named) = named else {
+        return Ok(None);
+    };
+    Ok(match inbox_profile(named)? {
+        inbox::millpond::NAME => Some(Arc::new(inbox::millpond::MillpondInbox::new())),
+        other => {
+            return Err(format!(
+                "host.inbox names {other}, which no inbox's profile builds"
+            ))
+        }
+    })
+}
+
+/// The profiles of the host's inbox, by name, as `[host] inbox` binds
+/// them.
+pub fn inbox_profiles() -> Vec<&'static str> {
+    vec![inbox::millpond::NAME]
+}
+
+/// The name of the profile of the host's inbox that `named`, `[host]
+/// inbox` of the managed layer, binds; any other word refused naming
+/// `host.inbox` and the profiles
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+pub fn inbox_profile(named: &str) -> Result<&'static str, String> {
+    inbox_profiles()
+        .into_iter()
+        .find(|profile| *profile == named)
+        .ok_or_else(|| {
+            format!(
+                "host.inbox names {named}, which is no inbox's profile: it is {}",
+                inbox_profiles().join(" or ")
+            )
+        })
+}
+
+/// The clock of `host`, as the git fetcher reads its floor on it.
+fn clock_of(host: Arc<RealHost>) -> fetcher::git::Clock {
+    Arc::new(move || host.now())
+}
+
+/// The host's fetcher of this host, as [`fetcher`] builds it from the
+/// host's configuration and flume's state folder, for a command that
+/// records a default branch before it builds its core: a launch naming no
+/// base (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+pub fn host_fetcher(calls: ChildCall) -> Result<Arc<dyn Fetcher>, String> {
+    let state = config::flume_state()?;
+    let config = HostConfig::of_host()?;
+    let named = config.fetcher.clone();
+    let host = Arc::new(RealHost::new(&state, config, None));
+    fetcher(&state, named.as_deref(), calls, clock_of(host))
 }
 
 /// The words that `flume hook` takes. Each hook of the agent program's
@@ -816,6 +984,19 @@ pub type OpenDrive = drive::livestore::LiveStoreDrive;
 /// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
 pub use drive::livestore::MovesWait;
 
+/// weir-resident's wait on the live controls that the host has not answered
+/// in flume's store, as the drive store's profile gives it from
+/// `LiveStoreDrive::follow_controls`. So flume host's lead names no item of
+/// LiveStore (code-outside-a-profile-names-no-tool,
+/// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+pub use drive::livestore::ControlsWait;
+
+/// weir-resident's wait on the offers, takes and declines of flume's
+/// store, as the drive store's profile gives it from
+/// `LiveStoreDrive::follow_offers`. So flume host's lead names no item of
+/// LiveStore (code-outside-a-profile-names-no-tool).
+pub use drive::livestore::OffersWait;
+
 /// Whether the hook for `event` reads its input on standard input. Every
 /// hook of the agent program reads its input, and so does the report of
 /// the usage windows. The status line and the deliver word read none.
@@ -884,4 +1065,120 @@ pub fn ack_received(
         build,
     )
     .map_err(agent::claude::hook::Unacked::words)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flume_seams::{ConfigLayer, LocalLayer};
+
+    /// The profile `config`'s fetcher is, or why it is refused; each
+    /// built as the core builds it.
+    fn named(config: &HostConfig) -> Result<&'static str, String> {
+        let state =
+            std::env::temp_dir().join(format!("flume-fetcher-named-{}", std::process::id()));
+        let built = fetcher(
+            &state,
+            config.fetcher.as_deref(),
+            crate::git::direct(&state),
+            Arc::new(|| 0),
+        )
+        .map(drop);
+        let _ = std::fs::remove_dir_all(&state);
+        built.and_then(|()| fetcher_profile(config.fetcher.as_deref()))
+    }
+
+    /// host-configuration's "The sluice fetcher named", "No fetcher named",
+    /// "A fetcher refused" and "A fetcher in the local layer" (C.7;
+    /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    #[test]
+    fn the_hosts_fetcher_is_the_managed_layers() {
+        let config = HostConfig::layers("[host]\nfetcher = \"sluice\"\n", None).unwrap();
+        assert_eq!(named(&config), Ok(fetcher::sluice::NAME));
+        let value = config
+            .configuration
+            .values
+            .iter()
+            .find(|value| value.key == "host.fetcher")
+            .map(|value| (value.value.clone(), value.layer));
+        assert_eq!(
+            value,
+            Some(("\"sluice\"".to_string(), ConfigLayer::Managed)),
+            "status gives host.fetcher from the managed layer"
+        );
+
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(none.fetcher, None);
+        assert_eq!(named(&none), Ok(fetcher::git::NAME));
+        let git = HostConfig::layers("[host]\nfetcher = \"git\"\n", None).unwrap();
+        assert_eq!(named(&git), Ok(fetcher::git::NAME));
+
+        let rsync = HostConfig::layers("[host]\nfetcher = \"rsync\"\n", None).unwrap();
+        let refused = named(&rsync).unwrap_err();
+        for word in ["host.fetcher", "sluice", "git"] {
+            assert!(refused.contains(word), "{word} in: {refused}");
+        }
+        let refused = HostConfig::layers("[host]\nfetcher = 3\n", None).unwrap_err();
+        assert!(refused.contains("host.fetcher"), "{refused}");
+
+        let local = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some("[host]\nfetcher = \"sluice\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            local.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.fetcher".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(local.fetcher, None);
+        assert_eq!(named(&local), Ok(fetcher::git::NAME));
+    }
+
+    /// The refresh of the fetcher that `config` binds, built as the core
+    /// builds it.
+    fn refresh_of(config: &HostConfig) -> Option<String> {
+        let state =
+            std::env::temp_dir().join(format!("flume-fetcher-refresh-{}", std::process::id()));
+        let built = fetcher(
+            &state,
+            config.fetcher.as_deref(),
+            crate::git::direct(&state),
+            Arc::new(|| 0),
+        )
+        .expect("the fetcher is bound");
+        let refresh = built.refresh();
+        let _ = std::fs::remove_dir_all(&state);
+        refresh
+    }
+
+    /// fetcher-profile's "The refresh of each fetcher bound": the sluice
+    /// fetcher gives the sluice merge queue profile's own refresh, and the
+    /// git fetcher none, each bound from `[host] fetcher` as every
+    /// command's core binds it
+    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
+    #[test]
+    fn each_fetcher_says_whether_flume_fetches_for_itself() {
+        let sluice = HostConfig::layers("[host]\nfetcher = \"sluice\"\n", None).unwrap();
+        let place = PlaceRef {
+            repository: "/r".into(),
+            location: "/r/places/fix--one".into(),
+            branch: "fix/one".into(),
+            base: "main".into(),
+            drive: "local".into(),
+        };
+        let queue = merge_queue::sluice::Sluice::new().refresh(&place);
+        assert_eq!(refresh_of(&sluice), Some("sluice refresh".to_string()));
+        assert_eq!(
+            refresh_of(&sluice),
+            queue,
+            "the sluice merge queue profile's refresh"
+        );
+        let git = HostConfig::layers("[host]\nfetcher = \"git\"\n", None).unwrap();
+        assert_eq!(refresh_of(&git), None, "flume's own git fetcher");
+        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert_eq!(refresh_of(&none), None, "no fetcher named");
+    }
 }

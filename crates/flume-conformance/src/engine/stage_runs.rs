@@ -14,6 +14,11 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
+            name: "stage runs: a place left with a second stage waiting for room beside its current one starts the current one alone once room frees, the second's start refused and its wait ended, so one agent opens",
+            cites: &["30", "70"],
+            run: a_second_wait_beside_the_places_run,
+        },
+        Scenario {
             name: "stage runs: A hibernating conversation over a day: talk hibernates, its pane gone through the terminal, and settles over a day read it hibernating at each, never lost or stuck, asking the terminal nothing of its agent",
             cites: &["45", "212"],
             run: a_hibernating_conversation_over_a_day,
@@ -33,6 +38,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "prompt: a part with nothing to fill it leaves the stage refused naming it",
             cites: &["27"],
             run: a_part_with_nothing_to_fill_it,
+        },
+        Scenario {
+            name: "prompt: Checks filled from the fake merge queue: a stage whose prompt asks for {{checks}} starts in a place on main with the merge queue's checks, queue-checks main, in its agent's prompt, and no call in the merge queue's log",
+            cites: &["27", "13", "29"],
+            run: checks_filled_from_the_fake_merge_queue,
+        },
+        Scenario {
+            name: "prompt: No merge queue bound: a stage whose prompt asks for {{checks}}, of a kind that does not land, in a repository binding no merge queue, stands refused naming checks, and no agent is started",
+            cites: &["27", "13"],
+            run: no_merge_queue_bound,
         },
         Scenario {
             name: "prompt: a retry's words asked for and missing, then given",
@@ -269,6 +284,89 @@ fn a_part_with_nothing_to_fill_it(_: &()) -> Outcome {
     ensure_eq!(
         place.stages[0].refused_part.as_deref(),
         Some("report"),
+        "the part named"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    Ok(())
+}
+
+/// The kind `verify` of one stage, `check`, whose prompt asks for the
+/// place's checks, landing where `lands`.
+fn asking_for_checks(lands: bool) -> Kind {
+    kind(
+        "verify",
+        lands,
+        vec![stage(
+            "check",
+            Some(Deliverable::Commits),
+            "Run {{checks}} once, in {{place}}.",
+        )],
+    )
+}
+
+fn checks_filled_from_the_fake_merge_queue(_: &()) -> Outcome {
+    // The place's checks are its merge queue's, formed for its base and
+    // never run (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![asking_for_checks(true)]);
+    let id = World::id("verify", "one");
+    let place = launched(&world.engine.launch(&launch("verify", "one", Some("x"))))?;
+    ensure_eq!(place.stages[0].state, StageState::Begun, "the check stage");
+    let prompt = world
+        .prompt(&id, &World::identity("verify", "one", "check", 1))
+        .ok_or("no prompt was sent")?;
+    ensure!(
+        prompt.contains("Run queue-checks main once, in "),
+        "the merge queue's checks are not where the prompt asked for them: {prompt}"
+    );
+    let calls = world.queue.log.calls();
+    ensure!(
+        calls.iter().all(|call| !call.contains("checks")),
+        "the merge queue logged a call for the checks: {calls:?}"
+    );
+    match world.engine.prompt(&id, "check") {
+        Answer::Prompt { text, .. } => ensure!(
+            text.contains("Run queue-checks main once, in "),
+            "the rendered prompt holds not the checks: {text}"
+        ),
+        other => return Err(format!("prompt answered {other:?}")),
+    }
+    ensure_eq!(
+        world.queue.log.calls(),
+        calls,
+        "the merge queue's log after the prompt was filled again"
+    );
+    Ok(())
+}
+
+fn no_merge_queue_bound(_: &()) -> Outcome {
+    // Nothing fills the checks where the repository binds no merge queue,
+    // so the stage stands refused naming them
+    // (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+    let world = World::new();
+    world.kinds.set_binding(
+        REPOSITORY,
+        Binding {
+            place: Some("trees".into()),
+            change: Some("plans".into()),
+            merge_queue: None,
+            claims: None,
+        },
+    );
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![asking_for_checks(false)]);
+    let place = launched(&world.engine.launch(&launch("verify", "one", Some("x"))))?;
+    ensure_eq!(
+        place.stages[0].state,
+        StageState::Refused,
+        "the check stage"
+    );
+    ensure_eq!(
+        place.stages[0].refused_part.as_deref(),
+        Some("checks"),
         "the part named"
     );
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
@@ -2117,5 +2215,63 @@ fn a_hibernating_code_stage(_: &()) -> Outcome {
         "two's code did not start in the room one's code freed: {:?}",
         world.stage_state(&two, "code")
     );
+    Ok(())
+}
+
+/// stage-runs' "A second run beside the place's one": a place of two
+/// stages, `a` then `b`, left with `b` waiting for room beside its current
+/// `a`, as a flume before the rule could leave one. Once room frees, `a`
+/// starts alone; `b`'s start is refused, its wait ended and its words gone
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "ab",
+            false,
+            vec![
+                stage("a", Some(Deliverable::Commits), "A."),
+                stage("b", Some(Deliverable::Commits), "B. {{words}}"),
+            ],
+        )],
+    );
+    world.host.set_bound(Some(0));
+    launched(&world.engine.launch(&launch("ab", "one", Some("x"))))?;
+    let id = World::id("ab", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "a"),
+        Some(StageState::WaitingForRoom),
+        "a on a full host"
+    );
+    let mut held = world.held(&id).ok_or("the place holds no state")?;
+    held.stages[1].state = StageState::WaitingForRoom;
+    // Ahead of a in the queue, so its start is asked first.
+    held.stages[1].room = Some(RoomWait {
+        order: 0,
+        words: Some("Stale words.".into()),
+        ..RoomWait::default()
+    });
+    world.seed(&id, held);
+    world.host.set_bound(None);
+    world.settle(&id);
+    world.settle(&id);
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure!(
+        held.stages[0]
+            .start
+            .as_ref()
+            .is_some_and(|start| start.live),
+        "a did not start: {:?}",
+        held.stages[0].state
+    );
+    ensure_eq!(
+        (held.stages[1].state, held.stages[1].room.clone()),
+        (StageState::NotReached, None),
+        "b once a started"
+    );
+    ensure_eq!(held.current, Some(0), "the current stage");
     Ok(())
 }
