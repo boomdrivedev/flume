@@ -17,6 +17,7 @@
 - [x] 2.6 The boom profile's least version, 0.38.0, is a `Version`. `too_old` compares the package's `boom.version`, and else the one version word of a `boom --version` line `boom <version>`, with it through `Version::parse`. `booms_package_names_its_version_before_boom_version` holds the `claims-profile` delta's scenario "A boom of a prerelease", and the line's own test reads `boom 0.38.0-rc.1` as a version and `boom 0.38`, `sluice 0.38.0`, `boom` and nothing as none (design 3). Check: `sluice exec <base> -- cargo test -p flume --lib profiles::claims::boom::tests`.
 - [x] 2.7 `crates/flume/src/release.rs` and its `mod` line in `lib.rs` are gone, and no comment of the tree cites `crate::release` (design 3). Check: `sluice exec <base> -- moon run flume:lint`.
 - [x] 2.8 `site/src/content/docs/install.mdx` says that `flume.version` holds one line of a SemVer version, a prerelease among them, and that a flume with none counts older than every version. `site/src/content/docs/reference/commands.md`'s `flume mcp` section compares versions by SemVer precedence, a prerelease below its release, and says version where it said release. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 2.9 The comments of `commands::mcp`'s tests cite the agent program's plugin spec by no tool's word, so no source outside a profile names a tool (`code-outside-a-profile-names-no-tool`). Check: `sluice exec <base> -- cargo test -p flume-conformance --test no_tool no_tool_is_named_outside_a_profile`.
 
 ## 3. flume host's run
 

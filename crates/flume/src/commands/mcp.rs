@@ -553,8 +553,8 @@ mod tests {
         assert_eq!(built.get(), 0, "no core built");
 
         // A prerelease is older than its release, and an earlier
-        // prerelease than a later one, by SemVer precedence: the claude-code-plugin
-        // spec's "A prerelease of the host's version".
+        // prerelease than a later one, by SemVer precedence: the agent
+        // program's plugin spec's "A prerelease of the host's version".
         let status = [
             json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "status", "arguments": {}}}),
         ];
@@ -615,8 +615,8 @@ mod tests {
         // whatever the server's own, the same version, and no flume host
         // answering: no call is refused for its version, and each goes on
         // to the tool, here a build that refuses with the test's own words
-        // (the claude-code-plugin spec's "A newer server, a release of
-        // none, and no flume host").
+        // (the agent program's plugin spec's "A newer server, a release
+        // of none, and no flume host").
         let built = Cell::new(0);
         let build = || -> Result<Engine, String> {
             built.set(built.get() + 1);
