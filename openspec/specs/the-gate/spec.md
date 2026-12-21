@@ -201,6 +201,18 @@ not given (record 0059).
 - **WHEN** `sh scripts/install.sh` runs in `site/` with `FLUME_SITE_PACKAGES` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
 
+### Requirement: The site's install reads nothing of the host user's home
+
+`site:install` SHALL run bun with a home of its own in the install's
+scratch folder and with no registry set, so bun reads no configuration
+of the host user's
+(`a-site-installs-its-packages-with-no-network-from-its-lockfile`).
+
+#### Scenario: The host user's configuration names another registry
+
+- **WHEN** `site:install` runs where the host user's `~/.npmrc` names a registry other than npm's
+- **THEN** bun reads none of it and installs every package from the cache, whose folders are named as npm's registry's
+
 ### Requirement: Every gate builds the site's archive on the pool
 
 `.config/sluice.toml` SHALL require `site:release` of `main` and of
