@@ -5,11 +5,12 @@
 //! spells it.
 
 use flume_core::{
-    group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, ChartStatus, CopiesStatus,
-    DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
-    SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
+    CopiesStatus, DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus,
+    PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves,
+    SessionAnswer, SessionWait, SourceStatus, StageStatus, StageWait, StandingFound,
+    StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom,
+    WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
@@ -2069,6 +2070,9 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
         line.push_str(&format!(", refused: {setting}"));
     }
     let mut lines = vec![line];
+    if let Some(waits) = &stage.waits {
+        lines.push(format!("    waits: {}", wait_words(waits)));
+    }
     lines.extend(hibernation_lines(stage));
     lines.extend(round_lines(stage));
     for answer in &stage.answers {
@@ -2082,6 +2086,22 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
         lines.push(format!("    made: {line}"));
     }
     lines
+}
+
+/// The one reason that holds a stage that waits to start, as a person
+/// reads it: a hold, with its words; its place's readiness, with the step
+/// that failed; or the host's, as its entry in the queue words it
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+fn wait_words(waits: &StageWait) -> String {
+    let with = |head: &str, words: &Option<String>| match words {
+        Some(words) => format!("{head}: {words}"),
+        None => head.to_string(),
+    };
+    match waits {
+        StageWait::Hold { words, .. } => with("a hold, on its caller's word", words),
+        StageWait::Readiness { words, .. } => with("its readiness, on its caller's retry", words),
+        StageWait::Host { wants, .. } => wants.words(),
+    }
 }
 
 /// The person's round a stage waits on, in the person's form: its origin
@@ -2305,6 +2325,9 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
         lines.extend(label_lines(stream));
         for queued in &stream.queue {
             lines.push(format!("    {}", queued_line(queued)));
+        }
+        for waiting in &stream.waiting_on_caller {
+            lines.push(format!("    {}", caller_wait_line(&stream.name, waiting)));
         }
     }
     for pool in &host.pools {
@@ -2632,6 +2655,24 @@ fn queued_line(queued: &Queued) -> String {
     )
 }
 
+/// A stage of the stream `stream` that waits on its caller's word, with
+/// its label where it has one, its priority and the one reason that holds
+/// it (status-gives-each-fact-of-each-place-with-where-it-came-from).
+fn caller_wait_line(stream: &str, waiting: &CallerWait) -> String {
+    let label = waiting
+        .label
+        .as_ref()
+        .map(|label| format!(" as {label}"))
+        .unwrap_or_default();
+    format!(
+        "waiting on its caller: {}'s {} in {stream}{label}, priority {}, waits: {}",
+        waiting.place,
+        waiting.stage,
+        waiting.priority,
+        wait_words(&waiting.waits)
+    )
+}
+
 /// A stream's marks for one drive's places: paused, draining, or both,
 /// each by its live control and since when
 /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
@@ -2923,6 +2964,7 @@ mod tests {
                 paused: Some(mark("ctl-4", 1_796_641_380)),
                 draining: None,
             }],
+            waiting_on_caller: vec![],
         };
         let personal = StreamStatus {
             name: "personal".into(),
@@ -3367,6 +3409,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            waiting_on_caller: vec![],
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -3434,6 +3477,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            waiting_on_caller: vec![],
         };
         let two = stream(
             vec![
@@ -5841,6 +5885,7 @@ mod tests {
             hibernated: None,
             resumes: vec![],
             round: None,
+            waits: None,
         };
         let agent = |n: u32| AgentStatus {
             identity: format!("flume:r:persona--a:stages.test#1/{n}:1"),
@@ -6322,6 +6367,7 @@ mod tests {
             hibernated: None,
             resumes: vec![],
             round: None,
+            waits: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -6824,6 +6870,7 @@ mod tests {
             hibernated: None,
             resumes: vec![],
             round: None,
+            waits: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -6885,6 +6932,7 @@ mod tests {
                 },
             }],
             round: None,
+            waits: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -7230,6 +7278,7 @@ mod tests {
             hibernated: None,
             resumes: vec![],
             round: None,
+            waits: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -7265,6 +7314,7 @@ mod tests {
             hibernated: None,
             resumes: vec![],
             round: None,
+            waits: None,
         };
         assert_eq!(
             stage_lines(&stage),
@@ -7390,6 +7440,7 @@ mod tests {
                     threshold: None,
                     past: vec![],
                     controls: vec![],
+                    waiting_on_caller: vec![],
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -7430,6 +7481,7 @@ mod tests {
                     threshold: None,
                     past: vec![],
                     controls: vec![],
+                    waiting_on_caller: vec![],
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -7470,6 +7522,7 @@ mod tests {
                     threshold: None,
                     past: vec![],
                     controls: vec![],
+                    waiting_on_caller: vec![],
                 },
             ],
             ..HostStatus::default()
@@ -7622,6 +7675,146 @@ mod tests {
         );
     }
 
+    /// place-status's "A stage's reason in the person's form": a code stage
+    /// on hold gives its hold's words after `waits:`, and one waiting its
+    /// turn how many stages ahead of it can start.
+    #[test]
+    fn a_stages_waits_in_the_persons_form() {
+        let code = |state, waits| StageStatus {
+            name: "code".into(),
+            state,
+            starts: 0,
+            end: None,
+            refused_part: None,
+            refused_setting: None,
+            conversation: false,
+            group: None,
+            answers: vec![],
+            hibernates: false,
+            hibernate_after: None,
+            hibernated: None,
+            resumes: vec![],
+            round: None,
+            waits: Some(waits),
+        };
+        let held = PlaceStatus {
+            stages: vec![code(
+                StageState::OnHold,
+                StageWait::Hold {
+                    words: Some("read the plan first".into()),
+                    since: Some(60),
+                },
+            )],
+            ..a_place()
+        };
+        let turn = PlaceStatus {
+            stages: vec![code(
+                StageState::WaitingForRoom,
+                StageWait::Host {
+                    wants: RoomWanted::Turn { ahead: 2 },
+                    since: Some(60),
+                },
+            )],
+            ..a_place()
+        };
+        for (place, line) in [
+            (
+                &held,
+                "  stage code: on_hold, started 0 times\n    waits: a hold, on its caller's word: read the plan first",
+            ),
+            (
+                &turn,
+                "  stage code: waiting_for_room, started 0 times\n    waits: its turn, 2 stages ahead of it can start",
+            ),
+        ] {
+            let lines = place_lines(place).join("\n");
+            assert!(lines.contains(line), "{lines}");
+        }
+    }
+
+    /// streams' "A stream's waiting stages in the person's form": under the
+    /// stream, its queue's stage and then its stage on hold, each with
+    /// `waits:` and its reason.
+    #[test]
+    fn a_streams_waiting_stages_in_the_persons_form() {
+        let queued = Queued {
+            place: flume_seams::PlaceId::new("/r/places/fix--two"),
+            stage: "code".into(),
+            stream: "work".into(),
+            label: None,
+            priority: 0,
+            since: Some(90),
+            wants: RoomWanted::Stream {
+                stream: "work".into(),
+                bound: 1,
+            },
+        };
+        let held = CallerWait {
+            place: flume_seams::PlaceId::new("/r/places/fix--one"),
+            stage: "code".into(),
+            label: Some("operation".into()),
+            priority: 2,
+            waits: StageWait::Hold {
+                words: Some("read the plan first".into()),
+                since: Some(60),
+            },
+        };
+        let work = StreamStatus {
+            name: "work".into(),
+            multiplexer: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Host,
+            },
+            view: ViewHeld {
+                view: View::Terminal,
+                from: NamedBy::Neither,
+            },
+            terminal_app: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Neither,
+            },
+            title: TitleHeld {
+                title: "work".into(),
+                from: TitleFrom::StreamName,
+            },
+            session: SessionHeld {
+                name: Some("work".into()),
+                from: SessionFrom::StreamName,
+            },
+            sessions: vec![],
+            faults: vec![],
+            priority: 0,
+            running: 1,
+            starts: vec![],
+            bound: Some(1),
+            room: Some(0),
+            queue: vec![queued],
+            labels: vec![],
+            reserves: Reserves::None,
+            refused: None,
+            view_refused: None,
+            answerer: None,
+            pool: None,
+            threshold: None,
+            past: vec![],
+            controls: vec![],
+            waiting_on_caller: vec![held],
+        };
+        let host = HostStatus {
+            streams: vec![work],
+            ..HostStatus::default()
+        };
+        let lines = host_lines(&host);
+        assert_eq!(
+            lines[4..6],
+            [
+                "    waiting for room: /r/places/fix--two's code in work, priority 0, waits: room, the stream work at its bound of 1".to_string(),
+                "    waiting on its caller: /r/places/fix--one's code in work as operation, priority 2, waits: a hold, on its caller's word: read the plan first".to_string(),
+            ],
+            "{lines:?}"
+        );
+    }
+
     /// host-queue's "Each reason in the person's form": each entry of the
     /// queue gives its place, stage, stream, label and priority, then
     /// `waits:` and the one reason that holds it.
@@ -7756,6 +7949,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            waiting_on_caller: vec![],
         };
         let host = HostStatus {
             streams: vec![
@@ -7878,6 +8072,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            waiting_on_caller: vec![],
         };
         assert_eq!(
             label_lines(&stream),
@@ -7968,6 +8163,7 @@ mod tests {
             threshold,
             past,
             controls: vec![],
+            waiting_on_caller: vec![],
         };
         let host = HostStatus {
             streams: vec![

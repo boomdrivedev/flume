@@ -27,9 +27,9 @@ use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::start::Starts;
 use crate::{
-    AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
-    Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStart, StreamStatus, TitleFrom,
-    TitleHeld,
+    AccountPast, AccountStatus, Act, Answer, CallerWait, Engine, HostStatus, LabelStatus,
+    PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStart,
+    StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::borrow::Cow;
@@ -68,6 +68,10 @@ pub(crate) struct Queue {
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
+    /// Each stage of a live place that waits on its caller's word, on hold
+    /// or on its place's failed readiness, with its stream, from the same
+    /// read of every place, the earliest first.
+    pub on_caller: Vec<(String, CallerWait)>,
     /// Each drive's live controls on this host, by the drive's id: the
     /// drives whose places stand on the host, the host's own and those it
     /// is attached to, each that holds a mark or a record.
@@ -984,6 +988,23 @@ impl Queue {
         u32::try_from(ahead).unwrap_or(u32::MAX)
     }
 
+    /// Each stage waiting for room as status gives it, in the order they
+    /// would start, each with the one reason that holds it.
+    pub fn queued(&self) -> Vec<Queued> {
+        self.waiting
+            .iter()
+            .map(|waiting| Queued {
+                place: waiting.place.clone(),
+                stage: waiting.stage.clone(),
+                stream: waiting.stream.clone(),
+                label: waiting.label.clone(),
+                priority: waiting.priority,
+                since: waiting.since,
+                wants: self.want_of(waiting),
+            })
+            .collect()
+    }
+
     /// The one reason that holds `waiting`, a stage of the queue: what it
     /// wants, else its turn with how many stages ahead of it can start,
     /// never the host's room by default
@@ -1196,6 +1217,31 @@ impl Engine {
                 },
             );
         }
+        let mut on_caller: Vec<(String, CallerWait)> = every
+            .iter()
+            .map(|read| &read.state)
+            .flat_map(|held| {
+                (0..held.stages.len()).filter_map(move |index| {
+                    // No entry of the queue is read: a stage waiting for
+                    // room gives none here.
+                    let waits = crate::status::stage_wait(held, index, &[])?;
+                    Some((
+                        held.place.stream.name.clone(),
+                        CallerWait {
+                            place: held.place.id.clone(),
+                            stage: held.stages[index].name.clone(),
+                            label: self.label_of(&held.place).map(|label| label.name),
+                            priority: held.priority,
+                            waits,
+                        },
+                    ))
+                })
+            })
+            .collect();
+        on_caller.sort_by_key(|(_, wait)| {
+            let since = wait.waits.since();
+            (since.is_none(), since)
+        });
         let mut queue = Queue {
             running,
             bound: self.host.bound(),
@@ -1203,6 +1249,7 @@ impl Engine {
             stream_pools,
             pools,
             waiting: vec![],
+            on_caller,
             controls: self.controls_on_host(every.iter().map(|read| &read.state)),
         };
         let as_read = &queue;
@@ -1359,29 +1406,20 @@ impl Engine {
     /// the one reason that holds it, and the same for each stream. Each base's
     /// count takes the state of each agent in `agents` as status read it
     /// for its place.
+    /// `queue` and `queued` are the one read of the queue that status
+    /// gives each place's stages from, so a stage's reason and its entry's
+    /// are one (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub(crate) fn host_status(
         &self,
+        queue: &Queue,
+        queued: Vec<Queued>,
         agents: &BTreeMap<PlaceId, AgentState>,
         owing: &Owing,
     ) -> HostStatus {
-        let queue = self.queue();
         let declared = self.host_streams();
         let configuration = self.host.configuration();
         // The sources' roles are read once for the whole status.
         let roles = self.host.roles();
-        let queued: Vec<Queued> = queue
-            .waiting
-            .iter()
-            .map(|waiting| Queued {
-                place: waiting.place.clone(),
-                stage: waiting.stage.clone(),
-                stream: waiting.stream.clone(),
-                label: waiting.label.clone(),
-                priority: waiting.priority,
-                since: waiting.since,
-                wants: queue.want_of(waiting),
-            })
-            .collect();
         let mut streams: Vec<StreamStatus> = queue
             .streams
             .iter()
@@ -1450,6 +1488,12 @@ impl Engine {
                 pool: queue.pool_of(name).map(str::to_string),
                 threshold: stream.threshold,
                 past: queue.past_for(name),
+                waiting_on_caller: queue
+                    .on_caller
+                    .iter()
+                    .filter(|(stream, _)| stream == name)
+                    .map(|(_, wait)| wait.clone())
+                    .collect(),
             })
             .collect();
         streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
@@ -1718,6 +1762,7 @@ mod tests {
                 },
             )]),
             waiting: vec![],
+            on_caller: vec![],
             controls: BTreeMap::new(),
         }
     }

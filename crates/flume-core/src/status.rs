@@ -25,8 +25,8 @@ use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
     ExpiredEnd, GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus,
-    OwnTaskStatus, PlaceStatus, RegionStatus, SessionAnswer, SessionWait, SourceStatus,
-    StageStatus, SubmissionStatus, WaitingOn, Waits,
+    OwnTaskStatus, PlaceStatus, Queued, RegionStatus, SessionAnswer, SessionWait, SourceStatus,
+    StageStatus, StageWait, SubmissionStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -124,6 +124,11 @@ impl Engine {
                 .collect(),
         };
         let owing = self.owing();
+        // The queue is read once, before the places, so each stage waiting
+        // for room gives the reason of its entry, the one the host's part
+        // gives (status-reads-each-fact-where-it-lives-and-changes-nothing).
+        let queue = self.queue();
+        let queued = queue.queued();
         let mut reads = self.repository_reads(&held);
         let read: Vec<(&HeldState, Option<ReadAcross>, Option<CopiesStatus>)> = held
             .iter()
@@ -134,7 +139,7 @@ impl Engine {
             })
             .collect();
         let places = side_by_side(&read, |(held, submission, copies)| {
-            self.place_status_read(held, submission.clone(), copies.clone(), &owing)
+            self.place_status_read(held, submission.clone(), copies.clone(), &owing, &queued)
         });
         let agents: BTreeMap<PlaceId, AgentState> = places
             .iter()
@@ -142,7 +147,7 @@ impl Engine {
             .collect();
         Answer::Status {
             places,
-            host: self.host_status(&agents, &owing),
+            host: self.host_status(&queue, queued, &agents, &owing),
             repositories: vec![],
         }
     }
@@ -264,23 +269,28 @@ impl Engine {
         Some(CopiesStatus::of(fetcher.copies(repository), now))
     }
 
-    /// Every fact of one place, as it stands when asked.
+    /// Every fact of one place, as it stands when asked, the host's queue
+    /// read once for it.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
         let one = std::slice::from_ref(held);
         let (submission, copies) = self.repository_reads(one).remove(&0).unwrap_or_default();
-        self.place_status_read(held, submission, copies, &self.owing())
+        let queued = self.queue().queued();
+        self.place_status_read(held, submission, copies, &self.owing(), &queued)
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// as `submission` read it where its repository's merge queue was
     /// read for it, the copies of its repository as `copies` read them,
-    /// and its ends' deliveries as `owing` read them.
+    /// its ends' deliveries as `owing` read them, and each of its stages
+    /// waiting for room with the reason of its entry in `queued`, the
+    /// host's queue as status read it.
     fn place_status_read(
         &self,
         held: &HeldState,
         submission: Option<ReadAcross>,
         copies: Option<CopiesStatus>,
         owing: &Owing,
+        queued: &[Queued],
     ) -> PlaceStatus {
         let place = &held.place;
         let mut cannot_read = vec![];
@@ -528,6 +538,7 @@ impl Engine {
                     .map(|start| start.resumes.clone())
                     .unwrap_or_default(),
                 round: round_status(held, index),
+                waits: stage_wait(held, index, queued),
             })
             .collect();
         let group = current.and_then(|index| stages[index].group.clone());
@@ -821,6 +832,41 @@ pub(crate) fn session_answers(held: &HeldState, index: usize) -> Vec<SessionAnsw
             _ => None,
         })
         .collect()
+}
+
+/// The one reason that holds the stage at `index` of `held` where it
+/// waits to start, with since when: on hold, with its hold's words; on its
+/// place's failed readiness, with the step that failed as `waiting_on`
+/// words it; or, waiting for room, the reason of its entry in `queued`,
+/// the host's queue as status read it, and that entry's since. None for
+/// any other stage, and for a hold or a readiness of a place that is not
+/// live (status-gives-each-fact-of-each-place-with-where-it-came-from).
+pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> Option<StageWait> {
+    let stage = &held.stages[index];
+    let live = held.phase == Phase::Live;
+    match stage.state {
+        StageState::OnHold if live => Some(StageWait::Hold {
+            words: held
+                .hold_on(&stage.name)
+                .and_then(|hold| hold.words.clone()),
+            since: stage.since,
+        }),
+        StageState::WaitingOnReadiness if live => Some(StageWait::Readiness {
+            words: held
+                .readiness
+                .failed()
+                .map(|step| format!("{}: {}", step.step, step.words)),
+            since: stage.since,
+        }),
+        StageState::WaitingForRoom => queued
+            .iter()
+            .find(|queued| queued.place == held.place.id && queued.stage == stage.name)
+            .map(|queued| StageWait::Host {
+                wants: queued.wants.clone(),
+                since: queued.since,
+            }),
+        _ => None,
+    }
 }
 
 /// The stage of a live place that waits for room while a process runs

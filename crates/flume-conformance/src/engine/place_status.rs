@@ -24,7 +24,8 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
     DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    PoolStatus, ReadingStatus, Retry, RoomWanted, SessionAnswer, StageWait, StandingFound,
+    WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 
@@ -499,6 +500,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: A repository that binds no merge queue: a place launched there and the repository give the copy of origin the host's fetcher keeps from the launch, with its age, read with no call",
             cites: &["56", "20", "9"],
             run: a_repository_that_binds_no_merge_queue,
+        },
+        Scenario {
+            name: "status: A stage held at the launch: a fix launched with --hold code and the words read the plan first gives code's waits on hold, with those words and since when code was held, and no other stage a waits",
+            cites: &["56", "130"],
+            run: a_held_stage_waits_on_its_hold,
+        },
+        Scenario {
+            name: "status: A failed readiness: a change whose readiness step toolchain fails with no devenv gives its first stage's waits on readiness, with toolchain: no devenv and since when the stage waited",
+            cites: &["56", "130"],
+            run: a_failed_readiness_waits_on_its_step,
+        },
+        Scenario {
+            name: "status: A stage waiting for room: on a host of one running one, a second fix's code gives its waits on the host, the host's room at its bound of one, equal to its entry's in the host's queue, since its entry's time",
+            cites: &["56", "70"],
+            run: a_waiting_stage_gives_its_queues_want,
         },
     ]
 }
@@ -4621,5 +4637,116 @@ fn a_review_on_the_accounts_program(_: &()) -> Outcome {
         ),
         "the review's agent, its program and its account in the JSON form"
     );
+    Ok(())
+}
+
+/// Each stage of `status` that gives a `waits`, by its name.
+fn stages_waiting(status: &PlaceStatus) -> Vec<(String, StageWait)> {
+    status
+        .stages
+        .iter()
+        .filter_map(|stage| Some((stage.name.clone(), stage.waits.clone()?)))
+        .collect()
+}
+
+fn a_held_stage_waits_on_its_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let since = world.host.now();
+    launched(&world.engine.launch(&Launch {
+        hold: vec!["code".into()],
+        hold_words: std::collections::BTreeMap::from([(
+            "code".to_string(),
+            "read the plan first".to_string(),
+        )]),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::OnHold),
+        "code"
+    );
+    ensure_eq!(
+        stages_waiting(&world.status(&id)?),
+        vec![(
+            "code".to_string(),
+            StageWait::Hold {
+                words: Some("read the plan first".into()),
+                since: Some(since),
+            }
+        )],
+        "each stage's waits"
+    );
+    Ok(())
+}
+
+fn a_failed_readiness_waits_on_its_step(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .place
+        .set_readiness(REPOSITORY, &[("toolchain", false, "no devenv")]);
+    let since = world.host.now();
+    launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    let status = world.status(&id)?;
+    let first = status.stages[0].name.clone();
+    ensure_eq!(
+        status.stages[0].state,
+        StageState::WaitingOnReadiness,
+        "the first stage"
+    );
+    ensure_eq!(
+        stages_waiting(&status),
+        vec![(
+            first,
+            StageWait::Readiness {
+                words: Some("toolchain: no devenv".into()),
+                since: Some(since),
+            }
+        )],
+        "each stage's waits"
+    );
+    Ok(())
+}
+
+fn a_waiting_stage_gives_its_queues_want(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&World::id("fix", "one"));
+    world.host.advance(30);
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let id = World::id("fix", "two");
+    world.settle(&id);
+    world.host.advance(30);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code"
+    );
+    let entry = host(&world)?
+        .queue
+        .into_iter()
+        .find(|queued| queued.place == id)
+        .ok_or("the host's queue holds not the second fix")?;
+    ensure_eq!(
+        entry.wants,
+        RoomWanted::Host { bound: Some(1) },
+        "its entry's want"
+    );
+    ensure_eq!(
+        stages_waiting(&world.status(&id)?),
+        vec![(
+            "code".to_string(),
+            StageWait::Host {
+                wants: entry.wants.clone(),
+                since: entry.since,
+            }
+        )],
+        "each stage's waits"
+    );
+    ensure!(entry.since.is_some(), "its entry gives no since");
     Ok(())
 }

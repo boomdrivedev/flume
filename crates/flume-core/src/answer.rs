@@ -1812,6 +1812,28 @@ pub struct StreamStatus {
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     #[serde(default)]
     pub controls: Vec<StreamControls>,
+    /// Each stage of its live places that waits to start on its caller's
+    /// word, on hold or on its place's failed readiness, the earliest
+    /// first; read as none where a status holds none. Its `queue` keeps
+    /// the stages waiting for room alone, the order they would start in
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default)]
+    pub waiting_on_caller: Vec<CallerWait>,
+}
+
+/// A stage of a stream's live place that waits to start on its caller's
+/// word: its place, its stage, the label its place resolves to now, none
+/// where nothing gives one, its place's priority, and the one reason that
+/// holds it, with since when
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallerWait {
+    pub place: PlaceId,
+    pub stage: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    pub priority: i64,
+    pub waits: StageWait,
 }
 
 /// A live start that counts toward its stream's agents running: its
@@ -2124,6 +2146,50 @@ pub struct StageStatus {
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<RoundStatus>,
+    /// For a stage that waits to start, the one reason that holds it,
+    /// with since when; none for any other stage, and in a status written
+    /// before (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<StageWait>,
+}
+
+/// The one reason that holds a stage that waits to start, tagged `on`: a
+/// hold, which waits on its caller's word, with the hold's words; its
+/// place's readiness, which failed and waits on its caller's retry, with
+/// the step that failed and its words, as `waiting_on` words it; or the
+/// host, with the reason its entry in the host's queue gives, the same as
+/// that entry; each with since when the stage waits
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it,
+/// a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "on", rename_all = "snake_case")]
+pub enum StageWait {
+    Hold {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        since: Option<Seconds>,
+    },
+    Readiness {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        since: Option<Seconds>,
+    },
+    Host {
+        wants: RoomWanted,
+        since: Option<Seconds>,
+    },
+}
+
+impl StageWait {
+    /// Since when the stage waits.
+    pub fn since(&self) -> Option<Seconds> {
+        match self {
+            StageWait::Hold { since, .. }
+            | StageWait::Readiness { since, .. }
+            | StageWait::Host { since, .. } => *since,
+        }
+    }
 }
 
 /// The person's round a stage waits on, as status gives it.

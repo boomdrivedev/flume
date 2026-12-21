@@ -21,7 +21,7 @@ use super::launching::{attached_to, naming};
 use super::settling::{construct_begun, deliver_fix, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, RoomWanted, TitleFrom, TitleHeld};
+use flume_core::{Answer, CallerWait, RoomWanted, StageWait, TitleFrom, TitleHeld};
 use flume_fakes::FakeWindow;
 use flume_seams::*;
 use std::sync::Arc;
@@ -147,6 +147,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "streams: the fake host's work scripted with the title Work Agents has status give that title from stream",
             cites: &["106", "143"],
             run: a_scripted_title,
+        },
+        Scenario {
+            name: "streams: A held stage and a waiting one in one stream: work, bounded at one and running one, gives a fix whose code waits for room in its queue, short of its room at its bound of one, and a fix launched with --hold code in its waiting_on_caller, on hold with its words and since when, and personal gives neither",
+            cites: &["56", "143"],
+            run: a_streams_stages_on_their_callers,
         },
     ]
 }
@@ -1404,6 +1409,92 @@ fn the_display_in_status(_: &()) -> Outcome {
             Some("stream-name")
         ),
         "personal's display in the JSON form"
+    );
+    Ok(())
+}
+
+fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream(
+        "work",
+        Some(Stream {
+            agents: Some(1),
+            ..Stream::default()
+        }),
+    );
+    world.host.set_stream("personal", Some(Stream::default()));
+    let in_work = |name: &str, hold: bool| -> Result<PlaceId, String> {
+        launched(&world.engine.launch(&Launch {
+            stream: Some("work".into()),
+            hold: if hold { vec!["code".into()] } else { vec![] },
+            hold_words: if hold {
+                std::collections::BTreeMap::from([(
+                    "code".to_string(),
+                    "read the plan first".to_string(),
+                )])
+            } else {
+                std::collections::BTreeMap::new()
+            },
+            ..launch("fix", name, Some("x"))
+        }))?;
+        let id = World::id("fix", name);
+        world.settle(&id);
+        Ok(id)
+    };
+    let running = in_work("running", false)?;
+    let since = world.host.now();
+    let held = in_work("held", true)?;
+    world.host.advance(30);
+    let waiting = in_work("waiting", false)?;
+    ensure!(
+        world
+            .stage_state(&running, "code")
+            .is_some_and(StageState::running),
+        "the first fix's code does not run"
+    );
+    ensure_eq!(
+        (
+            world.stage_state(&held, "code"),
+            world.stage_state(&waiting, "code")
+        ),
+        (Some(StageState::OnHold), Some(StageState::WaitingForRoom)),
+        "the held fix's code and the waiting one's"
+    );
+    let work = stream_status(&world, "work")?;
+    ensure_eq!(
+        work.queue
+            .iter()
+            .map(|queued| (queued.place.clone(), queued.wants.clone()))
+            .collect::<Vec<_>>(),
+        vec![(
+            waiting,
+            RoomWanted::Stream {
+                stream: "work".into(),
+                bound: 1,
+            }
+        )],
+        "work's queue"
+    );
+    ensure_eq!(
+        work.waiting_on_caller,
+        vec![CallerWait {
+            place: held,
+            stage: "code".into(),
+            label: None,
+            priority: 0,
+            waits: StageWait::Hold {
+                words: Some("read the plan first".into()),
+                since: Some(since),
+            },
+        }],
+        "work's stages on their callers"
+    );
+    let personal = stream_status(&world, "personal")?;
+    ensure!(
+        personal.queue.is_empty() && personal.waiting_on_caller.is_empty(),
+        "personal gives a stage waiting: {:?} {:?}",
+        personal.queue,
+        personal.waiting_on_caller
     );
     Ok(())
 }
