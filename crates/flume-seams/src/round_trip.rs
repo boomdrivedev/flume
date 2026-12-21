@@ -8021,7 +8021,6 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
                 name: "cache".into(),
                 stem: "cache".into(),
                 base: "main".into(),
-                stream: "east".into(),
                 priority: 3,
                 recipients: vec!["ops".into()],
                 intent: Some("spring".into()),
@@ -8051,10 +8050,33 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
         version: 3,
         document: HostDocument::Notes(notes.clone()),
     });
-    let written = serde_json::to_value(HostDocument::Notes(notes)).unwrap();
+    let written = serde_json::to_value(HostDocument::Notes(notes.clone())).unwrap();
     assert_eq!(written["of"], "notes");
     assert_eq!(written["reads"]["boom"]["position"], 3720);
     assert!(written["launches"][0].get("refused").is_none());
+    let origin = &written["origins"]["elaboration:acme/study--cache"];
+    assert!(origin.get("stream").is_none(), "the origin keeps no stream");
+
+    // sent-notes' "An origin an earlier release kept with its stream": a
+    // drive's notes whose origin holds `stream`, as an earlier release
+    // wrote it, read with every other field as written, and written again
+    // with no stream.
+    let mut earlier = written.clone();
+    earlier["origins"]["elaboration:acme/study--cache"]["stream"] = "east".into();
+    let read: HostDocument = serde_json::from_value(earlier).expect("an earlier release's notes");
+    assert_eq!(
+        read,
+        HostDocument::Notes(notes),
+        "every other field as written"
+    );
+    let again = serde_json::to_value(&read).unwrap();
+    assert!(
+        again["origins"]["elaboration:acme/study--cache"]
+            .get("stream")
+            .is_none(),
+        "the notes written again hold no stream"
+    );
+    assert_eq!(again, written, "written again as this release writes them");
 
     // A read before its first ran and an origin whose launch named no
     // intent and carried no declaration write none of them.

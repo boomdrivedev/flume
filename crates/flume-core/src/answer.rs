@@ -1722,7 +1722,15 @@ pub struct StreamStatus {
     pub terminal_app: ProfileHeld,
     pub title: TitleHeld,
     pub priority: i64,
+    /// Its agents running: the number of `starts`.
     pub running: u32,
+    /// Each live start that its agents running counts, from the same read
+    /// of the places' starts as the count, each with the label it started
+    /// under; read as none where a status holds none
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
+    /// status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default)]
+    pub starts: Vec<StreamStart>,
     pub bound: Option<u32>,
     pub room: Option<u32>,
     pub queue: Vec<Queued>,
@@ -1753,6 +1761,19 @@ pub struct StreamStatus {
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     #[serde(default)]
     pub controls: Vec<StreamControls>,
+}
+
+/// A live start that counts toward its stream's agents running: its
+/// place, its stage, the start's number, and the label it started under,
+/// none where it started under none, left out of the JSON then
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamStart {
+    pub place: PlaceId,
+    pub stage: String,
+    pub start: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// An account of a stream's pool that the stream's threshold holds past:

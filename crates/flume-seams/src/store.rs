@@ -297,6 +297,11 @@ pub struct DriveNotes {
 /// An origin kept on the host with what launching its place's kind again
 /// needs, as the place's launch fixed it
 /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+/// It keeps no stream: the place launched for notes takes its own by the
+/// host's order
+/// (flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch).
+/// A document an earlier release wrote, whose origin holds `stream`, reads
+/// with that field dropped, and the next write of the notes holds none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OriginKept {
     /// The claims profile that named the origin, as the repository's
@@ -326,7 +331,6 @@ pub struct OriginKept {
     pub name: String,
     pub stem: String,
     pub base: String,
-    pub stream: String,
     pub priority: i64,
     #[serde(default)]
     pub recipients: Vec<String>,

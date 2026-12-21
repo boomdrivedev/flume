@@ -866,6 +866,7 @@ fn host_status() -> HostStatus {
             }],
             priority: 10,
             running: 2,
+            starts: vec![],
             bound: Some(2),
             room: Some(0),
             queue: vec![queued()],

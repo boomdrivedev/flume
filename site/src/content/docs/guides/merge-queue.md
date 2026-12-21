@@ -358,12 +358,18 @@ sluice forms the merge it would test, behind everything queued on
 A forecast in conflict with `main` itself, or a failed or conflicting
 submission, launches the fix on the branch at that settle, with no word
 of yours. The fix is a place of the kind named, cut from `train/spring`
-and landing on it. It's named for the base place and the fix's number,
-`spring-1`, and runs in the base place's stream, at its priority,
-delivering to its recipients. Its brief is one line saying what it's for
-over sluice's words. For a conflict, that line asks it to merge the
-revision of `main` sluice names into the branch first, resolving the
-files contested; for a failure, to make the branch pass the checks that
+and landing on it, in the base place's drive. It's named for the base
+place and the fix's number, `spring-1`, runs at the base place's
+priority and delivers to its recipients. It takes its stream as any
+launch that names none does: the host's selectors for its own
+repository and kind, else its drive's own stream, else `default`
+([a place's stream](/guides/agent-settings/#a-places-stream)), and
+never its base place's: the host's selector of
+`match = { kind = "fix" }` runs this fix in its stream whatever stream
+`train--spring` runs in. Its brief is one line saying what it's for over
+sluice's words. For a conflict, that line asks it to merge the revision
+of `main` sluice names into the branch first, resolving the files
+contested; for a failure, to make the branch pass the checks that
 failed. A forecast that conflicts only with work queued ahead launches
 nothing, and the next settle forecasts again.
 

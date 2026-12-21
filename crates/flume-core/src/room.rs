@@ -25,9 +25,11 @@ use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Us
 use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
+use crate::start::Starts;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
-    Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStatus, TitleFrom, TitleHeld,
+    Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStart, StreamStatus, TitleFrom,
+    TitleHeld,
 };
 use flume_seams::*;
 use std::borrow::Cow;
@@ -82,6 +84,10 @@ pub(crate) struct Queue {
 #[derive(Clone, Default)]
 pub(crate) struct StreamRoom {
     pub running: u32,
+    /// Each live start the queue's read counted in `running`, with the
+    /// label it started under; a claim made after the read adds to
+    /// `running` alone.
+    pub starts: Vec<StreamStart>,
     pub bound: Option<u32>,
     pub priority: i64,
     pub threshold: Option<u32>,
@@ -125,6 +131,7 @@ impl StreamRoom {
         let fault = fault_of(name, &stream);
         StreamRoom {
             running: 0,
+            starts: vec![],
             held: stream.agents.is_some() && fault.is_none(),
             bound: stream.agents,
             priority: stream.priority,
@@ -1043,26 +1050,31 @@ impl Engine {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
             // (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
-            let live: Vec<&StartHeld> = held
-                .stages
-                .iter()
-                .filter_map(|stage| {
-                    stage
-                        .start
-                        .as_ref()
-                        .filter(|start| start.live && !start.command)
-                })
+            // The live starts that status reads for each place's agent are
+            // the ones counted here, and each is listed under its stream,
+            // so the stream's number is the length of its list.
+            let live: Vec<(usize, &StartHeld)> = held
+                .live_starts()
+                .filter(|(_, start)| !start.command)
                 .collect();
             let count = u32::try_from(live.len()).unwrap_or(u32::MAX);
             running = running.saturating_add(count);
             let stream = streams.entry(held.place.stream.name.clone()).or_default();
-            stream.running = stream.running.saturating_add(count);
-            for label in live.iter().filter_map(|start| start.label.as_ref()) {
+            for (index, start) in &live {
+                stream.starts.push(StreamStart {
+                    place: held.place.id.clone(),
+                    stage: held.stages[*index].name.clone(),
+                    start: start.n,
+                    label: start.label.as_ref().map(|label| label.name.clone()),
+                });
+            }
+            stream.running = u32::try_from(stream.starts.len()).unwrap_or(u32::MAX);
+            for label in live.iter().filter_map(|(_, start)| start.label.as_ref()) {
                 if let Some(room) = stream.labels.get_mut(&label.name) {
                     room.running = room.running.saturating_add(1);
                 }
             }
-            for start in &live {
+            for (_, start) in &live {
                 let Some(account) = start.account.as_ref() else {
                     continue;
                 };
@@ -1358,7 +1370,8 @@ impl Engine {
                 terminal_app: display.terminal_app,
                 title,
                 priority: stream.priority,
-                running: stream.running,
+                running: u32::try_from(stream.starts.len()).unwrap_or(u32::MAX),
+                starts: stream.starts.clone(),
                 bound: stream.bound,
                 room: stream.room(),
                 queue: queued

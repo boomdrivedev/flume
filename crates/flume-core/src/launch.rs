@@ -34,7 +34,11 @@
 //! else its drive's own where an attachment of the host names its drive
 //! (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
 //! `default`. No record another place wrote, its intent's affinity among
-//! them, chooses it. A stream that is none of the host's streams, or whose
+//! them, chooses it. A place flume launches for another place, a base
+//! place's fix or a place for the notes sent on an earlier place's work,
+//! takes its stream by the same order, and no launch copies an origin's
+//! stream (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
+//! A stream that is none of the host's streams, or whose
 //! multiplexer names a terminal profile that flume does not carry, refuses
 //! the launch (each-place-runs-in-one-stream-that-the-host-declares).
 //! The place's intent is the launch's name, else its repository and base.
@@ -1728,7 +1732,10 @@ impl Engine {
     /// own stream of the place's drive `drive` where an attachment of the
     /// host names it
     /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
-    /// `default`. No affinity is read. A stream that is none of the host's
+    /// `default`. No affinity is read. A launch flume makes for another
+    /// place, a base place's fix or a place for notes, names no stream, so
+    /// it comes here by the same order, and no launch copies an origin's
+    /// stream. A stream that is none of the host's
     /// streams refuses the launch, naming the stream and the selector that
     /// gave it, or what else named it. A stream that a live control drains
     /// for the launch's drive refuses it too, naming the stream and the

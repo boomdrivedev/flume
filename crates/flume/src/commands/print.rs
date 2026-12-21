@@ -2657,20 +2657,52 @@ fn controls_line(controls: &StreamControls) -> String {
 }
 
 /// A stream's labels, each as `label <name>: owed <n>, reserved <m>, <r>
-/// agents running, <w> waiting`; `what its labels are owed is passed
-/// over: it states no bound` where it states none; and what it refuses
-/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+/// agents running, <w> waiting`, with the starts it runs under it, each
+/// as `<place> <stage>:<n>`; each label a start ran under that the
+/// stream gives no share, as `label <name>, which the stream gives no
+/// share: <n> agents running`, and `no label: <n> agents running`, each
+/// with its starts; `what its labels are owed is passed over: it states
+/// no bound` where it states none; and what it refuses. Every start its
+/// agents running counts is named once, so the stream's number comes
+/// with as many names
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more,
+/// how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 fn label_lines(stream: &StreamStatus) -> Vec<String> {
-    let mut lines: Vec<String> = stream
-        .labels
+    let under = |label: Option<&str>| -> Vec<String> {
+        stream
+            .starts
+            .iter()
+            .filter(|start| start.label.as_deref() == label)
+            .map(|start| format!("      {} {}:{}", start.place, start.stage, start.start))
+            .collect()
+    };
+    let mut lines: Vec<String> = vec![];
+    for label in &stream.labels {
+        lines.push(format!(
+            "    label {}: owed {}, reserved {}, {} agents running, {} waiting",
+            label.name, label.owed, label.reserved, label.running, label.waiting
+        ));
+        lines.extend(under(Some(&label.name)));
+    }
+    let unshared: std::collections::BTreeSet<&str> = stream
+        .starts
         .iter()
-        .map(|label| {
-            format!(
-                "    label {}: owed {}, reserved {}, {} agents running, {} waiting",
-                label.name, label.owed, label.reserved, label.running, label.waiting
-            )
-        })
+        .filter_map(|start| start.label.as_deref())
+        .filter(|name| stream.labels.iter().all(|label| label.name != *name))
         .collect();
+    for name in unshared {
+        let starts = under(Some(name));
+        lines.push(format!(
+            "    label {name}, which the stream gives no share: {} agents running",
+            starts.len()
+        ));
+        lines.extend(starts);
+    }
+    let unlabelled = under(None);
+    if !unlabelled.is_empty() {
+        lines.push(format!("    no label: {} agents running", unlabelled.len()));
+        lines.extend(unlabelled);
+    }
     if stream.reserves == Reserves::PassedOver {
         lines.push("    what its labels are owed is passed over: it states no bound".into());
     }
@@ -2873,6 +2905,7 @@ mod tests {
             faults: vec![],
             priority: 0,
             running: 0,
+            starts: vec![],
             bound: None,
             room: None,
             queue: vec![],
@@ -3320,6 +3353,7 @@ mod tests {
             faults: vec![],
             priority: 0,
             running: 0,
+            starts: vec![],
             bound: None,
             room: None,
             queue: vec![],
@@ -3386,6 +3420,7 @@ mod tests {
             },
             priority: 0,
             running: 0,
+            starts: vec![],
             bound: None,
             room: None,
             queue: vec![],
@@ -7337,6 +7372,7 @@ mod tests {
                     faults: vec![],
                     priority: 10,
                     running: 4,
+                    starts: vec![],
                     bound: Some(4),
                     room: Some(0),
                     queue: vec![work],
@@ -7376,6 +7412,7 @@ mod tests {
                     faults: vec![],
                     priority: 0,
                     running: 2,
+                    starts: vec![],
                     bound: Some(3),
                     room: Some(1),
                     queue: vec![personal],
@@ -7415,6 +7452,7 @@ mod tests {
                     faults: vec![],
                     priority: 0,
                     running: 0,
+                    starts: vec![],
                     bound: None,
                     room: None,
                     queue: vec![],
@@ -7628,6 +7666,7 @@ mod tests {
             faults: vec![],
             priority: 0,
             running: 5,
+            starts: vec![],
             bound,
             room: bound.map(|_| 0),
             queue: vec![],
@@ -7689,6 +7728,123 @@ mod tests {
         );
     }
 
+    /// streams' "A stream's count lists its starts", the person's form:
+    /// each start under the label it started under, a label the stream
+    /// gives no share with its own line, and those of no label under `no
+    /// label`, so six agents running come with six names
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
+    /// a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+    #[test]
+    fn a_streams_starts_under_its_labels() {
+        use flume_core::{LabelStatus, StreamStart};
+        let start = |place: &str, stage: &str, n: u32, label: Option<&str>| StreamStart {
+            place: flume_seams::PlaceId::new(format!("/r/places/{place}")),
+            stage: stage.into(),
+            start: n,
+            label: label.map(str::to_string),
+        };
+        let starts = vec![
+            start("deploy--a", "work", 1, Some("operation")),
+            start("research--c", "work", 2, None),
+            start("deploy--b", "work", 1, Some("operation")),
+            start("research--d", "work", 1, None),
+            start("research--e", "work", 3, None),
+            start("research--f", "work", 1, None),
+        ];
+        let stream = StreamStatus {
+            name: "work".into(),
+            multiplexer: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Host,
+            },
+            view: ViewHeld {
+                view: View::Terminal,
+                from: NamedBy::Neither,
+            },
+            terminal_app: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Neither,
+            },
+            title: TitleHeld {
+                title: "work".into(),
+                from: TitleFrom::StreamName,
+            },
+            session: SessionHeld {
+                name: Some("work".into()),
+                from: SessionFrom::StreamName,
+            },
+            sessions: vec![],
+            faults: vec![],
+            priority: 0,
+            running: 6,
+            starts,
+            bound: Some(6),
+            room: Some(0),
+            queue: vec![],
+            labels: vec![
+                LabelStatus {
+                    name: "operation".into(),
+                    owed: 1,
+                    reserved: 0,
+                    reserve: 1,
+                    keep_free: 0,
+                    running: 2,
+                    waiting: 0,
+                },
+                LabelStatus {
+                    name: "planning".into(),
+                    owed: 2,
+                    reserved: 0,
+                    reserve: 2,
+                    keep_free: 0,
+                    running: 0,
+                    waiting: 0,
+                },
+            ],
+            reserves: Reserves::Held,
+            refused: None,
+            view_refused: None,
+            answerer: None,
+            pool: None,
+            threshold: None,
+            past: vec![],
+            controls: vec![],
+        };
+        assert_eq!(
+            label_lines(&stream),
+            [
+                "    label operation: owed 1, reserved 0, 2 agents running, 0 waiting",
+                "      /r/places/deploy--a work:1",
+                "      /r/places/deploy--b work:1",
+                "    label planning: owed 2, reserved 0, 0 agents running, 0 waiting",
+                "    no label: 4 agents running",
+                "      /r/places/research--c work:2",
+                "      /r/places/research--d work:1",
+                "      /r/places/research--e work:3",
+                "      /r/places/research--f work:1",
+            ]
+        );
+        let named = label_lines(&stream)
+            .iter()
+            .filter(|line| line.starts_with("      "))
+            .count();
+        assert_eq!(named, 6, "six agents running come with six names");
+        let unshared = StreamStatus {
+            starts: vec![start("deploy--night", "work", 1, Some("nightly"))],
+            running: 1,
+            labels: vec![],
+            reserves: Reserves::None,
+            ..stream
+        };
+        assert_eq!(
+            label_lines(&unshared),
+            [
+                "    label nightly, which the stream gives no share: 1 agents running",
+                "      /r/places/deploy--night work:1",
+            ]
+        );
+    }
+
     /// A stream's threshold in the person's form: under vpp, after its
     /// display and before its labels, its threshold on its pool and each
     /// account past it; a stream with no pool, that its agents run under
@@ -7722,6 +7878,7 @@ mod tests {
             faults: vec![],
             priority: 0,
             running: 0,
+            starts: vec![],
             bound: None,
             room: None,
             queue: vec![],
