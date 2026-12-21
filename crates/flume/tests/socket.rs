@@ -4197,3 +4197,28 @@ async fn a_drive_taken_out_of_sources_is_passed_over() {
     );
     host.stop().await;
 }
+
+/// The set at `version` with each tool of `tools` at its version, as the
+/// managed layer's `[set]` reads.
+fn a_set(version: &str, tools: &[(&str, &str)]) -> SetVersions {
+    SetVersions {
+        version: version.into(),
+        tools: tools
+            .iter()
+            .map(|(name, version)| (name.to_string(), version.to_string()))
+            .collect(),
+    }
+}
+
+/// The core gives the host's set as the host gives it: none where the
+/// fake host gives none, and the fake host's set where it gives one
+/// (flume-reads-the-sets-versions-from-its-managed-layers-set-table,
+/// code-outside-a-profile-names-no-tool).
+#[test]
+fn the_core_gives_the_hosts_set() {
+    let world = World::new();
+    assert_eq!(world.engine().set_versions(), None, "no set");
+    let set = a_set("0.55.4", &[("sluice", "0.125.0"), ("boom", "0.38.0")]);
+    world.host.set_set_versions(Some(set.clone()));
+    assert_eq!(world.engine().set_versions(), Some(set), "the host's set");
+}

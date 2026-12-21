@@ -1216,6 +1216,14 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// The managed layer's `[set]` as the host's configuration stands
+    /// now: the set of tools that the host runs together with flume, with
+    /// its version and each tool's. None when it gives none, and by default
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    fn set_versions(&self) -> Option<SetVersions> {
+        None
+    }
+
     /// Each drive that an attachment of the host names, by its id with
     /// the name the attachment gives it, in order of the id, as the
     /// attachments stand now; none on a host that is not attached or whose
