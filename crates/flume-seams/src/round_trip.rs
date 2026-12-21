@@ -546,6 +546,10 @@ fn held() -> HeldState {
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
+        priority_from: PriorityHeld {
+            from: PriorityFrom::Control,
+            control: Some("ctl-1".into()),
+        },
         shown: Some("code · working; 1 running".into()),
         ends: ends(),
         role: Some("madswan/planner".into()),
@@ -808,6 +812,7 @@ fn a_launch() {
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
+        priority_from: PriorityFrom::Launch,
     });
     // A launch that names no drive writes none, and reads back with none
     // (a-places-drive-is-the-one-its-launch-names); and one that names no
@@ -2225,6 +2230,38 @@ fn a_hibernations_types_round_trip() {
         hibernate_after: Some("20m".into()),
         ..Settings::default()
     });
+}
+
+/// place-status's "A document written before": a held state that holds a
+/// priority and no source reads the priority from its launch, and writes
+/// it again with that source
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// an-upgrade-of-flume-or-sluice-starts-with-no-state).
+#[test]
+fn a_held_state_with_no_priority_source() {
+    let mut before = serde_json::to_value(held()).expect("held state as JSON");
+    before
+        .as_object_mut()
+        .unwrap()
+        .remove("priority_from")
+        .expect("a priority's source written");
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.priority, -3, "the priority");
+    assert_eq!(
+        read.priority_from,
+        PriorityHeld {
+            from: PriorityFrom::Launch,
+            control: None,
+        },
+        "the priority's source"
+    );
+    let again = serde_json::to_value(&read).expect("written again");
+    assert_eq!(
+        again["priority_from"],
+        serde_json::json!({ "from": "launch" }),
+        "the source written again"
+    );
+    round_trips(read);
 }
 
 /// A held state written before hibernation: its stages hibernate none,

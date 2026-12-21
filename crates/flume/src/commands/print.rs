@@ -16,10 +16,10 @@ use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, ControlMark, Conversation, EndOf, FixEnded, Forecast, Given,
     HeldFrom, Hold, HoldOn, HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer,
-    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness,
-    Reading, RecipientsFrom, Seconds, SelectorMatch, SessionFrom, SessionHeld, StopKind,
-    StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits,
-    Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Phase, PlaceRead, PriorityFrom,
+    PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch,
+    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart,
+    UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -510,8 +510,12 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if let Some(mark) = &place.mark {
         facts.push(format!("mark {mark}"));
     }
-    if place.priority != 0 {
-        facts.push(format!("priority {}", place.priority));
+    if place.priority != 0 || place.priority_from.from != PriorityFrom::Launch {
+        facts.push(format!(
+            "priority {} ({})",
+            place.priority,
+            priority_from_words(&place.priority_from)
+        ));
     }
     if let Some(head) = &place.head {
         facts.push(format!("head {head}"));
@@ -2098,6 +2102,20 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
         lines.push(format!("    made: {line}"));
     }
     lines
+}
+
+/// Where a place's priority came from, as a person reads it
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+fn priority_from_words(from: &PriorityHeld) -> String {
+    match (from.from, &from.control) {
+        (PriorityFrom::Launch, _) => "from its launch".into(),
+        (PriorityFrom::Offer, _) => "from an offer".into(),
+        (PriorityFrom::Origin, _) => "from the place it was launched for".into(),
+        (PriorityFrom::Role, _) => "from its role's entry".into(),
+        (PriorityFrom::Caller, _) => "from a caller's change".into(),
+        (PriorityFrom::Control, Some(id)) => format!("from the live control {id}"),
+        (PriorityFrom::Control, None) => "from a live control".into(),
+    }
 }
 
 /// The one reason that holds a stage that waits to start, as a person
@@ -5847,6 +5865,7 @@ mod tests {
             waits_on_session: None,
             holds: vec![],
             priority: 0,
+            priority_from: PriorityHeld::default(),
             stream: StreamHeld {
                 name: "default".into(),
                 from: StreamFrom::Default,
@@ -7687,6 +7706,41 @@ mod tests {
             stream_line(&stream, None, &intent),
             "  stream vpp (from drive), intent of /r on main"
         );
+    }
+
+    /// place-status's "A priority's source in the person's form": a
+    /// priority named with its source, and one of zero from its launch
+    /// named not at all.
+    #[test]
+    fn a_priority_with_its_source() {
+        let at = |priority, from, control: Option<&str>| PlaceStatus {
+            priority,
+            priority_from: PriorityHeld {
+                from,
+                control: control.map(str::to_string),
+            },
+            ..a_place()
+        };
+        let facts = |place: &PlaceStatus| {
+            place_lines(place)
+                .into_iter()
+                .find(|line| line.starts_with("  branch "))
+                .unwrap_or_default()
+        };
+        assert!(
+            facts(&at(7, PriorityFrom::Caller, None))
+                .ends_with(", priority 7 (from a caller's change)"),
+            "{}",
+            facts(&at(7, PriorityFrom::Caller, None))
+        );
+        assert!(
+            facts(&at(9, PriorityFrom::Control, Some("c-1")))
+                .ends_with(", priority 9 (from the live control c-1)"),
+            "{}",
+            facts(&at(9, PriorityFrom::Control, Some("c-1")))
+        );
+        let zero = facts(&at(0, PriorityFrom::Launch, None));
+        assert!(!zero.contains("priority"), "{zero}");
     }
 
     /// place-status's "The input in the person's form": a place whose

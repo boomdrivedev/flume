@@ -1255,6 +1255,10 @@ impl Engine {
             },
             failures: vec![],
             priority: launch.priority,
+            priority_from: PriorityHeld {
+                from: launch.priority_from,
+                control: None,
+            },
             shown: None,
             ends: vec![],
             role: role.map(str::to_string),

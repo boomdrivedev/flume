@@ -418,6 +418,7 @@ impl Engine {
                 .then(|| fixes_as.from.declaration_file.clone())
                 .flatten(),
             priority: held.priority,
+            priority_from: PriorityFrom::Origin,
             recipients: place.recipients.clone(),
             stall_after: Some(held.stall_after),
             drive: Some(place.drive.clone()),

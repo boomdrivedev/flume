@@ -482,6 +482,10 @@ fn place_status() -> PlaceStatus {
             },
         ],
         priority: 2,
+        priority_from: PriorityHeld {
+            from: PriorityFrom::Control,
+            control: Some("ctl-1".into()),
+        },
         stream: StreamHeld {
             name: "work".into(),
             from: StreamFrom::HostRepository,
@@ -2054,6 +2058,9 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].place",
             "status.places[].store_id",
             "status.places[].priority",
+            "status.places[].priority_from",
+            "status.places[].priority_from.control",
+            "status.places[].priority_from.from",
             "status.places[].stream",
             "status.places[].stream.from",
             "status.places[].stream.name",

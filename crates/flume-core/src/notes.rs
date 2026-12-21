@@ -444,6 +444,7 @@ impl Engine {
             base: kept.base.clone(),
             declaration: kept.declaration.clone(),
             priority: kept.priority,
+            priority_from: PriorityFrom::Origin,
             recipients: kept.recipients.clone(),
             intent: kept.intent.clone(),
             drive: Some(drive.to_string()),

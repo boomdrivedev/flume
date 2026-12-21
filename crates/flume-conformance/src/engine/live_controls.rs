@@ -722,6 +722,24 @@ fn store_id(world: &World, id: &PlaceId) -> Result<String, String> {
         .ok_or_else(|| format!("the place {id} names no trace"))
 }
 
+/// A reprioritise `id` of the place `place` to `priority`, asked in
+/// local's store and done.
+pub(super) fn reprioritised(world: &World, id: &str, place: &PlaceId, priority: i64) -> Outcome {
+    let stored = store_id(world, place)?;
+    ask(
+        &world.drive,
+        &[&control(
+            id,
+            ControlActFacts::Reprioritise {
+                place: stored,
+                priority,
+            },
+        )],
+    )?;
+    answer(world, LOCAL_DRIVE)?;
+    Ok(())
+}
+
 /// On a host of one agent whose store of local speaks every version, a fix
 /// that runs and a fix `two` that waits for room, and a reprioritise of
 /// `two` to 7 asked: `two` and its id in flume's store.

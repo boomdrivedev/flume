@@ -586,6 +586,7 @@ impl Engine {
             waits_on_session: session_wait(held),
             holds: held.holds.clone(),
             priority: held.priority,
+            priority_from: held.priority_from.clone(),
             stream: place.stream.clone(),
             label: self.label_of(place),
             intent: place.intent.clone(),

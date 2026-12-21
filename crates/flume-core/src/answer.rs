@@ -579,6 +579,12 @@ pub struct PlaceStatus {
     /// The place's priority, its caller's.
     #[serde(default)]
     pub priority: i64,
+    /// Where its priority came from: its launch, an offer, the place it
+    /// was launched for, a role's entry, a caller's change, or a live
+    /// control with its id; its launch in a status written before
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default)]
+    pub priority_from: PriorityHeld,
     /// The stream the place runs in, fixed at its launch, and where it
     /// came from (each-place-runs-in-one-stream-that-the-host-declares).
     pub stream: StreamHeld,

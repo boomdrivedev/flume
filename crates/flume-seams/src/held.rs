@@ -31,6 +31,13 @@ pub struct HeldState {
     /// caller after.
     #[serde(default)]
     pub priority: i64,
+    /// Where its priority came from, written in the write that sets the
+    /// priority; read as its launch's where a document holds none, as one
+    /// written before does
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+    /// an-upgrade-of-flume-or-sluice-starts-with-no-state).
+    #[serde(default)]
+    pub priority_from: PriorityHeld,
     /// The clues last shown for the place, so a settle shows them again
     /// only when they change. Never read to decide anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3047,6 +3054,32 @@ pub struct StartRecord {
     pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+}
+
+/// Where a place's priority came from, and, for a live control's
+/// reprioritise, the control's id
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriorityHeld {
+    pub from: PriorityFrom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+}
+
+/// What gave a place's priority: its launch, zero where it gave none; an
+/// offer's; the place it was launched for, a fix's base place or the
+/// earlier place of a place for notes; a role's entry; a caller's change;
+/// or a live control's reprioritise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriorityFrom {
+    #[default]
+    Launch,
+    Offer,
+    Origin,
+    Role,
+    Caller,
+    Control,
 }
 
 /// The account a start runs under: its pool, its name, and whether the

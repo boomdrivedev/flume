@@ -14,7 +14,9 @@ use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
-use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended, train_on};
+use super::base_places::{
+    forecast_conflict, mend_fix, spring, spring_mended, spring_mended_at, train_on,
+};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
 use super::settling::deliver_fix;
@@ -28,6 +30,7 @@ use flume_core::{
     WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
+use flume_seams::{PriorityFrom, PriorityHeld};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -520,6 +523,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: A brief and parameters: a fix launched with a brief of two lines and parameters gives its brief whole and its params as the file in the place's own folder, and a fix launched with neither gives neither",
             cites: &["56"],
             run: status_gives_the_input,
+        },
+        Scenario {
+            name: "status: Each source of a priority: a fix launched at 5 gives 5 from launch, a fix a caller changes to 7 gives 7 from caller, a fix a live control reprioritises to 9 gives 9 from control with the control's id, and a base place at 3's fix gives 3 from origin",
+            cites: &["56", "70", "180"],
+            run: a_priority_from_each_source,
         },
     ]
 }
@@ -4794,6 +4802,69 @@ fn status_gives_the_input(_: &()) -> Outcome {
         (status.brief, status.params),
         (None, None),
         "the second fix's brief and parameters"
+    );
+    Ok(())
+}
+
+/// The priority status gives the place `id`, with its source.
+fn priority_of(world: &World, id: &PlaceId) -> Result<(i64, PriorityHeld), String> {
+    let status = world.status(id)?;
+    Ok((status.priority, status.priority_from))
+}
+
+fn a_priority_from_each_source(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    let at = |name: &str, priority| -> Result<PlaceId, String> {
+        launched(&world.engine.launch(&Launch {
+            priority,
+            ..launch("fix", name, Some("x"))
+        }))?;
+        let id = World::id("fix", name);
+        world.settle(&id);
+        Ok(id)
+    };
+    let launched_at = at("launched", 5)?;
+    let changed = at("changed", 0)?;
+    let controlled = at("controlled", 0)?;
+    match world.engine.priority(&changed, 7) {
+        Answer::Acted { .. } => {}
+        other => return Err(format!("the caller's priority answered {other:?}")),
+    }
+    super::live_controls::reprioritised(&world, "ctl-priority", &controlled, 9)?;
+    let from = |from| PriorityHeld {
+        from,
+        control: None,
+    };
+    ensure_eq!(
+        priority_of(&world, &launched_at)?,
+        (5, from(PriorityFrom::Launch)),
+        "the launch's priority"
+    );
+    ensure_eq!(
+        priority_of(&world, &changed)?,
+        (7, from(PriorityFrom::Caller)),
+        "the caller's priority"
+    );
+    ensure_eq!(
+        priority_of(&world, &controlled)?,
+        (
+            9,
+            PriorityHeld {
+                from: PriorityFrom::Control,
+                control: Some("ctl-priority".into()),
+            }
+        ),
+        "the live control's priority"
+    );
+    spring_mended_at(&world, None, 3)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    ensure_eq!(
+        priority_of(&world, &mend_fix(1))?,
+        (3, from(PriorityFrom::Origin)),
+        "the base place's fix's priority"
     );
     Ok(())
 }

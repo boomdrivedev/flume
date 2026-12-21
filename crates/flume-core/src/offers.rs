@@ -457,6 +457,7 @@ impl Engine {
             brief: (!offered.brief.is_empty()).then(|| offered.brief.clone()),
             hold_submission: offered.hold_submission,
             priority: offered.priority,
+            priority_from: PriorityFrom::Offer,
             stream: offered.stream.clone(),
             intent: offered.intent.clone(),
             drive: Some(of.to_string()),

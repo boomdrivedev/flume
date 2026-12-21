@@ -759,6 +759,7 @@ pub(crate) mod tests {
             submission: SubmissionHeld::default(),
             failures: vec![],
             priority: 0,
+            priority_from: flume_seams::PriorityHeld::default(),
             shown: None,
             ends: vec![],
             role: None,

@@ -1656,6 +1656,18 @@ impl Engine {
                     return Step::Keep(Err(why));
                 }
                 held.priority = priority;
+                // Its source, in the write that sets it
+                // (status-gives-each-fact-of-each-place-with-where-it-came-from).
+                held.priority_from = match control {
+                    Some(id) => PriorityHeld {
+                        from: PriorityFrom::Control,
+                        control: Some(id.to_string()),
+                    },
+                    None => PriorityHeld {
+                        from: PriorityFrom::Caller,
+                        control: None,
+                    },
+                };
                 format!("the place {name}'s priority is {priority} now")
             };
             if let Some(id) = control {
