@@ -12,7 +12,7 @@ flume SHALL bind a second template, `command`, beside `stage`, a statechart of f
 #### Scenario: The command template's ends
 
 - **WHEN** a command stage's `stage.end` reads `passed`, and in another place `failed`
-- **THEN** each stage's region `run` moves to the final state of that name at that settle, and the kind's `{ final = "<end>" }` transition reads it at the next
+- **THEN** each stage's region `run` moves to the final state of that name at that settle's tick, and the kind's `{ final = "<end>" }` transition reads it at the next tick, which the same settle takes
 
 ### Requirement: A command stage declares its command
 

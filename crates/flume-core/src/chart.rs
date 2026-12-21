@@ -6,7 +6,12 @@
 //! the next state with each effect the tick planned performed:
 //! `start_sessions` records its stage's entry and the entry's sessions,
 //! each held as a stage of the place, and each is started as any stage
-//! is. flume moves no region of its own: the engine
+//! is. Where that tick's transitions were written, the settle settles the
+//! place again in the same command, its sessions stepped and its
+//! statechart ticked once more over a new read at the head, until a tick
+//! fires nothing or the settle's steps are spent
+//! (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may). flume moves
+//! no region of its own: the engine
 //! decides every transition, and an effect whose proof the evidence
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
@@ -17,10 +22,29 @@ use flume_seams::*;
 use std::collections::BTreeMap;
 use toml::Value;
 
+/// What one tick of a place's statechart did.
+enum Ticked {
+    /// It wrote nothing: nothing fired, or it could not tick.
+    Nothing,
+    /// It changed the place, or another settle's tick stands, and no
+    /// transition of its own was written.
+    Changed,
+    /// The transitions it fired were written.
+    Fired,
+}
+
 impl Engine {
     /// The settle's step for a place of a statechart kind: a session's
-    /// step where one moves, else the statechart's one tick of the settle,
-    /// which `ticked` says was taken; true when something changed.
+    /// step where one moves, else a tick of the statechart, until
+    /// `ticked` says the settle's last tick wrote no transition; true when
+    /// something changed. A tick whose transitions were written settles
+    /// the place again in the same command: its sessions stepped, then a
+    /// new read of its evidence at the head and one tick more, until a
+    /// tick fires nothing or the settle's steps are spent. So the settle
+    /// that reads a stage's end also moves its region and starts the next
+    /// entry's sessions
+    /// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may,
+    /// flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
     pub(crate) fn chart_step(&self, id: &PlaceId, held: &HeldState, ticked: &mut bool) -> bool {
         if (0..held.stages.len()).any(|index| self.step_session(id, held, index)) {
             return true;
@@ -28,8 +52,17 @@ impl Engine {
         if *ticked {
             return false;
         }
-        *ticked = true;
-        self.tick_chart(id)
+        match self.tick_chart(id) {
+            Ticked::Fired => true,
+            Ticked::Changed => {
+                *ticked = true;
+                true
+            }
+            Ticked::Nothing => {
+                *ticked = true;
+                false
+            }
+        }
     }
 
     /// Steps the session at `index` as a simple kind's current stage is
@@ -184,17 +217,17 @@ impl Engine {
     /// run turned over submitted or ended, a run over taken back into a
     /// stage on its submission's failure counted one going-back of the
     /// submission, and a failure no transition takes left waiting on the
-    /// caller. True when it wrote anything.
-    fn tick_chart(&self, id: &PlaceId) -> bool {
+    /// caller. It gives what it did.
+    fn tick_chart(&self, id: &PlaceId) -> Ticked {
         let Some(read) = self.store.read(id) else {
-            return false;
+            return Ticked::Nothing;
         };
         let held = read.state;
         if held.phase != Phase::Live {
-            return false;
+            return Ticked::Nothing;
         }
         let (Some(chart), Some(statechart)) = (&held.chart, &held.place.kind.statechart) else {
-            return false;
+            return Ticked::Nothing;
         };
         let charts = match self
             .resolver
@@ -210,7 +243,7 @@ impl Engine {
                         held.place.id
                     ),
                 );
-                return false;
+                return Ticked::Nothing;
             }
         };
         let place = &held.place;
@@ -244,7 +277,7 @@ impl Engine {
                             place.id, refusal.path, refusal.reason
                         ),
                     );
-                    return false;
+                    return Ticked::Nothing;
                 }
             };
         // The run is over once every top region holds a final state, as the
@@ -278,7 +311,7 @@ impl Engine {
                         .contains_key(&format!("{}.{}", fired.region, fired.to))
             });
         if tick.fired.is_empty() && over == chart.over && untaken.is_none() {
-            return false;
+            return Ticked::Nothing;
         }
         // Each stage `start_sessions` was planned at, by its path, with the
         // entry it records and the sessions of that entry: a command stage's
@@ -325,12 +358,12 @@ impl Engine {
         let next = ObjectHeld::of(&tick.next);
         let started = self.update(id, |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(vec![]);
+                return Step::Keep(None);
             }
             // A settle beside this one ticked first: its tick stands, and
             // this one's is not taken.
             if held.chart.as_ref().is_none_or(|chart| chart.state != from) {
-                return Step::Keep(vec![]);
+                return Step::Keep(None);
             }
             // A role's run is done at its run's end, with no caller's word,
             // its end committed before the write; where the store refuses
@@ -341,10 +374,10 @@ impl Engine {
                 && !held.place.kind.lands
                 && held.role.is_some();
             if done && self.commit_end(held, "done", None).is_err() {
-                return Step::Keep(vec![]);
+                return Step::Keep(None);
             }
             let Some(chart) = held.chart.as_mut() else {
-                return Step::Keep(vec![]);
+                return Step::Keep(None);
             };
             chart.state = next.clone();
             chart.decisions = decisions.clone();
@@ -439,12 +472,22 @@ impl Engine {
                     });
                 }
             }
-            Step::Write(started)
+            Step::Write(Some(started))
         });
-        for (index, words) in started.unwrap_or_default() {
+        // Nothing of this tick was written where another settle's tick
+        // stands, or the store refused its write: the next settle ticks
+        // again.
+        let Some(started) = started.flatten() else {
+            return Ticked::Changed;
+        };
+        for (index, words) in started {
             self.start_stage(id, index, words);
         }
-        true
+        if tick.fired.is_empty() {
+            Ticked::Changed
+        } else {
+            Ticked::Fired
+        }
     }
 
     /// The sessions of the stage at `path` for its entry `entry`: one for
