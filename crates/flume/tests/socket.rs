@@ -4658,3 +4658,105 @@ async fn the_hosts_versions_go_again_once_on_each_change() {
     );
     host.stop().await;
 }
+
+/// host-socket's "A reconnect with no change" and "A reconnect after a
+/// change": at the `v4.Spoken` naming 5 of a connection opened again, the
+/// host's versions go whole, under the id they were last sent with where
+/// they did not change while the socket was closed, and under a new id
+/// where they did (flume-host-keeps-its-socket-alive-with-websocket-pings,
+/// the-host-object-keeps-each-hosts-last-versions).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn after_a_reconnect_the_hosts_versions_go_again_whole() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("five-reconnect");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5])]);
+    let (_capacities, follow) = read_once(running(1));
+    let (mut versions, versioned) = versions_once(Some(&the_set()), Some("0.51.4"));
+    let _held = host.hold_with("acct-1", follow, versioned);
+    let first = until("the v5.Versions", Duration::from_secs(5), || {
+        versions_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+
+    // A reconnect with no change.
+    cloud.act(Act::Drop);
+    let again = until(
+        "the v5.Versions of the next socket",
+        Duration::from_secs(5),
+        || versions_of(&cloud.texts_of(1)).first().cloned(),
+    )
+    .await;
+    assert_eq!(again, first, "the versions last sent, under the same id");
+
+    // A reconnect after a change: the set moves while the socket is
+    // closed.
+    cloud.act(Act::Drop);
+    until("the drop said", Duration::from_secs(5), || {
+        (host
+            .said_of("acct-1")
+            .iter()
+            .filter(|line| line.contains("dropped"))
+            .count()
+            >= 2)
+            .then_some(())
+    })
+    .await;
+    assert!(versions.read(Some(&a_set(
+        "0.56.0",
+        &[("sluice", "0.125.0"), ("boom", "0.38.0")]
+    ))));
+    let changed = until(
+        "the v5.Versions of the third socket",
+        Duration::from_secs(5),
+        || versions_of(&cloud.texts_of(2)).first().cloned(),
+    )
+    .await;
+    assert_ne!(changed.0, first.0, "a new id");
+    assert_eq!(changed.1["set"], "0.56.0");
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(2)),
+        ["v1.Capacity", "v4.Capacity", "v5.Versions"],
+        "the third socket's frames"
+    );
+    host.stop().await;
+}
+
+/// host-socket's "Two accounts": the host's versions are the host's, so
+/// each account's socket carries the same `v5.Versions` under the same id
+/// (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions,
+/// each-host-has-one-host-object).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn each_account_carries_the_same_versions() {
+    let world = Arc::new(a_host_and_its_streams());
+    world.host.set_set_versions(Some(the_set()));
+    let (one, two) = (StandIn::start().await, StandIn::start().await);
+    for cloud in [&one, &two] {
+        cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5])]);
+    }
+    let host = ScratchHost::new("two-accounts-versions");
+    host.attach_with("acct-1", &one.origin(), &ATLAS, toml::Table::new());
+    host.attach_with("acct-2", &two.origin(), &ATLAS, toml::Table::new());
+    let (_changed, _carried, _follow) = host.carry_as(&world, Some("0.51.4"));
+    let read = |cloud: &StandIn| {
+        let cloud = cloud.clone();
+        until("the v5.Versions", Duration::from_secs(5), move || {
+            versions_of(&cloud.texts_of(0)).first().cloned()
+        })
+    };
+    let (by_one, by_two) = (read(&one).await, read(&two).await);
+    assert_eq!(by_one, by_two, "the same versions under the same id");
+    assert_eq!(by_one.1["set"], "0.55.4");
+    host.read_all(&one).await;
+    host.read_all(&two).await;
+    assert_eq!(
+        (
+            versions_of(&one.texts_of(0)).len(),
+            versions_of(&two.texts_of(0)).len()
+        ),
+        (1, 1),
+        "one v5.Versions on each socket"
+    );
+    host.stop().await;
+}
