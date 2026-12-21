@@ -15,8 +15,9 @@
 # git on scratch repositories, the plugins' and the flake's tests and the
 # tree's fast checks, for the projects a candidate affects
 # (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
-# main's gate adds the site's archive, on the pool, and the flake's
-# package, on deneb.
+# A bolt's gate and main's add the site's archive, on the pool, and
+# main's the flake's package, on deneb. [place] says where each check
+# runs.
 # The fast layer is in the gate: the person, 2026-12-18, through
 # boomdrive-planner: "Agents shouldn't be running by hand. They need to be
 # part of the merge sluice gate and then they could run by hand using
@@ -79,12 +80,53 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 github = { workflow = ".github/workflows/sluice.yml", action = "1d8f0b597d684172bf3a7cf15592889d1210b481" }
 signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04" }
+# The pool's machines take their tools from .prototools by proto, the
+# setup that sluice's action installs from its release by its digest, in
+# place of [tests] toolchain (a-pool-names-the-setup-of-its-machines).
+# No check builds a Nix package on the pool: nix:build runs on deneb
+# alone, below, so the pool names neither nix nor devenv
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
+setup = "proto"
 
+# Where each check runs, the branch's hosts or the pool: the person,
+# 2026-12-20, on design's card req_4f7e7eebcaf5432e8507, "Cheap on the
+# host; Linux and heavy tests on GitHub's pool"
+# (a-policy-lists-where-a-check-may-run@45e88444965b). The static and the
+# fast layers run on the hosts, deneb. The site's archive, the gate's one
+# check on linux-x64 and its archive, runs on the pool. The flake's
+# checks run on the hosts: nix:build builds the flake's package, which
+# needs Nix, and the pool's setup installs none
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
+# A key names a check as a run holds it, a tag or a task, so "nix:*"
+# names the flake's tasks that a branch requires by name, and the tasks
+# under #check-fast run where that tag does
+# (every-policy-table-that-names-checks-matches-its-keys-one-way@b1fa6c4c16d4).
+[place]
+"#check-static" = ["hosts"]
+"#check-fast" = ["hosts"]
+"site:release" = ["forge"]
+"nix:*" = ["hosts"]
+
+# A bolt requires each output task that main requires, the site's
+# archive, site:release, so a bolt's version carries the files a version
+# of main does and can be deployed; the person chose "Same checks as
+# main" (a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787).
+# nix:build stays main's alone: it builds the flake's package into no
+# file, and timber's component flume packs no output (.config/timber.toml).
 [branches."bolt/*"]
-required = ["#check-static", "#check-fast"]
-# A replay counts when a run deneb signed recorded a pass for its key
-# (a-replay-counts-only-through-a-trusted-pass-for-its-key).
-trust = ["sessions"]
+required = ["#check-static", "#check-fast", "site:release"]
+# A bolt's checks pass on macos-arm64, which only deneb runs and the pool
+# has no runner for, and [place] keeps #check-static and #check-fast on
+# the hosts, so neither goes to the pool's linux-x64, whose job installs
+# proto's pins alone and no Nix
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
+# The site's archive passes on linux-x64, in the pool, below.
+systems = ["macos-arm64"]
+# A bolt counts the runs deneb signs and the pool's, as main does. A
+# replay counts only when such a run recorded a pass for its key
+# (a-run-counts-only-through-a-signer-the-gate-trusts@40b9459a228e,
+# a-replay-counts-only-through-a-trusted-pass-for-its-key@36c75975cce1).
+trust = ["sessions", "forge"]
 parallel = 4
 batch = false
 flaky = "fail"
@@ -122,7 +164,10 @@ remote = "origin"
 [branches.main.pull_requests]
 reviews = 0
 
-# The site's archive on linux-x64 alone, which only the pool has a runner
-# for.
+# The site's archive on linux-x64 alone, on a bolt and on main, which only
+# the pool has a runner for.
+[branches."bolt/*".systems_for]
+"site:release" = ["linux-x64"]
+
 [branches.main.systems_for]
 "site:release" = ["linux-x64"]

@@ -671,6 +671,11 @@ fn the_modules_files_read_whole() {
         "clones, the root of the host's clones under the home"
     );
     assert_eq!(
+        config.main_checkouts,
+        Some(format!("{}/Code", home())),
+        "main_checkouts, the root of the host's main checkouts under the home"
+    );
+    assert_eq!(
         config.fetcher.as_deref(),
         Some("sluice"),
         "the host's fetcher"

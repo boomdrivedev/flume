@@ -62,7 +62,8 @@ let
   # A span as flume reads `ends_expire`: `<n>`, `<n>s`, `<n>m` or `<n>h`,
   # `<n>` from 1.
   span = types.strMatching "0*[1-9][0-9]*[smh]?";
-  # A path on the host as a source's file and `host.clones` name one, and
+  # A path on the host as a source's file, `host.clones` and
+  # `host.main_checkouts` name one, and
   # as flume reads it: absolute, or under `~`.
   located = types.strMatching "/.*|~|~/.*";
   view = types.enum [
@@ -182,6 +183,7 @@ in
           pin = unset (types.listOf types.str) "The keys the local layer may not set, each a dotted key (C.7).";
           fetcher = unset types.str "The profile of the host's fetcher, through which each act reads its base and a launch records a default branch its copy lacks: `git`, flume fetching for itself at a launch alone, one time in each floor of 10 seconds, or `sluice`, which a host whose sluice host answers the head ask names, sluice host then fetching for every act. flume fetches for itself at a launch alone where unset. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
           clones = unset located "The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`, an absolute path or one beginning `~`, the home; flume host finds the repository of a launch the cloud offers there alone. None where unset, and the host then lacks the repository of every offer. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
+          main_checkouts = unset located "The root of each drive's main checkouts, the checkout `<main_checkouts>/<owner>/<name>` of each repository a drive keeps, and of each drive's VS Code workspace beside them where the host's own host.toml asks, an absolute path or one beginning `~`, the home. flume host keeps none where unset. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
           inbox = unset types.str "The profile of the host's inbox, which keeps each follow of a drive whose sources the host runs, `sources`, as a source of the drive's settings: `millpond`, which reads and records the drive's settings with `millpond settings`. None where unset, and the host keeps no drive's follows; a `sources` that names a drive while it is unset is refused. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
           sources = unset (types.listOf types.str) "The ids of the drives whose sources this host runs: each follow of a drive named here becomes a source of the drive's settings on this host, through the host's inbox, `inbox`, and a follow that ends leaves it. The configurer names each drive on one host of the drive. None where unset, and the host records no drive's follows. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
         }) "`[host]`.";

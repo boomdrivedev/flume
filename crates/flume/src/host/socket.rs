@@ -610,9 +610,11 @@ pub enum Registered {
 }
 
 /// The registered repositories that the tools' own keys `tools` give
-/// `drive`, as a set; none where they give none, or not as an array of
-/// strings.
-fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
+/// `drive`, in the file's order; none where they give none, or not as an
+/// array of strings. The one reading of [`REGISTERED_REPOSITORIES`] that
+/// the socket's keeping and flume host's main checkouts share
+/// (flume-host-keeps-each-drives-registered-repositories-in-host-toml).
+pub(crate) fn registered_names(tools: &toml::Table, drive: &str) -> Option<Vec<String>> {
     tools
         .get(REGISTERED_REPOSITORIES)?
         .get(drive)?
@@ -622,9 +624,16 @@ fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
         .collect()
 }
 
+/// The registered repositories that the tools' own keys `tools` give
+/// `drive`, as a set; none where they give none, or not as an array of
+/// strings.
+fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
+    registered_names(tools, drive).map(|names| names.into_iter().collect())
+}
+
 /// Whether `table` holds an array of strings, and nothing else, at each
 /// key: the form of [`REGISTERED_REPOSITORIES`].
-fn holds_names(table: &toml::Table) -> bool {
+pub(crate) fn holds_names(table: &toml::Table) -> bool {
     table.values().all(|names| {
         names
             .as_array()

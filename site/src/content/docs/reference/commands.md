@@ -1109,6 +1109,66 @@ the cloud starts with its time, in RFC 3339 and UTC to the second, then
 socket with `1001`, waiting no longer than 30 seconds for the cloud's
 close.
 
+### The main checkouts
+
+Where the host's configuration names both `[host] clones` and
+`[host] main_checkouts` ([`[host]`](/reference/configuration/#host)),
+flume host keeps a main checkout of each repository that a drive of the
+accounts' `host.toml` files registers: a worktree of the host's clone of
+it, `<clones>/<owner>/<name>/<name>.git`, at
+`<main_checkouts>/<owner>/<name>`, detached at origin's default branch
+as the host's fetcher last fetched the clone, and never on a branch. It
+keeps them once at its start and once each minute, one keep at a time,
+reading the configuration and the `host.toml` files as they stand, and
+a keep stops between repositories once flume host stops. flume host
+makes no clone and fetches nothing: a repository with no clone has no
+checkout, and is said once. A main checkout is no place, and no command
+lists it. At each keep, for each repository:
+
+- a missing checkout is made, never over a folder that stands there,
+  which is left untouched and named;
+- a checkout is moved to origin's default branch only while it stands
+  detached where flume host left it, with no change to a tracked file;
+  untracked files are carried across;
+- a checkout flume host leaves away from origin is named once at each
+  commit it is left at, with what holds it: the branch it is on, its
+  changes, its HEAD's commits that the forge lacks, or, where none of
+  these holds it, its HEAD, away from where flume host left it;
+- the checkout of a repository that no drive keeps any more is removed
+  once it holds no change and no commit that the forge lacks, whatever
+  the clone's branches and places hold, and its records forgotten; until
+  then each thing that holds it is named. flume host removes no clone;
+- where the root has changed, the old checkout is removed once it holds
+  nothing the forge lacks, and the new one made; while it holds
+  anything, it is left and named, and none is made at the new path.
+
+Where the host's own `host.toml`, beside the accounts' folder, asks with
+`[workspaces] vscode = true`, flume host keeps each drive's VS Code
+workspace at `<main_checkouts>/<drive>.code-workspace`, `<drive>` the
+drive's name where it is 1 to 32 lower-case letters, digits and `-`,
+starting with a letter, and its own, else its id. Its `folders` are the
+drive's repositories, set at each keep, and every other member is kept
+as it was. A file that does not read as a JSON object, a link or a
+folder there is left as it is and named, never quoting the file. A
+drive's workspace goes once no `host.toml` names the drive and no clone
+records it.
+
+While an account's `host.toml` does not read, flume host names the file
+once, removes and forgets no checkout and keeps no workspace, since that
+file may name them; the checkouts of the files that read are kept. Each
+line starts with `flume host:`, as these do:
+
+```
+flume host: agentplot/flume: view made at /home/me/Code/agentplot/flume, at origin/main 1a2b3c4
+flume host: agentplot/flume: view moved to origin/main at 5d6e7f8
+flume host: agentplot/eddy: view left at /home/me/Code/agentplot/eddy, at 1a2b3c4, 2 commits behind origin/main, held by the branch mine; the view's changes in 1 file
+flume host: agentplot/eddy: left: held by the view's HEAD, 1 commit the forge lacks
+flume host: agentplot/eddy: removed: view
+flume host: example/crew: no clone under /home/me/.local/share/boomdrive/repositories, so it has no view
+flume host: workspace written at /home/me/Code/home.code-workspace: agentplot/flume, example/crew
+flume host: workspace removed at /home/me/Code/work.code-workspace: its drive work has left host.toml
+```
+
 ### `flume host attach`
 
 ```sh
