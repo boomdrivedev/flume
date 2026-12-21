@@ -109,4 +109,4 @@ Each task names the narrowest check that shows it done, run as written. Where a 
   - `site/src/content/docs/reference/commands.md`: `flume ack leased`.
 
   Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- moon run site:build`.
-- [ ] 9.2 The deltas of `agent-observation`, `seam-contracts`, `terminal-profiles`, `terminal-readings`, `settling`, `held-state`, `command-line`, `seam-fakes`, `place-status`, `agent-profile` and `agent-programs` validate and would archive, each requirement within OpenSpec's bound. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- moon run root:changes`.
+- [x] 9.2 The deltas of `agent-observation`, `seam-contracts`, `terminal-profiles`, `terminal-readings`, `settling`, `held-state`, `command-line`, `seam-fakes`, `place-status`, `agent-profile` and `agent-programs` validate and would archive, each requirement within OpenSpec's bound. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- moon run root:changes`.
