@@ -862,19 +862,34 @@ impl ScratchHost {
             .collect()
     }
 
-    /// Holds the socket of `account`, carrying what `capacity` holds, as
-    /// flume host holds each account's socket, in a scope of its own.
+    /// Holds the socket of `account`, carrying what `capacity` holds and no
+    /// versions, as flume host holds each account's socket, in a scope of
+    /// its own.
     fn hold(
         &self,
         account: &str,
         capacity: watch::Receiver<Option<socket::Sent>>,
+    ) -> (Tasks, JoinHandle<Ended>) {
+        let (_none, versions) = watch::channel(None);
+        self.hold_with(account, capacity, versions)
+    }
+
+    /// Holds the socket of `account`, carrying what `capacity` and
+    /// `versions` hold, as flume host holds each account's socket, in a
+    /// scope of its own.
+    fn hold_with(
+        &self,
+        account: &str,
+        capacity: watch::Receiver<Option<socket::Sent>>,
+        versions: watch::Receiver<Option<socket::SentVersions>>,
     ) -> (Tasks, JoinHandle<Ended>) {
         let scope = self.tasks.scope();
         let attached = Attached::of(&self.accounts, &self.host_toml(account));
         let (on, say) = (scope.clone(), self.say());
         let given = self.repositories.follow();
         let follows = self.keeper();
-        let held = scope.spawn(move |_| socket::hold(attached, capacity, given, follows, on, say));
+        let held = scope
+            .spawn(move |_| socket::hold(attached, capacity, versions, given, follows, on, say));
         (scope, held)
     }
 
@@ -4406,6 +4421,144 @@ async fn the_resident_reads_the_hosts_versions_at_each_change() {
         versions_held(&follow).map(|(id, _)| id),
         Some(moved),
         "the same id"
+    );
+    host.stop().await;
+}
+
+/// The channel of the host's versions formed once of `set` and flume's own
+/// version `own`.
+fn versions_once(
+    set: Option<&SetVersions>,
+    own: Option<&str>,
+) -> (
+    socket::HostVersions,
+    watch::Receiver<Option<socket::SentVersions>>,
+) {
+    let mut versions = socket::HostVersions::of(own.map(str::to_string));
+    versions.read(set);
+    let follow = versions.follow();
+    (versions, follow)
+}
+
+/// The set of the tests' hosts: `0.55.4`, with `sluice` and `boom`.
+fn the_set() -> SetVersions {
+    a_set("0.55.4", &[("sluice", "0.125.0"), ("boom", "0.38.0")])
+}
+
+/// Each `v5.Versions` of `texts`, held to version 5's
+/// `Versions.schema.json`, as its id and its args.
+fn versions_of(texts: &[String]) -> Vec<(String, Value)> {
+    texts
+        .iter()
+        .filter_map(|text| {
+            let value: Value = serde_json::from_str(text).expect("a frame");
+            (value["name"] == "v5.Versions").then(|| {
+                assert_eq!(
+                    frame_fails_as(text, "v5", "Versions"),
+                    Vec::<String>::new(),
+                    "{text}"
+                );
+                (
+                    value["id"].as_str().expect("an id").to_string(),
+                    value["args"].clone(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Whether any frame of `texts` is of version 5.
+fn any_of_version_five(texts: &[String]) -> bool {
+    names_of(texts).iter().any(|name| name.starts_with("v5."))
+}
+
+/// host-socket's "A cloud that speaks version 5", "A cloud that does not
+/// name version 5", "Version 5 named later on the connection" and "A frame
+/// of version 5 read by its schema": a connection sends the host's
+/// versions only once the cloud named version 5 in a `v4.Spoken` on it,
+/// after the account's `v4.Capacity`, each frame passing version 5's
+/// schema (each-tool-offers-only-schema-versions-the-cloud-speaks,
+/// flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_hosts_versions_go_only_where_the_cloud_spoke_version_five() {
+    // A cloud that speaks version 5, its frame of version 5 read by its
+    // schema.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("speaks-five");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![drives_frame(&ATLAS), spoken_frame(&[1, 2, 3, 4, 5])]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_versions, versioned) = versions_once(Some(&the_set()), Some("0.51.4"));
+    let _held = host.hold_with("acct-1", follow, versioned);
+    until_held("the v5.Versions", || {
+        (cloud.texts_of(0).len() >= 3).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let texts = cloud.texts_of(0);
+    assert_eq!(
+        names_of(&texts),
+        ["v1.Capacity", "v4.Capacity", "v5.Versions"]
+    );
+    let sent = versions_of(&texts);
+    assert_eq!(sent[0].1["set"], "0.55.4");
+    assert_eq!(
+        tools_of(&sent[0].1),
+        owned_tools(&[
+            ("boom", "0.38.0"),
+            ("flume", "0.51.4"),
+            ("sluice", "0.125.0")
+        ])
+    );
+    host.stop().await;
+
+    // A cloud that does not name version 5, and the host's versions then
+    // change.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("speaks-four-not-five");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
+    let (_capacities, follow) = read_once(running(1));
+    let (mut versions, versioned) = versions_once(Some(&the_set()), Some("0.51.4"));
+    let _held = host.hold_with("acct-1", follow, versioned);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    assert!(versions.read(Some(&a_set("0.56.0", &[("sluice", "0.126.0")]))));
+    host.read_all(&cloud).await;
+    pass(Duration::from_secs(5)).await;
+    host.read_all(&cloud).await;
+    let texts = cloud.texts_of(0);
+    assert_eq!(names_of(&texts), ["v1.Capacity", "v4.Capacity"]);
+    assert!(!any_of_version_five(&texts), "{texts:?}");
+    host.stop().await;
+
+    // Version 5 named later on the connection.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("five-later");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_versions, versioned) = versions_once(Some(&the_set()), Some("0.51.4"));
+    let _held = host.hold_with("acct-1", follow, versioned);
+    until_held("the v4.Capacity", || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert!(!any_of_version_five(&cloud.texts_of(0)));
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4, 5])));
+    until_held("the v5.Versions", || {
+        (!versions_of(&cloud.texts_of(0)).is_empty()).then_some(())
+    })
+    .await;
+    cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4, 5])));
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity", "v4.Capacity", "v5.Versions"],
+        "one v5.Versions alone, after the second v4.Spoken"
     );
     host.stop().await;
 }
