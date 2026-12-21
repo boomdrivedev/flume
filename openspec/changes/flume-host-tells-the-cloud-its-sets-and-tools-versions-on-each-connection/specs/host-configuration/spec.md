@@ -6,8 +6,8 @@ The managed layer MAY give `[set]`, the set of tools that the host runs together
 
 #### Scenario: A set and its tools
 
-- **WHEN** the unit test `the_sets_versions_are_the_managed_layers` reads a managed layer that gives `[set] version = "0.55.4"` and `[set.tools]` with `sluice = "0.125.0"` and `boom = "0.38.0"`
-- **THEN** the host reads the set at `0.55.4` with `boom` at `0.38.0` and `sluice` at `0.125.0`, and status gives `set.version`, `set.tools.boom` and `set.tools.sluice`, each from `managed`
+- **WHEN** the unit test `the_sets_versions_are_the_managed_layers` reads a managed layer that gives `[set] version = "0.55.4"` and `[set.tools]` with `weir = "0.125.0"` and `boom = "0.38.0"`
+- **THEN** the host reads the set at `0.55.4` with `boom` at `0.38.0` and `weir` at `0.125.0`, and status gives `set.version`, `set.tools.boom` and `set.tools.weir`, each from `managed`
 
 #### Scenario: A set with no tools named
 
@@ -30,13 +30,13 @@ A `[set]` SHALL be refused naming its key, as any key of the managed layer that 
 
 #### Scenario: A set with no version
 
-- **WHEN** the same test reads a managed layer that gives `[set.tools] sluice = "0.125.0"` and no `[set] version`
+- **WHEN** the same test reads a managed layer that gives `[set.tools] weir = "0.125.0"` and no `[set] version`
 - **THEN** the configuration is refused naming `[set] version`
 
 #### Scenario: Versions and names that do not read
 
-- **WHEN** the same test reads a managed layer that gives `[set] version = "v0.55.4"`, then a version of 65 characters, then a version of `55`, an integer, then `[set.tools]` naming `Sluice`, then naming `sluice` at `latest`
-- **THEN** each is refused, naming `set.version` for the first three, `set.tools.Sluice` for the fourth and `set.tools.sluice` for the fifth
+- **WHEN** the same test reads a managed layer that gives `[set] version = "v0.55.4"`, then a version of 65 characters, then a version of `55`, an integer, then `[set.tools]` naming `Weir`, then naming `weir` at `latest`
+- **THEN** each is refused, naming `set.version` for the first three, `set.tools.Weir` for the fourth and `set.tools.weir` for the fifth
 
 #### Scenario: Too many tools
 

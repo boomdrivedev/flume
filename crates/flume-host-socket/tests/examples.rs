@@ -1198,14 +1198,11 @@ fn version_fives_versions_and_tools_take_their_forms() {
         ),
         (
             "a tool at 0-unstable-2026-12-01",
-            versions(
-                "0.55.4".into(),
-                vec![tool("sluice", "0-unstable-2026-12-01")],
-            ),
+            versions("0.55.4".into(), vec![tool("weir", "0-unstable-2026-12-01")]),
         ),
         (
-            "a tool named claude-code",
-            versions("0.55.4".into(), vec![tool("claude-code", "2.1.4")]),
+            "a tool named timber-action",
+            versions("0.55.4".into(), vec![tool("timber-action", "2.1.4")]),
         ),
         ("64 tools", versions("0.55.4".into(), tools(64))),
     ] {
@@ -1242,14 +1239,14 @@ fn version_fives_versions_and_tools_take_their_forms() {
         ),
         (
             "a tool at latest",
-            versions("0.55.4".into(), vec![tool("sluice", "latest")]),
+            versions("0.55.4".into(), vec![tool("weir", "latest")]),
             "/tools/0/version",
         ),
         ("no tool", versions("0.55.4".into(), vec![]), "/tools"),
         ("65 tools", versions("0.55.4".into(), tools(65)), "/tools"),
         (
-            "a tool named Sluice",
-            versions("0.55.4".into(), vec![tool("Sluice", "0.125.0")]),
+            "a tool named Weir",
+            versions("0.55.4".into(), vec![tool("Weir", "0.125.0")]),
             "/tools/0/name",
         ),
         (

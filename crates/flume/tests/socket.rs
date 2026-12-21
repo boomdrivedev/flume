@@ -4262,7 +4262,7 @@ fn a_set(version: &str, tools: &[(&str, &str)]) -> SetVersions {
 fn the_core_gives_the_hosts_set() {
     let world = World::new();
     assert_eq!(world.engine().set_versions(), None, "no set");
-    let set = a_set("0.55.4", &[("sluice", "0.125.0"), ("boom", "0.38.0")]);
+    let set = a_set("0.55.4", &[("weir", "0.125.0"), ("boom", "0.38.0")]);
     world.host.set_set_versions(Some(set.clone()));
     assert_eq!(world.engine().set_versions(), Some(set), "the host's set");
 }
@@ -4300,20 +4300,16 @@ fn owned_tools(tools: &[(&str, &str)]) -> Vec<(String, String)> {
 /// flume-reads-the-sets-versions-from-its-managed-layers-set-table).
 #[test]
 fn the_hosts_versions_are_the_sets_and_each_tools() {
-    let of_a_set = a_set("0.55.4", &[("sluice", "0.125.0"), ("boom", "0.38.0")]);
+    let of_a_set = a_set("0.55.4", &[("weir", "0.125.0"), ("boom", "0.38.0")]);
     let names_flume = a_set("0.55.4", &[("flume", "0.1.0")]);
-    let unversioned = a_set("0.55.4", &[("flume", "0.51.4"), ("sluice", "0.125.0")]);
+    let unversioned = a_set("0.55.4", &[("flume", "0.51.4"), ("weir", "0.125.0")]);
     for (case, set, own, given, tools) in [
         (
             "a host of a set",
             Some(&of_a_set),
             Some("0.51.4"),
             Value::from("0.55.4"),
-            vec![
-                ("boom", "0.38.0"),
-                ("flume", "0.51.4"),
-                ("sluice", "0.125.0"),
-            ],
+            vec![("boom", "0.38.0"), ("flume", "0.51.4"), ("weir", "0.125.0")],
         ),
         (
             "a flume installed alone",
@@ -4334,7 +4330,7 @@ fn the_hosts_versions_are_the_sets_and_each_tools() {
             Some(&unversioned),
             None,
             Value::from("0.55.4"),
-            vec![("sluice", "0.125.0")],
+            vec![("weir", "0.125.0")],
         ),
     ] {
         let versions = socket::versions(set, own).unwrap_or_else(|| panic!("{case}: none"));
@@ -4380,7 +4376,7 @@ async fn the_resident_reads_the_hosts_versions_at_each_change() {
     let world = Arc::new(a_host_and_its_streams());
     world
         .host
-        .set_set_versions(Some(a_set("0.55.4", &[("sluice", "0.125.0")])));
+        .set_set_versions(Some(a_set("0.55.4", &[("weir", "0.125.0")])));
     let host = ScratchHost::new("versions");
     let (changed, _carried, follow) = host.carry_as(&world, Some("0.51.4"));
     let (first, args) = until("the first versions", Duration::from_secs(5), || {
@@ -4390,12 +4386,12 @@ async fn the_resident_reads_the_hosts_versions_at_each_change() {
     assert_eq!(args["set"], "0.55.4");
     assert_eq!(
         tools_of(&args),
-        owned_tools(&[("flume", "0.51.4"), ("sluice", "0.125.0")])
+        owned_tools(&[("flume", "0.51.4"), ("weir", "0.125.0")])
     );
 
     world
         .host
-        .set_set_versions(Some(a_set("0.56.0", &[("sluice", "0.126.0")])));
+        .set_set_versions(Some(a_set("0.56.0", &[("weir", "0.126.0")])));
     settle(&changed);
     let (moved, args) = until(
         "the versions after the set moved",
@@ -4406,7 +4402,7 @@ async fn the_resident_reads_the_hosts_versions_at_each_change() {
     assert_eq!(args["set"], "0.56.0");
     assert_eq!(
         tools_of(&args),
-        owned_tools(&[("flume", "0.51.4"), ("sluice", "0.126.0")])
+        owned_tools(&[("flume", "0.51.4"), ("weir", "0.126.0")])
     );
 
     let mut watching = follow.clone();
@@ -4440,9 +4436,9 @@ fn versions_once(
     (versions, follow)
 }
 
-/// The set of the tests' hosts: `0.55.4`, with `sluice` and `boom`.
+/// The set of the tests' hosts: `0.55.4`, with `weir` and `boom`.
 fn the_set() -> SetVersions {
-    a_set("0.55.4", &[("sluice", "0.125.0"), ("boom", "0.38.0")])
+    a_set("0.55.4", &[("weir", "0.125.0"), ("boom", "0.38.0")])
 }
 
 /// Each `v5.Versions` of `texts`, held to version 5's
@@ -4504,11 +4500,7 @@ async fn the_hosts_versions_go_only_where_the_cloud_spoke_version_five() {
     assert_eq!(sent[0].1["set"], "0.55.4");
     assert_eq!(
         tools_of(&sent[0].1),
-        owned_tools(&[
-            ("boom", "0.38.0"),
-            ("flume", "0.51.4"),
-            ("sluice", "0.125.0")
-        ])
+        owned_tools(&[("boom", "0.38.0"), ("flume", "0.51.4"), ("weir", "0.125.0")])
     );
     host.stop().await;
 
@@ -4525,7 +4517,7 @@ async fn the_hosts_versions_go_only_where_the_cloud_spoke_version_five() {
         (cloud.texts_of(0).len() >= 2).then_some(())
     })
     .await;
-    assert!(versions.read(Some(&a_set("0.56.0", &[("sluice", "0.126.0")]))));
+    assert!(versions.read(Some(&a_set("0.56.0", &[("weir", "0.126.0")]))));
     host.read_all(&cloud).await;
     pass(Duration::from_secs(5)).await;
     host.read_all(&cloud).await;
@@ -4596,7 +4588,7 @@ async fn no_versions_go_where_flume_host_has_no_tool_to_name() {
     assert_eq!(sent.1["set"], "0.55.4");
     assert_eq!(
         tools_of(&sent.1),
-        owned_tools(&[("boom", "0.38.0"), ("sluice", "0.125.0")])
+        owned_tools(&[("boom", "0.38.0"), ("weir", "0.125.0")])
     );
     host.stop().await;
 }
@@ -4626,7 +4618,7 @@ async fn the_hosts_versions_go_again_once_on_each_change() {
     // The set moves.
     world.host.set_set_versions(Some(a_set(
         "0.56.0",
-        &[("sluice", "0.125.0"), ("boom", "0.38.0")],
+        &[("weir", "0.125.0"), ("boom", "0.38.0")],
     )));
     settle(&changed);
     let moved = until("the moved v5.Versions", Duration::from_secs(5), || {
@@ -4704,7 +4696,7 @@ async fn after_a_reconnect_the_hosts_versions_go_again_whole() {
     .await;
     assert!(versions.read(Some(&a_set(
         "0.56.0",
-        &[("sluice", "0.125.0"), ("boom", "0.38.0")]
+        &[("weir", "0.125.0"), ("boom", "0.38.0")]
     ))));
     let changed = until(
         "the v5.Versions of the third socket",

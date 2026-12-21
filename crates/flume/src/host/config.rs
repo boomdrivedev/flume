@@ -3044,7 +3044,7 @@ collector = \"http://localhost:4318\"
 version = \"0.55.4\"
 
 [set.tools]
-sluice = \"0.125.0\"
+weir = \"0.125.0\"
 boom = \"0.38.0\"
 ",
             None,
@@ -3056,14 +3056,14 @@ boom = \"0.38.0\"
                 version: "0.55.4".into(),
                 tools: BTreeMap::from([
                     ("boom".into(), "0.38.0".into()),
-                    ("sluice".into(), "0.125.0".into()),
+                    ("weir".into(), "0.125.0".into()),
                 ]),
             })
         );
         for (key, value) in [
             ("set.version", "\"0.55.4\""),
             ("set.tools.boom", "\"0.38.0\""),
-            ("set.tools.sluice", "\"0.125.0\""),
+            ("set.tools.weir", "\"0.125.0\""),
         ] {
             assert_eq!(
                 value_at(&config, key),
@@ -3096,7 +3096,7 @@ boom = \"0.38.0\"
         };
         let channel = refused("[set]\nversion = \"0.55.4\"\nchannel = \"beta\"\n");
         assert!(channel.contains("set.channel"), "{channel}");
-        let unversioned = refused("[set.tools]\nsluice = \"0.125.0\"\n");
+        let unversioned = refused("[set.tools]\nweir = \"0.125.0\"\n");
         assert!(unversioned.contains("[set] version"), "{unversioned}");
 
         let long = format!("0{}", "1".repeat(64));
@@ -3105,12 +3105,12 @@ boom = \"0.38.0\"
             (format!("[set]\nversion = \"{long}\"\n"), "set.version"),
             ("[set]\nversion = 55\n".to_string(), "set.version"),
             (
-                "[set]\nversion = \"0.55.4\"\n[set.tools]\nSluice = \"0.125.0\"\n".to_string(),
-                "set.tools.Sluice",
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nWeir = \"0.125.0\"\n".to_string(),
+                "set.tools.Weir",
             ),
             (
-                "[set]\nversion = \"0.55.4\"\n[set.tools]\nsluice = \"latest\"\n".to_string(),
-                "set.tools.sluice",
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nweir = \"latest\"\n".to_string(),
+                "set.tools.weir",
             ),
         ] {
             let why = refused(&written);

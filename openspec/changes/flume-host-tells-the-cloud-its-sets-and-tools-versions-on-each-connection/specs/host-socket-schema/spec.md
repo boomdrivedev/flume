@@ -6,12 +6,12 @@ In `v5.Versions`, `set` SHALL be a version or null, and `tools` SHALL hold 1 to 
 
 #### Scenario: Versions that read
 
-- **WHEN** the test `version_fives_versions_and_tools_take_their_forms` checks `v5.Versions` whose `set` is `0.55.4`, null, `0.56.0-beta.1+build.7` and a version of 64 characters, each with the one tool `flume` at `0.51.4`, one whose tool's version is `0-unstable-2026-12-01`, one naming `claude-code`, and one naming 64 tools
+- **WHEN** the test `version_fives_versions_and_tools_take_their_forms` checks `v5.Versions` whose `set` is `0.55.4`, null, `0.56.0-beta.1+build.7` and a version of 64 characters, each with the one tool `flume` at `0.51.4`, one whose tool's version is `0-unstable-2026-12-01`, one naming `timber-action`, and one naming 64 tools
 - **THEN** the check takes each
 
 #### Scenario: Versions that do not read
 
-- **WHEN** the same test checks `v5.Versions` whose `set` is `v0.55.4`, the empty string or a version of 65 characters, one whose tool's version is `latest`, one naming no tool, 65 tools, or a tool `Sluice`, `-flume` or `flume host`, one holding `host` beside its own fields, and one whose tool holds `path`
+- **WHEN** the same test checks `v5.Versions` whose `set` is `v0.55.4`, the empty string or a version of 65 characters, one whose tool's version is `latest`, one naming no tool, 65 tools, or a tool `Weir`, `-flume` or `flume host`, one holding `host` beside its own fields, and one whose tool holds `path`
 - **THEN** the check refuses each, naming `v5.Versions` and the place
 
 ## MODIFIED Requirements

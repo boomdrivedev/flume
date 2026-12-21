@@ -6,8 +6,8 @@
 
 #### Scenario: A host of a set
 
-- **WHEN** the managed layer gives `[set] version = "0.55.4"` and `[set.tools]` naming `sluice` at `0.125.0` and `boom` at `0.38.0`, flume's own version is `0.51.4`, and the host's versions are read
-- **THEN** `v5.Versions` gives `set` `0.55.4` and the tools `boom` at `0.38.0`, `flume` at `0.51.4` and `sluice` at `0.125.0`, in that order, and passes version 5's schema
+- **WHEN** the managed layer gives `[set] version = "0.55.4"` and `[set.tools]` naming `weir` at `0.125.0` and `boom` at `0.38.0`, flume's own version is `0.51.4`, and the host's versions are read
+- **THEN** `v5.Versions` gives `set` `0.55.4` and the tools `boom` at `0.38.0`, `flume` at `0.51.4` and `weir` at `0.125.0`, in that order, and passes version 5's schema
 
 #### Scenario: A flume installed alone
 
@@ -21,8 +21,8 @@
 
 #### Scenario: A flume with no version of its own
 
-- **WHEN** flume reads no version beside its executable, and the managed layer gives `[set] version = "0.55.4"` and `[set.tools]` naming `flume` at `0.51.4` and `sluice` at `0.125.0`
-- **THEN** `v5.Versions` gives `set` `0.55.4` and the one tool `sluice` at `0.125.0`
+- **WHEN** flume reads no version beside its executable, and the managed layer gives `[set] version = "0.55.4"` and `[set.tools]` naming `flume` at `0.51.4` and `weir` at `0.125.0`
+- **THEN** `v5.Versions` gives `set` `0.55.4` and the one tool `weir` at `0.125.0`
 
 #### Scenario: Two accounts
 
