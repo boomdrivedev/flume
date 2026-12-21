@@ -913,14 +913,21 @@ pub fn merge_queue_subscription() -> merge_queue::sluice::subscription::Subscrip
     merge_queue::sluice::subscription::Subscription::of_host()
 }
 
-/// The folder in flume's state folder that holds flume's stores, with one
-/// folder for each store by its id. weir-resident keeps a tool's stores
-/// there (a-tool-opens-its-store-for-a-drive-through-weir-resident). The
-/// watch of flume's state folder passes over this folder.
+/// The folder, in flume's data folder and in its state folder, that holds
+/// flume's stores, with one folder for each store by its id. weir-resident
+/// keeps a tool's stores there
+/// (a-tool-opens-its-store-for-a-drive-through-weir-resident,
+/// a-history-that-only-its-host-holds-lives-in-the-data-folder). The watch
+/// of flume's state folder passes over this folder.
 pub const DRIVE_STORES: &str = weir_resident::store::STORES;
 
 /// Opens flume's store of the drive `drive`, `flume_<drive>`, through
-/// weir-resident in flume's state folder `state`, on the current runtime.
+/// weir-resident in flume's data folder or state folder of `folders`, on
+/// the current runtime: where it lies, and else in the data folder for a
+/// store with no backend and in the state folder for a copy the cloud
+/// gives back (a-history-that-only-its-host-holds-lives-in-the-data-folder).
+/// The store's tables name this binary's build, [`crate::version::LINE`]
+/// (a-copy-names-its-build-by-the-default-of-an-empty-build-table).
 /// The store is LiveStore's, the one profile of the drive store seam.
 /// `attached` is the `host.toml` that attaches the drive, with the source
 /// of its sync tokens, or none. The store's task runs on the tracker of
@@ -933,12 +940,12 @@ pub const DRIVE_STORES: &str = weir_resident::store::STORES;
 /// a-tool-opens-its-store-for-a-drive-through-weir-resident,
 /// a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 pub async fn drive_store(
-    state: &Path,
+    folders: &weir_resident::store::Folders,
     drive: &str,
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
-    drive_store_speaking(state, drive, attached, tasks, drive::livestore::SPOKEN).await
+    drive_store_speaking(folders, drive, attached, tasks, drive::livestore::SPOKEN).await
 }
 
 /// Opens flume's store of the drive `drive` as [`drive_store`] opens it,
@@ -948,18 +955,19 @@ pub async fn drive_store(
 /// opens each store through [`drive_store`]
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
 pub async fn drive_store_speaking(
-    state: &Path,
+    folders: &weir_resident::store::Folders,
     drive: &str,
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
     spoken: weir_resident::check::Spoken,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
     let mut opening = weir_resident::store::Opening::new(
-        state,
+        folders,
         flume_core::drive::STORE,
         drive,
         drive::livestore::schema(),
         spoken,
+        weir_resident::store::Build::new(crate::version::REVISION, crate::version::BUILD),
     );
     opening.attached = attached;
     let open = weir_resident::store::open(opening, tasks.tracker(), tasks.token().child_token())
