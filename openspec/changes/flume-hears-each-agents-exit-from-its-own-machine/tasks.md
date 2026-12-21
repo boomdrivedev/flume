@@ -92,7 +92,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 8. flume host
 
-- [ ] 8.1 `crates/flume/src/resident.rs` hears exits, as decision 7 gives:
+- [x] 8.1 `crates/flume/src/resident.rs` hears exits, as decision 7 gives:
   - `core.on_exit` is called before the first settle, with a wake that notifies an `exits` `Notify`, which settles with no gather;
   - `core.arm_live` runs before the first settle;
   - a stop ends every watch with the engine;

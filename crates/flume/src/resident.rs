@@ -121,6 +121,26 @@ pub trait Settles: Send + Sync {
     /// after it. Otherwise it answers the words that kept the settle from
     /// being asked.
     fn settle(&self) -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
+
+    /// Gives every watch on an agent's exit `wake` to call once it hears
+    /// the exit or loses its sender; nothing by default
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    fn on_exit(&self, _wake: flume_seams::Wake) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
+    /// Arms the watch of every start whose record holds no exit, so each
+    /// exit missed while flume host was down is heard at its first settle;
+    /// nothing by default.
+    fn arm_live(&self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
+    /// Ends every watch it armed, as the resident stops; nothing by
+    /// default.
+    fn end_watches(&self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
 }
 
 /// The one subscription that the resident holds to a merge queue's
@@ -150,11 +170,17 @@ pub fn subject(lines: Say) -> Say {
 }
 
 /// Runs the resident until the token of `tasks` is cancelled.
+/// Before its first settle it gives every watch on an agent's exit its
+/// wake and arms the watch of every start whose record holds no exit, so
+/// that settle hears each exit missed while it was down, a reboot's among
+/// them (an-agent-lives-until-its-machine-sends-its-exit).
 /// The resident settles at once. Then it settles each time the
 /// subscription of `queue` hears a change. The changes heard within
 /// [`GATHER`] of the first, and the changes heard while a settle runs,
-/// make one settle (one-read-in-flight). Where it hears no change, it
-/// settles `every` after the last settle.
+/// make one settle (one-read-in-flight). An exit a watch heard settles
+/// at once, with no wait to gather, and the exits heard together or while
+/// a settle runs make one settle. Where it hears no change, it
+/// settles `every` after the last settle. Its stop ends every watch.
 /// The subscription follows the repositories that the newest settle gave.
 /// It runs on a scope of `tasks`, and the resident holds it again `every`
 /// after it ended. The resident ends once the task of the subscription has
@@ -172,6 +198,12 @@ pub async fn run<S: Settles, Q: Subscribes>(
     let stop = tasks.token().clone();
     let (follow, following) = watch::channel(BTreeSet::new());
     let heard = Arc::new(Notify::new());
+    let exits = Arc::new(Notify::new());
+    {
+        let exits = exits.clone();
+        settles.on_exit(Arc::new(move || exits.notify_one())).await;
+    }
+    settles.arm_live().await;
     {
         let heard = heard.clone();
         let say = say.clone();
@@ -195,6 +227,14 @@ pub async fn run<S: Settles, Q: Subscribes>(
         });
     }
     loop {
+        // The settle about to run reads every exit heard before it, so
+        // the permit those exits left is taken: exits heard together
+        // make one settle, and those heard while it runs one after it.
+        tokio::select! {
+            biased;
+            _ = exits.notified() => {}
+            _ = std::future::ready(()) => {}
+        }
         match settles.settle().await {
             Ok(followed) => {
                 follow.send_if_modified(|held| {
@@ -210,6 +250,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
         tokio::select! {
             _ = stop.cancelled() => break,
             _ = sleep_until(backstop) => {}
+            _ = exits.notified() => {}
             _ = heard.notified() => {
                 tokio::select! {
                     _ = stop.cancelled() => break,
@@ -218,6 +259,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
             }
         }
     }
+    settles.end_watches().await;
     subscription.stop().await;
 }
 
@@ -246,6 +288,41 @@ impl Watch {
 }
 
 impl Settles for Watch {
+    async fn on_exit(&self, wake: flume_seams::Wake) {
+        let build = self.build.clone();
+        let said = core(&self.tasks, move || {
+            build()?.on_exit(wake);
+            Ok::<_, String>(())
+        })
+        .await;
+        if let Err(words) | Ok(Err(words)) = said {
+            (self.say)(&format!(
+                "the watches on agents' exits were given no wake: {words}"
+            ));
+        }
+    }
+
+    async fn arm_live(&self) {
+        let build = self.build.clone();
+        let armed = core(&self.tasks, move || {
+            build()?.arm_live();
+            Ok::<_, String>(())
+        })
+        .await;
+        if let Err(words) | Ok(Err(words)) = armed {
+            (self.say)(&format!("the live starts' watches were not armed: {words}"));
+        }
+    }
+
+    async fn end_watches(&self) {
+        let build = self.build.clone();
+        let _ = core(&self.tasks, move || {
+            build()?.end_watches();
+            Ok::<_, String>(())
+        })
+        .await;
+    }
+
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
         let build = self.build.clone();
         let bound = self.bound;
@@ -519,6 +596,10 @@ pub struct Opened {
     /// core it builds shares, so it says it once for each expiry
     /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
     lease_lapses: Arc<flume_core::LeaseLapses>,
+    /// The watch on each start's agent's exit, which every core it builds
+    /// shares, so a watch one settle armed is read by the next
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    watches: Arc<flume_core::Watches>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -553,6 +634,7 @@ impl Opened {
             claims: Arc::default(),
             worktree_claims: Arc::default(),
             lease_lapses: Arc::default(),
+            watches: Arc::default(),
         }
     }
 
@@ -673,6 +755,7 @@ impl Opened {
                     .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
                     .with_worktree_claims(opened.worktree_claims.clone())
                     .with_lease_lapses(opened.lease_lapses.clone())
+                    .with_watches(opened.watches.clone())
                     .without_submitter()
             })
         })
@@ -1894,10 +1977,12 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Settles that count themselves and answer `followed`.
+    /// Settles that count themselves and answer `followed`, keeping the
+    /// wake the resident gives its watches on agents' exits.
     struct Counted {
         at: Mutex<Vec<Instant>>,
         followed: Mutex<BTreeSet<String>>,
+        wake: Mutex<Option<flume_seams::Wake>>,
     }
 
     impl Counted {
@@ -1905,15 +1990,26 @@ mod tests {
             Arc::new(Counted {
                 at: Mutex::new(vec![]),
                 followed: Mutex::new(followed.iter().map(|r| r.to_string()).collect()),
+                wake: Mutex::new(None),
             })
         }
 
         fn count(&self) -> usize {
             self.at.lock().unwrap().len()
         }
+
+        /// A watch heard an agent's exit: the wake the resident gave it.
+        fn exit(&self) {
+            let wake = self.wake.lock().unwrap().clone().expect("a wake given");
+            wake();
+        }
     }
 
     impl Settles for Arc<Counted> {
+        async fn on_exit(&self, wake: flume_seams::Wake) {
+            *self.wake.lock().unwrap() = Some(wake);
+        }
+
         async fn settle(&self) -> Result<BTreeSet<String>, String> {
             self.at.lock().unwrap().push(Instant::now());
             Ok(self.followed.lock().unwrap().clone())
@@ -2211,6 +2307,126 @@ mod tests {
         assert!(document.contains(r#""runs":3"#), "{document}");
         stop.cancel();
         leading.await.unwrap();
+    }
+
+    /// The settling spec's scenario "An exit heard": a settle within a
+    /// second of a watch's wake, one more for three wakes at once, and
+    /// nothing else until a minute after the last settle.
+    #[tokio::test(start_paused = true)]
+    async fn an_exit_heard_settles_within_a_second() {
+        let settles = Counted::new(&[]);
+        let (stop, handle) = started(settles.clone(), Driven::default());
+        sleep(Duration::from_secs(30)).await;
+        assert_eq!(settles.count(), 1, "the settle at once");
+        settles.exit();
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(settles.count(), 2, "a settle within a second of the exit");
+        for _ in 0..3 {
+            settles.exit();
+        }
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(settles.count(), 3, "one settle for the three exits");
+        sleep(MINUTE - Duration::from_secs(2)).await;
+        assert_eq!(
+            settles.count(),
+            3,
+            "nothing more within a minute of the last settle"
+        );
+        sleep(Duration::from_secs(3)).await;
+        assert_eq!(settles.count(), 4, "the backstop a minute after it");
+        stop.cancel();
+        handle.await.unwrap();
+    }
+
+    /// The core's settles, as flume host's watch runs them, each counting
+    /// the watches its fake terminal armed when it began.
+    struct Arming {
+        watch: Watch,
+        world: Arc<flume_conformance::engine::world::World>,
+        armed_at_settles: Mutex<Vec<usize>>,
+    }
+
+    impl Settles for Arc<Arming> {
+        async fn on_exit(&self, wake: flume_seams::Wake) {
+            self.watch.on_exit(wake).await;
+        }
+
+        async fn arm_live(&self) {
+            self.watch.arm_live().await;
+        }
+
+        async fn end_watches(&self) {
+            self.watch.end_watches().await;
+        }
+
+        async fn settle(&self) -> Result<BTreeSet<String>, String> {
+            let armed = self.world.terminal.log.count("watch");
+            self.armed_at_settles.lock().unwrap().push(armed);
+            self.watch.settle().await
+        }
+    }
+
+    /// The settling spec's scenario "A restart after a reboot": both live
+    /// starts' watches armed before the first settle, which reads the
+    /// start whose agent ended while flume host was down lost and leaves
+    /// the one that runs begun.
+    #[tokio::test]
+    async fn flume_host_arms_each_live_start_before_its_first_settle() {
+        use flume_conformance::engine::{settling::fix_begun, world::World};
+        let world = Arc::new(World::new());
+        let one = fix_begun(&world, "one").expect("one begins");
+        let two = fix_begun(&world, "two").expect("two begins");
+        world.restart();
+        world
+            .terminal
+            .kill(&World::identity("fix", "one", "code", 1));
+        world.terminal.log.clear();
+        let tasks = Tasks::new();
+        let settles = Arc::new(Arming {
+            watch: Watch::new(world_cores(&world), 60, quiet(), tasks.clone()),
+            world: world.clone(),
+            armed_at_settles: Mutex::new(vec![]),
+        });
+        let stop = tasks.token().clone();
+        let running = {
+            let settles = settles.clone();
+            let tasks = tasks.clone();
+            tokio::spawn(async move {
+                let (changed, _) = watch::channel(0);
+                run(
+                    &settles,
+                    Driven::default(),
+                    MINUTE,
+                    changed,
+                    &tasks,
+                    quiet(),
+                )
+                .await
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while settles.armed_at_settles.lock().unwrap().is_empty() && Instant::now() < deadline {
+            sleep(Duration::from_millis(20)).await;
+        }
+        sleep(Duration::from_millis(500)).await;
+        stop.cancel();
+        running.await.unwrap();
+        assert_eq!(
+            settles.armed_at_settles.lock().unwrap().first().copied(),
+            Some(2),
+            "the watches armed before the first settle"
+        );
+        assert_eq!(
+            (
+                world.stage_state(&one, "code"),
+                world.stage_state(&two, "code")
+            ),
+            (
+                Some(flume_seams::StageState::Lost),
+                Some(flume_seams::StageState::Begun)
+            ),
+            "the starts after the first settle"
+        );
     }
 
     #[tokio::test(start_paused = true)]

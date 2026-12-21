@@ -403,6 +403,12 @@ impl Engine {
         }
     }
 
+    /// Ends every watch armed, as flume host stops.
+    pub fn end_watches(&self) {
+        let dropped = std::mem::take(&mut *lock(&self.watches.held));
+        drop(dropped);
+    }
+
     /// A settle begins: a watch whose sender an earlier settle read lost
     /// is armed again at its next observation.
     pub(crate) fn settle_begins(&self) {
