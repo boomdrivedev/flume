@@ -28,11 +28,13 @@
 //! that submission is never read as this place's. When the launch is
 //! refused after the place's held state is created, it undoes what it
 //! made, so nothing is left (a-launch-makes-one-place-whole-or-leaves-nothing).
-//! The place's stream is chosen once: the launch's, else the one that the
-//! host's configuration names for its repository and kind, its repository
-//! or its kind, else its drive's own where an attachment of the host names
-//! its drive (an-attached-drives-places-run-in-a-stream-of-the-drives-own),
-//! else `default`. A stream that is none of the host's streams, or whose
+//! The place's stream is chosen once: the launch's, else the first the
+//! host's selectors give, for its repository and kind, its kind, then its
+//! repository (the-hosts-selectors-give-a-places-stream-and-label-in-one-order),
+//! else its drive's own where an attachment of the host names its drive
+//! (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
+//! `default`. No record another place wrote, its intent's affinity among
+//! them, chooses it. A stream that is none of the host's streams, or whose
 //! multiplexer names a terminal profile that flume does not carry, refuses
 //! the launch (each-place-runs-in-one-stream-that-the-host-declares).
 //! The place's intent is the launch's name, else its repository and base.
@@ -1717,18 +1719,20 @@ impl Engine {
         Ok((recipients, Some(from)))
     }
 
-    /// The stream that a launch's place runs in, chosen once
-    /// (each-place-runs-in-one-stream-that-the-host-declares). It is the
-    /// launch's, else the one that the host's configuration names for the
-    /// repository, by `name`, and `kind`, for the repository or for `kind`,
-    /// else the own stream of the place's drive `drive` where an attachment
-    /// of the host names it
+    /// The stream that a launch's place runs in, chosen once from
+    /// declared settings alone
+    /// (each-place-runs-in-one-stream-that-the-host-declares,
+    /// flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
+    /// It is the launch's, else the first that the host's selectors give
+    /// the repository, by `name`, and `kind`, in their one order, else the
+    /// own stream of the place's drive `drive` where an attachment of the
+    /// host names it
     /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
-    /// `default`. No launch takes a stream from its intent, nor from any
-    /// other place's record. A stream that is none of the host's streams refuses the
-    /// launch, naming the stream, and the repository by its address when it
-    /// has one. A stream that a live control drains for the launch's drive
-    /// refuses it too, naming the stream and the control
+    /// `default`. No affinity is read. A stream that is none of the host's
+    /// streams refuses the launch, naming the stream and the selector that
+    /// gave it, or what else named it. A stream that a live control drains
+    /// for the launch's drive refuses it too, naming the stream and the
+    /// control
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     fn stream_of(
         &self,
@@ -1741,6 +1745,7 @@ impl Engine {
             Some(name) => StreamHeld {
                 name: name.clone(),
                 from: StreamFrom::Launch,
+                selector: None,
             },
             None => self
                 .host
@@ -1752,11 +1757,13 @@ impl Engine {
                         .map(|name| StreamHeld {
                             name,
                             from: StreamFrom::Drive,
+                            selector: None,
                         })
                 })
                 .unwrap_or_else(|| StreamHeld {
                     name: DEFAULT_STREAM.into(),
                     from: StreamFrom::Default,
+                    selector: None,
                 }),
         };
         if self.host_streams().contains_key(&stream.name) {
@@ -1768,19 +1775,11 @@ impl Engine {
             }
             return Ok(stream);
         }
-        let repository = name.address.as_deref().unwrap_or(&name.folder);
-        let named = match stream.from {
-            StreamFrom::Launch => "the launch names".to_string(),
-            StreamFrom::HostRepositoryKind => {
-                format!("the host's configuration names for {kind} in {repository}")
-            }
-            StreamFrom::HostRepository => {
-                format!("the host's configuration names for {repository}")
-            }
-            StreamFrom::HostKind => format!("the host's configuration names for {kind}"),
-            StreamFrom::Intent => "an earlier version took from the intent".to_string(),
-            StreamFrom::Drive => "the place's drive names".to_string(),
-            StreamFrom::Default => "the place takes".to_string(),
+        let named = match (&stream.selector, stream.from) {
+            (Some(selector), _) => format!("the host's selector {selector} gives"),
+            (None, StreamFrom::Launch) => "the launch names".to_string(),
+            (None, StreamFrom::Drive) => "the place's drive names".to_string(),
+            (None, _) => "the place takes".to_string(),
         };
         Err(format!(
             "the stream {} {named} is not declared by the host's configuration (143)",

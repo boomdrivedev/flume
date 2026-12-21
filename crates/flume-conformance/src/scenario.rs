@@ -198,6 +198,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             stream: StreamHeld {
                 name: DEFAULT_STREAM.into(),
                 from: StreamFrom::Default,
+                selector: None,
             },
             intent: IntentKey::Launch {
                 name: "one".into(),

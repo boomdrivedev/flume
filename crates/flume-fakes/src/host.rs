@@ -3,8 +3,9 @@ use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
     HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
     NamedBy, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry, RoleRefused,
-    RoleRun, RolesUnread, RoomGuard, Seconds, Secret, Settings, Share, StandingAgent, StartHold,
-    Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, Settings, Share,
+    StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View,
+    ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,8 +16,8 @@ use std::sync::{Arc, Condvar, Mutex};
 /// flume's that live, the name its machine gives it, the bound on agents and the agents' settings its
 /// configuration states, its streams with their sessions, their kinds'
 /// and stages' sessions, labels' shares, titles and displays, the host's
-/// own display, its pools of accounts, the labels it gives
-/// kinds, its configuration's values with their layers, the sources of
+/// own display, its pools of accounts, its selectors, each giving a
+/// stream, a label or both, its configuration's values with their layers, the sources of
 /// its kinds with where their files and its lock lie, what its sources
 /// declare for roles' addresses, a run, a standing agent or a carrying,
 /// each entry that declares nothing with why, and each roles file not
@@ -110,9 +111,10 @@ struct HostState {
     roles: HostRoles,
     /// The streams the configuration declares, by name.
     streams: BTreeMap<String, Stream>,
-    /// The stream named for a repository and kind, a repository, or a
-    /// kind, by the repository and the kind each names.
-    streams_named: BTreeMap<(Option<String>, Option<String>), String>,
+    /// The selectors, each by its match's repository and kind, with the
+    /// stream and the label it gives
+    /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+    selectors: BTreeMap<(Option<String>, Option<String>), Given>,
     /// The host's own pool.
     pool: Option<String>,
     /// The host's own multiplexer, view and terminal app.
@@ -122,9 +124,6 @@ struct HostState {
     /// The host's own reading of an account, or why there is none, by
     /// the path it is read at.
     usage: BTreeMap<String, Result<HostUsage, String>>,
-    /// The label named for a repository and kind, or a kind, by the
-    /// repository, none for every repository, and the kind.
-    labels_named: BTreeMap<(Option<String>, String), String>,
     /// The configuration's values with their layers, whether its local
     /// layer was taken, and the keys passed over.
     configuration: HostConfiguration,
@@ -139,28 +138,79 @@ struct HostState {
     leave: Option<String>,
 }
 
+/// What one scripted selector gives: a stream, a label or both.
+#[derive(Clone, Debug, Default)]
+struct Given {
+    stream: Option<String>,
+    label: Option<String>,
+}
+
 impl HostState {
     /// The key of `repository`'s tables: its address where any of the
-    /// repository-keyed maps holds it, else its folder, as the host's
+    /// repository-keyed tables holds it, else its folder, as the host's
     /// configuration takes the address's table whole.
     fn table_for<'a>(&self, repository: &'a RepositoryName) -> &'a str {
         let holds = |address: &str| {
             self.repos.keys().any(|(named, _)| named == address)
                 || self.repos_agents.contains_key(address)
-                || self
-                    .streams_named
-                    .keys()
-                    .any(|(named, _)| named.as_deref() == Some(address))
-                || self
-                    .labels_named
-                    .keys()
-                    .any(|(named, _)| named.as_deref() == Some(address))
         };
         repository
             .address
             .as_deref()
             .filter(|address| holds(address))
             .unwrap_or(&repository.folder)
+    }
+
+    /// The name the selectors know `repository` by: its address where any
+    /// selector names it, else its folder, as the host's reads them.
+    fn selector_name_for<'a>(&self, repository: &'a RepositoryName) -> &'a str {
+        repository
+            .address
+            .as_deref()
+            .filter(|address| {
+                self.selectors
+                    .keys()
+                    .any(|(named, _)| named.as_deref() == Some(*address))
+            })
+            .unwrap_or(&repository.folder)
+    }
+
+    /// The first selector, for the repository and kind, then the kind,
+    /// then the repository, whose `asked` gives a value, with the value,
+    /// the step's `from` and the selector's match
+    /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+    fn selected<F: Copy>(
+        &self,
+        repository: &RepositoryName,
+        kind: &str,
+        steps: [F; 3],
+        asked: fn(&Given) -> &Option<String>,
+    ) -> Option<(String, F, SelectorMatch)> {
+        let repository = Some(self.selector_name_for(repository).to_string());
+        let kind = Some(kind.to_string());
+        [
+            (repository.clone(), kind.clone()),
+            (None, kind),
+            (repository, None),
+        ]
+        .into_iter()
+        .zip(steps)
+        .find_map(|(key, from)| {
+            let value = asked(self.selectors.get(&key)?).clone()?;
+            let (repository, kind) = key;
+            Some((value, from, SelectorMatch { repository, kind }))
+        })
+    }
+
+    /// Sets or removes what the selector of `repository` and `kind` gives
+    /// by `set`, the selector gone once it gives nothing.
+    fn give(&mut self, repository: Option<&str>, kind: Option<&str>, set: impl FnOnce(&mut Given)) {
+        let key = (repository.map(str::to_string), kind.map(str::to_string));
+        let given = self.selectors.entry(key.clone()).or_default();
+        set(given);
+        if given.stream.is_none() && given.label.is_none() {
+            self.selectors.remove(&key);
+        }
     }
 }
 
@@ -208,13 +258,12 @@ impl Default for FakeHost {
                 login: BTreeMap::from([("HOME".to_string(), "/home/user".to_string())]),
                 roles: HostRoles::default(),
                 streams: BTreeMap::new(),
-                streams_named: BTreeMap::new(),
+                selectors: BTreeMap::new(),
                 pool: None,
                 display: Display::default(),
                 pools: BTreeMap::new(),
                 usage: BTreeMap::new(),
                 sources: BTreeMap::new(),
-                labels_named: BTreeMap::new(),
                 configuration: HostConfiguration::default(),
                 scope: false,
                 unscoped: None,
@@ -553,17 +602,14 @@ impl FakeHost {
         };
     }
 
-    /// The stream the configuration names for `kind` in `repository`,
-    /// for every kind in `repository` where no kind is given, or for
-    /// `kind` in every repository where no repository is; none removes
-    /// it.
+    /// The stream the selector for `kind` in `repository` gives, the
+    /// selector for every kind in `repository` where no kind is given, or
+    /// for `kind` in every repository where no repository is; none
+    /// removes it, and the selector once it gives no label either.
     pub fn name_stream(&self, repository: Option<&str>, kind: Option<&str>, stream: Option<&str>) {
-        let mut state = lock(&self.state);
-        let key = (repository.map(str::to_string), kind.map(str::to_string));
-        match stream {
-            Some(stream) => state.streams_named.insert(key, stream.to_string()),
-            None => state.streams_named.remove(&key),
-        };
+        lock(&self.state).give(repository, kind, |given| {
+            given.stream = stream.map(str::to_string)
+        });
     }
 
     /// The session the configuration names for the stream `name`'s
@@ -599,15 +645,14 @@ impl FakeHost {
         };
     }
 
-    /// The label the configuration gives `kind` in `repository`, or in
-    /// every repository where none is named; none removes it.
-    pub fn name_label(&self, repository: Option<&str>, kind: &str, label: Option<&str>) {
-        let mut state = lock(&self.state);
-        let key = (repository.map(str::to_string), kind.to_string());
-        match label {
-            Some(label) => state.labels_named.insert(key, label.to_string()),
-            None => state.labels_named.remove(&key),
-        };
+    /// The label the selector for `kind` in `repository` gives, the
+    /// selector for every kind in `repository` where no kind is given, or
+    /// for `kind` in every repository where no repository is; none
+    /// removes it, and the selector once it gives no stream either.
+    pub fn name_label(&self, repository: Option<&str>, kind: Option<&str>, label: Option<&str>) {
+        lock(&self.state).give(repository, kind, |given| {
+            given.label = label.map(str::to_string)
+        });
     }
 
     /// The configuration as it stands: its values with their layers,
@@ -814,44 +859,38 @@ impl Host for FakeHost {
 
     fn stream_for(&self, repository: &RepositoryName, kind: &str) -> Option<StreamHeld> {
         let state = lock(&self.state);
-        let repository = state.table_for(repository);
-        self.log.push(format!("stream_for {repository} {kind}"));
-        let (repository, kind) = (Some(repository.to_string()), Some(kind.to_string()));
-        [
-            (
-                (repository.clone(), kind.clone()),
-                StreamFrom::HostRepositoryKind,
-            ),
-            ((repository, None), StreamFrom::HostRepository),
-            ((None, kind), StreamFrom::HostKind),
-        ]
-        .into_iter()
-        .find_map(|(key, from)| {
-            state.streams_named.get(&key).map(|name| StreamHeld {
-                name: name.clone(),
+        let named = state.selector_name_for(repository);
+        self.log.push(format!("stream_for {named} {kind}"));
+        let steps = [
+            StreamFrom::HostRepositoryKind,
+            StreamFrom::HostKind,
+            StreamFrom::HostRepository,
+        ];
+        state
+            .selected(repository, kind, steps, |given| &given.stream)
+            .map(|(name, from, selector)| StreamHeld {
+                name,
                 from,
+                selector: Some(selector),
             })
-        })
     }
 
     fn label_for(&self, repository: &RepositoryName, kind: &str) -> Option<LabelHeld> {
         let state = lock(&self.state);
-        let repository = state.table_for(repository);
-        self.log.push(format!("label_for {repository} {kind}"));
-        [
-            (Some(repository.to_string()), LabelFrom::HostRepositoryKind),
-            (None, LabelFrom::HostKind),
-        ]
-        .into_iter()
-        .find_map(|(repository, from)| {
-            state
-                .labels_named
-                .get(&(repository, kind.to_string()))
-                .map(|name| LabelHeld {
-                    name: name.clone(),
-                    from,
-                })
-        })
+        let named = state.selector_name_for(repository);
+        self.log.push(format!("label_for {named} {kind}"));
+        let steps = [
+            LabelFrom::HostRepositoryKind,
+            LabelFrom::HostKind,
+            LabelFrom::HostRepository,
+        ];
+        state
+            .selected(repository, kind, steps, |given| &given.label)
+            .map(|(name, from, selector)| LabelHeld {
+                name,
+                from,
+                selector: Some(selector),
+            })
     }
 
     fn configuration(&self) -> HostConfiguration {

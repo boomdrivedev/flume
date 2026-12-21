@@ -479,10 +479,12 @@ fn place_status() -> PlaceStatus {
         stream: StreamHeld {
             name: "work".into(),
             from: StreamFrom::HostRepository,
+            selector: None,
         },
         label: Some(LabelHeld {
             name: "construction".into(),
             from: LabelFrom::HostKind,
+            selector: None,
         }),
         intent: IntentKey::Base {
             repository: "/r".into(),

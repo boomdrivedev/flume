@@ -7,12 +7,14 @@
 # of flume's file that have one type and that flume reads at the module's
 # revision. A stream's `points` and `pace` and `host.terminal` are not
 # declared, and pass as written. A label's `reserve` and `keep_free`, the
-# words its table gave before `owed` and `reserved`, pass undeclared for
-# flume to refuse. Each number's option says what it counts, its range and
+# words its table gave before `owed` and `reserved`, and a `stream` or a
+# `label` in a kind's, a repository's or a repository's kind's table,
+# which the host's selectors give, pass undeclared for flume to refuse. Each number's option says what it counts, its range and
 # what holds when it is unset. Each declared key and table is null unless
 # set and left out of the file, so flume's own default holds; a key the
 # module does not declare passes to the file, and flume judges it. Each
-# table of named entries merges across modules. `sources` is the host's
+# table of named entries merges across modules, and `selectors` holds
+# every module's selectors. `sources` is the host's
 # sources of kinds, each the file `sources/<source>.toml` beside
 # config.toml, each key under the name that file gives it
 # (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing):
@@ -117,9 +119,21 @@ let
   };
 
   kind = {
-    stream = unset types.str "The stream the kind's places run in.";
-    label = unset types.str "The label the kind's places carry (180).";
     inherit agents;
+  };
+
+  # A selector of `[[selectors]]`: its match and what it gives
+  # (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
+  selector = {
+    match =
+      unset
+        (table {
+          repository = unset types.str "The repository the selector matches: its address, `<owner>/<name>` as its clone's origin gives it on its forge, matched exactly where any selector names that address, else its folder, a leading `~` the home.";
+          kind = unset types.str "The kind the selector matches, by its name.";
+        })
+        "The places the selector gives to, `[selectors.match]`: those of `repository`, of `kind`, or of `kind` in `repository`; flume refuses a match that names neither, and two selectors of one match.";
+    stream = unset types.str "The stream a place the selector matches runs in, where its launch names none (143).";
+    label = unset types.str "The label a place the selector matches carries, read at each start, one word of letters, digits, `-` and `_` (180).";
   };
 
   # Each string of `value`, at `named`, read with the name of the key whose
@@ -189,15 +203,15 @@ in
         }) "`[host]`.";
         streams = unset (tables stream) "The host's streams, `[streams.<stream>]` (143).";
         pools = unset (tables pool) "The host's pools, `[pools.<pool>]` (144).";
-        kinds = unset (tables kind) "Each kind's stream, label and agents in every repository, `[kinds.<kind>]`.";
+        selectors = unset (types.listOf (table selector)) "The host's selectors, each a `[[selectors]]` section, which give each place its stream and its label in one order: the first selector that gives each, the one for its repository and kind, then the one for its kind, then the one for its repository, whatever their order here. Every module's selectors are written; a match two of them give is refused by flume (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).";
+        kinds = unset (tables kind) "Each kind's agents' settings in every repository, `[kinds.<kind>]`.";
         repos =
           unset
             (tables {
-              stream = unset types.str "The stream the repository's places run in.";
               inherit agents;
-              kinds = unset (tables kind) "Each kind's stream, label and agents in the repository.";
+              kinds = unset (tables kind) "Each kind's agents' settings in the repository.";
             })
-            "Each repository's settings, `[repos.\"<repository>\"]`, its key an address, `<owner>/<name>`, or a folder, as written.";
+            "Each repository's agents' settings, `[repos.\"<repository>\"]`, its key an address, `<owner>/<name>`, or a folder, as written.";
         inherit agents;
         telemetry =
           unset

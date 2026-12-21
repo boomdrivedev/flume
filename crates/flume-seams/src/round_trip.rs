@@ -316,6 +316,7 @@ fn held() -> HeldState {
             stream: StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
             },
             intent: IntentKey::Launch {
                 name: "the-surfaces".into(),
@@ -485,6 +486,7 @@ fn held() -> HeldState {
                 label: Some(LabelHeld {
                     name: "operation".into(),
                     from: LabelFrom::Kind,
+                    selector: None,
                 }),
                 terminal: Some(ProfileHeld {
                     profile: "fake".into(),
@@ -2919,14 +2921,24 @@ fn a_label_and_its_share() {
     for (from, spelled) in [
         (LabelFrom::HostRepositoryKind, "host-repository-kind"),
         (LabelFrom::HostKind, "host-kind"),
+        (LabelFrom::HostRepository, "host-repository"),
         (LabelFrom::Kind, "kind"),
     ] {
         round_trips(LabelHeld {
             name: "inception".into(),
             from,
+            selector: None,
         });
         assert_eq!(serde_json::to_value(from).unwrap(), spelled);
     }
+    round_trips(LabelHeld {
+        name: "inception".into(),
+        from: LabelFrom::HostRepository,
+        selector: Some(SelectorMatch {
+            repository: Some("acme/acme".into()),
+            kind: None,
+        }),
+    });
     round_trips(Share::default());
     let read: Share = serde_json::from_str(r#"{"owed":2}"#).unwrap();
     assert_eq!(
@@ -2947,6 +2959,54 @@ fn a_label_and_its_share() {
     })
     .unwrap();
     assert_eq!(kind.label, None, "a kind read before has no label");
+}
+
+/// A held stream's selector, its match in the JSON with its kind alone,
+/// read back; and one an earlier release wrote with no selector read as
+/// none (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
+/// a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+#[test]
+fn a_held_streams_selector_round_trips() {
+    let held = StreamHeld {
+        name: "work".into(),
+        from: StreamFrom::HostKind,
+        selector: Some(SelectorMatch {
+            repository: None,
+            kind: Some("fix".into()),
+        }),
+    };
+    round_trips(held.clone());
+    assert_eq!(
+        serde_json::to_value(&held).unwrap(),
+        serde_json::json!({"name": "work", "from": "host-kind", "selector": {"kind": "fix"}})
+    );
+    let before: StreamHeld =
+        serde_json::from_str(r#"{"name":"work","from":"host-repository"}"#).unwrap();
+    assert_eq!(
+        before.selector, None,
+        "a stream held before has no selector"
+    );
+    assert_eq!(
+        serde_json::to_value(StreamHeld {
+            selector: None,
+            ..held
+        })
+        .unwrap(),
+        serde_json::json!({"name": "work", "from": "host-kind"}),
+        "no selector is left out"
+    );
+    let both = SelectorMatch {
+        repository: Some("/r".into()),
+        kind: Some("research".into()),
+    };
+    assert_eq!(
+        both.to_string(),
+        r#"{ repository = "/r", kind = "research" }"#
+    );
+    assert_eq!(
+        serde_json::to_value(&both).unwrap(),
+        serde_json::json!({"repository": "/r", "kind": "research"})
+    );
 }
 
 #[test]
@@ -4574,6 +4634,7 @@ fn streams_and_pools_as_the_configuration_names_them() {
         round_trips(StreamHeld {
             name: DEFAULT_STREAM.into(),
             from,
+            selector: None,
         });
     }
     assert_eq!(

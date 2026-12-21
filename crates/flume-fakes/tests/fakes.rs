@@ -2885,38 +2885,83 @@ fn the_hosts_reading_by_its_path() {
     );
 }
 
-/// The stream the host names for a repository and kind, else the
-/// repository, else the kind, with where it came from.
+/// The fake host's selectors, read in the host's one order: the
+/// repository and kind, the kind, then the repository, a repository's
+/// selector giving a label too, each value with the selector that gave
+/// it (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
 #[test]
-fn a_stream_named_for_a_place() {
+fn the_fake_hosts_selectors_in_the_hosts_order() {
     let host = FakeHost::default();
     host.name_stream(None, Some("chore"), Some("personal"));
     host.name_stream(Some("/r"), None, Some("work"));
-    host.name_stream(Some("/r"), Some("fix"), Some("nightly"));
-    let named =
-        |repository: &str, kind| host.stream_for(&RepositoryName::of_folder(repository), kind);
-    assert_eq!(
-        named("/r", "fix"),
-        Some(StreamHeld {
-            name: "nightly".into(),
-            from: StreamFrom::HostRepositoryKind,
+    host.name_label(Some("/r"), None, Some("planning"));
+    host.name_label(Some("/r"), Some("fix"), Some("construction"));
+    let r = RepositoryName::of_folder("/r");
+    let at = |repository: Option<&str>, kind: Option<&str>| {
+        Some(SelectorMatch {
+            repository: repository.map(str::to_string),
+            kind: kind.map(str::to_string),
         })
-    );
+    };
     assert_eq!(
-        named("/r", "chore"),
-        Some(StreamHeld {
-            name: "work".into(),
-            from: StreamFrom::HostRepository,
-        })
-    );
-    assert_eq!(
-        named("/s", "chore"),
+        host.stream_for(&r, "chore"),
         Some(StreamHeld {
             name: "personal".into(),
             from: StreamFrom::HostKind,
+            selector: at(None, Some("chore")),
         })
     );
-    assert_eq!(named("/s", "fix"), None);
+    assert_eq!(
+        host.label_for(&r, "chore"),
+        Some(LabelHeld {
+            name: "planning".into(),
+            from: LabelFrom::HostRepository,
+            selector: at(Some("/r"), None),
+        })
+    );
+    assert_eq!(
+        host.stream_for(&r, "fix"),
+        Some(StreamHeld {
+            name: "work".into(),
+            from: StreamFrom::HostRepository,
+            selector: at(Some("/r"), None),
+        })
+    );
+    assert_eq!(
+        host.label_for(&r, "fix"),
+        Some(LabelHeld {
+            name: "construction".into(),
+            from: LabelFrom::HostRepositoryKind,
+            selector: at(Some("/r"), Some("fix")),
+        })
+    );
+    let s = RepositoryName::of_folder("/s");
+    assert_eq!(
+        host.stream_for(&s, "chore").map(|held| held.from),
+        Some(StreamFrom::HostKind)
+    );
+    assert_eq!(host.label_for(&s, "chore"), None);
+    host.name_label(Some("/r"), Some("fix"), None);
+    assert_eq!(
+        host.label_for(&r, "fix").map(|held| held.from),
+        Some(LabelFrom::HostRepository),
+        "the selector gone once it gives nothing"
+    );
+    let acme = RepositoryName {
+        address: Some("acme/acme".into()),
+        folder: "/r".into(),
+    };
+    host.name_stream(Some("acme/acme"), None, Some("nightly"));
+    assert_eq!(
+        host.stream_for(&acme, "fix"),
+        Some(StreamHeld {
+            name: "nightly".into(),
+            from: StreamFrom::HostRepository,
+            selector: at(Some("acme/acme"), None),
+        }),
+        "the address's selectors over the folder's"
+    );
+    assert_eq!(host.label_for(&acme, "fix"), None);
 }
 
 /// A one-stage kind `name` at `version`.
@@ -3508,6 +3553,7 @@ fn a_scripted_label() {
             read[0].label.clone().map(|name| LabelHeld {
                 name,
                 from: LabelFrom::Kind,
+                selector: None,
             })
         });
     assert_eq!(
@@ -3515,46 +3561,19 @@ fn a_scripted_label() {
         Some(LabelHeld {
             name: "operation".into(),
             from: LabelFrom::Kind,
+            selector: None,
         })
     );
     kinds.set_label("deploy", None);
     assert_eq!(kinds.flumes_own()[0].kind.label, None, "as it was set");
 }
 
-/// The fake host's labels for a repository and kind, else for a kind,
-/// each with where it came from; its streams' shares; and its
-/// configuration's values with their layers, its local layer's state and
-/// the keys passed over, each as scripted when asked.
+/// The fake host's streams' shares, and its configuration's values with
+/// their layers, its local layer's state and the keys passed over, each
+/// as scripted when asked.
 #[test]
-fn the_hosts_labels_shares_and_layers_are_scripted() {
+fn the_hosts_shares_and_layers_are_scripted() {
     let host = FakeHost::default();
-    host.name_label(None, "research", Some("inception"));
-    host.name_label(Some("/r"), "research", Some("operation"));
-    assert_eq!(
-        host.label_for(&RepositoryName::of_folder("/r"), "research"),
-        Some(LabelHeld {
-            name: "operation".into(),
-            from: LabelFrom::HostRepositoryKind,
-        })
-    );
-    assert_eq!(
-        host.label_for(&RepositoryName::of_folder("/s"), "research"),
-        Some(LabelHeld {
-            name: "inception".into(),
-            from: LabelFrom::HostKind,
-        })
-    );
-    assert_eq!(
-        host.label_for(&RepositoryName::of_folder("/s"), "fix"),
-        None
-    );
-    host.name_label(Some("/r"), "research", None);
-    assert_eq!(
-        host.label_for(&RepositoryName::of_folder("/r"), "research")
-            .map(|label| label.from),
-        Some(LabelFrom::HostKind)
-    );
-
     let share = Share {
         owed: 2,
         reserved: 1,

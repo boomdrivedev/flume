@@ -97,7 +97,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_move_is_answered_not_done,
         },
         Scenario {
-            name: "live controls: a place of the repository whose host's word is work, asked by a live control to move to personal, is answered not done and runs its later stages in work, from host-repository",
+            name: "live controls: a place of the repository whose host's selector gives work, asked by a live control to move to personal, is answered not done and runs its later stages in work, from host-repository",
             cites: &["8", "143"],
             run: a_live_controls_move_keeps_the_launchs_stream,
         },
@@ -867,6 +867,7 @@ fn a_move_is_answered_not_done(_: &()) -> Outcome {
         StreamHeld {
             name: "work".into(),
             from: StreamFrom::Launch,
+            selector: None,
         },
         "the change's stream"
     );
@@ -921,6 +922,10 @@ fn a_live_controls_move_keeps_the_launchs_stream(_: &()) -> Outcome {
     let from_repository = StreamHeld {
         name: "work".into(),
         from: StreamFrom::HostRepository,
+        selector: Some(SelectorMatch {
+            repository: Some(REPOSITORY.into()),
+            kind: None,
+        }),
     };
     ensure_eq!(
         world.status(&id)?.stream,

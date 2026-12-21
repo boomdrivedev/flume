@@ -2,8 +2,10 @@
 # system's `assertions`: every key renders its file, and only the keys
 # flume reads are declared, an account's `usage` among them
 # (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
-# An undeclared key passes as written, two modules' tables merge into one
-# file, and a string shaped as a credential fails, naming its path and
+# An undeclared key passes as written, a kind's `stream` among them for
+# flume to refuse, two modules' tables merge into one file and their
+# selectors into one list, a selector renders as its `[[selectors]]`
+# section, and a string shaped as a credential fails, naming its path and
 # never its value. `host.clones`, the root of the host's clones, is
 # written under `[host]` where set and left out where unset, and a root
 # flume refuses fails. `host.main_checkouts`, the root of the main
@@ -53,7 +55,6 @@ let
     toml.render "services.flume.sources.${name}"
       (sourced sources).config.services.flume.sources.${name};
   text = given: toml.text (evaluated given).config.services.flume.settings;
-  header = "# Written by flume's module from services.flume.settings; a change goes there.";
 
   # The options `settings` declares, and those a table of it declares.
   declared = (evaluated [ ]).options.services.flume.settings.type.getSubOptions [ ];
@@ -63,6 +64,14 @@ let
   labelKeys = within streamKeys.labels;
   poolKeys = within declared.pools;
   accountKeys = within poolKeys.accounts;
+  selectorKeys = within declared.selectors;
+  matchKeys = within selectorKeys.match;
+  kindKeys = within declared.kinds;
+  repoKeys = within declared.repos;
+  repoKindKeys = within repoKeys.kinds;
+  # Whether `keys`, a table's options, declare neither `stream` nor
+  # `label`, which the host's selectors give.
+  givesNoStreamOrLabel = keys: !(keys ? stream) && !(keys ? label);
 
   # Each number's option, by its name, with the words of its range and
   # `unset`, which its description holds: each number's description says
@@ -141,9 +150,42 @@ let
     }
   ];
   merged = [
-    { repos."acme/acme".stream = "work"; }
-    { streams.work.agents = 5; }
+    {
+      selectors = [
+        {
+          match.repository = "acme/acme";
+          stream = "work";
+        }
+      ];
+      streams.work.agents = 5;
+    }
+    {
+      selectors = [
+        {
+          match.kind = "fix";
+          label = "operation";
+        }
+      ];
+    }
   ];
+  mergedRead = builtins.fromTOML (text merged);
+
+  # host-module's "A selector rendered" and "A kind's stream passes
+  # undeclared".
+  oneSelector = [
+    {
+      selectors = [
+        {
+          match = {
+            repository = "acme/acme";
+            kind = "fix";
+          };
+          stream = "work";
+        }
+      ];
+    }
+  ];
+  kindsStream = [ { kinds.fix.stream = "work"; } ];
 
   # The root of the host's clones, named under the home and absolute, and
   # a `[host]` that names none.
@@ -275,6 +317,25 @@ in
     ) "a label declares keep_free, the word written before reserved"
     ++ t.expect (!(streamKeys ? points)) "a stream declares points, which flume does not read"
     ++ t.expect (!(streamKeys ? pace)) "a stream declares pace, which flume does not read"
+    ++ t.expect (
+      selectorKeys ? match && selectorKeys ? stream && selectorKeys ? label
+    ) "a selector declares not match, stream and label"
+    ++ t.expect (
+      matchKeys ? repository && matchKeys ? kind
+    ) "a selector's match declares not repository and kind"
+    ++ t.expect (givesNoStreamOrLabel kindKeys) "a kind declares a stream or a label, which the host's selectors give"
+    ++ t.expect (givesNoStreamOrLabel repoKeys) "a repository declares a stream or a label, which the host's selectors give"
+    ++ t.expect (givesNoStreamOrLabel repoKindKeys) "a repository's kind declares a stream or a label, which the host's selectors give"
+    ++
+      t.expect
+        (
+          lib.hasInfix "agents' settings" declared.kinds.description
+          && !(lib.hasInfix "stream" declared.kinds.description)
+          && lib.hasInfix "agents' settings" declared.repos.description
+          && !(lib.hasInfix "stream" declared.repos.description)
+        )
+        "kinds' and repos' descriptions name more than the agents' settings: ${declared.kinds.description} ${declared.repos.description}"
+    ++ t.expect (lib.hasInfix "the one for its repository and kind, then the one for its kind, then the one for its repository" declared.selectors.description) "selectors' description names not the one order: ${declared.selectors.description}"
     ++
       t.expect
         (
@@ -382,18 +443,28 @@ in
       t.expect (builtins.fromTOML (text undeclared) == lib.head undeclared)
         "host.terminal and a stream's points render ${builtins.toJSON (text undeclared)}, not as written alone";
 
-  "Two modules' settings merge" = t.expect (
-    text merged == lib.concatStringsSep "\n" [
-      header
-      ""
-      ''[repos."acme/acme"]''
-      ''stream = "work"''
-      ""
-      "[streams.work]"
-      "agents = 5"
-      ""
-    ]
-  ) "two modules' repos and streams render ${builtins.toJSON (text merged)}";
+  "Two modules' settings merge" =
+    t.expect (failures merged == [ ]) "two modules' settings fail: ${toString (failures merged)}"
+    ++ t.expect (
+      builtins.length mergedRead.selectors == 2
+      && lib.elem {
+        match.repository = "acme/acme";
+        stream = "work";
+      } mergedRead.selectors
+      && lib.elem {
+        match.kind = "fix";
+        label = "operation";
+      } mergedRead.selectors
+      && mergedRead.streams.work == { agents = 5; }
+    ) "two modules' selectors and streams render ${builtins.toJSON (text merged)}";
+
+  "A selector rendered" =
+    t.expect (failures oneSelector == [ ]) "a selector fails: ${toString (failures oneSelector)}"
+    ++ t.expect (lib.hasInfix "[[selectors]]\nstream = \"work\"\n\n[selectors.match]\nkind = \"fix\"\nrepository = \"acme/acme\"\n" (text oneSelector)) "a selector renders ${builtins.toJSON (text oneSelector)}";
+
+  "A kind's stream passes undeclared" =
+    t.expect (failures kindsStream == [ ]) "a kind's stream fails: ${toString (failures kindsStream)}"
+    ++ t.expect (lib.hasInfix "[kinds.fix]\nstream = \"work\"\n" (text kindsStream)) "a kind's stream renders ${builtins.toJSON (text kindsStream)}, not as written for flume to refuse";
 
   "A token in an account's env" =
     t.expect (refused != "") "a token in an account's env evaluates"
