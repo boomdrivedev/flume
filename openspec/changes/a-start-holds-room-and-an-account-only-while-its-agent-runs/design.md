@@ -11,6 +11,7 @@ What stands today:
 - **Status's counts.** Status gives each count of room as a bare number: the host's, each stream's, each label's and each account's `running`.
 - **Status's reads.** `Engine::status` reads each place's agent through `whole_of`, then `host_status` reads every start again through `queue`, and `bases` again for each place that status gave no agent. Each read is a `heard` of the start's watch, so two readers in one status can read two answers.
 - **`kept`.** `host_status` and `terminals_status` each call `Terminal::kept`. herdr's `kept` asks herdr `tab list` and `pane list` of each recorded workspace. Rex's asks `session.view` of each window a tidy kept and each recorded Rex session. A record goes only when a tidy closes its workspace, so a gone workspace is asked about at each status, the case of 2026-12-20.
+- **A copy the terminal brought back.** A restart of herdr ends a place's agent, and herdr's restore brings its pane back with a plain `claude --resume` in it: no Flume plugin, no prompt and no word under the start's identity. The start's watch hears the exit, so the start closes and counts in no room, while the copy holds an account's seat and sits idle. A lost stage's settle ends what stands under its start's identity once quiet (`end_foreign` in `end.rs`), and a lost conversation's retry waits while its left agent stands (`LEFT_STANDS` in `live.rs`). A start closed never begun, delivered or let go leaves its copy standing, and the place's next start opens beside it. herdr has no setting that skips a workspace's restore, and herdr is not flume's.
 - **herdr's show.** herdr's `show` reports to each recorded workspace of the base. A `workspace_not_found` is a failure, and a failed show writes no `shown`, so the next settle shows it again. Rex's show passes over a window or Rex session that Rex answers not found and keeps its record.
 
 The claims this design rests on:
@@ -26,6 +27,7 @@ The claims this design rests on:
 - `each-place-is-one-trace-and-no-telemetry-carries-words-or-paths`: the new record carries names and no words.
 - `flume-tells-no-person-anything-by-itself`: the report is a trace record, a log line and a status field, and no end goes to a recipient for it.
 - `a-lost-stage-waits-for-its-caller`: a never-begun stage waits on its caller's retry, as now.
+- `flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages` and `each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`: a copy that the terminal brought back is never the stage's agent, is ended once quiet, is left in a conversation's pane, and no start opens beside it.
 - `status-reads-each-fact-where-it-lives-and-changes-nothing`: that claim covers a deliverable, a change and a submission. A kept workspace is none of them, and `kept` reads a profile's record, so the design does not depart from it.
 
 The behaviour that a terminal's record of what it made goes once the terminal answers it gone, so nothing asks about it again, comes from the brief and `an-agent-lives-until-its-machine-sends-its-exit`. It is built here for herdr and Rex, and no claim is proposed for it: the RCA's candidate invariant waits to be proposed with its batch.
@@ -38,6 +40,7 @@ The behaviour that a terminal's record of what it made goes once the terminal an
 - A never-begun start's agent is ended once quiet, and one that is not quiet is said once, with the room it holds.
 - One status reads each start's observation once, and gives the starts behind each count.
 - Neither status nor a settle asks the terminal about a workspace, window or Rex session that it answered gone.
+- No start opens beside a copy that the terminal brought back in the place, so the count of room stays true.
 
 **Non-Goals:**
 
@@ -46,6 +49,8 @@ The behaviour that a terminal's record of what it made goes once the terminal an
 - A tidy's own reads. A tidy still asks herdr or Rex what holds a workspace, window or Rex session, since that read decides what it closes.
 - A limit on how long a not-quiet agent holds room. The claim gives it none.
 - The terminal's opens of a fresh place. herdr's `standing_workspace` already drops the record of a workspace that `workspace list` no longer lists.
+- Any change to herdr or to swancloud. herdr's restore stays as herdr builds it, and flume ends what it brings back.
+- Ending a copy at a settle between its start's close and the place's next start, but for a lost stage's, as now. The copy is ended before the next start opens, and holds no room meanwhile.
 
 ## Decisions
 
@@ -151,12 +156,33 @@ So the next show, `kept`, `shown_at` and a later tidy read no record of it, and 
 
 `FakeWatch::heard` pushes `heard <identity>` to the fake terminal's log at each read, beside the `watch <identity>` line of each arm. A scenario counts a status's reads with `log.count`.
 
+### 9. A copy the terminal brought back is ended before the place's next start
+
+`claim` in `start.rs` runs `end_copies(id, &held, index)`, new in `end.rs`, before the start is written, beside `end_over_agents`, under the room lock. It reads each stage's start of the place that ran an agent, a command's run left out, whose observation is exited. For each, it reads its terminal's state under the start's identity:
+
+| What the claim reads | What it does |
+|---|---|
+| stopped | nothing |
+| standing, in a conversation's pane | nothing: the start waits for room while it stands |
+| standing, quiet | `close()`, as a stop with no force, and one line of flume host's log; on a refusal, `failed_end`, and the start waits for room |
+| standing, not quiet or unread | the start waits for room while it stands |
+
+An agent that stands under the identity of a start whose watch heard its exit is never that start's agent: the terminal brought it back (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`). It is quiet as `quiet_as` reads it, from its terminal's state, as `end_foreign` reads it. One in a conversation's pane is left there, since a person may be talking in it.
+
+`end_copies` gives what holds the start, none where nothing stands: a `LiveRead` whose `unread` is `the agent the terminal brought back under <identity> still stands, <not quiet | in its conversation's pane | not ended: <reason>>`. `claim` takes it as `session_holds`'s answer, after that answer, so the stage waits for room with it in its wait, which status gives as `waits_on_session`. The room's loop claims the stage again at each settle with room, and that claim reads the copy again. The log line is `flume ended the agent the terminal brought back under <identity> in <place>, before the start of <stage>`.
+
+- Not taken: ending the copy at the settle that writes its start's exit. A delivered stage's settle goes on to the next stage at once, and a never-begun one's start already has its own step; the next start reads every stage's start once.
+- Not taken: opening the start beside a copy that is not quiet and reporting it. Two agents would run in the place, and the copy holds a seat that no count gives.
+- Not taken: a herdr setting or a change of herdr's restore. herdr has none and is not flume's.
+
 ## Risks / Trade-offs
 
 - **A not-quiet agent holds room with no limit.** An agent held at a dialog holds its stream's room until a person answers it or stops the place. → Status names it with `outlives_since`, under its stream's, label's and account's starts, and the trace and the log say it once.
 - **A stale `kept`.** Status names what the last tidy found, so a person's pane closed since is still named. → It is named only while a record stands, and any show, open or tidy that hears the workspace gone drops it.
 - **Records written before carry no `kept`.** A herdr workspace kept by an earlier release's tidy is not named until a tidy on its base runs again. → A Rex window's `tidied` mark is still named, and a place's tidy on the base records it again.
 - **`ended_quiet_at` trusts the terminal's close.** A close answered `Closed` whose agent never exits holds room with nothing more said. → herdr's close reads the pane gone, and Rex's the block, before either answers `Closed`, and the watch hears the exit.
+- **A claim reads each earlier start's terminal.** A place's claim reads the terminal of each stage's start whose exit was heard, under the room lock. → A place has a handful of stages, each read is bounded by its terminal's own bound, and a pane that flume closed reads stopped at once.
+- **A copy that never goes quiet holds the start.** A copy a person types into holds the place's next start with no limit. → Status gives the wait with the copy's identity, and a caller's stop of the place ends it.
 - **A status holds a memo of every start's life.** Its size is the host's live starts, tens at most.
 - **The status answer grows.** Each start appears under the host, its stream, its label and its account. → It is a command's answer, not a socket schema. The cloud's capacity is unchanged.
 

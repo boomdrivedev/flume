@@ -14,6 +14,24 @@ At the settle that writes a start's exit, a start still open SHALL close as its 
 - **WHEN** the engine scenario `observations: a begun start whose agent exits with its deliverable closes delivered` has a begun fix's fake agent commit its deliverable while its terminal reads it working, and then the fake terminal sends its program's exit
 - **THEN** the next settle closes the stage delivered, never lost, frees its room, and the next stage follows
 
+### Requirement: A copy that the terminal brought back is ended before the place's next start
+
+Before a start opens in a place, flume SHALL end, once quiet and as a stop with no force ends it, each copy that the terminal brought back: an agent standing under the identity of an earlier start of the place whose exit was heard, as herdr's restore brings back a plain `claude --resume`. Such a copy SHALL count in no room (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A copy that waits, after a delivery
+
+- **WHEN** the engine scenario `observations: a copy the terminal brought back is ended before the next start` has a begun stage's fake agent commit its deliverable, then the fake terminal's agents end, as at its restart, and the fake terminal brings that start's agent back bare, waiting
+- **THEN** the next settle closes the stage delivered, ends the brought-back agent through the fake terminal with no force before the next stage's start opens, and the next stage's start opens (77, 70)
+
+### Requirement: A copy that is not quiet holds the place's next start
+
+While a copy that the terminal brought back stands not quiet, unread or in a conversation's pane, flume SHALL NOT end it, and the place's next start SHALL wait for room, its wait naming the copy (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`, `flume-never-ends-an-agent-that-is-not-quiet-unless-forced`).
+
+#### Scenario: A copy that works holds the retry
+
+- **WHEN** the engine scenario `observations: a copy the terminal brought back that works holds the retry` closes a fix's stage never begun at its agent's exit, as a start that said it started and exits does, the fake terminal brings that start's agent back bare and reads it working, the caller retries, and then the fake terminal reads it waiting
+- **THEN** the retry waits for room, its wait naming the brought-back agent, no settle ends that agent while it works, and the settle after it reads waiting ends it with no force and the retry's start opens (77, 70, 31)
+
 ### Requirement: flume host stops the agent of a start closed never begun once it is quiet
 
 A start closed never begun whose agent lives SHALL hold room and its account. Each settle of its place SHALL first read whether its agent began after all, and else end the agent once it reads it quiet, as a stop with no force ends it, its stage left never begun. An agent read not quiet, or whose state flume cannot read, SHALL NOT be ended (`a-start-holds-room-only-while-its-agent-lives`, `flume-never-ends-an-agent-that-is-not-quiet-unless-forced`).
