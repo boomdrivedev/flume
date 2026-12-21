@@ -302,6 +302,20 @@ impl Default for TelemetryTable {
     }
 }
 
+/// The managed layer's `[set]` as it reads
+/// (flume-reads-the-sets-versions-from-its-managed-layers-set-table): the
+/// version of the set of tools that the host runs together with flume, and
+/// each tool of the set by its name with its version, sorted by name, as
+/// the configurer that installed them writes it; no tool where it names
+/// none. Each version and each name takes the forms of version 5 of flume
+/// host's socket.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetVersions {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, String>,
+}
+
 /// How a pool chooses among its usable accounts: the first in order, the
 /// one running the fewest of flume's agents, or the one with the most
 /// left by a fresh reading, equals in order
