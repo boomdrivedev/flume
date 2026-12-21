@@ -15,9 +15,9 @@
 //! name, else its repository and base. Status gives each stream's agents
 //! running, bound, room and queue.
 
-use super::account_pools::{account, account_of, on, pool};
+use super::account_pools::{account, account_of, fix_of, on, pool};
 use super::launching::{attached_to, naming};
-use super::settling::{construct_begun, write_change};
+use super::settling::{construct_begun, deliver_fix, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, RoomWanted, TitleFrom, TitleHeld};
@@ -76,6 +76,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "streams: a later place of an intent naming no stream runs in the stream the host's selector for its repository gives, though the intent's earlier place runs in personal by its launch",
             cites: &["143", "147"],
             run: a_later_place_of_an_intent,
+        },
+        Scenario {
+            name: "streams: a fix of the repository naming no stream runs in build by the host's selector for the repository, and a research place of the same base intent naming no stream in talks by the selector for research, which comes before the repository's",
+            cites: &["143", "147"],
+            run: a_talk_of_a_base_intent_a_fix_started,
+        },
+        Scenario {
+            name: "streams: a research place of the repository's base intent launched into build runs there from the launch, and a second naming no stream runs in talks by the selector for research, the first's stream reaching no later place of its intent",
+            cites: &["143", "147"],
+            run: a_talk_after_one_launched_into_build,
+        },
+        Scenario {
+            name: "streams: a research place launched fifteen minutes after its base intent's last place, a fix in build, landed and was tidied runs in talks by the host's selector for research",
+            cites: &["143", "147"],
+            run: a_talk_within_the_hour_after_a_tidy,
         },
         Scenario {
             name: "streams: a place of an attached drive named vpp runs in vpp, from drive, and a place naming no drive in default, status giving each with where it came from",
@@ -587,6 +602,145 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
         other.stream,
         selected("work", Some(REPOSITORY), None),
         "another intent's place's stream"
+    );
+    Ok(())
+}
+
+/// The host declares `build` and `talks`, its selector of
+/// `match = { kind = "research" }` giving `talks` and its selector of
+/// `match = { repository = "/r" }` giving `build`; the repository holds
+/// the kind `research`.
+fn build_and_talks(world: &World) {
+    for name in ["build", "talks"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    world
+        .host
+        .name_stream(None, Some("research"), Some("talks"));
+    world
+        .host
+        .name_stream(Some(REPOSITORY), None, Some("build"));
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![research_that_hibernates(), patch_that_hibernates()],
+    );
+}
+
+/// The research place `research--<name>` launched by `given`, its talk
+/// begun.
+fn talking(world: &World, given: Launch) -> Result<PlaceId, String> {
+    let id = World::id("research", &given.name);
+    launched(&world.engine.launch(&given))?;
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "talk"),
+        Some(StageState::Begun),
+        "the talk"
+    );
+    Ok(id)
+}
+
+/// The intent the held state of the place `id` serves.
+fn intent_of(world: &World, id: &PlaceId) -> Result<IntentKey, String> {
+    Ok(world.held(id).ok_or("no held state")?.place.intent)
+}
+
+/// streams' "A talk of a base intent a fix started": a fix of the
+/// repository on `main` naming no stream and no intent, then a research
+/// place of the same base intent naming no stream.
+fn a_talk_of_a_base_intent_a_fix_started(_: &()) -> Outcome {
+    let world = World::new();
+    build_and_talks(&world);
+    let fix = fix_of(&world, None, "one", None)?;
+    ensure_eq!(
+        held_stream(&world, &fix)?,
+        selected("build", Some(REPOSITORY), None),
+        "the fix's stream"
+    );
+    let talk = talking(&world, launch("research", "two", Some("x")))?;
+    ensure_eq!(
+        intent_of(&world, &talk)?,
+        intent_of(&world, &fix)?,
+        "the talk's intent, the fix's base intent"
+    );
+    ensure_eq!(
+        held_stream(&world, &talk)?,
+        selected("talks", None, Some("research")),
+        "the talk's stream"
+    );
+    ensure_eq!(
+        world.status(&talk)?.stream,
+        selected("talks", None, Some("research")),
+        "the talk's stream in status"
+    );
+    Ok(())
+}
+
+/// streams' "A talk after one launched into build": a research place of
+/// the repository's base intent launched with `--stream build`, then a
+/// second naming no stream.
+fn a_talk_after_one_launched_into_build(_: &()) -> Outcome {
+    let world = World::new();
+    build_and_talks(&world);
+    let first = talking(
+        &world,
+        Launch {
+            stream: Some("build".into()),
+            ..launch("research", "one", Some("x"))
+        },
+    )?;
+    ensure_eq!(
+        held_stream(&world, &first)?,
+        stream("build", StreamFrom::Launch),
+        "the first talk's stream"
+    );
+    let second = talking(&world, launch("research", "two", Some("x")))?;
+    ensure_eq!(
+        intent_of(&world, &second)?,
+        intent_of(&world, &first)?,
+        "the second talk's intent, the first's"
+    );
+    ensure_eq!(
+        held_stream(&world, &second)?,
+        selected("talks", None, Some("research")),
+        "the second talk's stream"
+    );
+    Ok(())
+}
+
+/// streams' "A talk within the hour after a tidy": the base intent's last
+/// place, a fix in `build`, lands and is tidied, and fifteen minutes
+/// after a research place of the intent naming no stream is launched.
+fn a_talk_within_the_hour_after_a_tidy(_: &()) -> Outcome {
+    let world = World::new();
+    build_and_talks(&world);
+    let fix = fix_of(&world, None, "one", None)?;
+    ensure_eq!(
+        held_stream(&world, &fix)?,
+        selected("build", Some(REPOSITORY), None),
+        "the fix's stream"
+    );
+    let intent = intent_of(&world, &fix)?;
+    deliver_fix(&world, &fix);
+    world.settle(&fix);
+    ensure!(
+        world
+            .held(&fix)
+            .is_none_or(|held| matches!(held.phase, Phase::Tidied { .. })),
+        "the fix was not landed and tidied: {:?}",
+        world.held(&fix).map(|held| held.phase)
+    );
+    world.host.advance(15 * 60);
+    let talk = talking(&world, launch("research", "two", Some("x")))?;
+    ensure_eq!(
+        intent_of(&world, &talk)?,
+        intent,
+        "the talk's intent, the tidied fix's"
+    );
+    ensure_eq!(
+        held_stream(&world, &talk)?,
+        selected("talks", None, Some("research")),
+        "the talk's stream"
     );
     Ok(())
 }
