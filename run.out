@@ -1,0 +1,719 @@
+▮▮▮▮ site:install (121af81d)
+site:install | error: --offline: "playwright" is not in the cache
+site:install | 
+site:install | error: --offline: "wrangler" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/starlight" is not in the cache
+site:install | 
+site:install | error: --offline: "astro" is not in the cache
+site:install | 
+site:install | error: --offline: "sharp" is not in the cache
+site:install | 
+site:install | error: --offline: "starlight-links-validator" is not in the cache
+site:install | 
+site:install | error: --offline: "playwright-core" is not in the cache
+site:install | 
+site:install | error: --offline: "@cloudflare/kv-asset-handler" is not in the cache
+site:install | 
+site:install | error: --offline: "@cloudflare/unenv-preset" is not in the cache
+site:install | 
+site:install | error: --offline: "@cloudflare/workers-types" is not in the cache
+site:install | 
+site:install | error: --offline: "@cloudflare/workers-utils" is not in the cache
+site:install | 
+site:install | error: --offline: "@cspotcode/source-map-support" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/yargs" is not in the cache
+site:install | 
+site:install | error: --offline: "cloudflare" is not in the cache
+site:install | 
+site:install | error: --offline: "devtools-protocol" is not in the cache
+site:install | 
+site:install | error: --offline: "esbuild" is not in the cache
+site:install | 
+site:install | error: --offline: "miniflare" is not in the cache
+site:install | 
+site:install | error: --offline: "path-to-regexp" is not in the cache
+site:install | 
+site:install | error: --offline: "undici" is not in the cache
+site:install | 
+site:install | error: --offline: "unenv" is not in the cache
+site:install | 
+site:install | error: --offline: "workerd" is not in the cache
+site:install | 
+site:install | error: --offline: "@fontsource/ibm-plex-mono" is not in the cache
+site:install | 
+site:install | error: --offline: "@fontsource/ibm-plex-sans" is not in the cache
+site:install | 
+site:install | error: --offline: "@fontsource/space-grotesk" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/markdown-satteri" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/mdx" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/sitemap" is not in the cache
+site:install | 
+site:install | error: --offline: "@pagefind/default-ui" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/hast" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/js-yaml" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/mdast" is not in the cache
+site:install | 
+site:install | error: --offline: "astro-expressive-code" is not in the cache
+site:install | 
+site:install | error: --offline: "bcp-47" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-format" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-select" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-to-html" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-to-string" is not in the cache
+site:install | 
+site:install | error: --offline: "hastscript" is not in the cache
+site:install | 
+site:install | error: --offline: "i18next" is not in the cache
+site:install | 
+site:install | error: --offline: "js-yaml" is not in the cache
+site:install | 
+site:install | error: --offline: "klona" is not in the cache
+site:install | 
+site:install | error: --offline: "magic-string" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-directive" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-to-markdown" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-to-string" is not in the cache
+site:install | 
+site:install | error: --offline: "pagefind" is not in the cache
+site:install | 
+site:install | error: --offline: "remark-directive" is not in the cache
+site:install | 
+site:install | error: --offline: "satteri" is not in the cache
+site:install | 
+site:install | error: --offline: "ultrahtml" is not in the cache
+site:install | 
+site:install | error: --offline: "unified" is not in the cache
+site:install | 
+site:install | error: --offline: "unist-util-visit" is not in the cache
+site:install | 
+site:install | error: --offline: "vfile" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/compiler-rs" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/internal-helpers" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/telemetry" is not in the cache
+site:install | 
+site:install | error: --offline: "@capsizecss/unpack" is not in the cache
+site:install | 
+site:install | error: --offline: "@clack/prompts" is not in the cache
+site:install | 
+site:install | error: --offline: "@oslojs/encoding" is not in the cache
+site:install | 
+site:install | error: --offline: "am-i-vibing" is not in the cache
+site:install | 
+site:install | error: --offline: "aria-query" is not in the cache
+site:install | 
+site:install | error: --offline: "axobject-query" is not in the cache
+site:install | 
+site:install | error: --offline: "ci-info" is not in the cache
+site:install | 
+site:install | error: --offline: "clsx" is not in the cache
+site:install | 
+site:install | error: --offline: "common-ancestor-path" is not in the cache
+site:install | 
+site:install | error: --offline: "cookie" is not in the cache
+site:install | 
+site:install | error: --offline: "devalue" is not in the cache
+site:install | 
+site:install | error: --offline: "diff" is not in the cache
+site:install | 
+site:install | error: --offline: "dset" is not in the cache
+site:install | 
+site:install | error: --offline: "es-module-lexer" is not in the cache
+site:install | 
+site:install | error: --offline: "find-proc" is not in the cache
+site:install | 
+site:install | error: --offline: "flattie" is not in the cache
+site:install | 
+site:install | error: --offline: "fontace" is not in the cache
+site:install | 
+site:install | error: --offline: "get-tsconfig" is not in the cache
+site:install | 
+site:install | error: --offline: "github-slugger" is not in the cache
+site:install | 
+site:install | error: --offline: "html-escaper" is not in the cache
+site:install | 
+site:install | error: --offline: "http-cache-semantics" is not in the cache
+site:install | 
+site:install | error: --offline: "jsonc-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "magicast" is not in the cache
+site:install | 
+site:install | error: --offline: "mrmime" is not in the cache
+site:install | 
+site:install | error: --offline: "neotraverse" is not in the cache
+site:install | 
+site:install | error: --offline: "obug" is not in the cache
+site:install | 
+site:install | error: --offline: "p-limit" is not in the cache
+site:install | 
+site:install | error: --offline: "p-queue" is not in the cache
+site:install | 
+site:install | error: --offline: "package-manager-detector" is not in the cache
+site:install | 
+site:install | error: --offline: "piccolore" is not in the cache
+site:install | 
+site:install | error: --offline: "picomatch" is not in the cache
+site:install | 
+site:install | error: --offline: "rolldown" is not in the cache
+site:install | 
+site:install | error: --offline: "shiki" is not in the cache
+site:install | 
+site:install | error: --offline: "smol-toml" is not in the cache
+site:install | 
+site:install | error: --offline: "svgo" is not in the cache
+site:install | 
+site:install | error: --offline: "tinyclip" is not in the cache
+site:install | 
+site:install | error: --offline: "tinyexec" is not in the cache
+site:install | 
+site:install | error: --offline: "tinyglobby" is not in the cache
+site:install | 
+site:install | error: --offline: "unifont" is not in the cache
+site:install | 
+site:install | error: --offline: "unstorage" is not in the cache
+site:install | 
+site:install | error: --offline: "verkit" is not in the cache
+site:install | 
+site:install | error: --offline: "vite" is not in the cache
+site:install | 
+site:install | error: --offline: "vitefu" is not in the cache
+site:install | 
+site:install | error: --offline: "xxhash-wasm" is not in the cache
+site:install | 
+site:install | error: --offline: "yargs-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "zod" is not in the cache
+site:install | 
+site:install | error: --offline: "@img/colour" is not in the cache
+site:install | 
+site:install | error: --offline: "detect-libc" is not in the cache
+site:install | 
+site:install | error: --offline: "semver" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/node" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-from-html" is not in the cache
+site:install | 
+site:install | error: --offline: "is-absolute-url" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-mdx-jsx" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-to-hast" is not in the cache
+site:install | 
+site:install | error: --offline: "terminal-link" is not in the cache
+site:install | 
+site:install | error: --offline: "yaml" is not in the cache
+site:install | 
+site:install | error: --offline: "chalk" is not in the cache
+site:install | 
+site:install | error: --offline: "dotenv" is not in the cache
+site:install | 
+site:install | error: --offline: "@jridgewell/trace-mapping" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/yargs-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/node-fetch" is not in the cache
+site:install | 
+site:install | error: --offline: "abort-controller" is not in the cache
+site:install | 
+site:install | error: --offline: "agentkeepalive" is not in the cache
+site:install | 
+site:install | error: --offline: "form-data-encoder" is not in the cache
+site:install | 
+site:install | error: --offline: "formdata-node" is not in the cache
+site:install | 
+site:install | error: --offline: "node-fetch" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/ws" is not in the cache
+site:install | 
+site:install | error: --offline: "ws" is not in the cache
+site:install | 
+site:install | error: --offline: "youch" is not in the cache
+site:install | 
+site:install | error: --offline: "pathe" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/prism" is not in the cache
+site:install | 
+site:install | error: --offline: "sitemap" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/unist" is not in the cache
+site:install | 
+site:install | error: --offline: "rehype-expressive-code" is not in the cache
+site:install | 
+site:install | error: --offline: "url-extras" is not in the cache
+site:install | 
+site:install | error: --offline: "is-alphabetical" is not in the cache
+site:install | 
+site:install | error: --offline: "is-alphanumerical" is not in the cache
+site:install | 
+site:install | error: --offline: "is-decimal" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-embedded" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-minify-whitespace" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-phrasing" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-whitespace" is not in the cache
+site:install | 
+site:install | error: --offline: "html-whitespace-sensitive-tag-names" is not in the cache
+site:install | 
+site:install | error: --offline: "unist-util-visit-parents" is not in the cache
+site:install | 
+site:install | error: --offline: "bcp-47-match" is not in the cache
+site:install | 
+site:install | error: --offline: "comma-separated-tokens" is not in the cache
+site:install | 
+site:install | error: --offline: "css-selector-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "devlop" is not in the cache
+site:install | 
+site:install | error: --offline: "direction" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-has-property" is not in the cache
+site:install | 
+site:install | error: --offline: "nth-check" is not in the cache
+site:install | 
+site:install | error: --offline: "property-information" is not in the cache
+site:install | 
+site:install | error: --offline: "space-separated-tokens" is not in the cache
+site:install | 
+site:install | error: --offline: "zwitch" is not in the cache
+site:install | 
+site:install | error: --offline: "ccount" is not in the cache
+site:install | 
+site:install | error: --offline: "html-void-elements" is not in the cache
+site:install | 
+site:install | error: --offline: "stringify-entities" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-parse-selector" is not in the cache
+site:install | 
+site:install | error: --offline: "argparse" is not in the cache
+site:install | 
+site:install | error: --offline: "@jridgewell/sourcemap-codec" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-from-markdown" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-character" is not in the cache
+site:install | 
+site:install | error: --offline: "parse-entities" is not in the cache
+site:install | 
+site:install | error: --offline: "longest-streak" is not in the cache
+site:install | 
+site:install | error: --offline: "mdast-util-phrasing" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-classify-character" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-decode-string" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-html-tag-name" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-extension-directive" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/estree-jsx" is not in the cache
+site:install | 
+site:install | error: --offline: "bail" is not in the cache
+site:install | 
+site:install | error: --offline: "extend" is not in the cache
+site:install | 
+site:install | error: --offline: "is-plain-obj" is not in the cache
+site:install | 
+site:install | error: --offline: "trough" is not in the cache
+site:install | 
+site:install | error: --offline: "unist-util-is" is not in the cache
+site:install | 
+site:install | error: --offline: "vfile-message" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/compiler-binding" is not in the cache
+site:install | 
+site:install | error: --offline: "retext-smartypants" is not in the cache
+site:install | 
+site:install | error: --offline: "is-docker" is not in the cache
+site:install | 
+site:install | error: --offline: "fontkitten" is not in the cache
+site:install | 
+site:install | error: --offline: "@clack/core" is not in the cache
+site:install | 
+site:install | error: --offline: "fast-string-width" is not in the cache
+site:install | 
+site:install | error: --offline: "fast-wrap-ansi" is not in the cache
+site:install | 
+site:install | error: --offline: "sisteransi" is not in the cache
+site:install | 
+site:install | error: --offline: "process-ancestry" is not in the cache
+site:install | 
+site:install | error: --offline: "resolve-pkg-maps" is not in the cache
+site:install | 
+site:install | error: --offline: "@babel/parser" is not in the cache
+site:install | 
+site:install | error: --offline: "@babel/types" is not in the cache
+site:install | 
+site:install | error: --offline: "source-map-js" is not in the cache
+site:install | 
+site:install | error: --offline: "yocto-queue" is not in the cache
+site:install | 
+site:install | error: --offline: "eventemitter3" is not in the cache
+site:install | 
+site:install | error: --offline: "p-timeout" is not in the cache
+site:install | 
+site:install | error: --offline: "@oxc-project/types" is not in the cache
+site:install | 
+site:install | error: --offline: "@rolldown/pluginutils" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/core" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/engine-javascript" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/engine-oniguruma" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/langs" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/themes" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/types" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/vscode-textmate" is not in the cache
+site:install | 
+site:install | error: --offline: "commander" is not in the cache
+site:install | 
+site:install | error: --offline: "css-select" is not in the cache
+site:install | 
+site:install | error: --offline: "css-tree" is not in the cache
+site:install | 
+site:install | error: --offline: "css-what" is not in the cache
+site:install | 
+site:install | error: --offline: "csso" is not in the cache
+site:install | 
+site:install | error: --offline: "picocolors" is not in the cache
+site:install | 
+site:install | error: --offline: "sax" is not in the cache
+site:install | 
+site:install | error: --offline: "fdir" is not in the cache
+site:install | 
+site:install | error: --offline: "ohash" is not in the cache
+site:install | 
+site:install | error: --offline: "anymatch" is not in the cache
+site:install | 
+site:install | error: --offline: "chokidar" is not in the cache
+site:install | 
+site:install | error: --offline: "destr" is not in the cache
+site:install | 
+site:install | error: --offline: "h3" is not in the cache
+site:install | 
+site:install | error: --offline: "lru-cache" is not in the cache
+site:install | 
+site:install | error: --offline: "node-fetch-native" is not in the cache
+site:install | 
+site:install | error: --offline: "ofetch" is not in the cache
+site:install | 
+site:install | error: --offline: "ufo" is not in the cache
+site:install | 
+site:install | error: --offline: "lightningcss" is not in the cache
+site:install | 
+site:install | error: --offline: "postcss" is not in the cache
+site:install | 
+site:install | error: --offline: "undici-types" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-from-parse5" is not in the cache
+site:install | 
+site:install | error: --offline: "parse5" is not in the cache
+site:install | 
+site:install | error: --offline: "unist-util-stringify-position" is not in the cache
+site:install | 
+site:install | error: --offline: "@ungap/structured-clone" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-sanitize-uri" is not in the cache
+site:install | 
+site:install | error: --offline: "trim-lines" is not in the cache
+site:install | 
+site:install | error: --offline: "unist-util-position" is not in the cache
+site:install | 
+site:install | error: --offline: "ansi-escapes" is not in the cache
+site:install | 
+site:install | error: --offline: "supports-hyperlinks" is not in the cache
+site:install | 
+site:install | error: --offline: "@jridgewell/resolve-uri" is not in the cache
+site:install | 
+site:install | error: --offline: "form-data" is not in the cache
+site:install | 
+site:install | error: --offline: "event-target-shim" is not in the cache
+site:install | 
+site:install | error: --offline: "humanize-ms" is not in the cache
+site:install | 
+site:install | error: --offline: "node-domexception" is not in the cache
+site:install | 
+site:install | error: --offline: "web-streams-polyfill" is not in the cache
+site:install | 
+site:install | error: --offline: "whatwg-url" is not in the cache
+site:install | 
+site:install | error: --offline: "@poppinss/colors" is not in the cache
+site:install | 
+site:install | error: --offline: "@poppinss/dumper" is not in the cache
+site:install | 
+site:install | error: --offline: "@speed-highlight/core" is not in the cache
+site:install | 
+site:install | error: --offline: "youch-core" is not in the cache
+site:install | 
+site:install | error: --offline: "prismjs" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/sax" is not in the cache
+site:install | 
+site:install | error: --offline: "arg" is not in the cache
+site:install | 
+site:install | error: --offline: "expressive-code" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-is-element" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-is-body-ok-link" is not in the cache
+site:install | 
+site:install | error: --offline: "dequal" is not in the cache
+site:install | 
+site:install | error: --offline: "boolbase" is not in the cache
+site:install | 
+site:install | error: --offline: "character-entities-html4" is not in the cache
+site:install | 
+site:install | error: --offline: "character-entities-legacy" is not in the cache
+site:install | 
+site:install | error: --offline: "decode-named-character-reference" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-decode-numeric-character-reference" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-normalize-identifier" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-symbol" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-types" is not in the cache
+site:install | 
+site:install | error: --offline: "character-reference-invalid" is not in the cache
+site:install | 
+site:install | error: --offline: "is-hexadecimal" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-factory-space" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-factory-whitespace" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/estree" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/nlcst" is not in the cache
+site:install | 
+site:install | error: --offline: "nlcst-to-string" is not in the cache
+site:install | 
+site:install | error: --offline: "tiny-inflate" is not in the cache
+site:install | 
+site:install | error: --offline: "fast-string-truncated-width" is not in the cache
+site:install | 
+site:install | error: --offline: "@babel/helper-string-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "@babel/helper-validator-identifier" is not in the cache
+site:install | 
+site:install | error: --offline: "@shikijs/primitive" is not in the cache
+site:install | 
+site:install | error: --offline: "oniguruma-to-es" is not in the cache
+site:install | 
+site:install | error: --offline: "domhandler" is not in the cache
+site:install | 
+site:install | error: --offline: "domutils" is not in the cache
+site:install | 
+site:install | error: --offline: "mdn-data" is not in the cache
+site:install | 
+site:install | error: --offline: "normalize-path" is not in the cache
+site:install | 
+site:install | error: --offline: "readdirp" is not in the cache
+site:install | 
+site:install | error: --offline: "cookie-es" is not in the cache
+site:install | 
+site:install | error: --offline: "crossws" is not in the cache
+site:install | 
+site:install | error: --offline: "defu" is not in the cache
+site:install | 
+site:install | error: --offline: "iron-webcrypto" is not in the cache
+site:install | 
+site:install | error: --offline: "node-mock-http" is not in the cache
+site:install | 
+site:install | error: --offline: "radix3" is not in the cache
+site:install | 
+site:install | error: --offline: "uncrypto" is not in the cache
+site:install | 
+site:install | error: --offline: "nanoid" is not in the cache
+site:install | 
+site:install | error: --offline: "vfile-location" is not in the cache
+site:install | 
+site:install | error: --offline: "web-namespaces" is not in the cache
+site:install | 
+site:install | error: --offline: "entities" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-encode" is not in the cache
+site:install | 
+site:install | error: --offline: "environment" is not in the cache
+site:install | 
+site:install | error: --offline: "has-flag" is not in the cache
+site:install | 
+site:install | error: --offline: "supports-color" is not in the cache
+site:install | 
+site:install | error: --offline: "asynckit" is not in the cache
+site:install | 
+site:install | error: --offline: "combined-stream" is not in the cache
+site:install | 
+site:install | error: --offline: "es-set-tostringtag" is not in the cache
+site:install | 
+site:install | error: --offline: "hasown" is not in the cache
+site:install | 
+site:install | error: --offline: "mime-types" is not in the cache
+site:install | 
+site:install | error: --offline: "ms" is not in the cache
+site:install | 
+site:install | error: --offline: "tr46" is not in the cache
+site:install | 
+site:install | error: --offline: "webidl-conversions" is not in the cache
+site:install | 
+site:install | error: --offline: "kleur" is not in the cache
+site:install | 
+site:install | error: --offline: "@sindresorhus/is" is not in the cache
+site:install | 
+site:install | error: --offline: "@poppinss/exception" is not in the cache
+site:install | 
+site:install | error: --offline: "error-stack-parser-es" is not in the cache
+site:install | 
+site:install | error: --offline: "@expressive-code/core" is not in the cache
+site:install | 
+site:install | error: --offline: "@expressive-code/plugin-frames" is not in the cache
+site:install | 
+site:install | error: --offline: "@expressive-code/plugin-shiki" is not in the cache
+site:install | 
+site:install | error: --offline: "@expressive-code/plugin-text-markers" is not in the cache
+site:install | 
+site:install | error: --offline: "character-entities" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/debug" is not in the cache
+site:install | 
+site:install | error: --offline: "debug" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-core-commonmark" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-chunked" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-combine-extensions" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-edit-map" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-resolve-all" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-util-subtokenize" is not in the cache
+site:install | 
+site:install | error: --offline: "oniguruma-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "regex" is not in the cache
+site:install | 
+site:install | error: --offline: "regex-recursion" is not in the cache
+site:install | 
+site:install | error: --offline: "domelementtype" is not in the cache
+site:install | 
+site:install | error: --offline: "dom-serializer" is not in the cache
+site:install | 
+site:install | error: --offline: "delayed-stream" is not in the cache
+site:install | 
+site:install | error: --offline: "es-errors" is not in the cache
+site:install | 
+site:install | error: --offline: "get-intrinsic" is not in the cache
+site:install | 
+site:install | error: --offline: "has-tostringtag" is not in the cache
+site:install | 
+site:install | error: --offline: "function-bind" is not in the cache
+site:install | 
+site:install | error: --offline: "mime-db" is not in the cache
+site:install | 
+site:install | error: --offline: "@ctrl/tinycolor" is not in the cache
+site:install | 
+site:install | error: --offline: "hast-util-to-text" is not in the cache
+site:install | 
+site:install | error: --offline: "postcss-nested" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/ms" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-factory-destination" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-factory-label" is not in the cache
+site:install | 
+site:install | error: --offline: "micromark-factory-title" is not in the cache
+site:install | 
+site:install | error: --offline: "regex-utilities" is not in the cache
+site:install | 
+site:install | error: --offline: "call-bind-apply-helpers" is not in the cache
+site:install | 
+site:install | error: --offline: "es-define-property" is not in the cache
+site:install | 
+site:install | error: --offline: "es-object-atoms" is not in the cache
+site:install | 
+site:install | error: --offline: "get-proto" is not in the cache
+site:install | 
+site:install | error: --offline: "gopd" is not in the cache
+site:install | 
+site:install | error: --offline: "has-symbols" is not in the cache
+site:install | 
+site:install | error: --offline: "math-intrinsics" is not in the cache
+site:install | 
+site:install | error: --offline: "unist-util-find-after" is not in the cache
+site:install | 
+site:install | error: --offline: "postcss-selector-parser" is not in the cache
+site:install | 
+site:install | error: --offline: "dunder-proto" is not in the cache
+site:install | 
+site:install | error: --offline: "cssesc" is not in the cache
+site:install | 
+site:install | error: --offline: "util-deprecate" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/markdown-satteri" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/node" is not in the cache
+site:install | 
+site:install | error: --offline: "zod" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/internal-helpers" is not in the cache
+site:install | 
+site:install | error: --offline: "@astrojs/prism" is not in the cache
+site:install | 
+site:install | error: --offline: "undici" is not in the cache
+site:install | 
+site:install | error: --offline: "undici-types" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/node" is not in the cache
+site:install | 
+site:install | error: --offline: "cookie" is not in the cache
+site:install | 
+site:install | error: --offline: "@types/unist" is not in the cache
+site:install | 
+site:install | error: --offline: "css-tree" is not in the cache
+site:install | 
+site:install | error: --offline: "picomatch" is not in the cache
+site:install | 
+site:install | error: --offline: "undici-types" is not in the cache
+site:install | 
+site:install | error: --offline: "mdn-data" is not in the cache
+site:install | 
+site:install | error: --offline: "entities" is not in the cache
+site:install | bun install v1.4.2 (744846f84)
+▮▮▮▮ site:install (9s 713ms, 121af81d)
+▮▮▮▮ site:build (skipped)
+
+Tasks: 1 failed, 1 skipped
+ Time: 9s 739ms
+
