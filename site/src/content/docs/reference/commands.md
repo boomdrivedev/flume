@@ -851,6 +851,27 @@ until it ends, and no more places settle at once than
 [`[host] max_settles`](/reference/configuration/) gives, eight by
 default.
 
+flume host keeps the record of the newest version that has run as it,
+`resident/newest` in flume's state folder. Once it holds its lock, a
+flume host older than the record by SemVer precedence starts no
+resident, and so does one of no version while the record is there, and
+one where the record does not read. It writes why in one line to its
+standard error, its time in UTC, then `flume host: starts no resident:`
+and the words, naming the newer version and the record's file, which
+you remove to run the older flume on purpose. It binds no socket and
+exits 1. Otherwise it raises the record to its own version, never
+lowering it, and marks its run in `resident/run` while it runs. A flume
+host of no version writes no record.
+
+flume host writes one line of why it ends: its time in UTC, then
+`flume host: ends: ` and why, `signal SIGTERM` or `signal SIGINT`, or
+`error: ` and the words of what ended it, such as a store of the host
+that did not open, which `flume host` also prints as
+`refused: <words>`. It then removes `resident/run`. A run that ended
+with no line, as one killed by SIGKILL does, leaves its mark, and the
+next start writes first that the last run, of its version or of no
+version, with its process id and its start time, ended with no line.
+
 It serves status on a socket of its own, `host-<key>.sock` in
 `/tmp/flume-<uid>`, or in `$FLUME_USER_SCRATCH` where set, the key the
 first 10 hex digits of the SHA-1 of flume's state folder. Each line is
