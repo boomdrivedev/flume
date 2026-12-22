@@ -58,7 +58,7 @@ The behaviour that a terminal's record of what it made goes once the terminal an
 
 In `deliver_reading`, where a start's observation is exited and no receipt of its prompt is read, the start closes as `Starting` does. A carried start goes through `read_uncarried` with `NOT_RECEIVED`. Any other start closes through `never_begun`, its end read out with what the terminal shows of it. That covers a `Started` start: one whose agent said it started under its identity and exited before its receipt was read. The begun branch then reads only a begun start. A `Started` start whose prompt was received is still written begun first, by `prompt_received`, so a receipt read before the exit wins over the exit.
 
-`read_end` keeps its begun close: delivered where the deliverable is met at one head, else lost. A kept-open start keeps its let-go close. The new engine scenarios pin the started close and the begun close in `observations.rs`.
+`read_end` keeps its begun close: delivered where the deliverable is met at one head, else lost. A kept-open start keeps its let-go close. The new engine scenarios pin the started close and the begun close in `observations.rs`. In the begun close's scenario, what follows the fix's code is its submission, the step after a fix's one stage.
 
 - Not taken: reading a started start's exit as lost. `never-begun` names it a break: "a start that had not begun, closed lost".
 
@@ -80,6 +80,8 @@ In `deliver_reading`, where a start's observation is exited and no receipt of it
 - `outlives_since: Option<Seconds>`: when a settle first read the agent of the start, closed never begun, not quiet.
 - `ended_quiet_at: Option<Seconds>`: when a settle ended that agent, read quiet.
 
+A quiet agent is ended by the step after the one that closes its start never begun, in the same settle. So the suite's scenarios of a start read never begun whose agent then says it started, or that it received its prompt, hold that agent working while it is never begun, as an agent held by something a person answers is.
+
 After `ended_quiet_at` is written, no settle ends the agent again or reports it. Between the close and its exit, the terminal reads the agent stopped while its watch hears no exit, and the observation reads that as unknown. Without the mark, the next settle would read that unknown as not quiet and report an agent that flume itself ended. A retry or a stop of the stage ends the start, with its own not-quiet check, as now.
 
 - Not taken: ending the agent at the close itself. The close reads the start never begun on the agent's word or its time, not on its quiet, and a not-quiet agent is never ended.
@@ -98,9 +100,9 @@ The one report of an unknown names the same room. `record_of`'s log line says it
 
 ### 4. One status reads each start's observation once
 
-`Engine::status` makes one `Seen`: a memo of life observations, keyed by a start's identity and secret, behind a mutex, since `side_by_side` reads places on threads. `Seen::life(engine, place, start)` observes `Look::Life` once for a start and gives that observation to every later ask. Each reader of one status takes a start's life from it:
+`Engine::status` makes one `Seen`: a memo of life observations, keyed by a start's identity and secret, behind a mutex, since `side_by_side` reads places on threads. `Seen::life(engine, place, start)` observes `Look::Life` once for a start and gives that observation to every later ask. The status installs its `Seen` on the engine for its length, by `seeing`, so every observation it makes reads a start's life through it, `read_agent`'s and `state_of`'s among them. Each reader of one status takes a start's life from it:
 
-- **The place part.** `place_status_read` reads the life from `Seen` and adds doing and said from the agent's one reading, by `whole_with(life, reading)`. `whole_of` is built on it.
+- **The place part.** `place_status_read` reads the life from `Seen` and adds doing and said from the agent's one reading, by `whole_with(life, reading)`.
 - **The host part.** `host_status` builds its queue by `queue_seen(&seen)`. `queue()` is `queue_seen` with a `Seen` of its own, so the room lock's readers keep one read per start too.
 - **The base counts.** `bases` and `counted_state` read an agent that status did not give through `Seen`.
 
@@ -108,6 +110,7 @@ A start's watch is read once per status, whatever the readers. All of them read 
 
 - Not taken: a field of the held state as the observation status reads. The record is a cache that the observation overrides, and status shows an exit before a settle writes it.
 - Not taken: reading the host part first and handing its observations to the places. A place's agent reads whole, and the memo gives both depths one life.
+- Not taken: handing `Seen` to each reader as an argument. A place's reading reaches the life through `read_agent`, `state_of` and `started`, so each would carry it.
 
 ### 5. The starts behind each count
 
@@ -128,6 +131,8 @@ Every count is read from the same list in one pass: the host's `running` is its 
 - under each label's line, each of the label's starts as `<place> <stage> on <pool>/<account>: <observation>`, or `on no account`;
 - after the labels, `no label: <n> agents running`, with the starts that no label's line gives under it, the same way;
 - under each account's line, `holding <place> <stage>, …`.
+
+Each `holding` is given in every answer, an empty list where no start makes the count, as `labels` is.
 
 - Not taken: naming a start by its identity alone under a label or an account. The person reads which place and stage hold the room.
 - Not taken: giving `holding` in the cloud's capacity. The socket's published schemas stay as they are, and the capacity names no account.
@@ -158,7 +163,7 @@ So the next show, `kept`, `shown_at` and a later tidy read no record of it, and 
 
 ### 9. A copy the terminal brought back is ended before the place's next start
 
-`claim` in `start.rs` runs `end_copies(id, &held, index)`, new in `end.rs`, before the start is written, beside `end_over_agents`, under the room lock. It reads each stage's start of the place that ran an agent, a command's run left out, whose observation is exited. For each, it reads its terminal's state under the start's identity:
+`claim` in `start.rs` runs `end_copies(id, &held, index)`, new in `end.rs`, before the start is written, beside `end_over_agents`, under the room lock, once it has read that the stage is no command stage: a command's run takes no room and no account, and reads no copy. It reads each stage's start of the place that ran an agent, a command's run left out, whose observation is exited. For each, it reads its terminal's state under the start's identity:
 
 | What the claim reads | What it does |
 |---|---|
