@@ -154,7 +154,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: what_a_stage_makes::<H>,
         },
         Scenario {
-            name: "kinds: flume's own kinds are fix@1, fix@2, chore@1, chore@2 and change@1 to change@11, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@11 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
+            name: "kinds: flume's own kinds are fix@1, fix@2, chore@1, chore@2 and change@1 to change@12, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@12 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
             cites: &["22", "19", "S35", "140", "157", "162"],
             run: flumes_own::<H>,
         },
@@ -169,7 +169,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: read_named::<H>,
         },
         Scenario {
-            name: "kinds: flume's own are packages, change@1 to change@11 among them, each at flume/<name>@<version> with its content's hash, the same each time",
+            name: "kinds: flume's own are packages, change@1 to change@12 among them, each at flume/<name>@<version> with its content's hash, the same each time",
             cites: &["156", "157", "22"],
             run: flumes_own_packages::<H>,
         },
@@ -295,9 +295,9 @@ fn what_a_stage_makes<H: KindsHarness>(harness: &H) -> Outcome {
 }
 
 /// flume's own kinds by name and then by version as a number: change@1 to
-/// change@11, chore@1 and chore@2, and fix@1 and fix@2
+/// change@12, chore@1 and chore@2, and fix@1 and fix@2
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN: [&str; 15] = [
+const OWN: [&str; 16] = [
     "change@1",
     "change@2",
     "change@3",
@@ -309,6 +309,7 @@ const OWN: [&str; 15] = [
     "change@9",
     "change@10",
     "change@11",
+    "change@12",
     "chore@1",
     "chore@2",
     "fix@1",
@@ -316,8 +317,8 @@ const OWN: [&str; 15] = [
 ];
 
 /// Each kind of `own` that `which` holds of, as `<name>@<version>`, sorted
-/// by its name and then by its version as a number, so change@10 and
-/// change@11 follow change@9.
+/// by its name and then by its version as a number, so change@10 to
+/// change@12 follow change@9.
 fn by_version(own: &[Kind], which: impl Fn(&Kind) -> bool) -> Vec<String> {
     let mut named: Vec<(&str, u32)> = own
         .iter()
@@ -359,8 +360,8 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         mode: Some(ModeSetting::Flume(Mode::Full)),
         ..Settings::default()
     };
-    // change@6 is change@5 as a statechart kind, and change@7 to change@11
-    // are change@6's statechart at versions 7 to 11: one agent in `full` for
+    // change@6 is change@5 as a statechart kind, and change@7 to change@12
+    // are change@6's statechart at versions 7 to 12: one agent in `full` for
     // each of propose, apply and verify, delivering what change@5's
     // construct, code and verify deliver, each sent back at most three times
     // (each-next-version-of-a-family-kind-is-a-statechart-kind,
@@ -373,7 +374,8 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
             "change@8",
             "change@9",
             "change@10",
-            "change@11"
+            "change@11",
+            "change@12"
         ],
         "the statechart kinds of flume's own"
     );

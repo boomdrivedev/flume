@@ -47,14 +47,17 @@ const REPOSITORY: &str = "/repository";
 /// apply delivers only all its change names or stops short naming each
 /// part it cannot do; then change@11, change@10 at version 11 whose
 /// propose writes tasks that cover all its change names or stops short
-/// naming each part it cannot cover
+/// naming each part it cannot cover; then change@12, change@11 at version
+/// 12 whose verify adds one line, that it writes nothing inside the place
+/// while the checks run, the report among it
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
 /// a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
 /// a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
 /// a-rule-two-tools-apply-has-one-owner,
-/// a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
+/// a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short,
+/// a-steps-report-is-written-where-no-gate-reads).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -309,7 +312,20 @@ pub fn flumes_own() -> Vec<Kind> {
             });
         }
     }
-    own.push(covering);
+    own.push(covering.clone());
+    let mut waiting = covering;
+    waiting.version = 12;
+    if let Some(chart) = waiting.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 12", 1);
+        if let Some(stage) = chart.stages.get_mut("main.verify") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nWhile the checks run, write nothing inside the place, the report among it, and write the report once they end."
+                )
+            });
+        }
+    }
+    own.push(waiting);
     own
 }
 
