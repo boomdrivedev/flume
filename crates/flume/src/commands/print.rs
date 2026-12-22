@@ -6,10 +6,11 @@
 
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, ChartStatus, CopiesStatus,
-    DriveNotesStatus, Found, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
-    SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus, StreamControls,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    DriveNotesStatus, Found, HoldingStart, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus,
+    PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves,
+    SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
+    StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace,
+    WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
@@ -1985,6 +1986,16 @@ fn pool_lines(pool: &PoolStatus) -> Vec<String> {
             line.push_str(&format!(", spent until {until}"));
         }
         lines.push(line);
+        // The starts behind its agents running, by place and stage
+        // (a-start-holds-room-only-while-its-agent-lives).
+        if !account.holding.is_empty() {
+            let holding: Vec<String> = account
+                .holding
+                .iter()
+                .map(|start| format!("{} {}", folder_of(&start.place.0), start.stage))
+                .collect();
+            lines.push(format!("      holding {}", holding.join(", ")));
+        }
         if let Some(home) = &account.home {
             lines.push(format!("      configuration home {home}"));
         }
@@ -2700,20 +2711,35 @@ fn controls_line(controls: &StreamControls) -> String {
 }
 
 /// A stream's labels, each as `label <name>: owed <n>, reserved <m>, <r>
-/// agents running, <w> waiting`; `what its labels are owed is passed
-/// over: it states no bound` where it states none; and what it refuses
-/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+/// agents running, <w> waiting` with the starts behind its agents under
+/// it; `no label: <n> agents running` with the starts that no label's
+/// line gives, where any does; `what its labels are owed is passed over:
+/// it states no bound` where it states none; and what it refuses
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more,
+/// a-start-holds-room-only-while-its-agent-lives).
 fn label_lines(stream: &StreamStatus) -> Vec<String> {
-    let mut lines: Vec<String> = stream
-        .labels
+    let mut lines: Vec<String> = vec![];
+    for label in &stream.labels {
+        lines.push(format!(
+            "    label {}: owed {}, reserved {}, {} agents running, {} waiting",
+            label.name, label.owed, label.reserved, label.running, label.waiting
+        ));
+        lines.extend(label.holding.iter().map(holding_line));
+    }
+    let unlabelled: Vec<&HoldingStart> = stream
+        .holding
         .iter()
-        .map(|label| {
-            format!(
-                "    label {}: owed {}, reserved {}, {} agents running, {} waiting",
-                label.name, label.owed, label.reserved, label.running, label.waiting
-            )
+        .filter(|start| {
+            !stream
+                .labels
+                .iter()
+                .any(|label| start.label.as_ref() == Some(&label.name))
         })
         .collect();
+    if !unlabelled.is_empty() {
+        lines.push(format!("    no label: {} agents running", unlabelled.len()));
+        lines.extend(unlabelled.into_iter().map(holding_line));
+    }
     if stream.reserves == Reserves::PassedOver {
         lines.push("    what its labels are owed is passed over: it states no bound".into());
     }
@@ -2732,6 +2758,22 @@ fn label_lines(stream: &StreamStatus) -> Vec<String> {
         lines.push(format!("    it opens no view: {view}"));
     }
     lines
+}
+
+/// A start that holds room, as `<place> <stage> on <pool>/<account>:
+/// <observation>`, or `on no account`, under its label's line
+/// (a-start-holds-room-only-while-its-agent-lives).
+fn holding_line(start: &HoldingStart) -> String {
+    let account = match &start.account {
+        Some(account) => format!("on {}/{}", account.pool, account.name),
+        None => "on no account".to_string(),
+    };
+    format!(
+        "      {} {} {account}: {}",
+        folder_of(&start.place.0),
+        start.stage,
+        start.observation.words()
+    )
 }
 
 /// The host's local layer: taken, with each value it set and each key
@@ -5465,8 +5507,9 @@ mod tests {
             .iter()
             .position(|line| line.starts_with("    work-1 "))
             .unwrap();
+        assert_eq!(lines[at + 1], "      holding fix--one code");
         assert_eq!(
-            lines[at + 1],
+            lines[at + 2],
             format!(
                 "      five_hour 42% (resets {}) · seven_day reset at {}, no reading since · stale, taken at {} from {READER}, 3h ago",
                 now + 3600,
@@ -7903,6 +7946,167 @@ mod tests {
                 operation.to_string(),
                 "    it starts no stage: the label operation of the stream nightly holds 2 reserved of the 1 it is owed, and a label holds reserved no more than it is owed".to_string(),
             ]
+        );
+    }
+
+    /// The host-queue spec's scenario "A stream's starts by label": the
+    /// stream `build` with six starts, two under `operation` and four under
+    /// none, on its pool's `work-1` and `work-2`
+    /// (a-start-holds-room-only-while-its-agent-lives).
+    #[test]
+    fn a_streams_starts_are_given_under_their_labels() {
+        use flume_core::{HoldingAccount, LabelStatus};
+        use flume_seams::{Doing, Said};
+        let start = |kind: &str, name: &str, label: Option<&str>, account: &str| HoldingStart {
+            place: flume_seams::PlaceId::new(format!("/r/places/{kind}--{name}")),
+            stage: "work".into(),
+            identity: format!("flume:r:{kind}--{name}:work:1"),
+            state: StageState::Begun,
+            stream: "build".into(),
+            label: label.map(str::to_string),
+            account: Some(HoldingAccount {
+                pool: "work".into(),
+                name: account.into(),
+            }),
+            observation: Observation::Lives {
+                doing: Some(Doing::Working),
+                said: Some(Said {
+                    started: Reading::Yes,
+                    received: Reading::Yes,
+                    asking: Reading::No,
+                }),
+            },
+        };
+        let holding = vec![
+            start("deploy", "d1", Some("operation"), "work-1"),
+            start("deploy", "d2", Some("operation"), "work-2"),
+            start("research", "r1", None, "work-1"),
+            start("research", "r2", None, "work-1"),
+            start("research", "r3", None, "work-2"),
+            start("research", "r4", None, "work-2"),
+        ];
+        let on = |account: &str| -> Vec<HoldingStart> {
+            holding
+                .iter()
+                .filter(|start| start.account.as_ref().is_some_and(|on| on.name == account))
+                .cloned()
+                .collect()
+        };
+        let stream = StreamStatus {
+            name: "build".into(),
+            multiplexer: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Host,
+            },
+            view: ViewHeld {
+                view: View::Terminal,
+                from: NamedBy::Neither,
+            },
+            terminal_app: ProfileHeld {
+                profile: "printed".into(),
+                from: NamedBy::Neither,
+            },
+            title: TitleHeld {
+                title: "build".into(),
+                from: TitleFrom::StreamName,
+            },
+            session: SessionHeld {
+                name: Some("build".into()),
+                from: SessionFrom::StreamName,
+            },
+            sessions: vec![],
+            faults: vec![],
+            priority: 0,
+            running: 6,
+            holding: holding.clone(),
+            bound: Some(6),
+            room: Some(0),
+            queue: vec![],
+            labels: vec![LabelStatus {
+                name: "operation".into(),
+                owed: 2,
+                reserved: 0,
+                reserve: 2,
+                keep_free: 0,
+                running: 2,
+                holding: holding[..2].to_vec(),
+                waiting: 0,
+            }],
+            reserves: Reserves::Held,
+            refused: None,
+            view_refused: None,
+            answerer: None,
+            pool: Some("work".into()),
+            threshold: None,
+            past: vec![],
+            controls: vec![],
+        };
+        let account = |name: &str| flume_core::AccountStatus {
+            name: name.into(),
+            program: "agent".into(),
+            running: 3,
+            holding: on(name),
+            bound: Some(3),
+            spent_until: None,
+            spent_unread: None,
+            spent_window: None,
+            reading: None,
+            usage_unread: None,
+            past: None,
+            home: None,
+            home_unread: None,
+        };
+        let host = HostStatus {
+            running: 6,
+            holding: holding.clone(),
+            streams: vec![stream],
+            pools: vec![PoolStatus {
+                name: "work".into(),
+                strategy: Strategy::FillFirst,
+                threshold: 100,
+                accounts: vec![account("work-1"), account("work-2")],
+            }],
+            ..HostStatus::default()
+        };
+        let lines = host_lines(&host);
+        let from = |first: &str| {
+            lines
+                .iter()
+                .position(|line| line == first)
+                .unwrap_or_else(|| panic!("no line {first}: {lines:#?}"))
+        };
+        let label = from("    label operation: owed 2, reserved 0, 2 agents running, 0 waiting");
+        assert_eq!(
+            lines[label..label + 8],
+            [
+                "    label operation: owed 2, reserved 0, 2 agents running, 0 waiting",
+                "      deploy--d1 work on work/work-1: lives, working",
+                "      deploy--d2 work on work/work-2: lives, working",
+                "    no label: 4 agents running",
+                "      research--r1 work on work/work-1: lives, working",
+                "      research--r2 work on work/work-1: lives, working",
+                "      research--r3 work on work/work-2: lives, working",
+                "      research--r4 work on work/work-2: lives, working",
+            ],
+            "{lines:#?}"
+        );
+        let work_1 = from("    work-1 (agent): 3 agents running of 3");
+        assert_eq!(
+            lines[work_1 + 1],
+            "      holding deploy--d1 work, research--r1 work, research--r2 work"
+        );
+        let work_2 = from("    work-2 (agent): 3 agents running of 3");
+        assert_eq!(
+            lines[work_2 + 1],
+            "      holding deploy--d2 work, research--r3 work, research--r4 work"
+        );
+        let unpooled = HoldingStart {
+            account: None,
+            ..holding[2].clone()
+        };
+        assert_eq!(
+            holding_line(&unpooled),
+            "      research--r1 work on no account: lives, working"
         );
     }
 
