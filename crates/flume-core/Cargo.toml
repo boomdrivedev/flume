@@ -21,6 +21,7 @@ uuid = "1"
 
 [dev-dependencies]
 flume-fakes = { path = "../flume-fakes" }
+proptest.workspace = true
 
 [lib]
 doctest = false
