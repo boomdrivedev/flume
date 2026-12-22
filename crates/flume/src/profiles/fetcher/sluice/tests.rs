@@ -227,30 +227,66 @@ fn the_head_is_asked_of_sluice_host_as_a_refresh() {
     assert_eq!(world.ran(), Vec::<Vec<String>>::new(), "no program ran");
 }
 
-/// fetcher-profile's "A sluice host too old for the head ask".
+/// fetcher-profile's "A sluice host too old for the head ask": a release
+/// before 0.129.0, and a prerelease of 0.129.0, which SemVer precedence
+/// puts before it.
 #[test]
 fn a_sluice_host_before_0_129_0_is_asked_no_head() {
+    for version in ["0.126.0", "0.129.0-pre.1"] {
+        let world = World::new(
+            Some(version),
+            Arc::new(|_, _| vec![output(0, "R2", None, None)]),
+        );
+        let RemoteHead::Refused { reason } =
+            world
+                .fetcher
+                .head(&world.repository(), "origin", "main", HeadFor::Launch)
+        else {
+            panic!("a sluice host of {version} was asked a head");
+        };
+        assert!(
+            reason.contains(version) && reason.contains("0.129.0"),
+            "the version named and the one flume needs: {reason}"
+        );
+        let refused = world
+            .fetcher
+            .record_default_branch(&world.repository())
+            .expect_err("a sluice host too old was asked a record");
+        assert!(refused.contains("0.129.0"), "{refused}");
+        assert_eq!(world.asks(), Vec::<Value>::new(), "{version}: no ask");
+    }
+}
+
+/// fetcher-profile's "A prerelease past the head ask": SemVer precedence
+/// puts a prerelease of 0.130.0 past 0.129.0, so its sluice host is asked
+/// the head, and the head is its answer's revision.
+#[test]
+fn a_sluice_host_of_a_prerelease_past_0_129_0_is_asked_the_head() {
     let world = World::new(
-        Some("0.126.0"),
+        Some("0.130.0-pre.1"),
         Arc::new(|_, _| vec![output(0, "R2", None, None)]),
     );
-    let RemoteHead::Refused { reason } =
+    let repository = world.repository();
+    assert_eq!(
         world
             .fetcher
-            .head(&world.repository(), "origin", "main", HeadFor::Launch)
-    else {
-        panic!("a sluice host too old was asked a head");
-    };
-    assert!(
-        reason.contains("0.126.0") && reason.contains("0.129.0"),
-        "the release named and the one flume needs: {reason}"
+            .head(&repository, "origin", "main", HeadFor::Launch),
+        RemoteHead::At {
+            revision: Revision::new("R2")
+        }
     );
-    let refused = world
-        .fetcher
-        .record_default_branch(&world.repository())
-        .expect_err("a sluice host too old was asked a record");
-    assert!(refused.contains("0.129.0"), "{refused}");
-    assert_eq!(world.asks(), Vec::<Value>::new(), "no ask");
+    assert_eq!(
+        world.asks(),
+        vec![json!({
+            "ask": "refresh",
+            "folder": folder_of(&repository),
+            "remote": "origin",
+            "branch": "main",
+            "json": true,
+        })],
+        "one refresh ask"
+    );
+    assert_eq!(world.ran(), Vec::<Vec<String>>::new(), "no program ran");
 }
 
 /// fetcher-profile's "No sluice host answers".

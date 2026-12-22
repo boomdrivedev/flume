@@ -50,7 +50,12 @@ tasks:
   # pool's setup, proto, installs no Nix, and no workflow installs Nix to
   # build it
   # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
+  # Beside it, the package's check of its build at a prerelease,
+  # `.#flume.tests.prerelease`, which builds the package's files at
+  # 0.45.3-pre.2 through withVersion and fails unless bin/flume.version is
+  # that one line and bin/flume the package's bytes
+  # (a-tool-reads-its-version-from-the-package-that-installed-it).
   build:
-    command: 'nix --extra-experimental-features "nix-command flakes" build --no-link .#default'
+    command: 'nix --extra-experimental-features "nix-command flakes" build --no-link .#default .#flume.tests.prerelease'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*', '/plugins/claude/**/*', '/.config/flume.toml']
     options: {runFromWorkspaceRoot: true}
