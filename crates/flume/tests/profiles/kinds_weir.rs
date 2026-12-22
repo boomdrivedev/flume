@@ -3886,6 +3886,37 @@ fn change_12s_propose_and_apply_are_change_11s() {
 }
 
 #[test]
+fn a_bare_change_runs_change_11_where_its_lock_records_it() {
+    // A repository whose lock records flume/change@11, at the hash of the
+    // profile's built-in change@11, runs change@11 for a bare change, its
+    // verify holding no paragraph that writes nothing inside the place while
+    // the checks run
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let world = world_with_every_own_version();
+    let hash = Weir
+        .flumes_own()
+        .into_iter()
+        .find(|own| own.identity.spelled == "flume/change@11")
+        .map(|own| own.hash)
+        .expect("flume holds change@11");
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("flume", "change", 11, &hash)]);
+    let bare = chart_change_at_verify(&world, "plan", "change", 11);
+    assert_eq!(
+        world.status(&bare).expect("status").identity.as_deref(),
+        Some("flume/change@11"),
+        "a bare change where the lock records change@11"
+    );
+    let verify = chart_opened(&world, "plan", "main.verify#1/1");
+    assert!(
+        !verify.contains(WRITE_NOTHING_WHILE_THE_CHECKS_RUN),
+        "change@11's verify holds the paragraph that writes nothing while the checks run: {verify}"
+    );
+}
+
+#[test]
 fn a_bare_change_runs_change_10_where_its_lock_records_it() {
     // A repository whose lock records flume/change@10, at the hash of the
     // profile's built-in change@10, runs change@10 for a bare change, its
