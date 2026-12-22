@@ -2,7 +2,7 @@
 
 ## Why
 
-On 2026-12-11 the person agreed to run the VPP drive's places on the Willdan box beside their own work, on the seats of the willdan pool, on one condition: VPP's work must not flood in and compete with them, and starts nothing once a seat passes 60% of its window. A stream's bound and priority cap how many of VPP's agents run and put Willdan's waiting work first, but they let VPP's agents use a seat's window up to the pool's threshold, which leaves the person little. The accepted decision `a-stream-may-hold-its-own-threshold-below-its-pools` lets a stream state its own threshold on its pool's accounts; flume reads no such key today.
+On 2026-12-11 the person agreed to run the VPP drive's places on a client's machine beside their own work, on the seats of the client's pool, on one condition: VPP's work must not flood in and compete with them, and starts nothing once a seat passes 60% of its window. A stream's bound and priority cap how many of VPP's agents run and put the client's waiting work first, but they let VPP's agents use a seat's window up to the pool's threshold, which leaves the person little. The accepted decision `a-stream-may-hold-its-own-threshold-below-its-pools` lets a stream state its own threshold on its pool's accounts; flume reads no such key today.
 
 ## What Changes
 
@@ -34,4 +34,4 @@ On 2026-12-11 the person agreed to run the VPP drive's places on the Willdan box
 - `nix/modules/options.nix`, `nix/tests/every-key.nix`, `nix/tests/files/every-key.toml`, `nix/tests/options.nix`: the module's key.
 - `site/src/content/docs/guides/agent-settings.md`, `site/src/content/docs/reference/configuration.md`, `site/src/content/docs/reference/state.md`: a stream's threshold.
 - No profile, no seam contract and no document of the host's state changes: an account's reading and spent time are kept as today, and a stream's threshold is read from the configuration at each start.
-- Setting VPP's stream on the Willdan box to the threshold 60, a bound of 2 and a priority below Willdan's stream is that host's configuration, outside this repository.
+- Setting VPP's stream on the client's machine to the threshold 60, a bound of 2 and a priority below the client's stream is that host's configuration, outside this repository.

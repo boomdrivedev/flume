@@ -1618,13 +1618,13 @@ mod tests {
     /// 16:00 and 17:00 of the host's first day.
     const NOW: Seconds = 16 * 3600;
     const FIVE: Seconds = 17 * 3600;
-    /// The pool `willdan`'s threshold, below the 100 that holds where a
+    /// The pool `weyland`'s threshold, below the 100 that holds where a
     /// pool states none.
     const POOL: u32 = 90;
 
-    /// The fill-first pool `willdan` at 90 holding work-1, whose fresh
+    /// The fill-first pool `weyland` at 90 holding work-1, whose fresh
     /// reading gives its `five_hour` window 65% used, resetting at 17:00,
-    /// taken by `vpp` at `threshold` and by `willdan` stating none.
+    /// taken by `vpp` at `threshold` and by `weyland` stating none.
     fn queue(threshold: u32) -> Queue {
         let account = AccountRoom {
             account: Account {
@@ -1662,14 +1662,14 @@ mod tests {
             bound: None,
             streams: BTreeMap::from([
                 ("vpp".into(), stream(Some(threshold))),
-                ("willdan".into(), stream(None)),
+                ("weyland".into(), stream(None)),
             ]),
             stream_pools: BTreeMap::from([
-                ("vpp".into(), Some("willdan".into())),
-                ("willdan".into(), Some("willdan".into())),
+                ("vpp".into(), Some("weyland".into())),
+                ("weyland".into(), Some("weyland".into())),
             ]),
             pools: BTreeMap::from([(
-                "willdan".into(),
+                "weyland".into(),
                 PoolRoom {
                     strategy: Strategy::FillFirst,
                     threshold: POOL,
@@ -1690,7 +1690,7 @@ mod tests {
         let agent = vec!["agent".to_string()];
         let queue = queue(60);
         let (pool, room) = queue.stream_pool("vpp").unwrap();
-        assert_eq!(pool, "willdan");
+        assert_eq!(pool, "weyland");
         let room = room.unwrap();
         assert!(matches!(room, Cow::Owned(_)));
         let held = room.account("work-1").unwrap();
@@ -1700,17 +1700,17 @@ mod tests {
             room.usable(&agent),
             Usable::None(Some(until)) if until == FIVE
         ));
-        let account = queue.stream_account("vpp", "willdan", "work-1").unwrap();
+        let account = queue.stream_account("vpp", "weyland", "work-1").unwrap();
         assert!(!account.usable(&agent));
         assert_eq!(account.back(), Some(FIVE));
         assert!(
-            queue.account("willdan", "work-1").unwrap().usable(&agent),
+            queue.account("weyland", "work-1").unwrap().usable(&agent),
             "the pool's own room, at 90"
         );
-        let (_, room) = queue.stream_pool("willdan").unwrap();
+        let (_, room) = queue.stream_pool("weyland").unwrap();
         assert!(matches!(room, Some(Cow::Borrowed(_))));
         assert!(queue
-            .stream_account("willdan", "willdan", "work-1")
+            .stream_account("weyland", "weyland", "work-1")
             .unwrap()
             .usable(&agent));
         let queue = self::queue(95);
