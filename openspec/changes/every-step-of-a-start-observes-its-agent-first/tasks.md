@@ -71,7 +71,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 7. What is pending
 
-- [ ] 7.1 The doc comment of `Pending::Runs` in `crates/flume-core/src/pending.rs` cites `a-settle-reads-only-the-places-where-something-is-pending`: a start that holds room, in any state, makes its place pending whatever the place waits on. The unit test `a_start_that_holds_room_is_pending_whatever_its_place_waits_on` holds the settling scenario "A never-begun start whose agent still runs" (design 7). Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume-core --lib a_start_that_holds_room_is_pending_whatever_its_place_waits_on`.
+- [x] 7.1 The doc comment of `Pending::Runs` in `crates/flume-core/src/pending.rs` cites `a-settle-reads-only-the-places-where-something-is-pending`: a start that holds room, in any state, makes its place pending whatever the place waits on. The unit test `a_start_that_holds_room_is_pending_whatever_its_place_waits_on` holds the settling scenario "A never-begun start whose agent still runs" (design 7). Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume-core --lib a_start_that_holds_room_is_pending_whatever_its_place_waits_on`.
 
 ## 8. The site and the specs
 
