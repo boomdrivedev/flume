@@ -3008,8 +3008,10 @@ pub struct StartHeld {
 /// block or lease absent when its watch was armed; a lease lapsed with no
 /// renewal; never opened, no agent named once flume's opening command no
 /// longer ran; never renewed, a watch with no sender by its stage's
-/// limit; or read from a record written with `live: false` before
-/// (an-agent-lives-until-its-machine-sends-its-exit).
+/// limit; read from a record written with `live: false` before
+/// (an-agent-lives-until-its-machine-sends-its-exit); or rebooted, the
+/// start begun before the host's last boot, which no process outlives
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "why", rename_all = "snake_case")]
 pub enum Exit {
@@ -3020,6 +3022,7 @@ pub enum Exit {
     NeverOpened,
     NeverRenewed,
     RecordedBefore,
+    Rebooted,
 }
 
 impl Exit {
@@ -3033,6 +3036,7 @@ impl Exit {
             Exit::NeverOpened => "exited, never opened".into(),
             Exit::NeverRenewed => "exited, never renewed".into(),
             Exit::RecordedBefore => "exited, read from a record written before".into(),
+            Exit::Rebooted => "exited, the host rebooted".into(),
         }
     }
 }

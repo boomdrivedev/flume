@@ -8290,6 +8290,7 @@ fn an_observation_round_trips() {
         Exit::NeverOpened,
         Exit::NeverRenewed,
         Exit::RecordedBefore,
+        Exit::Rebooted,
     ];
     for exit in &exits {
         round_trips(exit.clone());
@@ -8304,6 +8305,20 @@ fn an_observation_round_trips() {
         serde_json::to_value(Exit::NeverRenewed).unwrap(),
         serde_json::json!({"why": "never_renewed"})
     );
+    // An exit by a reboot is written `rebooted` and given in a person's
+    // words, as any other exit
+    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    assert_eq!(
+        serde_json::to_value(Exit::Rebooted).unwrap(),
+        serde_json::json!({"why": "rebooted"})
+    );
+    assert_eq!(Exit::Rebooted.words(), "exited, the host rebooted");
+    round_trips(Observed {
+        observation: Observation::Exited {
+            exit: Exit::Rebooted,
+        },
+        at: 1_000,
+    });
     for heard in [
         Heard::Nothing,
         Heard::NotYet,
