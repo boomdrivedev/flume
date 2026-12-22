@@ -4546,14 +4546,14 @@ label = "inception"
     fn a_streams_threshold() {
         for threshold in [1, 60, 100] {
             let config = HostConfig::parse(&format!(
-                "[streams.vpp]\npool = \"willdan\"\nthreshold = {threshold}\n\
-                 [streams.willdan]\npool = \"willdan\"\n\
-                 [pools.willdan]\nstrategy = \"fill-first\"\n\
+                "[streams.vpp]\npool = \"weyland\"\nthreshold = {threshold}\n\
+                 [streams.weyland]\npool = \"weyland\"\n\
+                 [pools.weyland]\nstrategy = \"fill-first\"\n\
                  accounts = [{{ name = \"work-1\", program = \"agent\" }}]\n"
             ))
             .unwrap();
             assert_eq!(config.streams["vpp"].threshold, Some(threshold));
-            assert_eq!(config.streams["willdan"].threshold, None);
+            assert_eq!(config.streams["weyland"].threshold, None);
         }
     }
 

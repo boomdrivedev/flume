@@ -154,7 +154,7 @@ The keeper writes nothing to flume's store and reads none of it. A checkout lies
 
 ## Risks / Trade-offs
 
-- [A drive that only the host's own host.toml lists keeps no checkout. On deneb, the runner's `willdan` drive is in no account's host.toml. Once the root is named, flume host would remove that drive's clean checkouts.] → The root is off until named. crew-drops-the-runner's switch names it only on a host whose every kept drive is in an account's host.toml, or once flume reads the host's own drives through weir.
+- [A drive that only the host's own host.toml lists keeps no checkout. On deneb, the runner's `weyland` drive is in no account's host.toml. Once the root is named, flume host would remove that drive's clean checkouts.] → The root is off until named. crew-drops-the-runner's switch names it only on a host whose every kept drive is in an account's host.toml, or once flume reads the host's own drives through weir.
 - [Where the runner and flume host both keep one root, both move a checkout to the same commit and record the same things. git refuses one of two writes at once.] → The one refused says `view not moved` once, and the next keep finds the checkout moved. The switch names the root when it stops the runner.
 - [No tool makes the clone of a new repository, or removes a dropped one, once the runner goes.] → Out of this change. A repository with no clone is named, so the gap shows. crew-drops-the-runner must give the clones an owner.
 - [Each minute's keep reads each checkout's status, a walk of its files.] → The runner read it at each pass too. gix reads it in-process with no index refresh, and a keep runs one at a time on the blocking pool.

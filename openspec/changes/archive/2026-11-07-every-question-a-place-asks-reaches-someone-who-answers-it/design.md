@@ -206,7 +206,7 @@ deneb runs).
   `false`, a standing agent, or the stream its run takes. swancloud's
   `lib/crew-teams.nix` writes the file on each host, and crew never
   does (`plugin/lib/crew.py`, `TEAMS`, `load`). The file on deneb names
-  every partition every host runs, wldn's among them, whose main level
+  every partition every host runs, a client's among them, whose main level
   runs on chuck-herdr-alpha. Every address crew writes is the
   partition's name and the role, `madswan/planner`, and each partition's
   name is its stream's (decision 1).
@@ -698,8 +698,8 @@ answers = "A live system: what is deployed, a credential, a host's tools, a depl
 agent = "madswan-design"               # stands until the user moves it
 answers = "A decision the design has not made: how something should behave, a spec's reading, a record to write."
 
-[roles."wldn/planner"]
-carried = true                         # wldn's stream runs on another host
+[roles."weyland/planner"]
+carried = true                         # weyland's stream runs on another host
 answers = "The work's scope: work outside a bolt's goal, which bolt a finding belongs in, the order of work."
 ```
 
@@ -1717,7 +1717,7 @@ settle records nothing of a carried address as unwoken, as it records
 nothing of a standing one, and a `flume wake` of it on the place's host
 is refused, saying its source declares it carried, its run on another
 host: the code stage's own reading, since the wake belongs on the
-role's host. On deneb, crew's file carries wldn's roles, whose stream
+role's host. On deneb, crew's file carries a client's roles, whose stream
 runs on chuck-herdr-alpha.
 
 #### 11.5 `flume serve`: no purpose left
@@ -2335,7 +2335,7 @@ agent wait for an effort setting".
 
 Each step after the first takes agentplot first, since the
 orchestrator's work runs in its stream, then madswan and swancloud.
-wldn's main level runs on chuck-herdr-alpha, which still runs crew's
+a client's main level runs on chuck-herdr-alpha, which still runs crew's
 team path, and moves when the user moves that host.
 
 ### 14. Order across the repositories
@@ -2594,7 +2594,7 @@ each partition its own (decision 10, *Which Inbox*).
   - crew's, from its teams file: its roles file declaring each
     partition's roles at its stream's addresses, a run's entry for each
     role that runs as its kind and a standing agent's for each not yet
-    moved, each operator standing behind its stream, and wldn's roles
+    moved, each operator standing behind its stream, and a client's roles
     carried.
 - **The orchestrator** stops its status script. Its launches name no
   recipient and take the `agentplot` door.

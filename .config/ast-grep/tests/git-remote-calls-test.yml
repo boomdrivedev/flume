@@ -1,5 +1,3 @@
-# The cases of the fence's rules (../rules/git-remote-calls.yml): each call the
-# rule fails, and each mention of the words that runs nothing.
 id: git-remote-calls-rust
 invalid:
   - 'fn f() { Command::new("git").args(["fetch", "--quiet", "origin"]); }'

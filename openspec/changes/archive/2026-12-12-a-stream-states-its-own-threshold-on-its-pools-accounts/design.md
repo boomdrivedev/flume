@@ -26,7 +26,7 @@ Today the queue, built under the room lock in `crates/flume-core/src/room.rs`, r
 **Non-Goals:**
 
 - A threshold for a label, a kind or an intent. The decision gives a stream one.
-- Setting the Willdan box's VPP stream. That is the host's configuration.
+- Setting the VPP stream of a client's machine. That is the host's configuration.
 - A second reading of a window: an account keeps one reading, read by every stream.
 
 ## Decisions
@@ -51,7 +51,7 @@ The path not taken: a check of its own for the stream's threshold in the choice.
 
 Every reading of a stage's pool for a start goes through them: `choose_account`, `Queue::wants`, `Queue::runs`, `Queue::must_wait`'s reading of whether another stage could start now, the start and the acts, `stage_moved`, and the preview's choice. `Queue::take_account` still counts each start on the pool's own `PoolRoom`, so a start of one stream counts toward the account's bound for every stream. `queue.pools` stays the pool's own room, which status's pools read.
 
-So a stage of `vpp` held by its threshold has `RoomWanted::Pool` as its want, with the soonest time counting the end of the stream's hold through `AccountRoom::back`. It is not a stage that could start now, so it holds back no stage of `willdan` behind it. An intent's affinity whose account the stream holds is not usable, so the strategy chooses and the move is written as off an account past its threshold, with the window and its end, as today. No running agent is read again, so none is ended or moved.
+So a stage of `vpp` held by its threshold has `RoomWanted::Pool` as its want, with the soonest time counting the end of the stream's hold through `AccountRoom::back`. It is not a stage that could start now, so it holds back no stage of `weyland` behind it. An intent's affinity whose account the stream holds is not usable, so the strategy chooses and the move is written as off an account past its threshold, with the window and its end, as today. No running agent is read again, so none is ended or moved.
 
 The path not taken: `AccountRoom` keeping both thresholds and each caller passing the stream's. Every caller of `usable`, `short`, `past`, `back` and `move_off` would have to pass it, and one that forgot would read the pool's alone.
 
@@ -76,7 +76,7 @@ The path not taken for `pool`: the person's form reading the stream's pool from 
 The person's form, in `crates/flume/src/commands/print.rs`, gives under the stream's lines, after its display and before its labels:
 
 ```
-    threshold 60% on the pool willdan
+    threshold 60% on the pool weyland
       work-1 past it in five_hour until 61200
 ```
 
