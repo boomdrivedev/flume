@@ -42,7 +42,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 5. herdr's open keeps the agent's process
 
-- [ ] 5.1 The herdr profile (`crates/flume/src/profiles/terminal/herdr/mod.rs`) keeps the agent's process at its open, as decision 4 gives:
+- [x] 5.1 The herdr profile (`crates/flume/src/profiles/terminal/herdr/mod.rs`) keeps the agent's process at its open, as decision 4 gives:
   - `runs_now` and `runs` answer the id of the process that runs the program;
   - `open` keeps it as `pid`, and its start time from `host::process::started` as `started`, in `Kept` before it answers `Opened`, and keeps neither where the start time does not read;
   - `watch_of` is unchanged where `Kept` holds both, and where it holds neither it is the pane's watch, reading and keeping no process;
