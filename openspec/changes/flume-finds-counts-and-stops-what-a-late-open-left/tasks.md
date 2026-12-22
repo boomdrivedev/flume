@@ -39,10 +39,10 @@ Each task here adds the scenarios it names, and its check runs the engine's scen
 
 ## 5. Rex
 
-- [ ] 5.1 The Rex profile's `open` and `run` answer unanswered at the first call with no answer, asking nothing more, and its record holds the secret's digest (design 1, 2 and 4). Check: `devenv shell -- cargo test -p flume --lib an_open_rex_does_not_answer_is_unanswered_and_keeps_its_record`.
-- [ ] 5.2 The Rex profile's `Call` tells a call past its bound from one that never ran, and an open whose Rex never ran stays refused and leaves no record. Check: `devenv shell -- cargo test -p flume --lib an_open_that_never_ran_rex_is_refused`.
-- [ ] 5.3 The profile finds a late block by its label and records its window and its Rex session (design 4). Check: `devenv shell -- cargo test -p flume --lib a_block_that_came_up_late_is_found_by_its_label`.
-- [ ] 5.4 Its watch hears the start gone only on two empty answered reads a bound apart, or where no server listens (design 5). Check: `devenv shell -- cargo test -p flume --lib rex_hears_nothing_left_only_on_two_reads_a_bound_apart`.
+- [x] 5.1 The Rex profile's `open` and `run` answer unanswered at the first call with no answer, asking nothing more, and its record holds the secret's digest (design 1, 2 and 4). Check: `devenv shell -- cargo test -p flume --lib an_open_rex_does_not_answer_is_unanswered_and_keeps_its_record`.
+- [x] 5.2 The Rex profile's `Call` tells a call past its bound from one that never ran, and an open whose Rex never ran stays refused and leaves no record. Check: `devenv shell -- cargo test -p flume --lib an_open_that_never_ran_rex_is_refused`.
+- [x] 5.3 The profile finds a late block by its label and records its window and its Rex session (design 4). Check: `devenv shell -- cargo test -p flume --lib a_block_that_came_up_late_is_found_by_its_label`.
+- [x] 5.4 Its watch hears the start gone only on two empty answered reads a bound apart, or where no server listens (design 5). Check: `devenv shell -- cargo test -p flume --lib rex_hears_nothing_left_only_on_two_reads_a_bound_apart`.
 
 ## 6. The site
 
