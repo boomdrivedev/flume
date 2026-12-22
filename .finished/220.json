@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 220,
+  "branch": "bolt/a-machine-reports-its-versions",
+  "head": "ba1a10161fa07aa092b2a4d679064e7c509dab93",
+  "from": {
+    "agent": "change/flume-host-tells-the-cloud-its-sets-and-tools-versions-on-each-connection",
+    "worktree": "change/flume-host-tells-the-cloud-its-sets-and-tools-versions-on-each-connection",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-host-tells-the-cloud-its-sets-and-tools-versions-on-each-connection",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T21:04:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4c1266c4f186ed0d9c44c1d3b23993bfe0ac9134",
+    "on": "0bcbe7691df1d4b5d956c84a33460ce98d251729",
+    "submissions": [
+      220
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b064ab6c43e6f07a5f7028b95028fd111cbf33cb",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 425000,
+  "runs_with_no_outcome": 1,
+  "span": "00-e2685f59e4cb6ef7fc597206ba88d588-c1b7aae045d0930d-01"
+}

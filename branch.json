@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-machine-reports-its-versions",
+  "log": "sluice/log@1",
+  "base": "3aa01a6f1f2bd5b50aa631b73dac3bc0e5c3d278",
+  "verified": true,
+  "covered_by": {
+    "at": "3aa01a6f1f2bd5b50aa631b73dac3bc0e5c3d278",
+    "result": "passed",
+    "ran": 35,
+    "replayed": 23
+  },
+  "window": 4,
+  "next_place": 16,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "3aa01a6f1f2bd5b50aa631b73dac3bc0e5c3d278",
+  "kept": "2026-12-22T02:28:54Z"
+}

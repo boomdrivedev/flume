@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 237,
+  "branch": "bolt/a-machine-reports-its-versions",
+  "head": "e7c550bf31a5e5e59f2a022eea78d91179359884",
+  "from": {
+    "agent": "fix/a-machine-reports-its-versions-1",
+    "worktree": "fix/a-machine-reports-its-versions-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--a-machine-reports-its-versions-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T02:20:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "72f6ca2ed696f444334bdd55ac460e9402144e82",
+    "on": "b064ab6c43e6f07a5f7028b95028fd111cbf33cb",
+    "submissions": [
+      237
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3aa01a6f1f2bd5b50aa631b73dac3bc0e5c3d278",
+  "drive": "local",
+  "under_test_ms": 462000,
+  "runs_with_no_outcome": 8,
+  "span": "00-84ae65c9ee71a895e9c10c5c6df7a703-501e7c99aaacfbf5-01"
+}
