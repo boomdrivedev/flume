@@ -14,7 +14,8 @@
 //! neither gets none, and its `declared` then says its source
 //! (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, on_branch_in, submission_open};
+use crate::ends::tidied_in;
 use crate::held::waiting_now;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
@@ -104,30 +105,58 @@ struct Ask {
     places: Vec<(usize, Option<String>)>,
 }
 
+/// Each end expired for a recipient on the host, of every place and every
+/// tidied document of `every`, as `owing`, one read of each store's
+/// delivery events, gives them, each naming the drive of its store.
+pub(crate) fn expired(every: &[HeldState], owing: &Owing) -> Vec<ExpiredEnd> {
+    let mut expired = vec![];
+    for held in every {
+        let place = &held.place;
+        for end in &held.ends {
+            let Some(delivery) = end.delivery(place, owing) else {
+                continue;
+            };
+            for owed in delivery.owed.iter().filter(|owed| owed.expired) {
+                expired.push(ExpiredEnd {
+                    place: PlaceId::new(place.location.clone()),
+                    key: end.of.end_key(),
+                    delivery: delivery.key.clone(),
+                    drive: delivery.drive.clone(),
+                    recipient: owed.recipient.clone(),
+                    known: owed.known,
+                    expires_at: delivery.expires_at,
+                });
+            }
+        }
+    }
+    expired
+}
+
 impl Engine {
     /// Status of the place, or of every place on the host; a place tidied
-    /// whose document stays for its pending ends among them.
+    /// whose document stays for its pending ends among them. Every place is
+    /// read once for the whole answer, and the reading goes with it
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
         // One status reads each start's life once, whatever reads it: its
         // places' agents, the counts of room and the bases' counts
         // (one-observation-says-whether-a-starts-agent-lives).
         let seen = std::sync::Arc::new(crate::observe::Seen::default());
         let _seeing = self.seeing(seen.clone());
-        let held: Vec<HeldState> = match place {
-            Some(id) => {
-                let named = self.documents_of(id);
-                if named.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
-                }
-                named
-            }
-            None => self
-                .store
-                .read_every()
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+        // The named place first, so one tidied between the two reads is
+        // found by one of them.
+        let named = place
+            .and_then(|id| self.store.read(id))
+            .map(|read| read.state);
+        let every = self.store.every_place();
+        let held: Vec<&HeldState> = match (place, &named) {
+            (None, _) => every.held.iter().collect(),
+            (Some(_), Some(named)) => vec![named],
+            (Some(id), None) => tidied_in(&every.held, id).collect(),
         };
+        if let (Some(id), []) = (place, held.as_slice()) {
+            return Answer::refused(format!("no place {id} stands on this host"));
+        }
         let owing = self.owing();
         let mut reads = self.repository_reads(&held);
         let read: Vec<(&HeldState, Option<ReadAcross>, Option<CopiesStatus>)> = held
@@ -135,11 +164,13 @@ impl Engine {
             .enumerate()
             .map(|(at, held)| {
                 let (submission, copies) = reads.remove(&at).unwrap_or_default();
-                (held, submission, copies)
+                (*held, submission, copies)
             })
             .collect();
         let places = side_by_side(&read, |(held, submission, copies)| {
-            self.place_status_read(held, submission.clone(), copies.clone(), &owing)
+            let on_branch =
+                base_place(&held.place.kind).then(|| on_branch_in(&every.held, &held.place));
+            self.place_status_read(held, submission.clone(), copies.clone(), on_branch, &owing)
         });
         let agents: BTreeMap<PlaceId, AgentState> = places
             .iter()
@@ -154,36 +185,9 @@ impl Engine {
             .collect();
         Answer::Status {
             places,
-            host: self.host_status(&agents, &whole, &seen, &owing),
+            host: self.host_status(&every, &agents, &whole, &seen, &owing),
             repositories: vec![],
         }
-    }
-
-    /// Each end expired for a recipient on the host, of every place and
-    /// every tidied document, as `owing`, one read of each store's
-    /// delivery events, gives them, each naming the drive of its store.
-    pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
-        let mut expired = vec![];
-        for read in self.store.read_every() {
-            let place = &read.state.place;
-            for end in &read.state.ends {
-                let Some(delivery) = end.delivery(place, owing) else {
-                    continue;
-                };
-                for owed in delivery.owed.iter().filter(|owed| owed.expired) {
-                    expired.push(ExpiredEnd {
-                        place: PlaceId::new(place.location.clone()),
-                        key: end.of.end_key(),
-                        delivery: delivery.key.clone(),
-                        drive: delivery.drive.clone(),
-                        recipient: owed.recipient.clone(),
-                        known: owed.known,
-                        expires_at: delivery.expires_at,
-                    });
-                }
-            }
-        }
-        expired
     }
 
     /// What status reads of each of `held`'s repositories, by its index:
@@ -196,7 +200,7 @@ impl Engine {
     /// of each repository once, with no call
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
-    fn repository_reads(&self, held: &[HeldState]) -> BTreeMap<usize, RepositoryReading> {
+    fn repository_reads(&self, held: &[&HeldState]) -> BTreeMap<usize, RepositoryReading> {
         let mut asks: Vec<Ask> = vec![];
         let mut fetched: BTreeMap<String, Option<CopiesStatus>> = BTreeMap::new();
         let mut unqueued: Vec<(usize, String)> = vec![];
@@ -278,20 +282,25 @@ impl Engine {
 
     /// Every fact of one place, as it stands when asked.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
-        let one = std::slice::from_ref(held);
-        let (submission, copies) = self.repository_reads(one).remove(&0).unwrap_or_default();
-        self.place_status_read(held, submission, copies, &self.owing())
+        let (submission, copies) = self
+            .repository_reads(&[held])
+            .remove(&0)
+            .unwrap_or_default();
+        let on_branch = base_place(&held.place.kind).then(|| self.on_branch(&held.place));
+        self.place_status_read(held, submission, copies, on_branch, &self.owing())
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// as `submission` read it where its repository's merge queue was
     /// read for it, the copies of its repository as `copies` read them,
-    /// and its ends' deliveries as `owing` read them.
+    /// the places on a base place's branch as `on_branch` gives them, and
+    /// its ends' deliveries as `owing` read them.
     fn place_status_read(
         &self,
         held: &HeldState,
         submission: Option<ReadAcross>,
         copies: Option<CopiesStatus>,
+        on_branch: Option<Vec<PlaceId>>,
         owing: &Owing,
     ) -> PlaceStatus {
         let place = &held.place;
@@ -329,7 +338,6 @@ impl Engine {
             }
             _ => None,
         };
-        let on_branch = base.then(|| self.on_branch(place));
         let on_branch_count = on_branch.as_ref().map(Vec::len);
         let change = match facts.as_ref().and_then(|facts| facts.change.as_ref()) {
             Some(ChangeRead::Read { facts }) => Some(facts),

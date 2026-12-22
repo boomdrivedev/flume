@@ -23,8 +23,10 @@
 
 use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Usable, THRESHOLD};
 use crate::answer::and_list;
+use crate::joined::EveryPlace;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
+use crate::status::expired;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, Engine, HoldingAccount, HoldingStart, HostStatus,
     LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, Step, StreamControls,
@@ -1026,14 +1028,14 @@ impl Engine {
     /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
     /// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
     pub(crate) fn queue(&self) -> Queue {
-        self.queue_seen(&crate::observe::Seen::default())
+        self.queue_seen(&self.every_held(), &crate::observe::Seen::default())
     }
 
-    /// [`Engine::queue`], each start's life read through `seen`, so one
+    /// The host's queue as [`Engine::queue`] gives it, over `every`, one
+    /// reading of the places, each start's life read through `seen`, so one
     /// status reads each start once whatever reads it
     /// (one-observation-says-whether-a-starts-agent-lives).
-    pub(crate) fn queue_seen(&self, seen: &crate::observe::Seen) -> Queue {
-        let every = self.store.read_every();
+    pub(crate) fn queue_seen(&self, every: &[HeldState], seen: &crate::observe::Seen) -> Queue {
         let mut streams: BTreeMap<String, StreamRoom> = self
             .host_streams()
             .into_iter()
@@ -1054,7 +1056,7 @@ impl Engine {
         // (one-observation-says-whether-a-starts-agent-lives,
         // a-start-holds-room-only-while-its-agent-lives).
         let mut holding: Vec<HoldingStart> = vec![];
-        for held in every.iter().map(|read| &read.state) {
+        for held in every {
             streams.entry(held.place.stream.name.clone()).or_default();
             for stage in &held.stages {
                 let Some(start) = stage
@@ -1184,12 +1186,11 @@ impl Engine {
             pools,
             waiting: vec![],
             holding,
-            controls: self.controls_on_host(every.iter().map(|read| &read.state)),
+            controls: self.controls_on_host(every),
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
             .iter()
-            .map(|read| &read.state)
             .filter(|held| matches!(held.phase, Phase::Live | Phase::Making { .. }))
             .flat_map(|held| {
                 let stream = held.place.stream.name.clone();
@@ -1343,14 +1344,16 @@ impl Engine {
     /// agent, and its life otherwise
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
     /// one-observation-says-whether-a-starts-agent-lives).
+    /// `every` is the one reading of the places the whole status takes.
     pub(crate) fn host_status(
         &self,
+        every: &EveryPlace,
         agents: &BTreeMap<PlaceId, AgentState>,
         whole: &BTreeMap<String, Observation>,
         seen: &crate::observe::Seen,
         owing: &Owing,
     ) -> HostStatus {
-        let queue = self.queue_seen(seen);
+        let queue = self.queue_seen(&every.held, seen);
         let holding: Vec<HoldingStart> = queue
             .holding
             .iter()
@@ -1502,18 +1505,18 @@ impl Engine {
             streams,
             pools,
             terminal_kept: self.terminal.kept(),
-            addresses: self.addresses(&roles, owing),
+            addresses: self.addresses(&every.held, &roles, owing),
             watch,
             watch_settled,
             watch_ended,
             watch_lapsed,
             terminals: self.terminals_status(),
-            bases: self.bases(agents),
+            bases: self.bases(&every.held, agents),
             terminal_setup: self.terminal.setup(),
             configuration,
             sources: self.host_sources(&roles),
-            expired: self.expired(owing),
-            notes: self.notes_status(),
+            expired: expired(&every.held, owing),
+            notes: self.notes_status(&every.drives),
         }
     }
 
