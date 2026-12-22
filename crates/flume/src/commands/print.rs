@@ -8246,7 +8246,7 @@ mod tests {
             streams: vec![
                 stream(
                     "vpp",
-                    Some("willdan"),
+                    Some("weyland"),
                     Some(60),
                     vec![flume_core::AccountPast {
                         account: "work-1".into(),
@@ -8254,7 +8254,7 @@ mod tests {
                         until: 61_200,
                     }],
                 ),
-                stream("willdan", Some("willdan"), None, vec![]),
+                stream("weyland", Some("weyland"), None, vec![]),
                 stream("nightly", None, Some(60), vec![]),
             ],
             ..HostStatus::default()
@@ -8275,13 +8275,13 @@ mod tests {
             lines[vpp..vpp + 4],
             [
                 display("vpp"),
-                "    threshold 60% on the pool willdan".to_string(),
+                "    threshold 60% on the pool weyland".to_string(),
                 "      work-1 past it in five_hour until 61200".to_string(),
                 label.to_string(),
             ]
         );
-        let willdan = at(&display("willdan"));
-        assert_eq!(lines[willdan + 1], label, "willdan states no threshold");
+        let weyland = at(&display("weyland"));
+        assert_eq!(lines[weyland + 1], label, "weyland states no threshold");
         let nightly = at(&display("nightly"));
         assert_eq!(
             lines[nightly..nightly + 3],

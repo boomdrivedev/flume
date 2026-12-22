@@ -68,7 +68,7 @@ The tests named here are the work's own, each present on `1f716864c`.
   reads it with `threshold_of`, the reader of a pool's threshold.
   - "The values a threshold takes": `a_streams_threshold` in
     `crates/flume/src/host/config.rs` (1, 60, 100, and none for
-    `willdan`).
+    `weyland`).
   - "A threshold refused": `a_streams_threshold_that_refuses` (0, 101,
     `"60%"`, 60.5), each with `[streams.vpp] threshold is not a whole
     percentage from 1 to 100`.
@@ -82,11 +82,11 @@ The tests named here are the work's own, each present on `1f716864c`.
   `Queue::past_for` reads `past` at the stream's threshold alone.
   - "A stream's threshold in status", JSON form: the engine scenario
     `a_streams_threshold_in_status`. `vpp` has `threshold` 60, and its
-    `past` gives work-1 in `five_hour` until 17:00. `willdan` gives
+    `past` gives work-1 in `five_hour` until 17:00. `weyland` gives
     neither. Work-1 in the pool is not past.
   - The person's form: `a_streams_threshold_in_the_persons_form` in
     `crates/flume/src/commands/print.rs`. It shows `threshold 60% on
-    the pool willdan` and `work-1 past it in five_hour until 61200`
+    the pool weyland` and `work-1 past it in five_hour until 61200`
     after the display line and before the labels. A stream with no pool
     shows `threshold 60%, its agents under no account`. A stream that
     states no threshold shows no threshold line.
@@ -108,7 +108,7 @@ The tests named here are the work's own, each present on `1f716864c`.
   `take_account` still counts on the pool's own room.
   - "Past the stream's threshold" and "Under the stream's threshold":
     the engine scenario `past_the_streams_threshold`. At 65%, `vpp`
-    starts on work-2 and `willdan` on work-1. At 59%, `vpp` starts on
+    starts on work-2 and `weyland` on work-1. At 59%, `vpp` starts on
     work-1.
   - "The pool's threshold still holds": the engine scenario
     `the_pools_threshold_still_holds`. At 92%, `vpp` with 95 starts on
@@ -125,8 +125,8 @@ The tests named here are the work's own, each present on `1f716864c`.
 - **A stage held by its stream's threshold waits on the host.**
   - "Every account past the stream's threshold": the engine scenario
     `every_account_past_the_streams_threshold`. The stage in `vpp` is
-    `WaitingForRoom` and wants `Pool { willdan, 16:00 }`. The stage in
-    `willdan` starts on work-1, though `vpp` (priority 20) stands before
+    `WaitingForRoom` and wants `Pool { weyland, 16:00 }`. The stage in
+    `weyland` starts on work-1, though `vpp` (priority 20) stands before
     it. After 16:00, the first settle starts `vpp` on work-2.
 
 ### `host-module`

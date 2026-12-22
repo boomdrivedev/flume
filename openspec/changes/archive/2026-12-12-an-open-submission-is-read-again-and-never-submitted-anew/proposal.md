@@ -2,7 +2,7 @@
 
 ## Why
 
-On the Willdan box, flume held a chore's submission refused: "reading its answer from sluice host: ... os error 11". sluice had taken the submit, and its entry #64 landed on the bolt as 449918e. The place waited on its caller for about 12 hours. On deneb, a fix's status showed "submission: found ... landed" beside "waits on its caller to retry".
+On a client's machine, flume held a chore's submission refused: "reading its answer from sluice host: ... os error 11". sluice had taken the submit, and its entry #64 landed on the bolt as 449918e. The place waited on its caller for about 12 hours. On deneb, a fix's status showed "submission: found ... landed" beside "waits on its caller to retry".
 
 A refusal at submit is read against the base's records once, at the submit. sluice was still taking the submit, so its records held no entry yet, and the refusal became the verdict. A refused place is not pending: a watch's settle reads nothing of it, and flume host follows no repository for it. So the later landing was never read. `an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it@a66b0255766e` says that such a place reads the base's records at each settle.
 
