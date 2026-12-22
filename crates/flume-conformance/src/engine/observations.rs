@@ -77,6 +77,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_process_left_with_the_secret,
         },
         Scenario {
+            name: "observations: a never-begun start whose exit is heard never goes on as begun",
+            cites: &["98", "70", "39"],
+            run: a_never_begun_start_whose_exit_is_heard,
+        },
+        Scenario {
+            name: "observations: a lost stage observes its own agent, never the bare one in its pane",
+            cites: &["98", "70", "31", "77"],
+            run: a_lost_stage_observes_its_own_agent,
+        },
+        Scenario {
             name: "observations: a start begun before the host's reboot is exited whatever its terminal answers",
             cites: &["77", "98", "70", "56"],
             run: a_start_begun_before_the_hosts_reboot,
@@ -619,6 +629,90 @@ fn a_start_begun_before_the_hosts_reboot(_: &()) -> Outcome {
         arms(&world, &code),
         0,
         "the watches armed on code after the reboot"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A never-begun start's agent that
+/// speaks after its exit": the step of a never-begun stage observes its
+/// agent first, so a word that comes after the exit is heard never makes
+/// the start the stage's
+/// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+fn a_never_begun_start_whose_exit_is_heard(_: &()) -> Outcome {
+    let world = World::new();
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&code, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    let start = start_at(&world, &id, 0)?;
+    world
+        .host
+        .advance((start.started_at + flume_core::QUIET_LIMIT).saturating_sub(world.host.now()));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code at its limit"
+    );
+    world.terminal.send_exit(&code, Exit::Ended);
+    world.agent.set_started(&code, Reading::Yes);
+    world.agent.receives_at(&code, Some(1));
+    world.settle(&id);
+    ensure!(
+        start_at(&world, &id, 0)?.exited(),
+        "the never-begun start's exit, written at the settle after it was heard"
+    );
+    ensure_eq!(
+        (world.stage_state(&id, "code"), world.queue_running()),
+        (Some(StageState::NeverBegun), 0),
+        "code and the agents running once its agent spoke after its exit"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A lost stage whose pane holds a
+/// bare agent": status and each settle observe the stage's own start,
+/// exited, never the agent the terminal brought back under its identity,
+/// which the first settle that reads it quiet ends
+/// (every-step-of-a-start-reads-whether-its-agent-lives-first,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_lost_stage_observes_its_own_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.kill(&code);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code at its agent's exit"
+    );
+    world.agent.bring_back_bare(&code);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    for at in ["the first settle", "the second settle"] {
+        ensure!(
+            start_at(&world, &id, 0)?.exited() && world.queue_running() == 0,
+            "code's start before {at}"
+        );
+        world.settle(&id);
+        ensure_eq!(
+            world.terminal.log.count("close"),
+            0,
+            "the agents closed at {at}, the bare agent working"
+        );
+    }
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.queue_running(),
+            world.stage_state(&id, "code")
+        ),
+        (vec![format!("close {code}")], 0, Some(StageState::Lost)),
+        "the agents closed, the agents running and code once the bare agent is quiet"
     );
     Ok(())
 }
