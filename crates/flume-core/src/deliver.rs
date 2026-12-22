@@ -143,10 +143,15 @@ impl Engine {
                 // after the open returned: the terminal answers it where
                 // it shows it now
                 // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
-                let answered =
-                    stage.state == StageState::Starting && self.agent_on(&start).answer_trust();
+                // Its observation comes first: nothing is answered in the
+                // pane of a start whose agent exited, which holds no agent
+                // of the stage's
+                // (every-step-of-a-start-reads-whether-its-agent-lives-first).
                 let stopped =
                     self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
+                let answered = !stopped
+                    && stage.state == StageState::Starting
+                    && self.agent_on(&start).answer_trust();
                 // Any other question it shows a person holds the start,
                 // which waits on them however long.
                 let dialog = match (answered, stopped) {

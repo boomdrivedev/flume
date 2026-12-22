@@ -384,7 +384,11 @@ fn unready(readiness: &Readiness) -> String {
 
 impl Engine {
     /// A report's path: under the place's own folder for `{{state}}`, or
-    /// inside the place.
+    /// inside the place. Only a place launched before a report had to lie
+    /// in the place's own folder holds one inside it, and it reads it there
+    /// as its launch read its kind
+    /// (a-steps-report-is-written-where-no-gate-reads,
+    /// a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     pub(crate) fn report_path(&self, place: &PlaceRecord, path: &str) -> String {
         match path.strip_prefix("{{state}}") {
             Some(rest) => format!("{}{rest}", self.store.folder(&place.id)),
@@ -903,7 +907,9 @@ impl Engine {
                 queue,
                 ask,
             ),
-            None => None,
+            // A conversation's retry beside an agent left in its
+            // never-begun start's pane waits while that agent stands.
+            None => self.left_holds(id, &read.state.stages[index]),
         }
         .or(copies);
         let fresh = if lost {
@@ -980,10 +986,12 @@ impl Engine {
                 (Some(session), Admit::Queue(queue)) => {
                     let stage = &mut held.stages[index];
                     stage.state = StageState::WaitingForRoom;
+                    let left = stage.room.as_ref().and_then(|room| room.left.clone());
                     let mut room = RoomWait {
                         order: queue.next_order(),
                         words: words.clone(),
                         carry: after.clone(),
+                        left,
                         ..RoomWait::default()
                     };
                     session.hold(&mut room);

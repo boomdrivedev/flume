@@ -1147,12 +1147,12 @@ impl Terminal for Counted {
         self.call().sends()
     }
 
-    fn brings_back(&self) -> bool {
-        self.call().brings_back()
-    }
-
     fn state(&self, agent: &Identity) -> AgentState {
         self.call().state(agent)
+    }
+
+    fn holds_agents(&self) -> bool {
+        self.call().holds_agents()
     }
 
     fn send_to(&self, session: &str, text: &str) -> ToSession {

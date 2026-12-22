@@ -167,20 +167,22 @@ So the next show, `kept`, `shown_at` and a later tidy read no record of it, and 
 
 | What the claim reads | What it does |
 |---|---|
-| stopped | nothing |
+| stopped, or a terminal that holds no agent | nothing |
 | standing, in a conversation's pane | nothing: the start waits for room while it stands |
-| a terminal that brings no agent back | nothing: its state is not read |
 | standing, quiet | `close()`, as a stop with no force, and one line of flume host's log; on a refusal, `failed_end`, and the start waits for room |
 | standing, not quiet or unread | the start waits for room while it stands |
 
 An agent that stands under the identity of a start whose watch heard its exit is never that start's agent: the terminal brought it back (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`). It is quiet as `quiet_as` reads it, from its terminal's state, as `end_foreign` reads it. One in a conversation's pane is left there, since a person may be talking in it.
 
-Only a terminal that can bring an agent back holds a start. The terminal seam says so by `brings_back`, true by default and asking the terminal's program nothing. The printed command answers false: a person ran each command it printed, it restores nothing, and it reads every agent's state unknown, so its unknown under an exited start is no copy. A terminal that can bring one back and reads unknown, as herdr does while its server gives no answer, may hold a copy, so the start waits. So does a start whose terminal no profile answers for, since nothing says that it cannot.
+What stands is read by `Engine::stands`, as every such read is. Only a terminal that holds its agents, by the seam's `Terminal::holds_agents`, can hold a copy. The printed command holds none: a person ran each command it printed, and it reads every agent's state unknown, so its unknown under an exited start is no copy. A terminal that holds its agents and reads unknown, as herdr does while its server gives no answer, may hold a copy, so the start waits. So does a start whose terminal no profile answers for.
+
+A caller's retry of a stage that is not a conversation ends what stands in its stage's last pane before this claim, or is refused naming it (`end_left_behind` in `acts.rs`). A conversation's retry waits on the agent left in its pane by `left_holds`, whose answer comes before this one. So `end_copies` acts where no caller asked: the start of a next stage, or of a stage that waited for room, beside a copy of any earlier stage's start.
+
+The never-begun step has one call for each agent it may read. `close_step` runs `begun_after`, then `end_never_begun` for the start's own living agent, then `brought_back` for what stands in the pane of one that exited.
 
 `end_copies` gives what holds the start, none where nothing stands: a `LiveRead` whose `unread` is `the agent the terminal brought back under <identity> still stands, <not quiet | in its conversation's pane | not ended: <reason>>`. `claim` takes it as `session_holds`'s answer, after that answer, so the stage waits for room with it in its wait, which status gives as `waits_on_session`. The room's loop claims the stage again at each settle with room, and that claim reads the copy again. The log line is `flume ended the agent the terminal brought back under <identity> in <place>, before the start of <stage>`.
 
 - Not taken: passing over every terminal state read unknown. A copy that herdr could not be read for would then work beside the next start.
-- Not taken: reading `sends` in place of a word of its own. Whether a terminal types into an agent says nothing of whether it restores one.
 - Not taken: ending the copy at the settle that writes its start's exit. A delivered stage's settle goes on to the next stage at once, and a never-begun one's start already has its own step; the next start reads every stage's start once.
 - Not taken: opening the start beside a copy that is not quiet and reporting it. Two agents would run in the place, and the copy holds a seat that no count gives.
 - Not taken: a herdr setting or a change of herdr's restore. herdr has none and is not flume's.

@@ -36,15 +36,6 @@ no answer for, and SHALL name it kept (138;
 - **WHEN** the unit test `a_workspace_whose_panes_are_unread_is_not_closed` tidies a place over a stand-in herdr that lists the workspace's tabs and refuses its panes
 - **THEN** the tidy names the workspace kept, with herdr's words, and closes nothing (138)
 
-### Requirement: The printed command brings no agent back
-
-The printed-command profile SHALL say that it brings no agent back, since a person runs each command it prints (32; `flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
-
-#### Scenario: The printed command brings no agent back
-
-- **WHEN** the unit test `the_printed_command_brings_no_agent_back` asks the profile whether it brings an agent back, and an agent's state
-- **THEN** it answers that it does not, and the state unknown (32)
-
 ### Requirement: Rex's kept names what its tidies recorded
 
 The Rex profile's tidy SHALL record each window and Rex session it keeps

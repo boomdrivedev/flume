@@ -143,6 +143,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_report_written_before_an_answer,
         },
         Scenario {
+            name: "end: a report:{{state}}/notes.md is read at the path the prompt's {{report}} names, under the place's own folder and outside the place, and its stage delivers with it",
+            cites: &["24", "25", "128"],
+            run: a_report_in_the_places_own_folder,
+        },
+        Scenario {
+            name: "end: a place held with a stage delivering report:notes.md, as an earlier flume launched it, delivers with the report inside the place",
+            cites: &["21", "24"],
+            run: a_place_launched_before_its_report_inside_it,
+        },
+        Scenario {
             name: "end: a commits deliverable counts only once no tracked file differs from the head",
             cites: &["25", "110"],
             run: a_tracked_file_left_changed,
@@ -1279,15 +1289,12 @@ fn a_report_written_before_an_answer(_: &()) -> Outcome {
     let id = world.begun(
         "report",
         Some(Deliverable::Report {
-            path: "notes.md".into(),
+            path: "{{state}}/notes.md".into(),
         }),
         "one",
     )?;
     let work = World::identity("report", "one", "work", 1);
-    let path = format!(
-        "{}/notes.md",
-        world.held(&id).ok_or("no held state")?.place.location
-    );
+    let path = format!("{}/notes.md", world.store.folder(&id));
     world.terminal.set_state(&work, AgentState::Working);
     world.host.advance(1);
     world.host.write_file(&path);
@@ -1319,6 +1326,96 @@ fn a_report_written_before_an_answer(_: &()) -> Outcome {
         world.stage_state(&id, "work"),
         Some(StageState::Delivered),
         "work once its agent wrote the report again, uncommitted"
+    );
+    Ok(())
+}
+
+/// stage-runs' "A report in the place's own folder": the prompt's
+/// `{{report}}` names the path under the place's own folder, outside the
+/// place, where the stage reads its report
+/// (a-steps-report-is-written-where-no-gate-reads).
+fn a_report_in_the_places_own_folder(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "notes",
+            false,
+            vec![stage(
+                "write",
+                Some(Deliverable::Report {
+                    path: "{{state}}/notes.md".into(),
+                }),
+                "write {{report}}",
+            )],
+        )],
+    );
+    launched(&world.engine.launch(&launch("notes", "one", Some("x"))))?;
+    let id = World::id("notes", "one");
+    let write = World::identity("notes", "one", "write", 1);
+    let prompt = world.prompt(&id, &write).ok_or("no prompt was sent")?;
+    let path = prompt
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("write "))
+        .ok_or_else(|| format!("the prompt names no report: {prompt}"))?
+        .to_string();
+    let location = world.held(&id).ok_or("no held state")?.place.location;
+    ensure_eq!(
+        path,
+        format!("{}/notes.md", world.store.folder(&id)),
+        "the path {{report}} names"
+    );
+    ensure!(
+        !path.starts_with(&format!("{location}/")),
+        "the report lies inside the place {location}: {path}"
+    );
+    world.terminal.set_state(&write, AgentState::Working);
+    world.host.advance(1);
+    world.host.write_file(&path);
+    world.terminal.set_state(&write, AgentState::Waiting);
+    world.settle(&id);
+    let held = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (held.state, held.end.and_then(|end| end.report)),
+        (StageState::Delivered, Some(path)),
+        "write once its agent wrote the report, and the report it delivered"
+    );
+    Ok(())
+}
+
+/// stage-runs' "A place launched before, its report inside it": a place
+/// keeps its kind as its launch read it, so a held stage that delivers a
+/// report inside the place, as an earlier flume launched it, reads it there
+/// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+fn a_place_launched_before_its_report_inside_it(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun(
+        "notes",
+        Some(Deliverable::Report {
+            path: "{{state}}/notes.md".into(),
+        }),
+        "one",
+    )?;
+    // Its held state as an earlier flume launched it, its report inside
+    // the place.
+    let mut before = world.held(&id).ok_or("no held state")?;
+    before.place.kind.stages[0].deliverables = vec![Deliverable::Report {
+        path: "notes.md".into(),
+    }];
+    let path = format!("{}/notes.md", before.place.location);
+    world.store.put(&id, before);
+    let work = World::identity("notes", "one", "work", 1);
+    world.terminal.set_state(&work, AgentState::Working);
+    world.host.advance(1);
+    world.host.write_file(&path);
+    world.terminal.set_state(&work, AgentState::Waiting);
+    world.settle(&id);
+    let held = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (held.state, held.end.and_then(|end| end.report)),
+        (StageState::Delivered, Some(path)),
+        "work once its agent wrote notes.md in the place, and the report it delivered"
     );
     Ok(())
 }

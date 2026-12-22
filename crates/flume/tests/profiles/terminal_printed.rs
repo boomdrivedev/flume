@@ -333,6 +333,13 @@ fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
 }
 
 #[test]
+fn the_printed_command_holds_no_agent() {
+    // Its agents run where a person ran them, so nothing stands under an
+    // exited start's identity for a retry to end or wait on.
+    assert!(!Printed::default().holds_agents());
+}
+
+#[test]
 fn attach_under_the_printed_command_is_refused_for_either_view() {
     // No session a person can be shown, for a window or an app.
     for view in [View::Terminal, View::App] {

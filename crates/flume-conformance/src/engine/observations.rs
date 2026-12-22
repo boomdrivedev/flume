@@ -92,19 +92,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_copy_brought_back_is_ended_before_the_next_start,
         },
         Scenario {
-            name: "observations: a copy the terminal brought back that works holds the retry",
+            name: "observations: a copy the terminal brought back that works holds the next start",
             cites: &["77", "70", "31"],
-            run: a_copy_brought_back_that_works_holds_the_retry,
+            run: a_copy_brought_back_that_works_holds_the_next_start,
         },
         Scenario {
-            name: "observations: a copy flume cannot read holds the retry",
+            name: "observations: a copy flume cannot read holds the next start",
             cites: &["77", "70", "31"],
-            run: a_copy_brought_back_unread_holds_the_retry,
+            run: a_copy_brought_back_unread_holds_the_next_start,
         },
         Scenario {
-            name: "observations: a terminal that brings no agent back holds no start",
+            name: "observations: a terminal that holds no agent holds no next start",
             cites: &["77", "70", "32"],
-            run: a_terminal_that_brings_none_back_holds_no_start,
+            run: a_terminal_that_holds_none_holds_no_next_start,
         },
         Scenario {
             name: "observations: a never-begun start's agent is stopped once it is quiet",
@@ -120,6 +120,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "observations: a status reads each start's observation once",
             cites: &["56", "70", "98"],
             run: a_status_reads_each_start_once,
+        },
+        Scenario {
+            name: "observations: a never-begun start whose exit is heard never goes on as begun",
+            cites: &["98", "70", "39"],
+            run: a_never_begun_start_whose_exit_is_heard,
+        },
+        Scenario {
+            name: "observations: a lost stage observes its own agent, never the bare one in its pane",
+            cites: &["98", "70", "31", "77"],
+            run: a_lost_stage_observes_its_own_agent,
+        },
+        Scenario {
+            name: "observations: a start begun before the host's reboot is exited whatever its terminal answers",
+            cites: &["77", "98", "70", "56"],
+            run: a_start_begun_before_the_hosts_reboot,
         },
     ]
 }
@@ -758,30 +773,9 @@ fn a_begun_start_exits_with_its_deliverable(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The fix `one`, whose agent says it started and takes its prompt's
-/// first sending without receiving it, closed never begun at its
-/// program's exit before a second sending.
-fn fix_never_begun_at_its_exit(world: &World) -> Result<PlaceId, String> {
-    let id = World::id("fix", "one");
-    let code = World::identity("fix", "one", "code", 1);
-    world.agent.receives_at(&code, None);
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    world.terminal.send_exit(&code, Exit::Code { code: 0 });
-    world.settle(&id);
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::NeverBegun),
-        "code once its exit is heard"
-    );
-    Ok(id)
-}
-
-/// The agent-observation spec's scenario "A copy that waits, after a
-/// delivery": a place of two stages whose first stage's agent commits its
-/// deliverable, then ends as at its terminal's restart, which brings it
-/// back bare, waiting, in its pane.
-fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
-    let world = World::new();
+/// The place `pair/one` of two stages, its first begun and its
+/// deliverable committed; and the identities of both stages' starts.
+fn pair_ready_to_deliver(world: &World) -> Result<(PlaceId, Identity, Identity), String> {
     world.kinds.set_kinds(
         REPOSITORY,
         vec![kind(
@@ -795,8 +789,6 @@ fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
     );
     launched(&world.engine.launch(&launch("pair", "one", Some("x"))))?;
     let id = World::id("pair", "one");
-    let first = World::identity("pair", "one", "first", 1);
-    let second = World::identity("pair", "one", "second", 1);
     world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "first"),
@@ -804,6 +796,49 @@ fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
         "the first stage"
     );
     world.commit("pair/one", &["first.rs"]);
+    Ok((
+        id,
+        World::identity("pair", "one", "first", 1),
+        World::identity("pair", "one", "second", 1),
+    ))
+}
+
+/// That `copy` was closed before `next` opened, and the second stage runs.
+fn closed_before_the_second_opened(
+    world: &World,
+    id: &PlaceId,
+    copy: &Identity,
+    next: &Identity,
+) -> Outcome {
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {copy}"))
+        .ok_or_else(|| format!("the copy was not closed: {calls:?}"))?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {next} ")))
+        .ok_or_else(|| format!("the second stage's start did not open: {calls:?}"))?;
+    ensure!(
+        closed < opened,
+        "the copy was closed after the second stage's start opened: {calls:?}"
+    );
+    ensure!(
+        world
+            .stage_state(id, "second")
+            .is_some_and(StageState::running),
+        "the second stage: {:?}",
+        world.stage_state(id, "second")
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A copy that waits, after a
+/// delivery": the first stage's agent ends as at its terminal's restart,
+/// which brings it back bare, waiting, in its pane.
+fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first, second) = pair_ready_to_deliver(&world)?;
     world.terminal.send_exit(&first, Exit::Ended);
     world.agent.bring_back_bare(&first);
     world.terminal.log.clear();
@@ -813,152 +848,83 @@ fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
         Some(StageState::Delivered),
         "the first stage once its exit is heard"
     );
-    let calls = world.terminal.log.calls();
-    let closed = calls
-        .iter()
-        .position(|call| *call == format!("close {first}"))
-        .ok_or_else(|| format!("the copy was not closed: {calls:?}"))?;
-    let opened = calls
-        .iter()
-        .position(|call| call.starts_with(&format!("open {second} ")))
-        .ok_or_else(|| format!("the second stage's start did not open: {calls:?}"))?;
-    ensure!(
-        closed < opened,
-        "the copy was closed after the second stage's start opened: {calls:?}"
-    );
     ensure_eq!(
         world.terminal.state(&first),
         AgentState::Stopped,
         "the copy once ended"
     );
-    ensure!(
-        world
-            .stage_state(&id, "second")
-            .is_some_and(StageState::running),
-        "the second stage: {:?}",
-        world.stage_state(&id, "second")
-    );
-    Ok(())
+    closed_before_the_second_opened(&world, &id, &first, &second)
 }
 
-/// The agent-observation spec's scenario "A copy that works holds the
-/// retry".
-fn a_copy_brought_back_that_works_holds_the_retry(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_never_begun_at_its_exit(&world)?;
-    let code = World::identity("fix", "one", "code", 1);
-    world.agent.bring_back_bare(&code);
-    world.terminal.set_state(&code, AgentState::Working);
-    taken(
-        &world
-            .engine()
-            .retry(&id, flume_core::Retry::Current, None, false),
-    )?;
+/// The second stage waiting for room with no agent closed, its wait naming
+/// the copy of the first's, which its terminal reads `state`, after two
+/// settles.
+fn a_copy_read(world: &World, state: AgentState) -> Result<(PlaceId, Identity, Identity), String> {
+    let (id, first, second) = pair_ready_to_deliver(world)?;
+    world.terminal.send_exit(&first, Exit::Ended);
+    world.agent.bring_back_bare(&first);
+    world.terminal.set_state(&first, state);
+    world.terminal.log.clear();
     for _ in 0..2 {
         world.settle(&id);
     }
     ensure_eq!(
         (
-            world.stage_state(&id, "code"),
+            world.stage_state(&id, "first"),
+            world.stage_state(&id, "second"),
             world.terminal.log.count("close")
         ),
-        (Some(StageState::WaitingForRoom), 0),
-        "the retry and the agents closed while the copy works"
+        (
+            Some(StageState::Delivered),
+            Some(StageState::WaitingForRoom),
+            0
+        ),
+        format!("both stages and the agents closed while the copy reads {state:?}")
     );
     let wait = world
         .status(&id)?
         .waits_on_session
-        .ok_or("the retry's wait names nothing")?;
+        .ok_or("the second stage's wait names nothing")?;
     ensure!(
         wait.unread
             .as_deref()
-            .is_some_and(|unread| unread.contains(&code.to_string())),
-        "the retry's wait names not the copy: {wait:?}"
+            .is_some_and(|unread| unread.contains(&first.to_string())),
+        "the second stage's wait names not the copy: {wait:?}"
     );
-    world.terminal.set_state(&code, AgentState::Waiting);
+    Ok((id, first, second))
+}
+
+/// The agent-observation spec's scenario "A copy that works holds the
+/// next start".
+fn a_copy_brought_back_that_works_holds_the_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first, second) = a_copy_read(&world, AgentState::Working)?;
+    world.terminal.set_state(&first, AgentState::Waiting);
     world.settle(&id);
-    let retried = World::identity("fix", "one", "code", 2);
-    let calls = world.terminal.log.calls();
-    let closed = calls
-        .iter()
-        .position(|call| *call == format!("close {code}"))
-        .ok_or_else(|| format!("the copy was not closed once waiting: {calls:?}"))?;
-    let opened = calls
-        .iter()
-        .position(|call| call.starts_with(&format!("open {retried} ")))
-        .ok_or_else(|| format!("the retry's start did not open: {calls:?}"))?;
-    ensure!(
-        closed < opened,
-        "the copy was closed after the retry's start opened: {calls:?}"
-    );
-    ensure!(
-        world
-            .stage_state(&id, "code")
-            .is_some_and(StageState::running),
-        "the retry once the copy waits: {:?}",
-        world.stage_state(&id, "code")
-    );
-    Ok(())
+    closed_before_the_second_opened(&world, &id, &first, &second)
 }
 
 /// The agent-observation spec's scenario "A copy that flume cannot read".
-fn a_copy_brought_back_unread_holds_the_retry(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_never_begun_at_its_exit(&world)?;
-    let code = World::identity("fix", "one", "code", 1);
-    world.agent.bring_back_bare(&code);
-    world.terminal.set_state(&code, AgentState::Unknown);
-    taken(
-        &world
-            .engine()
-            .retry(&id, flume_core::Retry::Current, None, false),
-    )?;
-    world.settle(&id);
-    ensure_eq!(
-        (
-            world.stage_state(&id, "code"),
-            world.terminal.log.count("close")
-        ),
-        (Some(StageState::WaitingForRoom), 0),
-        "the retry and the agents closed while the copy is unread"
-    );
-    Ok(())
+fn a_copy_brought_back_unread_holds_the_next_start(_: &()) -> Outcome {
+    a_copy_read(&World::new(), AgentState::Unknown).map(|_| ())
 }
 
-/// The agent-observation spec's scenario "A terminal that brings no agent
-/// back": the retry of a start whose exit was heard, under a terminal that
-/// reads every agent's state unknown, as one that only prints its command
-/// does.
-fn a_terminal_that_brings_none_back_holds_no_start(_: &()) -> Outcome {
+/// The agent-observation spec's scenario "A terminal that holds no agent":
+/// it reads every agent's state unknown, as one that only prints its
+/// command does.
+fn a_terminal_that_holds_none_holds_no_next_start(_: &()) -> Outcome {
     let world = World::new();
-    let id = fix_never_begun_at_its_exit(&world)?;
-    let code = World::identity("fix", "one", "code", 1);
-    let retried = World::identity("fix", "one", "code", 2);
-    world.terminal.reads_no_state();
-    ensure_eq!(
-        world.terminal.state(&code),
-        AgentState::Unknown,
-        "the exited start's agent as its terminal reads it"
-    );
-    taken(
-        &world
-            .engine()
-            .retry(&id, flume_core::Retry::Current, None, false),
-    )?;
+    let (id, first, second) = pair_ready_to_deliver(&world)?;
+    world.terminal.holds_nothing();
+    world.terminal.send_exit(&first, Exit::Ended);
+    world.terminal.log.clear();
     world.settle(&id);
     let calls = world.terminal.log.calls();
     ensure!(
         calls
             .iter()
-            .any(|call| call.starts_with(&format!("open {retried} "))),
-        "the retry's start did not open: {calls:?}"
-    );
-    ensure!(
-        world
-            .stage_state(&id, "code")
-            .is_some_and(StageState::running),
-        "the retry: {:?}",
-        world.stage_state(&id, "code")
+            .any(|call| call.starts_with(&format!("open {second} "))),
+        "the second stage's start did not open: {calls:?}"
     );
     ensure_eq!(world.terminal.log.count("close"), 0, "the agents closed");
     Ok(())
@@ -1185,4 +1151,125 @@ fn taken(answer: &Answer) -> Outcome {
         None => Ok(()),
         Some(reason) => Err(format!("the act was refused: {reason}")),
     }
+}
+
+/// The agent-observation spec's scenario "A terminal that still answers
+/// for the agent after a reboot": no process flume recorded outlives a
+/// reboot, so the start is exited by it, its terminal asked nothing
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_start_begun_before_the_hosts_reboot(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    ensure_eq!(
+        world.queue_running(),
+        1,
+        "the agents running before the reboot"
+    );
+    world.host.reboot();
+    world.restart();
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    ensure_eq!(
+        observed(&world, &id)?,
+        Observation::Exited {
+            exit: Exit::Rebooted
+        },
+        "status after the reboot, before any settle"
+    );
+    ensure_eq!(
+        world.queue_running(),
+        0,
+        "the agents the room count holds after the reboot"
+    );
+    ensure_eq!(
+        arms(&world, &code),
+        0,
+        "the watches armed on code after the reboot"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A never-begun start's agent that
+/// speaks after its exit": the step of a never-begun stage observes its
+/// agent first, so a word that comes after the exit is heard never makes
+/// the start the stage's
+/// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+fn a_never_begun_start_whose_exit_is_heard(_: &()) -> Outcome {
+    let world = World::new();
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&code, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    let start = start_at(&world, &id, 0)?;
+    world
+        .host
+        .advance((start.started_at + flume_core::QUIET_LIMIT).saturating_sub(world.host.now()));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code at its limit"
+    );
+    world.terminal.send_exit(&code, Exit::Ended);
+    world.agent.set_started(&code, Reading::Yes);
+    world.agent.receives_at(&code, Some(1));
+    world.settle(&id);
+    ensure!(
+        start_at(&world, &id, 0)?.exited(),
+        "the never-begun start's exit, written at the settle after it was heard"
+    );
+    ensure_eq!(
+        (world.stage_state(&id, "code"), world.queue_running()),
+        (Some(StageState::NeverBegun), 0),
+        "code and the agents running once its agent spoke after its exit"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A lost stage whose pane holds a
+/// bare agent": status and each settle observe the stage's own start,
+/// exited, never the agent the terminal brought back under its identity,
+/// which the first settle that reads it quiet ends
+/// (every-step-of-a-start-reads-whether-its-agent-lives-first,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_lost_stage_observes_its_own_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.kill(&code);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code at its agent's exit"
+    );
+    world.agent.bring_back_bare(&code);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    for at in ["the first settle", "the second settle"] {
+        ensure!(
+            start_at(&world, &id, 0)?.exited() && world.queue_running() == 0,
+            "code's start before {at}"
+        );
+        world.settle(&id);
+        ensure_eq!(
+            world.terminal.log.count("close"),
+            0,
+            "the agents closed at {at}, the bare agent working"
+        );
+    }
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.queue_running(),
+            world.stage_state(&id, "code")
+        ),
+        (vec![format!("close {code}")], 0, Some(StageState::Lost)),
+        "the agents closed, the agents running and code once the bare agent is quiet"
+    );
+    Ok(())
 }

@@ -586,18 +586,12 @@ impl Engine {
         if hibernation_claimed(&held) {
             return self.carry_hibernation_on(id);
         }
-        let current = held.current;
         match held.stages[index].state {
-            StageState::Starting | StageState::Started => self.deliver(id, current),
-            StageState::NeverBegun => {
-                self.begun_after(id, current) || self.end_never_begun(id, current)
-            }
-            StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, current),
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
                 self.run_over(id) || self.advance(id)
             }
             StageState::EndedShort => {
-                self.found_work(id, current) || self.close_session(id, current)
+                self.found_work(id, held.current) || self.close_step(id, &held, index)
             }
             // A hibernating stage takes no step and no agent of it is read:
             // it is never stuck, lost or past its limit, and waits on a
@@ -605,8 +599,113 @@ impl Engine {
             // the person's round has its round read once
             // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
             StageState::Hibernating => self.read_round(id, index),
+            _ => self.close_step(id, &held, index),
+        }
+    }
+
+    /// The step by its state of the stage at `index` whose agent ran, the
+    /// one dispatch that a simple kind's step, a statechart's session step
+    /// and flume host's start each take: a session of a stage that no
+    /// longer works ended, and a command's run read; else `deliver` for a
+    /// starting or started stage, which closes it never begun or lost at
+    /// its agent's exit; `begun_after` for a never-begun one, then
+    /// `end_never_begun`, which ends its own living agent once quiet, and
+    /// `brought_back`, which ends what stands in its pane once quiet, or
+    /// leaves it for a person in a conversation's; `read_end`
+    /// for a begun, stuck or lost one, which closes it delivered or lost,
+    /// or ends what stands in a lost stage's pane once quiet; and
+    /// `close_session` for one ended short, which lets its agent go. It
+    /// reads the agent and the place's deliverable, and never the merge
+    /// queue (every-step-of-a-start-reads-whether-its-agent-lives-first,
+    /// places-are-independent). True when it changed something.
+    pub(crate) fn close_step(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let stage = &held.stages[index];
+        if held.chart.is_some() {
+            if stage.session.is_some() && !crate::chart::works(held, index) {
+                return self.end_left(id, held, index);
+            }
+            // A command stage's session is no agent: its run is read from
+            // its records.
+            if stage
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.command.is_empty())
+            {
+                return matches!(
+                    stage.state,
+                    StageState::Starting | StageState::Started | StageState::Begun
+                ) && self.read_run(id, index);
+            }
+        }
+        let at = Some(index);
+        match stage.state {
+            StageState::Starting | StageState::Started => self.deliver(id, at),
+            StageState::NeverBegun => {
+                self.begun_after(id, at)
+                    || self.end_never_begun(id, at)
+                    || self.brought_back(id, at)
+            }
+            StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
+            StageState::EndedShort => self.close_session(id, at),
             _ => false,
         }
+    }
+
+    /// Closes each start of the place `id` under `exited`, which flume
+    /// host's start observed exited, as it stood, and takes no other step
+    /// of the place: it holds the host's lock over the place's settle, as a
+    /// settle does; writes the place's observations; takes each such
+    /// start's close by its stage's state, [`Engine::close_step`], or the
+    /// hibernation claimed on it, until the close changes nothing; and
+    /// writes the observations again and ends the hold of each start whose
+    /// exit is written. No submission's outcome, take, forecast, read of a
+    /// conflict's entries, tidy, stall, clue or start of a stage is taken
+    /// here: the merge queue's part of the place and its other moves wait
+    /// for the place's own settle once flume host's watch runs, so a merge
+    /// queue that does not answer holds no place at the host's start
+    /// (every-step-of-a-start-reads-whether-its-agent-lives-first,
+    /// places-are-independent). Gives how many of those starts' records
+    /// hold their exit after it.
+    pub(crate) fn close_exited(&self, id: &PlaceId, exited: &[Identity]) -> usize {
+        let _settling = self.settling(id, true);
+        let mut asked = BTreeSet::new();
+        self.record(id);
+        for _ in 0..STEPS {
+            let Some(read) = self.store.read(id) else {
+                break;
+            };
+            let held = read.state;
+            if held.phase != Phase::Live {
+                break;
+            }
+            let stepped = if held.chart.is_none() && hibernation_claimed(&held) {
+                self.carry_hibernation_on(id)
+            } else {
+                exited
+                    .iter()
+                    .filter_map(|identity| held.index_of(identity))
+                    .any(|index| self.close_step(id, &held, index))
+            };
+            if !stepped {
+                break;
+            }
+            self.record(id);
+            self.end_live_holds(id, &mut asked);
+        }
+        self.record(id);
+        self.end_live_holds(id, &mut asked);
+        let Some(read) = self.store.read(id) else {
+            return 0;
+        };
+        let held = read.state;
+        exited
+            .iter()
+            .filter(|identity| {
+                held.index_of(identity)
+                    .and_then(|index| held.stages[index].start.as_ref())
+                    .is_some_and(StartHeld::exited)
+            })
+            .count()
     }
 
     /// Starts a live place's first stage that never started, as its launch

@@ -40,7 +40,13 @@ pub(crate) enum Pending {
     /// A stage of it starts or runs: a start held live, whose agent may
     /// have ended with no word, never received its prompt, worked past
     /// its limit or spent its account; or an agent kept open for its
-    /// answer whose letting go is not yet recorded whole.
+    /// answer whose letting go is not yet recorded whole. A start whose
+    /// record holds no exit holds room, in any state, a never-begun or
+    /// lost stage's among them, and makes its place pending whatever the
+    /// place waits on, its caller's retry among them: this reason is read
+    /// before every reason the place waits on
+    /// (a-settle-reads-only-the-places-where-something-is-pending,
+    /// every-step-of-a-start-reads-whether-its-agent-lives-first).
     Runs,
     /// Its submission is in flight: made with no outcome held, refused
     /// while it waits on its caller, so the base's records may still
@@ -216,4 +222,67 @@ fn time_come(held: &HeldState, now: Seconds) -> bool {
 /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
     held.phase == Phase::Live && (submission_in_flight(held) || base_place(&held.place.kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::telemetry::tests::World;
+    use flume_seams::{AgentState, Exit, Host, Reading};
+
+    /// The settling spec's scenario "A never-begun start whose agent
+    /// still runs".
+    #[test]
+    fn a_start_that_holds_room_is_pending_whatever_its_place_waits_on() {
+        let world = World::new();
+        let identity = flume_seams::Identity {
+            repository: crate::repository_id(&format!(
+                "{}/.git",
+                crate::telemetry::tests::REPOSITORY
+            )),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        world.agent.receives_at(&identity, None);
+        world.agent.set_started(&identity, Reading::Yes);
+        // A settle ends a never-begun start's agent once quiet, and its
+        // start holds room until that exit is heard.
+        world.terminal.hold_exit(&identity);
+        let id = world.launch("one");
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        let start = held.stages[0].start.clone().expect("its start");
+        assert_eq!(held.stages[0].state, StageState::NeverBegun, "{held:?}");
+        assert_eq!(start.prompt.sendings.len(), 2, "two sendings");
+        assert!(!start.exited(), "its exit is not heard");
+        world.terminal.set_state(&identity, AgentState::Working);
+        assert!(
+            waiting_on(&held, None).is_some(),
+            "the place waits on its caller's retry"
+        );
+        let engine = world.engine();
+        let now = world.host.now();
+        assert_eq!(
+            pending(&held, &engine.owing(), now),
+            Some(Pending::Runs),
+            "pending while its start's record holds no exit"
+        );
+        world.terminal.send_exit(&identity, Exit::Ended);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        assert!(
+            held.stages[0]
+                .start
+                .as_ref()
+                .is_some_and(|start| start.exited()),
+            "the exit written"
+        );
+        assert_ne!(
+            pending(&held, &world.engine().owing(), world.host.now()),
+            Some(Pending::Runs),
+            "pending no more for its start"
+        );
+    }
 }

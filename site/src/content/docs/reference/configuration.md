@@ -372,6 +372,42 @@ it holds, within three seconds. A collector that refuses or never
 answers loses those signals and changes nothing flume does, and nothing
 is sent again. Status and the list send nothing.
 
+### `[set]`
+
+The set of tools that the host runs together with flume, as the
+configurer that installed them writes it: the set's version, and each
+tool of the set with its version. flume host tells the cloud these
+versions on each account's socket
+([`flume host`](/reference/commands/#flume-host)). The managed layer
+alone gives it: a local layer that sets any key of it is not taken, as
+for any key the local layer may not set. With no `[set]` table, flume
+names no set, and tells its own version alone.
+
+```toml
+[set]
+version = "0.55.4"
+
+[set.tools]
+sluice = "0.125.0"
+boom = "0.38.0"
+```
+
+| Key | Values | Meaning | Left out |
+|---|---|---|---|
+| `version` | a version | the set's version | none, and the table refuses |
+| `[set.tools]` | a table of versions, each by its tool's name, naming at most 63 tools other than `flume` | each tool of the set with its version | no tool |
+
+A version is 1 to 64 characters, a digit first, then letters, digits,
+`.`, `+`, `_` and `-`, as `0.55.4`, `0.56.0-beta.1+build.7` or
+`0-unstable-2026-12-01`. A tool's name is 1 to 64 lowercase letters,
+digits and `-`, a letter or a digit first, as `sluice` or `claude-code`.
+
+flume's own version is always the one its package names beside its
+executable, never one the table gives: flume passes over a `flume` that
+`[set.tools]` names, since a host can install a flume of its own beside
+the set's. A flume whose package names no version names no `flume`
+among the tools. Status gives each key with its layer.
+
 ### A repository's name
 
 `[repos."<repository>"]` and every table under it name a repository by
@@ -621,6 +657,10 @@ flume refuses the file, naming the key, for:
   a key `[telemetry]` does not read, a value its key does not take, or
   an attribute shaped as a credential, naming the key and never its
   value;
+- a `[set]` that gives a key other than `version` and `tools`, gives no
+  `version`, a value that is not a string, a version or a tool's name
+  not of [their forms](#set), or more than 63 tools other than `flume`,
+  naming the key, `set.tools.sluice is not a version` say;
 - a `programs` in an agents table that is not a table of entries, an
   entry's key other than `file` and `settings`, or a TOML date or time
   in one, naming the key;
@@ -1008,7 +1048,7 @@ known fields fail, naming every field that does.
 |---|---|---|---|
 | `name` | a non-empty string | unique in its kind | refused |
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
-| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:<path>` or `committed:<path>` | refused, unless a conversation |
+| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |

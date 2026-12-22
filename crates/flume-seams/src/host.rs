@@ -302,6 +302,20 @@ impl Default for TelemetryTable {
     }
 }
 
+/// The managed layer's `[set]` as it reads
+/// (flume-reads-the-sets-versions-from-its-managed-layers-set-table): the
+/// version of the set of tools that the host runs together with flume, and
+/// each tool of the set by its name with its version, sorted by name, as
+/// the configurer that installed them writes it; no tool where it names
+/// none. Each version and each name takes the forms of version 5 of flume
+/// host's socket.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetVersions {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, String>,
+}
+
 /// How a pool chooses among its usable accounts: the first in order, the
 /// one running the fewest of flume's agents, or the one with the most
 /// left by a fresh reading, equals in order
@@ -1014,6 +1028,16 @@ pub trait Host: Send + Sync {
     /// A wait inside a command of flume's.
     fn sleep(&self, seconds: Seconds);
 
+    /// When the host last booted, by its clock. No process flume recorded
+    /// before it outlives it, so a start begun before it is exited by the
+    /// reboot, whatever its terminal brings back
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// None by default, a host that gives none, whose starts' watches
+    /// answer alone.
+    fn booted_at(&self) -> Option<Seconds> {
+        None
+    }
+
     /// A secret no other start has
     /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;
@@ -1215,6 +1239,14 @@ pub trait Host: Send + Sync {
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     /// None by default.
     fn telemetry(&self) -> Option<TelemetryTable> {
+        None
+    }
+
+    /// The managed layer's `[set]` as the host's configuration stands
+    /// now: the set of tools that the host runs together with flume, with
+    /// its version and each tool's. None when it gives none, and by default
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    fn set_versions(&self) -> Option<SetVersions> {
         None
     }
 

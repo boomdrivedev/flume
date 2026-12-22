@@ -650,14 +650,14 @@ pub trait Terminal: Send + Sync {
     /// takes its prompt, is a dialog its program shows.
     fn state(&self, agent: &crate::Identity) -> AgentState;
 
-    /// Whether the terminal can bring back an agent whose program ended,
-    /// standing under its start's identity again, as one that restores its
-    /// panes after a restart does. Where it cannot, nothing it reads under
-    /// an exited start's identity is a copy, and no start waits for one
+    /// Whether the terminal holds what it opened at all, so something may
+    /// stand under an identity once its agent exited, as a pane a
+    /// terminal's restore fills. One that does not, whose agents run where
+    /// a person ran them, holds nothing under an exited start's identity,
+    /// whatever state it answers, and closes nothing there. True by
+    /// default. It asks the terminal nothing
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    /// True by default, so a profile that says nothing opens no start
-    /// beside a copy; it asks the terminal's program nothing.
-    fn brings_back(&self) -> bool {
+    fn holds_agents(&self) -> bool {
         true
     }
 
@@ -822,16 +822,6 @@ pub trait Terminal: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The seam-contracts spec's scenario "A terminal that says nothing of
-    /// it".
-    #[test]
-    fn a_terminal_that_keeps_the_seams_default_may_bring_an_agent_back() {
-        assert!(NoRelay {
-            opened: Default::default()
-        }
-        .brings_back());
-    }
 
     /// Each key flume names is read from and written as its name, by serde
     /// as by `FromStr`, and any other name is refused, naming flume's
@@ -1021,6 +1011,13 @@ mod tests {
         drop(watch);
         assert_eq!(woken.load(Ordering::SeqCst), 0, "its wake is never called");
         assert_eq!(NO_WATCH, "the terminal keeps no watch");
+    }
+
+    /// The seam-contracts scenario "A terminal that keeps the seam's
+    /// default holds its agents".
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_holds_its_agents() {
+        assert!(NoRelay::default().holds_agents());
     }
 
     /// A terminal that keeps the seam's default `run` refuses a command

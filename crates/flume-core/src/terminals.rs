@@ -137,15 +137,6 @@ impl AgentOn<'_> {
         }
     }
 
-    /// Whether its terminal can have brought back its agent once it
-    /// exited; so where no profile answers for its terminal, since nothing
-    /// says it cannot.
-    pub fn brings_back(&self) -> bool {
-        self.terminal
-            .as_ref()
-            .map_or(true, |terminal| terminal.brings_back())
-    }
-
     pub fn screen(&self) -> Option<String> {
         self.terminal.as_ref().ok()?.screen(self.identity)
     }
@@ -227,6 +218,22 @@ impl Engine {
             host: self.host.clone(),
             terminal: self.terminal_of(start),
         }
+    }
+
+    /// What stands under the identity of `start`, a start of the place
+    /// `id`, as its terminal reads it: stopped where nothing does, and
+    /// unknown, which is something standing, where it cannot say. A
+    /// terminal that holds no agent holds nothing once the start's
+    /// observation is exited, whatever state it answers
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn stands(&self, id: &PlaceId, start: &StartHeld) -> AgentState {
+        let holds_none = self
+            .terminal_of(start)
+            .is_ok_and(|terminal| !terminal.holds_agents());
+        if holds_none && self.observe(id, start, crate::Look::Life).exited() {
+            return AgentState::Stopped;
+        }
+        self.agent_on(start).state()
     }
 
     /// The terminal the stream `stream`'s agents open in as the host's

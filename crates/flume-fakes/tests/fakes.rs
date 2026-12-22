@@ -40,6 +40,17 @@ fn the_clock_moves_only_when_advanced_or_slept_on() {
 }
 
 #[test]
+fn the_fake_host_reboots() {
+    // seam-fakes: the fake host reboots, giving no boot time before.
+    let host = FakeHost::default();
+    assert_eq!(host.booted_at(), None);
+    let before = host.now();
+    host.reboot();
+    assert_eq!(host.booted_at(), Some(before + 1));
+    assert_eq!(host.now(), before + 1, "the clock reads the boot");
+}
+
+#[test]
 fn what_another_process_does_runs_once_at_the_next_sleep() {
     // seam-fakes: another process acting while a command sleeps.
     let host = Arc::new(FakeHost::default());
@@ -4278,6 +4289,30 @@ fn the_fake_store_reads_back_a_file_put_under_a_folder() {
         .log
         .calls()
         .contains(&format!("read_file {place} {exit}")));
+}
+
+#[test]
+fn the_fake_terminal_scripts_that_it_holds_no_agent() {
+    let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
+    let agent = identity("code", 1);
+    terminal.open(
+        &place_ref(),
+        "/host/state/flume/r%places%fix--one",
+        &AgentCommand::default(),
+        &agent,
+        &OpenIn::Own,
+        None,
+    );
+    let watch = terminal.watch(&agent, Arc::new(|| {}));
+    assert!(terminal.holds_agents());
+    terminal.holds_nothing();
+    assert!(!terminal.holds_agents());
+    assert_eq!(terminal.state(&agent), AgentState::Unknown);
+    assert!(matches!(terminal.close(&agent), Closed::Refused { .. }));
+    assert_eq!(watch.heard(), Heard::Nothing);
+    terminal.kill(&agent);
+    assert_eq!(terminal.state(&agent), AgentState::Unknown);
+    assert!(matches!(watch.heard(), Heard::Exited { .. }));
 }
 
 #[test]

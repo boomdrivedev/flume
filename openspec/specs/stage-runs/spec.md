@@ -87,7 +87,7 @@ A stage that is not a conversation SHALL end only when its deliverable exists in
 
 #### Scenario: A report written before the answer
 
-- **WHEN** the conformance scenario "a report written before an answer is owed again after it" has a stage that delivers `report:notes.md` write the report, stop short needing an answer, take the answer in its session and go quiet, writing nothing
+- **WHEN** the conformance scenario "a report written before an answer is owed again after it" has a stage that delivers `report:{{state}}/notes.md` write the report, stop short needing an answer, take the answer in its session and go quiet, writing nothing
 - **THEN** the stage is not delivered and the stop check names the report since the answer; once the agent writes it again, uncommitted, the stage delivers (24, 25, 110)
 
 ### Requirement: A stop-short ends the stage short
@@ -770,3 +770,17 @@ A `commits` deliverable SHALL count only where the place's tree, read through it
 
 - **WHEN** the conformance scenario "a change written counts with a tracked file changed" has a construct agent commit the change, its planning complete, and leave `README.md` changed
 - **THEN** construct delivers, since only `commits` reads the tree (24, 25)
+
+### Requirement: A report is read in the place's own folder
+
+A `report:{{state}}/<path>` deliverable SHALL be read at `<path>` under the place's own folder, outside the place's tree, and the prompt's `{{report}}` SHALL name that path. A place launched before this rule, whose stage delivers a report inside its tree, SHALL read the report there, as its launch read its kind (24, 128; `a-steps-report-is-written-where-no-gate-reads`, `a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+
+#### Scenario: A report in the place's own folder
+
+- **WHEN** a stage that delivers `report:{{state}}/notes.md` is launched, and its agent writes the file at the path its prompt's `{{report}}` names and goes quiet
+- **THEN** that path lies under the place's own folder and outside the place, and the stage delivers with that report (24, 25, 128)
+
+#### Scenario: A place launched before, its report inside it
+
+- **WHEN** a place held with a stage that delivers `report:notes.md`, as an earlier flume launched it, is settled, and its agent writes `notes.md` in the place and goes quiet
+- **THEN** the stage delivers with the report at `notes.md` inside the place (21, 24)
