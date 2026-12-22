@@ -263,6 +263,41 @@ impl Engine {
         Ok(())
     }
 
+    /// Before a retry opens the next start of the stage at `index`, ends
+    /// what stands in the pane of its last start, where the stage is not a
+    /// conversation and that start's observation is exited, lost or never
+    /// begun among it: a process flume did not start, an agent the terminal
+    /// restored after its own restart among them, is never the stage's,
+    /// and none stands beside its next start, as an open that fails closes
+    /// the pane it made
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+    /// a-retry-runs-the-stage-it-names-afresh-with-its-words). Unforced it
+    /// ends it only once quiet, and answers why not, naming it, where it is
+    /// not; forced, at once
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    fn end_left_behind(&self, id: &PlaceId, index: usize, force: bool) -> Result<(), String> {
+        let Some(read) = self.store.read(id) else {
+            return Ok(());
+        };
+        let held = read.state;
+        if held.declared(index).conversation {
+            return Ok(());
+        }
+        let stage = &held.stages[index];
+        let Some(start) = stage.start.as_ref() else {
+            return Ok(());
+        };
+        if !self.observe(id, start, crate::Look::Life).exited() {
+            return Ok(());
+        }
+        self.end_left_in_pane(id, start, force).map_err(|reason| {
+            format!(
+                "a retry ends what stands in the pane of the stage {}'s last start before its next start, which is not the stage's agent, and {reason}",
+                stage.name
+            )
+        })
+    }
+
     /// Why the place's live agent may not be ended: it is not quiet and
     /// the act is not forced; none where it may, or no agent is live
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
@@ -368,7 +403,14 @@ impl Engine {
     /// back, left there for a person, carries no conversation: its stage
     /// waits while that agent stands, its answer saying so, and nothing of
     /// it is ended or sent anything
-    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages). So does a retry of a
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// A retry of a stage that is not a conversation ends what stands in
+    /// the pane of the stage's last start first, where that start is
+    /// exited, lost or never begun: a process flume did not start, an agent
+    /// the terminal restored after its own restart among them, is never the
+    /// stage's, and none stands beside its next start. Unforced it ends it
+    /// once quiet and is refused naming it otherwise; forced, at once
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). So does a retry of a
     /// conversation whose agent, kept open for its answer, was let go
     /// ended, or lost with its terminal or its host. A retry with words
     /// that names a stage whose agent is kept open for its answer is that
@@ -570,6 +612,11 @@ impl Engine {
             "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
         ) {
             return Answer::refused(reason);
+        }
+        if let Some(index) = index {
+            if let Err(reason) = self.end_left_behind(place, index, force) {
+                return Answer::refused(reason);
+            }
         }
         let ends = match index {
             Some(index) => HoldOn::Stage {

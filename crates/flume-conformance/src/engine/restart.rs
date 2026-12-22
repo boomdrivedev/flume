@@ -64,6 +64,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_bare_agent_in_a_never_begun_talks_pane,
         },
         Scenario {
+            name: "restart: an agent the terminal restores in a code stage's pane after its own restart is not the stage's, and a retry ends it before the next start",
+            cites: &["31", "77"],
+            run: an_agent_the_terminal_restores_after_its_own_restart,
+        },
+        Scenario {
             name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the store of the place's drive holding it once and each recipient's position there at its number",
             cites: &["43", "77"],
             run: a_confirmed_end_across_a_restart_with_the_drive_unread,
@@ -653,6 +658,63 @@ fn a_bare_agent_in_a_never_begun_talks_pane(_: &()) -> Outcome {
         ),
         (vec![format!("close {}", talk(1))], sent),
         "the agents closed and what the bare agent was sent once stopped"
+    );
+    Ok(())
+}
+
+/// The held-state spec's scenario "A process the terminal restored after
+/// its own restart": the terminal restarts while flume host runs on and
+/// restores a session in code's pane, which is never code's agent. The
+/// settle reads code lost, ending nothing that works; a retry ends what
+/// stands there before code's next start, refused unforced while it works
+/// and ending it forced
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn an_agent_the_terminal_restores_after_its_own_restart(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.bring_back_bare(&code);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.of("close"),
+            world.queue_running()
+        ),
+        (Some(StageState::Lost), vec![], 0),
+        "code, the agents closed and the agents running after the settle"
+    );
+    let unforced = world.engine().retry(&id, Retry::Current, None, false);
+    let words = unforced
+        .refusal()
+        .ok_or("the unforced retry was taken")?
+        .to_string();
+    ensure!(
+        words.contains(&code.to_string()),
+        "the unforced retry's refusal names the agent: {words}"
+    );
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        0,
+        "the agents the unforced retry opened"
+    );
+    let forced = world.engine().retry(&id, Retry::Current, None, true);
+    ensure!(
+        forced.refusal().is_none(),
+        "the forced retry was refused: {forced:?}"
+    );
+    let log = world.terminal.log.calls();
+    let next = World::identity("fix", "one", "code", 2);
+    let closed = log.iter().position(|line| *line == format!("close {code}"));
+    let opened = log
+        .iter()
+        .position(|line| line.starts_with(&format!("open {next} ")));
+    ensure!(
+        matches!((closed, opened), (Some(closed), Some(opened)) if closed < opened),
+        "the forced retry's close of the restored agent before code's next open: {log:?}"
     );
     Ok(())
 }
