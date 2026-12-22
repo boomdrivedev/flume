@@ -1,10 +1,9 @@
 # Verify
 
-The change at `f3787dc7e`, on `change/a-start-holds-room-and-an-account-only-while-its-agent-runs`,
-against its base `bolt/flume-follows-each-agent-by-one-observation`, last taken in at `138761c6c`.
+The change at `4799fd66d`, on `change/a-start-holds-room-and-an-account-only-while-its-agent-runs`,
+against its base `bolt/flume-follows-each-agent-by-one-observation` at `4f8bb29dd`.
 
-**Outcome: the gate's checks pass, and the work falls short by one tools
-test that it breaks. The change is not archived.**
+**Outcome: the gate's checks pass and the work meets the change.**
 
 ## The gate's checks
 
@@ -14,39 +13,16 @@ with no command after it, exited 0: `passed: 25 tasks`. sluice left out
 
 ## OpenSpec
 
-- `openspec instructions apply --change ... --json`: 23 tasks, 23 done.
+- `openspec instructions apply --change ... --json`: 24 tasks, 24 done.
 - `openspec validate ... --strict`: the change is valid.
 - Each modified requirement stands in the main specs under its name, and
-  its delta drops no scenario of it.
-
-## Finding
-
-### Rex's tools test of show expects a record that show now drops
-
-`show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_answer`
-(`crates/flume/tests/profiles/tools/terminal_rex.rs:2736`) holds two
-scenarios of "What Rex's show answers", "A window Rex closed" and "A
-server that does not answer". It closes the place's agent, so Rex closes
-its window, and shows. It then freezes the server, shows again, and
-asserts that the failure names that window (`reason.contains(&window)`).
-
-The first show now drops the record of a window Rex answers not found
-(`crates/flume/src/profiles/terminal/rex/mod.rs:2533`, decision 7). So
-the second show has no window to name, and its failure names the Rex
-session alone. The profile does as the delta says; the test does not. It
-needs a window Rex still has when the server is frozen. The change did
-not touch this file, and no task's check runs this test: 7.1 and 8.2 run
-other Rex tools tests, and 7.2 a unit test.
-
-This is read from the code. The tools layer is in no gate, so the gate
-passes, and the test was not run here.
+  its delta drops no scenario of it. No added requirement stands there yet.
 
 ## The requirements
 
-Each was read against the code, and each test or engine scenario that a
-requirement's scenarios name was read against the scenario's words. The
-engine, seam, fake and unit tests that the change's new scenarios name
-ran in the gate's run and passed.
+Each was read against the code, and the tests and engine scenarios that
+the change adds were read against the words of the scenarios they hold.
+The engine, seam, fake and unit tests among them are in the gate's run.
 
 | spec | requirement | met by |
 |---|---|---|
@@ -64,11 +40,21 @@ ran in the gate's run and passed.
 | terminal-profiles | herdr's kept, a kept tab's record, and a workspace whose panes are unread | herdr's `tidy`, `tidy_workspace` and `kept` |
 | terminal-profiles | Rex's kept names what its tidies recorded | Rex's `tidy_window`, `held_session` and `kept` |
 | terminal-profiles | herdr shows clues | herdr's `show` |
-| terminal-profiles | What Rex's show answers | Rex's `show` and `labelled`; the tools test of two of its scenarios falls short by the finding |
+| terminal-profiles | What Rex's show answers | Rex's `show` and `labelled` |
+
+The base's reading of every place once for a whole status, taken in at
+`4adf67005`, stands with this change's one reading of each start:
+`host_status` reads the starts of that one reading through the status's
+memo. flume host builds its engine afresh for each read, so no two
+statuses share a memo.
 
 ## Not run here
 
 The tools layer, over the pinned herdr and Rex, is in no gate, and this
-stage did not run it. It holds the tools tests that tasks 6.1, 7.1 and
-8.2 name, and scenarios of "herdr shows clues" and "What Rex's show
-answers" that the main specs held before this change.
+stage did not run it. It holds the tools tests that tasks 6.1, 7.1, 8.2
+and 8.3 name, and scenarios of "herdr shows clues" and "What Rex's show
+answers" that the main specs held before this change. The test of 8.3,
+`show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_answer`,
+was read: it checks that show drops the closed window's record, and opens
+the place's next agent before it freezes the server, so the failure has a
+window to name, as its two scenarios say.
