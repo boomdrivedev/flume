@@ -279,10 +279,10 @@ impl Engine {
         }
     }
 
-    /// The drives flume host serves: each its attachments name, each a
-    /// held place's document names, and `local`
+    /// The drives flume host serves: each its attachments name, each of
+    /// `held`, those a held place's document names, and `local`
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
-    fn served_drives(&self) -> BTreeSet<String> {
+    fn served_drives(&self, held: &BTreeSet<String>) -> BTreeSet<String> {
         let mut drives: BTreeSet<String> = self
             .host
             .attached_drives()
@@ -290,7 +290,7 @@ impl Engine {
             .map(|drive| drive.id)
             .collect();
         drives.insert(crate::drive::LOCAL_DRIVE.to_string());
-        drives.extend(self.held_drives());
+        drives.extend(held.iter().cloned());
         drives
     }
 
@@ -306,7 +306,7 @@ impl Engine {
     /// drive (no-drive-delays-another-drives-work).
     pub(crate) fn read_sends(&self) {
         self.keep_held_origins(&self.store.read_every());
-        for drive in self.served_drives() {
+        for drive in self.served_drives(&self.held_drives()) {
             let Some(notes) = self.drive_notes(&drive) else {
                 continue;
             };
@@ -542,14 +542,14 @@ impl Engine {
         });
     }
 
-    /// The notes of each drive the host serves whose notes keep an
-    /// origin, as status gives them, in order of the drive's id: each
+    /// The notes of each drive the host serves, `held` those its places'
+    /// documents name, whose notes keep an origin, as status gives them, in order of the drive's id: each
     /// profile's position, the words of its last read that could not run
     /// and when it last read, and each launch owed or refused, with its
     /// earlier place and origin, its entry, the new place as
     /// `<kind>--<name>`, how many notes and the refusal's words.
-    pub(crate) fn notes_status(&self) -> Vec<DriveNotesStatus> {
-        self.served_drives()
+    pub(crate) fn notes_status(&self, held: &BTreeSet<String>) -> Vec<DriveNotesStatus> {
+        self.served_drives(held)
             .into_iter()
             .filter_map(|drive| {
                 let notes = self.drive_notes(&drive)?;
