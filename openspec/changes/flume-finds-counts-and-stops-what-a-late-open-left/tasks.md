@@ -27,15 +27,15 @@ Each task here adds the scenarios it names, and its check runs the engine's scen
 
 ## 4. herdr
 
-- [ ] 4.1 The reading of a process's environment for a start's secret stands in one module of `crates/flume/src` that `host/hold.rs` and the terminal profiles use, and compares by the secret or by its digest (design 3). The unit test `a_process_is_told_by_its_secrets_digest` reads a child process given the secret, one given another, and one that has ended. Check: `devenv shell -- cargo test -p flume --lib a_process_is_told_by_its_secrets_digest`.
-- [ ] 4.2 The herdr profile writes the start's record before the first making call, and its `open` and `run` answer unanswered at the first call with no answer, asking nothing more (design 1 and 2). Check: `devenv shell -- cargo test -p flume --lib an_open_herdr_does_not_answer_is_unanswered_and_keeps_its_record`.
-- [ ] 4.3 An open whose herdr never ran stays refused and leaves no record. Check: `devenv shell -- cargo test -p flume --lib an_open_that_never_ran_herdr_is_refused`.
-- [ ] 4.4 `found` finds a late workspace's pane by the start's secret, and records its tab and its workspace (design 3). Check: `devenv shell -- cargo test -p flume --lib a_workspace_that_came_up_late_is_found_by_its_starts_secret`.
-- [ ] 4.5 `found` finds a late agent by its herdr name. Check: `devenv shell -- cargo test -p flume --lib an_agent_that_started_late_is_found_by_its_name`.
-- [ ] 4.6 A profile made again over the same records finds what the open left, and no record holds the secret. Check: `devenv shell -- cargo test -p flume --lib an_unanswered_opens_record_is_found_by_another_profile`.
-- [ ] 4.7 The watch hears the start gone only on two empty answered reads a bound apart, or where no server listens (design 5). Check: `devenv shell -- cargo test -p flume --lib nothing_left_is_heard_only_on_two_reads_a_bound_apart`.
-- [ ] 4.8 An unanswered read, or a pane of the base's workspace whose process cannot be read, leaves the watch out of reach. Check: `devenv shell -- cargo test -p flume --lib an_unread_pane_or_an_unanswered_read_is_never_nothing_left`.
-- [ ] 4.9 The tools test in `crates/flume/tests/profiles/tools/terminal_herdr.rs` freezes the pinned herdr through an open and finds what came up. Check: `devenv shell -- env CARGO_TARGET_DIR=target/tools cargo test -p flume --features tools --test tools herdr_finds_what_an_unanswered_open_left`.
+- [x] 4.1 The reading of a process's environment for a start's secret stands in one module of `crates/flume/src` that `host/hold.rs` and the terminal profiles use, and compares by the secret or by its digest (design 3). The unit test `a_process_is_told_by_its_secrets_digest` reads a child process given the secret, one given another, and one that has ended. Check: `devenv shell -- cargo test -p flume --lib a_process_is_told_by_its_secrets_digest`.
+- [x] 4.2 The herdr profile writes the start's record before the first making call, and its `open` and `run` answer unanswered at the first call with no answer, asking nothing more (design 1 and 2). Check: `devenv shell -- cargo test -p flume --lib an_open_herdr_does_not_answer_is_unanswered_and_keeps_its_record`.
+- [x] 4.3 An open whose herdr never ran stays refused and leaves no record. Check: `devenv shell -- cargo test -p flume --lib an_open_that_never_ran_herdr_is_refused`.
+- [x] 4.4 `found` finds a late workspace's pane by the start's secret, and records its tab and its workspace (design 3). Check: `devenv shell -- cargo test -p flume --lib a_workspace_that_came_up_late_is_found_by_its_starts_secret`.
+- [x] 4.5 `found` finds a late agent by its herdr name. Check: `devenv shell -- cargo test -p flume --lib an_agent_that_started_late_is_found_by_its_name`.
+- [x] 4.6 A profile made again over the same records finds what the open left, and no record holds the secret. Check: `devenv shell -- cargo test -p flume --lib an_unanswered_opens_record_is_found_by_another_profile`.
+- [x] 4.7 The watch hears the start gone only on two empty answered reads a bound apart, or where no server listens (design 5). Check: `devenv shell -- cargo test -p flume --lib nothing_left_is_heard_only_on_two_reads_a_bound_apart`.
+- [x] 4.8 An unanswered read, or a pane of the base's workspace whose process cannot be read, leaves the watch out of reach. Check: `devenv shell -- cargo test -p flume --lib an_unread_pane_or_an_unanswered_read_is_never_nothing_left`.
+- [x] 4.9 The tools test in `crates/flume/tests/profiles/tools/terminal_herdr.rs` freezes the pinned herdr through an open and finds what came up. Check: `devenv shell -- env CARGO_TARGET_DIR=target/tools cargo test -p flume --features tools --test tools herdr_finds_what_an_unanswered_open_left`.
 
 ## 5. Rex
 

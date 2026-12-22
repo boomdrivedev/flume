@@ -54,11 +54,13 @@ Not taken: a `find` operation on the seam. It would give the core a second readi
 
 At the first unanswered call the open returns. It closes nothing: a close sent to a terminal that does not answer proves nothing, and one that reached a late agent could end it while it works.
 
-herdr's record is written before the first making call, under the identity, and names the server, the place, the repository and base, the workspace label, a SHA-256 digest of the secret, the pane once known, and `unanswered` with `nothing_since`. Rex's `claim` record gains the digest and the same two fields. The digest is used because the record is found by the secret and never needs to give it out.
+herdr's record is written before the first making call, under the identity, and names the server, the place, the repository and base, the workspace label, a SHA-256 digest of the secret, the start's folder, when the open was asked and its bound, the pane once known, and `unanswered` with `nothing_since`. Rex's `claim` record gains the server, the repository and base, the digest, the bound and the same two fields. The digest is used because the record is found by the secret and never needs to give it out.
 
 ### 3. herdr finds by pane, by name, then by secret
 
 `found` on such a record asks `pane get` for a known pane, `agent get <herdr_name>`, then `pane list` on the server and `pane process-info` of each pane that no record of flume's names. A pane is the start's where its shell's environment carries a secret whose digest is the record's. The environment reading moves from `hold.rs` to a module both use.
+
+macOS hides the environment of its own programs, `/bin/sh` and `/bin/zsh` among them, so there the secret of a pane's shell cannot be read. flume's pane shell, which herdr runs under that secret, writes its process id into the start's own folder as its first act. A pane whose shell cannot be read is the start's where that file names its shell, or a process its shell runs, and that process began before the file was written. A shell that began before the open was asked is never the start's.
 
 What is found completes the record: the pane, and the tab and the workspace where the base has no record of them, so the next open in the base uses that workspace and the place's tidy closes it. The label is never proof, since a person may make a workspace of the same label.
 

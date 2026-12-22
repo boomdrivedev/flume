@@ -44,6 +44,15 @@ For a start whose open went unanswered, the herdr profile SHALL look by its reco
 - **WHEN** the tools test `herdr_finds_what_an_unanswered_open_left` freezes the pinned herdr's server while an agent is opened with a short bound, and lets it run again once the open has answered
 - **THEN** the open answers unanswered, the profile finds what came up under the start's identity, its close ends it, and herdr then lists no pane that carries the start's secret
 
+### Requirement: herdr tells a pane whose environment the system hides by its shell's mark
+
+flume's pane shell SHALL write its process id into the start's own folder before it does anything else. Where the system hides the environment of a pane's process, the herdr profile SHALL take the pane as the start's only where that file names the process, or one it runs. It SHALL never take a pane whose process began before the open was asked (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`).
+
+#### Scenario: A pane whose shell's environment the system hides
+
+- **WHEN** the unit test `a_shell_whose_environment_is_hidden_is_told_by_its_mark` leaves a `workspace create` unanswered, then has herdr list a pane whose process is a `/bin/sh` that named itself in the start's own folder
+- **THEN** the watch hears no exit, and that pane is recorded as the start's
+
 ### Requirement: herdr answers nothing left only on two reads a bound apart
 
 The herdr profile SHALL hear a start whose open went unanswered gone only where two answered reads find nothing of it, the second begun at least one call's bound after the first, or where no server listens at its socket. An unanswered read, or a pane in a workspace of the base's label whose process it cannot read, SHALL leave the start's watch out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).

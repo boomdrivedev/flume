@@ -61,9 +61,13 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -3238,6 +3242,115 @@ fn a_herdr_call_that_never_answers_is_refused_within_its_bound() {
         "the send waited {took:?} on herdr"
     );
     assert_eq!(START_TIMEOUT, Duration::from_secs(120), "the start's bound");
+}
+
+/// Listens at `at` and carries each connection to the server's socket and
+/// back, freezing the server just before it hands on the first request
+/// that names `method`.
+fn freezing_at(server: &TestServer, method: &'static str, at: &Path) {
+    let listener = UnixListener::bind(at).expect("the socket that freezes the server");
+    let socket = server.socket.clone();
+    let pid = server.child.as_ref().expect("the server runs").id() as libc::pid_t;
+    let frozen = Arc::new(AtomicBool::new(false));
+    std::thread::spawn(move || {
+        for client in listener.incoming().map_while(Result::ok) {
+            let Ok(server) = UnixStream::connect(&socket) else {
+                continue;
+            };
+            let (Ok(mut answers), Ok(mut asker)) = (server.try_clone(), client.try_clone()) else {
+                continue;
+            };
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut answers, &mut asker);
+                let _ = asker.shutdown(Shutdown::Both);
+            });
+            let frozen = frozen.clone();
+            std::thread::spawn(move || {
+                let (mut server, mut requests) = (server, BufReader::new(client));
+                let mut request = vec![];
+                while requests
+                    .read_until(b'\n', &mut request)
+                    .is_ok_and(|read| read > 0)
+                {
+                    let names = String::from_utf8_lossy(&request).contains(method);
+                    if names && !frozen.swap(true, SeqCst) {
+                        // SAFETY: a signal to the server this test started.
+                        unsafe { libc::kill(pid, libc::SIGSTOP) };
+                    }
+                    if server.write_all(&request).is_err() {
+                        break;
+                    }
+                    request.clear();
+                }
+                let _ = server.shutdown(Shutdown::Both);
+            });
+        }
+    });
+}
+
+/// The terminal-profiles spec's scenario "The pinned herdr answers late":
+/// herdr's server frozen as it is asked for the workspace of an agent's
+/// open, then let run again. herdr's own client asks its server for its
+/// version first, so a server frozen before the open is asked to make
+/// nothing; the open goes through a socket that freezes it once the ask to
+/// make the workspace comes. The pane's shell is the system's `/bin/sh`, whose environment macOS hides,
+/// so there the start is told by the mark that shell made.
+#[test]
+fn herdr_finds_what_an_unanswered_open_left() {
+    let server = TestServer::start("herdr-late");
+    let who = identity(1);
+    let command = server.command(&[("FLUME_SECRET", "the-late-starts-secret")]);
+    let asked = server.scratch.path("late.sock");
+    freezing_at(&server, "workspace.create", &asked);
+    let profile = Herdr::new(Server::Socket(asked), server.scratch.path("records"))
+        .with_bound(Duration::from_secs(2))
+        .with_login(&[("SHELL".to_string(), "/bin/sh".to_string())]);
+    let opened = profile.open(
+        &server.place("fix--one"),
+        &server.folder(),
+        &command,
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    server.thaw();
+    assert!(
+        matches!(&opened, Opened::Unanswered { why } if why.contains("workspace create did not answer within 2 seconds")),
+        "an open whose herdr was frozen gave {opened:?}"
+    );
+    let heard = || profile.watch(&who, Arc::new(|| {})).heard();
+    server.within("what the open left was not found", || {
+        let heard = heard();
+        assert!(
+            !matches!(heard, Heard::Exited { .. }),
+            "the start was heard {heard:?} while herdr lists {}, {}",
+            server.herdr(&["workspace", "list"]),
+            server.herdr(&["pane", "list"])
+        );
+        heard == Heard::Nothing
+    });
+    server.within("its pane's shell did not come to its prompt", || {
+        profile.state(&who) == AgentState::Stopped
+    });
+    let pane = profile.pane(&who).expect("its pane recorded");
+    let (workspace, _) = profile
+        .workspace(&server.place("fix--one"))
+        .expect("its workspace recorded");
+    assert!(
+        pane.id.starts_with(&format!("{workspace}:")),
+        "{pane:?} is not in {workspace}"
+    );
+    assert_eq!(profile.close(&who), Closed::Closed);
+    let left = server.herdr(&["pane", "list"]);
+    let left: Vec<&str> = left["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|listed| listed["pane_id"].as_str())
+        .collect();
+    assert_eq!(left.len(), 1, "the operator's own pane alone: {left:?}");
+    assert!(!left.contains(&pane.id.as_str()), "{left:?}");
+    assert_eq!(heard(), Heard::Exited { exit: Exit::Gone });
 }
 
 /// The stand-in as the agent seam reads it: started once it wrote its
