@@ -929,10 +929,13 @@ fn tidy_keeps_what_a_person_holds<H: TerminalHarness>(harness: &H) -> Outcome {
         !tidy.kept.is_empty(),
         "nothing kept for a person's pane: {tidy:?}"
     );
-    ensure!(
-        !harness.seam().kept().is_empty(),
-        "kept names nothing a person's pane holds"
-    );
+    let kept = harness.seam().kept();
+    for each in &tidy.kept {
+        ensure!(
+            kept.contains(each),
+            "kept does not name what the tidy kept, {each}: {kept:?}"
+        );
+    }
     Ok(())
 }
 

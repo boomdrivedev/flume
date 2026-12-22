@@ -78,7 +78,7 @@ pub struct FakeTerminal {
     host: Arc<FakeHost>,
     state: Arc<Mutex<TerminalState>>,
     before_open: Mutex<Vec<BeforeOpen>>,
-    pub log: Log,
+    pub log: Arc<Log>,
 }
 
 type BeforeOpen = Box<dyn FnOnce() + Send>;
@@ -221,19 +221,22 @@ fn hear(state: &mut TerminalState, now: Seconds) -> Vec<Wake> {
 struct FakeWatch {
     state: Arc<Mutex<TerminalState>>,
     host: Arc<FakeHost>,
+    log: Arc<Log>,
     at: usize,
 }
 
 impl Watch for FakeWatch {
     /// What it heard for good; else no sender yet while its run lives
     /// with none scripted, held back while its exit is, and nothing while
-    /// its run lives.
+    /// its run lives. Each read is logged `heard <identity>`, so a test
+    /// counts the reads of one act.
     fn heard(&self) -> Heard {
         let now = self.host.now();
         let (heard, wakes) = {
             let mut state = lock(&self.state);
             let wakes = hear(&mut state, now);
             let armed = &state.armed[self.at];
+            self.log.push(format!("heard {}", armed.key));
             let heard = match &armed.heard {
                 Some(heard) => heard.clone(),
                 None if state.no_sender.contains(&armed.key) => Heard::NotYet,
@@ -436,7 +439,7 @@ impl FakeTerminal {
                 exits: BTreeMap::new(),
             })),
             before_open: Mutex::default(),
-            log: Log::default(),
+            log: Arc::default(),
         }
     }
 
@@ -1134,7 +1137,8 @@ impl Terminal for FakeTerminal {
         }
     }
 
-    /// A watch on `agent`'s run current now, logged `watch <identity>`:
+    /// A watch on `agent`'s run current now, logged `watch <identity>`,
+    /// each read of it logged `heard <identity>`:
     /// gone at once where no run is, or the run was brought back bare or
     /// already stopped with its exit not held back; its sender lost at
     /// once while it is out of reach.
@@ -1175,6 +1179,7 @@ impl Terminal for FakeTerminal {
         Box::new(FakeWatch {
             state: self.state.clone(),
             host: self.host.clone(),
+            log: self.log.clone(),
             at,
         })
     }

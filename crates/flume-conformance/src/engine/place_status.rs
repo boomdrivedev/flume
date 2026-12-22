@@ -25,9 +25,9 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
-    DegradedPart, EffortStatus, LastReadStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus,
-    PlaceStatus, PoolStatus, ReadingStatus, RepositoryStatus, Retry, SessionAnswer, StandingFound,
-    WaitingOn, Waits, KEEP_OPEN,
+    DegradedPart, EffortStatus, HoldingStart, LastReadStatus, ModeStatus, ModelStatus, MoveStatus,
+    OwnTaskStatus, PlaceStatus, PoolStatus, ReadingStatus, RepositoryStatus, Retry, SessionAnswer,
+    StandingFound, WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 
@@ -2563,6 +2563,19 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
     fix_in(&world, None, "one")?;
     fix_in(&world, None, "two")?;
     let host = host(&world)?;
+    // The account's starts are the host's starts on it.
+    let on_work_1: Vec<HoldingStart> = host
+        .holding
+        .iter()
+        .filter(|start| {
+            start
+                .account
+                .as_ref()
+                .is_some_and(|account| account.pool == "work" && account.name == "work-1")
+        })
+        .cloned()
+        .collect();
+    ensure_eq!(on_work_1.len(), 2, "the host's starts on work-1");
     ensure_eq!(
         host.pools,
         vec![PoolStatus {
@@ -2574,6 +2587,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     name: "work-1".into(),
                     program: "agent".into(),
                     running: 2,
+                    holding: on_work_1,
                     bound: Some(4),
                     spent_until: None,
                     spent_unread: None,
@@ -2590,6 +2604,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     name: "work-2".into(),
                     program: "agent".into(),
                     running: 0,
+                    holding: vec![],
                     bound: None,
                     spent_until: Some(until),
                     spent_unread: None,
@@ -2646,6 +2661,7 @@ fn a_pool_with_readings(_: &()) -> Outcome {
             "name": name,
             "program": "agent",
             "running": 0,
+            "holding": [],
             "bound": null,
             "spent_until": null,
             "reading": reading,
@@ -2789,6 +2805,7 @@ fn a_home_the_login_environment_cannot_read(_: &()) -> Outcome {
             "name": "work-4",
             "program": "agent",
             "running": 0,
+            "holding": [],
             "bound": null,
             "spent_until": null,
             "reading": {"unread": flume_core::NONE_REPORTED},

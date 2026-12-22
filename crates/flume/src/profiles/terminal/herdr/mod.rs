@@ -526,6 +526,12 @@ impl Record {
     fn label(&self) -> &str {
         self.value["label"].as_str().unwrap_or(&self.id)
     }
+
+    /// What held it when a tidy kept it, none where no tidy did: a tab so
+    /// recorded is a gone place's, and stands for no live one.
+    fn kept(&self) -> Option<&str> {
+        self.value["kept"].as_str()
+    }
 }
 
 /// A pane as open recorded it for an agent: its id, its server, the
@@ -1080,11 +1086,12 @@ impl Herdr {
             .collect()
     }
 
-    /// Every tab flume made for a place still recorded, by server and id.
+    /// Every tab flume made for a place still recorded, by server and id,
+    /// but one a tidy kept, whose place is gone.
     fn place_tabs(&self) -> BTreeSet<(PathBuf, String)> {
         self.records_of("tabs", "tab")
             .into_iter()
-            .filter(|record| record.value.get("place").is_some())
+            .filter(|record| record.value.get("place").is_some() && record.kept().is_none())
             .map(|record| (record.socket, record.id))
             .collect()
     }
@@ -1567,16 +1574,17 @@ impl Herdr {
             .tab_records(place)
             .into_iter()
             .find(|tab| tab.socket == socket)
-            .map(|tab| tab.id)
         {
             let panes = self.answered(&socket, &["pane", "list", "--workspace", &workspace])?;
             let in_tab = panes["panes"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|pane| pane["tab_id"].as_str() == Some(tab.as_str()))
+                .find(|pane| pane["tab_id"].as_str() == Some(tab.id.as_str()))
                 .and_then(|pane| pane["pane_id"].as_str());
             if let Some(id) = in_tab {
+                // A tab a tidy kept is the place's own again.
+                mark_kept(&tab, None);
                 return split(&Pane {
                     id: id.into(),
                     socket: socket.clone(),
@@ -1634,7 +1642,7 @@ impl Herdr {
         if listed {
             return Ok(Some(record.id));
         }
-        let _ = fs::remove_file(&record.path);
+        self.forget_workspace(&record);
         Ok(None)
     }
 
@@ -1890,6 +1898,11 @@ impl Herdr {
     /// where it stands for a live place or is gone, or what was kept and
     /// what holds it
     /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+    /// A workspace kept is recorded with what holds it, as `kept`, which
+    /// status's `kept` reads, asking herdr nothing; one that holds a live
+    /// place's tab keeps no such words. The record of a tab a tidy kept in
+    /// it goes once herdr no longer lists that tab
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn tidy_workspace(
         &self,
         place: &PlaceRef,
@@ -1897,26 +1910,47 @@ impl Herdr {
         opened: &BTreeSet<(PathBuf, String)>,
     ) -> Result<Option<String>, String> {
         let (workspace, socket) = (&record.id, &record.socket);
-        if let Some(kept) = self.held_workspace(record, opened) {
-            return Err(kept);
-        }
         let label = base_label(place);
-        match self.live_tabs(workspace, socket)? {
-            Some(true) => return Ok(None),
-            Some(false) => {}
-            None => {
-                // herdr closes a workspace with its last tab.
-                let _ = fs::remove_file(&record.path);
-                return Ok(Some(format!("the workspace {label}")));
-            }
+        let Some(listed) = self.listed_tabs(workspace, socket)? else {
+            // herdr closes a workspace with its last tab.
+            self.forget_workspace(record);
+            return Ok(Some(format!("the workspace {label}")));
+        };
+        self.forget_kept_tabs(workspace, socket, &listed);
+        let places = self.place_tabs();
+        if listed
+            .iter()
+            .any(|tab| places.contains(&(socket.clone(), tab.clone())))
+        {
+            mark_kept(record, None);
+            return Ok(None);
+        }
+        // Panes herdr could not be read for may be a person's, so the
+        // workspace is left as it stands.
+        let foreign = self
+            .foreign_panes(socket, workspace, opened, |_| true)
+            .map_err(|reason| {
+                format!(
+                    "the workspace {} ({workspace}), which herdr could not be read for: {reason}",
+                    record.label()
+                )
+            })?;
+        if !foreign.is_empty() {
+            let kept = format!(
+                "the workspace {} ({workspace}), held by the pane {} flume did not open",
+                record.label(),
+                foreign.join(", ")
+            );
+            mark_kept(record, Some(&kept));
+            return Err(kept);
         }
         match self.ask(socket, &["workspace", "close", workspace]) {
             Call::Answered(_) => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_workspace(record);
                 Ok(Some(format!("the workspace {label}")))
             }
             Call::Refused { code, .. } if code == "workspace_not_found" => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_workspace(record);
                 Ok(None)
             }
             Call::Refused { code, words } => Err(format!(
@@ -1926,50 +1960,77 @@ impl Herdr {
         }
     }
 
-    /// Whether the workspace holds a tab flume made for a place still
-    /// recorded; none where herdr no longer lists the workspace.
-    fn live_tabs(&self, workspace: &str, socket: &Path) -> Result<Option<bool>, String> {
-        let tabs = match self.ask(socket, &["tab", "list", "--workspace", workspace]) {
-            Call::Answered(tabs) => tabs,
-            Call::Refused { code, .. } if code == "workspace_not_found" => return Ok(None),
-            Call::Refused { code, words } => {
-                return Err(format!("herdr refused ({code}): {words}"))
-            }
-            Call::Unanswered(words) => return Err(words),
-        };
-        let places = self.place_tabs();
-        Ok(Some(
-            tabs["tabs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|tab| tab["tab_id"].as_str())
-                .any(|tab| places.contains(&(socket.to_path_buf(), tab.to_string()))),
-        ))
+    /// The tabs herdr lists in the workspace, by id; none where herdr no
+    /// longer has the workspace.
+    fn listed_tabs(
+        &self,
+        workspace: &str,
+        socket: &Path,
+    ) -> Result<Option<BTreeSet<String>>, String> {
+        match self.ask(socket, &["tab", "list", "--workspace", workspace]) {
+            Call::Answered(tabs) => Ok(Some(
+                tabs["tabs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|tab| tab["tab_id"].as_str())
+                    .map(str::to_string)
+                    .collect(),
+            )),
+            Call::Refused { code, .. } if code == "workspace_not_found" => Ok(None),
+            Call::Refused { code, words } => Err(format!("herdr refused ({code}): {words}")),
+            Call::Unanswered(words) => Err(words),
+        }
     }
 
-    /// The base's workspace `record` names, named with what holds it,
-    /// where it holds no tab of a live place and a pane flume did not open
-    /// stands in it; none otherwise.
-    fn held_workspace(
-        &self,
-        record: &Record,
-        opened: &BTreeSet<(PathBuf, String)>,
-    ) -> Option<String> {
-        let (workspace, socket) = (&record.id, &record.socket);
-        if self.live_tabs(workspace, socket).ok()?? {
-            return None;
+    /// The record of a workspace herdr no longer has dropped, and that of
+    /// each tab a tidy kept in it, so nothing names or asks about either
+    /// again.
+    fn forget_workspace(&self, record: &Record) {
+        let _ = fs::remove_file(&record.path);
+        self.forget_kept_tabs(&record.id, &record.socket, &BTreeSet::new());
+    }
+
+    /// The record of each tab a tidy kept in the workspace dropped, but of
+    /// those in `listed`.
+    fn forget_kept_tabs(&self, workspace: &str, socket: &Path, listed: &BTreeSet<String>) {
+        for tab in self.records_of("tabs", "tab") {
+            if tab.kept().is_some()
+                && tab.socket == socket
+                && tab.value["workspace"].as_str() == Some(workspace)
+                && !listed.contains(&tab.id)
+            {
+                let _ = fs::remove_file(&tab.path);
+            }
         }
-        let foreign = self
-            .foreign_panes(socket, workspace, opened, |_| true)
-            .ok()?;
-        (!foreign.is_empty()).then(|| {
-            format!(
-                "the workspace {} ({workspace}), held by the pane {} flume did not open",
-                record.label(),
-                foreign.join(", ")
-            )
-        })
+    }
+}
+
+/// `record` written again with `kept`, the words of what holds its
+/// workspace or tab, or with none, keeping when it was made, so the order of
+/// the records stays; nothing written where it holds them already.
+fn mark_kept(record: &Record, kept: Option<&str>) {
+    let mut value = record.value.clone();
+    match (kept, value.as_object_mut()) {
+        (Some(words), Some(map)) => {
+            map.insert("kept".into(), json!(words));
+        }
+        (None, Some(map)) => {
+            map.remove("kept");
+        }
+        (_, None) => return,
+    }
+    if value == record.value {
+        return;
+    }
+    let made = fs::metadata(&record.path).and_then(|meta| meta.modified());
+    if write_json(&record.path, &value).is_ok() {
+        if let Ok(made) = made {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&record.path)
+                .and_then(|file| file.set_modified(made));
+        }
     }
 }
 
@@ -3053,10 +3114,17 @@ impl Terminal for Herdr {
                 Err(reason) => tidy.kept.push(format!(
                     "the tab {label} ({tab}), which herdr could not be read for: {reason}"
                 )),
-                Ok(foreign) if !foreign.is_empty() => tidy.kept.push(format!(
-                    "the tab {label} ({tab}), held by the pane {} flume did not open",
-                    foreign.join(", ")
-                )),
+                Ok(foreign) if !foreign.is_empty() => {
+                    // The tab kept is recorded with what holds it, which
+                    // status's `kept` reads, and stands for no live place
+                    // (an-agent-lives-until-its-machine-sends-its-exit).
+                    let kept = format!(
+                        "the tab {label} ({tab}), held by the pane {} flume did not open",
+                        foreign.join(", ")
+                    );
+                    mark_kept(record, Some(&kept));
+                    tidy.kept.push(kept);
+                }
                 Ok(_) => match self.ask(socket, &["tab", "close", tab]) {
                     Call::Answered(_) => {
                         tidy.closed.push(format!("the tab {label}"));
@@ -3089,11 +3157,23 @@ impl Terminal for Herdr {
         tidy
     }
 
+    /// Each tab and workspace a tidy kept, with what held it then, from
+    /// the records alone, but a workspace in which a live place's tab is
+    /// recorded on its server: it asks herdr nothing
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String> {
-        let opened = self.opened_panes();
-        self.records_of("workspaces", "workspace")
-            .iter()
-            .filter_map(|record| self.held_workspace(record, &opened))
+        let tabs = self.records_of("tabs", "tab");
+        let workspaces = self.records_of("workspaces", "workspace");
+        let standing = workspaces.iter().filter(|record| {
+            !tabs.iter().any(|tab| {
+                tab.kept().is_none()
+                    && tab.socket == record.socket
+                    && tab.value["workspace"].as_str() == Some(record.id.as_str())
+            })
+        });
+        tabs.iter()
+            .chain(standing)
+            .filter_map(|record| record.kept().map(str::to_string))
             .collect()
     }
 
@@ -3128,7 +3208,7 @@ impl Terminal for Herdr {
         let token = format!("flume={}", clues.base);
         for record in self.base_records(place) {
             let (workspace, socket) = (&record.id, &record.socket);
-            match self.answered(
+            match self.ask(
                 socket,
                 &[
                     "workspace",
@@ -3140,8 +3220,19 @@ impl Terminal for Herdr {
                     &token,
                 ],
             ) {
-                Ok(_) => shown = true,
-                Err(reason) => failures.push(format!("the workspace {workspace}: {reason}")),
+                Call::Answered(_) => shown = true,
+                // A workspace herdr no longer has is no failure: its record
+                // goes, so nothing asks about it again
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                Call::Refused { code, .. } if code == "workspace_not_found" => {
+                    self.forget_workspace(&record);
+                }
+                Call::Refused { code, words } => failures.push(format!(
+                    "the workspace {workspace}: herdr refused ({code}): {words}"
+                )),
+                Call::Unanswered(words) => {
+                    failures.push(format!("the workspace {workspace}: {words}"));
+                }
             }
         }
         if !failures.is_empty() {
@@ -3161,7 +3252,9 @@ impl Terminal for Herdr {
     /// workspaces, on every server; each from the records alone.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
         let pane = agent.and_then(|agent| self.pane(agent));
-        let tabs = self.tab_records(place);
+        let mut tabs = self.tab_records(place);
+        // A tab a tidy kept is no longer the place's.
+        tabs.retain(|tab| tab.kept().is_none());
         let tab = pane
             .as_ref()
             .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
@@ -4223,6 +4316,210 @@ mod tests {
             Some(herdr.workspace_record_before(&place))
         );
         let _ = fs::remove_dir_all(records);
+    }
+
+    /// The terminal-profiles spec's scenario "kept asks herdr nothing":
+    /// one workspace a tidy kept for a person's pane, one recorded with no
+    /// tidy's words, and one a tidy kept in which a live place's tab is
+    /// now recorded.
+    #[test]
+    fn herdrs_kept_reads_its_records_and_asks_herdr_nothing() {
+        let (herdr, answers, scratch) = over_answers("kept", |_| printed(json!({ "result": {} })));
+        let records = scratch.join("records");
+        let person = "the workspace main (w1), held by the pane w1:p9 flume did not open";
+        let workspace = |name: &str, value: Value| {
+            write_json(&records.join("workspaces").join(name), &value).unwrap();
+        };
+        workspace(
+            "kept.json",
+            json!({"workspace": "w1", "socket": "/run/h.sock", "kept": person}),
+        );
+        workspace(
+            "bare.json",
+            json!({"workspace": "w2", "socket": "/run/h.sock"}),
+        );
+        workspace(
+            "taken.json",
+            json!({
+                "workspace": "w3",
+                "socket": "/run/h.sock",
+                "kept": "the workspace other (w3), held by the pane w3:p1 flume did not open",
+            }),
+        );
+        write_json(
+            &records.join("tabs").join("live.json"),
+            &json!({"tab": "w3:t2", "socket": "/run/h.sock", "workspace": "w3", "place": "/r/places/fix--two"}),
+        )
+        .unwrap();
+        assert_eq!(Terminal::kept(&herdr), vec![person.to_string()]);
+        assert!(
+            answers.log.lock().expect("the log").is_empty(),
+            "kept called herdr: {:?}",
+            answers.log.lock().expect("the log")
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A tab a person's pane
+    /// holds": a tidy keeps the place's tab for the person's pane `w1:p9`
+    /// in it, and once herdr lists that tab no more, a tidy of another
+    /// place on the base drops its record.
+    #[test]
+    fn a_tab_a_persons_pane_holds_is_named_until_herdr_lists_it_no_more() {
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let closed = gone.clone();
+        let (herdr, answers, scratch) = over_answers("kept-tab", move |call| {
+            let closed = closed.load(std::sync::atomic::Ordering::SeqCst);
+            match call.args {
+                ["pane", "list", ..] if closed => printed(json!({ "result": { "panes": [
+                    { "pane_id": "w1:p8", "tab_id": "w1:t8" }
+                ] } })),
+                ["pane", "list", ..] => printed(json!({ "result": { "panes": [
+                    { "pane_id": "w1:p9", "tab_id": "w1:t2" }
+                ] } })),
+                ["tab", "list", ..] if closed => {
+                    printed(json!({ "result": { "tabs": [{ "tab_id": "w1:t8" }] } }))
+                }
+                ["tab", "list", ..] => {
+                    printed(json!({ "result": { "tabs": [{ "tab_id": "w1:t2" }] } }))
+                }
+                _ => printed(json!({ "result": {} })),
+            }
+        });
+        let socket = Path::new("/run/h.sock");
+        let place = place();
+        write_json(
+            &herdr.workspace_record(&place, socket),
+            &json!({
+                "workspace": "w1",
+                "socket": socket,
+                "repository": place.repository,
+                "base": place.base,
+                "label": "r main",
+            }),
+        )
+        .unwrap();
+        herdr
+            .keep_tab(&place, "w1:t2", "w1", socket, "fix--one")
+            .unwrap();
+        let tab = "the tab fix--one (w1:t2), held by the pane w1:p9 flume did not open";
+        let workspace = "the workspace r main (w1), held by the pane w1:p9 flume did not open";
+        let both = vec![tab.to_string(), workspace.to_string()];
+        let tidied = herdr.tidy(&place);
+        assert_eq!((tidied.closed, tidied.kept), (vec![], both.clone()));
+        let asked = answers.log.lock().expect("the log").len();
+        assert_eq!(Terminal::kept(&herdr), both);
+        assert_eq!(
+            answers.log.lock().expect("the log").len(),
+            asked,
+            "kept called herdr"
+        );
+        assert_eq!(herdr.shown_at(&place, None).place, None);
+
+        gone.store(true, std::sync::atomic::Ordering::SeqCst);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place
+        };
+        let _ = herdr.tidy(&other);
+        assert_eq!(
+            Terminal::kept(&herdr),
+            vec![
+                "the workspace r main (w1), held by the pane w1:p8 flume did not open".to_string()
+            ]
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// A tidy that herdr gives no panes of the workspace closes nothing in
+    /// it: a person's pane may stand there.
+    #[test]
+    fn a_workspace_whose_panes_are_unread_is_not_closed() {
+        let (herdr, answers, scratch) = over_answers("unread-panes", |call| match call.args {
+            ["pane", "list", ..] => printed(json!({
+                "error": { "code": "busy", "message": "not now" }
+            })),
+            ["tab", "list", ..] => {
+                printed(json!({ "result": { "tabs": [{ "tab_id": "w1:t8" }] } }))
+            }
+            _ => printed(json!({ "result": {} })),
+        });
+        let place = place();
+        write_json(
+            &herdr.workspace_record(&place, Path::new("/run/h.sock")),
+            &json!({
+                "workspace": "w1",
+                "socket": "/run/h.sock",
+                "repository": place.repository,
+                "base": place.base,
+            }),
+        )
+        .unwrap();
+        let tidied = herdr.tidy(&place);
+        assert!(
+            tidied.kept.iter().any(|kept| kept.contains("not now")),
+            "{tidied:?}"
+        );
+        let log = answers.log.lock().expect("the log").clone();
+        assert!(
+            !log.iter().any(|call| call.contains("workspace close")),
+            "{log:?}"
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A workspace herdr no longer
+    /// has": of the base's two recorded workspaces, herdr answers
+    /// `workspace_not_found` for `w9`.
+    #[test]
+    fn a_show_that_herdr_answers_a_workspace_gone_drops_its_record() {
+        let (herdr, answers, scratch) = over_answers("workspace-gone", |call| match call.args {
+            ["workspace", "report-metadata", "w9", ..] => printed(json!({
+                "error": { "code": "workspace_not_found", "message": "no such workspace" }
+            })),
+            _ => printed(json!({ "result": {} })),
+        });
+        let records = scratch.join("records").join("workspaces");
+        for (name, workspace, socket) in
+            [("here", "w1", "/run/h.sock"), ("gone", "w9", "/run/g.sock")]
+        {
+            write_json(
+                &records.join(format!("{name}.json")),
+                &json!({"workspace": workspace, "socket": socket, "repository": "/r", "base": "main"}),
+            )
+            .unwrap();
+        }
+        let clues = |line: &str| Clues {
+            stage: "code".into(),
+            state: "working".into(),
+            agent: None,
+            base: flume_seams::BaseCount {
+                running: 1,
+                ..flume_seams::BaseCount::default()
+            },
+            line: line.into(),
+        };
+        assert_eq!(herdr.show(&place(), &clues("code · working")), Shown::Shown);
+        assert!(
+            !records.join("gone.json").exists() && records.join("here.json").exists(),
+            "the gone workspace's record is kept, or the other's dropped"
+        );
+        let asked = answers.log.lock().expect("the log").len();
+        assert_eq!(herdr.show(&place(), &clues("code · waiting")), Shown::Shown);
+        let _ = Terminal::kept(&herdr);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place()
+        };
+        let _ = herdr.tidy(&other);
+        let later: Vec<String> = answers.log.lock().expect("the log")[asked..].to_vec();
+        assert!(
+            !later.is_empty() && later.iter().all(|call| !call.contains("w9")),
+            "a later call names the gone workspace: {later:?}"
+        );
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]

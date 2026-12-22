@@ -626,6 +626,11 @@ impl Engine {
     /// whether one does, or while the agent that the terminal brought back
     /// in the lost start's pane stands
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// Every agent's start first ends, once quiet, each copy the terminal
+    /// brought back under an earlier start of the place whose exit was
+    /// heard, and waits for room while one stands not quiet, unread or in
+    /// a conversation's pane, its wait naming it
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     /// A resume of a hibernated start is read as a lost conversation's
     /// retry is: the account its agent ran under comes first while it is
     /// usable, the profile is asked, and the wait holds while a process
@@ -670,6 +675,12 @@ impl Engine {
         {
             return self.claim_run(id, index, admit.queue());
         }
+        // Before an agent's start opens, each copy the terminal brought
+        // back under an earlier start of the place whose exit was heard is
+        // ended once quiet, and one that stands holds the start, after
+        // what holds a carried conversation
+        // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+        let copies = self.end_copies(id, &read.state, index);
         let place = &read.state.place;
         let queue = admit.queue();
         // A stream whose labels are at fault, or whose multiplexer names a
@@ -899,7 +910,8 @@ impl Engine {
             // A conversation's retry beside an agent left in its
             // never-begun start's pane waits while that agent stands.
             None => self.left_holds(id, &read.state.stages[index]),
-        };
+        }
+        .or(copies);
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))
         } else if hibernated {
@@ -1356,6 +1368,8 @@ impl Engine {
                 own_work_since: None,
                 named: false,
                 observed: None,
+                outlives_since: None,
+                ended_quiet_at: None,
             });
             if !held
                 .terminals
@@ -1561,6 +1575,8 @@ impl Engine {
                 own_work_since: None,
                 named: false,
                 observed: None,
+                outlives_since: None,
+                ended_quiet_at: None,
             });
             if !held
                 .terminals

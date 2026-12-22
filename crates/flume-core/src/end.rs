@@ -555,6 +555,73 @@ impl Engine {
         true
     }
 
+    /// Before the start of the stage at `index` opens, ends each copy the
+    /// terminal brought back in the place: what its terminal reads
+    /// standing under the identity of a stage's start that ran an agent
+    /// and whose observation is exited, as a terminal's restore leaves a
+    /// plain resume in a pane. Such a copy is never that start's agent,
+    /// whose exit its watch heard, and counts in no room. None
+    /// stands on a terminal that holds no agent, as [`Engine::stands`]
+    /// reads it. One read quiet, as
+    /// [`AgentReading::quiet_as`] reads it from its terminal's state, is
+    /// ended as a stop with no force ends it, a refusal recorded as a
+    /// failed end. One that stands not quiet, unread, in a conversation's
+    /// pane, where a person may be talking, or not ended is left, and the
+    /// start waits for room while it stands: the answer names it, none
+    /// where nothing stands
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+    /// each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub(crate) fn end_copies(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+    ) -> Option<crate::live::LiveRead> {
+        let mut holds = None;
+        for (at, stage) in held.stages.iter().enumerate() {
+            let Some(start) = stage
+                .start
+                .as_ref()
+                .filter(|start| !start.command && start.named)
+            else {
+                continue;
+            };
+            if !self.observe(id, start, crate::Look::Life).exited() {
+                continue;
+            }
+            let on = self.agent_on(start);
+            let stands = self.stands(id, start);
+            if stands == AgentState::Stopped {
+                continue;
+            }
+            let identity = &start.identity;
+            let why = if held.declared(at).conversation {
+                Some("in its conversation's pane".to_string())
+            } else if !self.read_agent(id, start).quiet_as(stands) {
+                Some("not quiet".to_string())
+            } else if let Closed::Refused { reason } = on.close() {
+                self.failed_end(id, identity, &reason);
+                Some(format!("not ended: {reason}"))
+            } else {
+                self.log(&format!(
+                    "flume ended the agent the terminal brought back under {identity} in {id}, before the start of {}",
+                    held.stages[index].name
+                ));
+                None
+            };
+            if let Some(why) = why {
+                holds.get_or_insert(crate::live::LiveRead {
+                    processes: vec![],
+                    unread: Some(format!(
+                        "the agent the terminal brought back under {identity} still stands, {why}"
+                    )),
+                });
+            }
+        }
+        holds
+    }
+
     /// The stage under `identity` ended as `state`, with what it
     /// delivered and every line written of what it made since the stage
     /// started, read from its count before a delivery lets the count go,

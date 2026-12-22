@@ -380,11 +380,47 @@ no room:
   last start's pane before its next start, as it ends a live agent: once
   quiet unless you force it, and refused naming it while it works.
 
+No start of a later stage opens beside such a session either. Before one
+opens, flume ends each that waits in an earlier start's pane, as
+`flume stop` with no force ends an agent, and flume host's log says so:
+
+```text
+flume ended the agent the terminal brought back under flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 in ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs, before the start of review
+```
+
+While one works, asks or cannot be read, or stands in a conversation's
+pane, the start waits for room. `flume status` gives the wait under
+`waits_on_session`, naming it, and the start opens at the first settle
+after it goes quiet or you close it:
+
+```text
+the agent the terminal brought back under flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 still stands, not quiet
+```
+
 The printed command holds no pane, so nothing is left in one there, and
-a retry never waits on it.
+neither a retry nor a later stage's start waits on it.
 
 flume makes no change to herdr: herdr has no setting that skips its
 restore.
+
+A start holds its room and its account until its agent exits, whatever
+its close. A start closed never begun whose agent still runs is ended
+once a settle reads it quiet, as `flume stop` with no force ends an
+agent, and holds its room until its exit is heard. One that works, asks
+or cannot be read is never ended: the first settle that reads it so says
+it once, with its stream, its label and its account, as the one report
+of an unknown does, and `flume status` gives it under the agent's
+observation:
+
+```text
+    holds room past its close since 10:12
+```
+
+flume host's log names the room in the same words:
+
+```text
+the agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 of ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs, closed never begun, is not quiet: it holds room in the stream default, the label operation, on the account work/work-1, until it exits
+```
 
 ### Programs herdr reads through its integration
 
@@ -853,9 +889,14 @@ place or all. flume:
 4. closes the place's tab in each multiplexer its agents opened in,
    under herdr in each session it has a tab in. It closes its base's
    workspace there once that holds no tab of a live place and no pane
-   flume did not open. A workspace where you opened a pane of your own
-   stays open, and status names it under the host's `terminal_kept`,
-   or that multiplexer's `kept` in `terminals`.
+   flume did not open. A tab or a workspace where you opened a pane of
+   your own stays open, and status names each under the host's `terminal_kept`,
+   or that multiplexer's `kept` in `terminals`. The tidy records what
+   held it, and status reads that record and asks herdr and Rex nothing,
+   so it names what the last tidy found: a pane you closed since is
+   named until a later tidy on that base, or a launch's open there, finds
+   it gone. A show that herdr answers a workspace gone, or Rex a window or Rex
+   session not found, drops its record, so nothing asks about it again.
 
 flume removes nothing it did not make: no worktree made by hand, no
 repository's main worktree, and no herdr workspace, tab or pane of
