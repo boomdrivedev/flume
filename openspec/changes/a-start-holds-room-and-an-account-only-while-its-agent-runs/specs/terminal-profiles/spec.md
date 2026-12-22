@@ -2,29 +2,68 @@
 
 ### Requirement: herdr's kept names what its tidies recorded
 
-The herdr profile's tidy SHALL record each workspace it keeps with what
-holds it, and drop those words where it finds a live place's tab there.
-`kept` SHALL name each workspace so recorded that no live place's tab is
-recorded in, from the records alone, asking herdr nothing (138;
-`an-agent-lives-until-its-machine-sends-its-exit`).
+The herdr profile's tidy SHALL record each tab and each workspace it
+keeps with what holds it, and drop a workspace's words where it finds a
+live place's tab there. A tab a tidy kept SHALL count as no live place's.
+`kept` SHALL name each tab so recorded, and each workspace so recorded
+that no live place's tab is recorded in, from the records alone, asking
+herdr nothing (138; `an-agent-lives-until-its-machine-sends-its-exit`).
 
 #### Scenario: kept asks herdr nothing
 
 - **WHEN** the unit test `herdrs_kept_reads_its_records_and_asks_herdr_nothing` records, over a stand-in herdr that logs each call, one workspace a tidy kept for a person's pane, one recorded with no tidy's words, and one a tidy kept in which a live place's tab is now recorded, and asks `kept`
 - **THEN** `kept` names the first with the person's pane and neither other, and the stand-in logs no call (138)
 
+### Requirement: The record of a tab that herdr's tidy kept goes with the tab
+
+The record of a tab that a tidy kept SHALL go once a later tidy finds
+that herdr no longer lists the tab, or once herdr answers its workspace
+gone (138; `an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: A tab a person's pane holds
+
+- **WHEN** the unit test `a_tab_a_persons_pane_holds_is_named_until_herdr_lists_it_no_more` tidies a place, over a stand-in herdr that logs each call and lists a person's pane in the place's own tab, and asks `kept`, and then has herdr list that tab no more and tidies another place on the base
+- **THEN** the tidy closes nothing, and `kept` names the tab and its workspace, each with the person's pane, with no call; after the second tidy it names that tab no more (138)
+
+### Requirement: herdr's tidy closes no workspace whose panes it cannot read
+
+The herdr profile's tidy SHALL close no workspace whose panes herdr gives
+no answer for, and SHALL name it kept (138;
+`when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there`).
+
+#### Scenario: Panes herdr gives no answer for
+
+- **WHEN** the unit test `a_workspace_whose_panes_are_unread_is_not_closed` tidies a place over a stand-in herdr that lists the workspace's tabs and refuses its panes
+- **THEN** the tidy names the workspace kept, with herdr's words, and closes nothing (138)
+
+### Requirement: The printed command brings no agent back
+
+The printed-command profile SHALL say that it brings no agent back, since a person runs each command it prints (32; `flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: The printed command brings no agent back
+
+- **WHEN** the unit test `the_printed_command_brings_no_agent_back` asks the profile whether it brings an agent back, and an agent's state
+- **THEN** it answers that it does not, and the state unknown (32)
+
 ### Requirement: Rex's kept names what its tidies recorded
 
 The Rex profile's tidy SHALL record each window and Rex session it keeps
 with what holds it. `kept` SHALL name each window a tidy kept, and each
 Rex session so recorded in which no live place's window is recorded,
-from the records alone, asking Rex nothing (138;
+from the records alone, asking Rex nothing. A kept window's record SHALL
+go once a tidy finds its Rex session no longer lists the window, or once
+Rex answers that Rex session gone (138;
 `an-agent-lives-until-its-machine-sends-its-exit`).
 
 #### Scenario: kept asks Rex nothing
 
 - **WHEN** the unit test `rexs_kept_reads_its_records_and_asks_rex_nothing` records, over a stand-in Rex that logs each call, one window and one Rex session a tidy kept for a person's block, and one Rex session in which a live place's window is now recorded, and asks `kept`
 - **THEN** `kept` names the window and the first Rex session with the person's block and not the other, and the stand-in logs no call (138)
+
+#### Scenario: A window a person's block held
+
+- **WHEN** the unit test `a_window_a_tidy_kept_is_named_until_rex_lists_it_no_more` records two windows a tidy kept in the base's Rex session, over a stand-in Rex that lists one of them, tidies another place on the base, and asks `kept`
+- **THEN** `kept` names the window still listed and not the other (138)
 
 ## MODIFIED Requirements
 
