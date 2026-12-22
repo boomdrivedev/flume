@@ -3,8 +3,8 @@
 ## Purpose
 flume launching and running a statechart kind on weir's engine beside
 simple kinds: what a launch of one is refused for, the stage template
-flume binds and its sessions, one tick a settle over evidence read at
-one head, a stage's end, the run's end and its submission, and the
+flume binds and its sessions, a settle's ticks, each over evidence read
+at one head, a stage's end, the run's end and its submission, and the
 decisions a caller answers (4, 175 to 178, S76, S77).
 
 ## Requirements
@@ -102,9 +102,9 @@ final state `passed`, `sent-back` or `stopped` that `stage.end` names
 #### Scenario: The template's ends
 
 - **WHEN** a stage's evidence reads `stage.end` as `passed`, then in another place as `sent-back`, then in a third as `stopped`
-- **THEN** each stage's region `run` moves to the final state of that name at that settle, and the kind's `{ final = "<end>" }` transitions read it at the next (175, 176)
+- **THEN** each stage's region `run` moves to the final state of that name at that settle's tick, and the kind's `{ final = "<end>" }` transitions read it at the next tick, which the same settle takes (175, 176)
 
-### Requirement: Each settle ticks a statechart place once
+### Requirement: Each tick of a statechart place reads one head
 
 A settle of a place of a statechart kind SHALL step its sessions, read
 the place's branch's head once, serve every evidence at it, tick its
@@ -115,12 +115,30 @@ started; flume SHALL move no region itself (176, core.42).
 #### Scenario: One tick over one head
 
 - **WHEN** a statechart place is settled twice with nothing changed between
-- **THEN** the first settle's tick fires what it fires, and the second fires nothing and performs no effect, since every effect's proof is present (74, 176)
+- **THEN** the first settle ticks until a tick fires nothing, and the second's tick fires nothing and performs no effect, since every effect's proof is present (74, 176)
 
-#### Scenario: A sibling sees a move at the next settle
+### Requirement: A tick that fired settles the place again
+
+Where a settle's tick of a statechart place wrote transitions, the
+settle SHALL settle the place again in the same command, a new read at
+the head and one tick, until a tick fires nothing or the settle's bound
+of steps is spent, whether an agent's going quiet, the host's watch or
+a caller's command runs it (46, 176).
+
+#### Scenario: A sibling sees a move at the next tick
 
 - **WHEN** two regions run side by side and one reads the other by `{ region = { name, in } }` as the other moves
-- **THEN** the reader moves at the settle after the one the other moved in (176)
+- **THEN** the reader moves at the tick after the one the other moved in, which the same settle takes (176)
+
+#### Scenario: A stage's end carries the place into the next entry in one settle
+
+- **WHEN** change@11's apply session stops short with found work, its verify session does, or its propose session delivers, and its agent's going quiet settles the place once
+- **THEN** that settle ends the stage, moves the region `main` to the stage the kind enters next and starts that stage's next entry's sessions, a found work's words in their prompt (22, 46, 176)
+
+#### Scenario: A statechart that fires at every tick
+
+- **WHEN** a statechart's transitions fire at every tick
+- **THEN** one settle of its place ticks it more than once, ends within the settle's bound of steps, and leaves the place live with no failure (46, 176)
 
 ### Requirement: A stage's sessions
 

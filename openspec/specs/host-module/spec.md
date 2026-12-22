@@ -410,7 +410,7 @@ its range and what holds where it is unset (record 0063; principles
 
 #### Scenario: Each number says its unit, range and default
 
-- **WHEN** `nix:test` reads the descriptions of `host.agents`, `host.ends_expire`, a stream's `agents`, `priority` and `threshold`, a label's `owed` and `reserved`, a pool's `threshold`, an account's `agents` and the agents table
+- **WHEN** `nix:test` reads the descriptions of `host.agents`, `host.ends_expire`, `host.max_settles`, a stream's `agents`, `priority` and `threshold`, a label's `owed` and `reserved`, a pool's `threshold`, an account's `agents` and the agents table
 - **THEN** each says what its number counts, its range, `from 1`, `from 0`, `from 1 to 100`, a whole number for `priority` with which way it orders, or seconds, minutes and hours for a time, and what holds where it is unset (70, 143, 181, 185, 198, C.7)
 
 ### Requirement: settings declares the telemetry table

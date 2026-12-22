@@ -430,15 +430,25 @@ impl Accounts {
     }
 
     /// What attaches the store of `drive` as the files stand now, as
-    /// [`Accounts::attached`] gives it, read once with the backend that it
-    /// gives the store: the cloud's object at the origin of the file that
-    /// names the drive, synced as the host that the file attaches, and none
-    /// where no file names it. flume host's lead
-    /// holds each open store's backend against it at each run
+    /// [`Accounts::attached`] gives it, read once with the backend that
+    /// weir-resident gives the store through that file: the cloud's object
+    /// at the file's origin, synced as the host that the file attaches,
+    /// where the file lists flume's store among the drive's stores, as
+    /// weir's [`Attachment::syncs`] answers; none where it does not, or
+    /// where no file names the drive. flume host's lead holds each open
+    /// store's backend against it at each run
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn attaching(&self, drive: &str) -> Result<Attaching, String> {
         Ok(match attaching(&self.folder, drive)? {
             Some((path, attachment)) => {
+                let backend = if attachment.syncs(flume_core::drive::STORE, drive) {
+                    weir_resident::sync::Backend::Cloud {
+                        origin: attachment.cloud_origin,
+                        host: attachment.host_id,
+                    }
+                } else {
+                    weir_resident::sync::Backend::None
+                };
                 let tokens = weir_resident::sync::AttachedTokens::new(
                     &path,
                     self.keys.clone(),
@@ -449,10 +459,7 @@ impl Accounts {
                         host_toml: path,
                         tokens: Arc::new(tokens),
                     }),
-                    backend: weir_resident::sync::Backend::Cloud {
-                        origin: attachment.cloud_origin,
-                        host: attachment.host_id,
-                    },
+                    backend,
                 }
             }
             None => Attaching::default(),
@@ -721,8 +728,10 @@ pub(crate) mod tests {
     /// How the fake answers.
     #[derive(Clone, Copy)]
     enum Told {
-        /// Attaches the host to the account with the drive `atlas`, and
-        /// refuses as `another-account` a key that another account holds.
+        /// Attaches the host to the account with the drive `atlas`, whose
+        /// stores are [`ATLAS_STORES`], and the drive `bare`, which holds
+        /// none, and refuses as `another-account` a key that another
+        /// account holds.
         Attach(&'static str),
         /// Refuses under the check, with its words.
         Refuse(&'static str, &'static str),
@@ -797,10 +806,18 @@ pub(crate) mod tests {
                         host_id: key.id(),
                         account_id: account.into(),
                         cloud_origin: origin.clone(),
-                        drives: vec![Drive {
-                            id: "drv-0d4f".into(),
-                            name: Some("atlas".into()),
-                        }],
+                        drives: vec![
+                            Drive {
+                                id: "drv-0d4f".into(),
+                                name: Some("atlas".into()),
+                                stores: ATLAS_STORES.iter().map(|&store| store.into()).collect(),
+                            },
+                            Drive {
+                                id: "drv-7a21".into(),
+                                name: Some("bare".into()),
+                                stores: vec![],
+                            },
+                        ],
                         tools: toml::Table::new(),
                     })
                 }
@@ -926,8 +943,12 @@ pub(crate) mod tests {
     const ACCT_1: Told = Told::Attach("acct-1");
     const ACCT_2: Told = Told::Attach("acct-2");
 
+    /// The stores that the fake's cloud keeps for the drive `atlas`.
+    const ATLAS_STORES: [&str; 3] = ["flume", "notes", "timber"];
+
     /// An attachment of the account `account` at the fake's cloud, of the
-    /// host `host`, naming each of `drives`, as the attach writes it.
+    /// host `host`, naming each of `drives`, each with flume's store among
+    /// its stores, as the attach writes it.
     fn attachment_of(host: &str, account: &str, drives: &[&str]) -> Attachment {
         Attachment {
             host_id: host.into(),
@@ -938,6 +959,7 @@ pub(crate) mod tests {
                 .map(|id| Drive {
                     id: (*id).into(),
                     name: None,
+                    stores: vec![flume_core::drive::STORE.into()],
                 })
                 .collect(),
             tools: toml::Table::new(),
@@ -1001,6 +1023,54 @@ pub(crate) mod tests {
         };
         write_attachment(&file, &attachment).expect("host.toml");
         file
+    }
+
+    /// A drive's store has the cloud's object as its backend only where
+    /// the file that names the drive lists flume's store among its stores,
+    /// as weir-resident gives it, so flume host's lead holds an open store
+    /// to the backend it has: a drive that lists none, or other stores
+    /// alone, has no backend through the file
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+    #[test]
+    fn a_drives_store_syncs_only_where_its_drive_lists_flumes_store() {
+        let host = host("drives-stores");
+        let accounts = Accounts {
+            folder: host.accounts.clone(),
+            keys: Arc::new(MemoryKeys::default()),
+            labels: labels().expect("the calls' labels"),
+        };
+        let file = account_file(&host.accounts, "acct-1").expect("an account's file");
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+        let drive = |id: &str, stores: &[&str]| Drive {
+            id: id.into(),
+            name: None,
+            stores: stores.iter().map(|&store| store.into()).collect(),
+        };
+        let attachment = Attachment {
+            drives: vec![
+                drive("drv-a", &["flume", "timber"]),
+                drive("drv-b", &["timber"]),
+                drive("drv-c", &[]),
+            ],
+            ..attachment_of(HOST_ID, "acct-1", &[])
+        };
+        write_attachment(&file, &attachment).expect("host.toml");
+        let cloud = weir_resident::sync::Backend::Cloud {
+            origin: Origin::of_address(CLOUD).expect("the fake's origin"),
+            host: HOST_ID.into(),
+        };
+        for (id, backend) in [
+            ("drv-a", cloud),
+            ("drv-b", weir_resident::sync::Backend::None),
+            ("drv-c", weir_resident::sync::Backend::None),
+        ] {
+            let attaching = accounts.attaching(id).expect("the file reads");
+            assert!(
+                attaching.holds(Some(&file), &backend),
+                "{id} attached by {} with {backend:?}",
+                file.display()
+            );
+        }
     }
 
     /// drive-stores' "The store of a drive syncs through its account's
@@ -1296,6 +1366,41 @@ pub(crate) mod tests {
             store.kept_at(&host.file("acct-1")),
             Some(cloud.calls.borrow()[0].key.clone())
         );
+    }
+
+    /// The attach writes each drive's stores into host.toml as the cloud's
+    /// answer gives them, and `stores = []` for a drive that holds none, so
+    /// each tool's weir syncs the stores the cloud keeps
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+    #[test]
+    fn writes_each_drives_stores() {
+        let (host, answer, _, _) = attach_told("stores", ACCT_1);
+        attached(&answer);
+        let written = read_attachment(&host.file("acct-1"))
+            .expect("host.toml reads")
+            .expect("host.toml");
+        let stores = |id: &str| {
+            written
+                .drives
+                .iter()
+                .find(|drive| drive.id == id)
+                .map(|drive| drive.stores.clone())
+        };
+        assert_eq!(
+            stores("drv-0d4f"),
+            Some(ATLAS_STORES.map(String::from).to_vec())
+        );
+        assert_eq!(stores("drv-7a21"), Some(vec![]));
+        let text = host.text("acct-1");
+        assert!(
+            text.contains(r#"stores = ["flume", "notes", "timber"]"#),
+            "{text}"
+        );
+        assert!(text.contains("stores = []"), "{text}");
+        for store in ATLAS_STORES {
+            assert!(written.syncs(store, "drv-0d4f"), "{store} of atlas syncs");
+            assert!(!written.syncs(store, "drv-7a21"), "{store} of bare syncs");
+        }
     }
 
     #[test]

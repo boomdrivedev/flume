@@ -90,6 +90,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_6s_apply_finding_goes_back_to_propose,
         },
         Scenario {
+            name: "fix round: change@10's and change@11's apply stopping short with found work starts main.propose#2/1, prompted with the found words, in the one settle its agent's going quiet runs",
+            cites: &["22", "46", "176"],
+            run: apply_finding_starts_propose_in_one_settle,
+        },
+        Scenario {
+            name: "fix round: change@10's and change@11's verify stopping short with found work starts main.apply#2/1, prompted with the found words, in the one settle its agent's going quiet runs",
+            cites: &["22", "46", "176"],
+            run: verify_finding_starts_apply_in_one_settle,
+        },
+        Scenario {
+            name: "run through: change@10's and change@11's propose delivering starts main.apply#1/1 in the one settle its agent's going quiet runs",
+            cites: &["46", "176"],
+            run: propose_delivering_starts_apply_in_one_settle,
+        },
+        Scenario {
             name: "fix round: change@6's failed first submission enters apply again, its session prompted with the merge queue's words, and the place is submitted again once verify delivers",
             cites: &["112", "131"],
             run: change_6s_failed_submission_goes_back_to_apply,
@@ -652,6 +667,75 @@ fn change_6s_apply_finding_goes_back_to_propose(_: &()) -> Outcome {
         prompt.contains(findings),
         "propose's second entry's prompt holds not the found words: {prompt}"
     );
+    Ok(())
+}
+
+/// The kinds flume holds as change@10 and change@11, by the name a launch
+/// gives and the version it runs.
+const CHANGE_10_AND_11: [(&str, u32); 2] = [("change@10", 10), ("change@11", 11)];
+
+/// Settles the place once, as its agent's going quiet does, and nothing
+/// more; then the session `session` has a live start, and, where `words`
+/// are given, its prompt holds them
+/// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+fn one_settle_starts(world: &World, id: &PlaceId, session: &str, words: Option<&str>) -> Outcome {
+    super::open_sessions::taken(&world.engine().settle_on_quiet(id))?;
+    let started = super::statecharts::session(world, id, session);
+    ensure!(
+        started.is_some_and(|(_, live)| live),
+        "the one settle did not start {session}: it reads {started:?}, the regions at {:?}",
+        super::statecharts::regions(world, id)
+    );
+    if let Some(words) = words {
+        let prompt = chart_prompt(world, id, session)?;
+        ensure!(
+            prompt.contains(words),
+            "{session}'s prompt holds not the words: {prompt}"
+        );
+    }
+    Ok(())
+}
+
+fn apply_finding_starts_propose_in_one_settle(_: &()) -> Outcome {
+    for (kind, version) in CHANGE_10_AND_11 {
+        let world = World::with_every_own_version();
+        let id = chart_change_at_apply(&world, kind, version)?;
+        let findings = "Task 1.2 asks for a seam the design rules out.";
+        finds(&world, "main.apply#1/1", findings)?;
+        one_settle_starts(&world, &id, "main.propose#2/1", Some(findings))
+            .map_err(|failure| format!("{kind}: {failure}"))?;
+    }
+    Ok(())
+}
+
+fn verify_finding_starts_apply_in_one_settle(_: &()) -> Outcome {
+    for (kind, version) in CHANGE_10_AND_11 {
+        let world = World::with_every_own_version();
+        let id = chart_change_at_apply(&world, kind, version)?;
+        change_6_to_verify(&world, &id, 1)?;
+        let findings = "Task 2.1 is ticked and its test fails.";
+        finds(&world, "main.verify#1/1", findings)?;
+        one_settle_starts(&world, &id, "main.apply#2/1", Some(findings))
+            .map_err(|failure| format!("{kind}: {failure}"))?;
+    }
+    Ok(())
+}
+
+fn propose_delivering_starts_apply_in_one_settle(_: &()) -> Outcome {
+    for (kind, version) in CHANGE_10_AND_11 {
+        let world = World::with_every_own_version();
+        launched(&world.engine.launch(&launch(kind, "plan", Some("plan it"))))?;
+        let id = World::id("change", "plan");
+        ensure_eq!(
+            world.status(&id)?.version,
+            version,
+            format!("the kind {kind} runs")
+        );
+        settled_to(&world, &id, "main.propose#1/1")?;
+        world.tick_groups("change/plan", "plan", FOUR_GROUPS, 0);
+        one_settle_starts(&world, &id, "main.apply#1/1", None)
+            .map_err(|failure| format!("{kind}: {failure}"))?;
+    }
     Ok(())
 }
 

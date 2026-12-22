@@ -180,6 +180,7 @@ in
         host = unset (table {
           agents = unset positive "The agents of flume's places running at once on the host, every caller's and stream's together, a whole number from 1; no bound where unset (70).";
           ends_expire = unset span "How long an end stays pending for a recipient before status shows it expired, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1, at least a second; flume's `168h` where unset (43, C.7).";
+          max_settles = unset positive "The places flume host's watch settles at once, each in its own task, a whole number from 1; flume's 8 where unset. A place past it waits for a settle to end, and a place whose settle runs is passed over until it ends. The managed layer alone gives it, so the module writes it and a local layer that sets it is not taken (C.7).";
           multiplexer = unset types.str "The terminal profile the host binds; the printed command where unset (190).";
           pool = unset types.str "The host's own pool (144).";
           terminal_app = unset types.str "The window profile the host binds; the printed window where unset (188).";
