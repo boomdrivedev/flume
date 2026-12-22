@@ -2459,18 +2459,37 @@ impl Terminal for Rex {
         tidy
     }
 
+    /// Each window a tidy kept, with what held it then, and each Rex
+    /// session a tidy kept in which no live place's window is recorded on
+    /// its server, from the records alone: it asks Rex nothing. A window a
+    /// tidy marked before it recorded what held it is named as kept for a
+    /// block flume did not open
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String> {
-        let opened = self.opened_blocks();
-        let mut kept: Vec<String> = self
-            .records_of("windows", "window")
+        let windows = self.records_of("windows", "window");
+        let mut kept: Vec<String> = windows
             .iter()
             .filter(|record| record.value["tidied"] == Value::Bool(true))
-            .filter_map(|record| self.held_window(record, &opened).err())
+            .map(|record| match record.value["kept"].as_str() {
+                Some(words) => words.to_string(),
+                None => format!(
+                    "the window {} ({}), kept by a tidy for a block flume did not open",
+                    record.label(),
+                    record.id
+                ),
+            })
             .collect();
         kept.extend(
             self.records_of("bases", "session")
                 .iter()
-                .filter_map(|record| self.held_session(record, &opened).ok().flatten()),
+                .filter(|base| {
+                    !windows.iter().any(|window| {
+                        window.socket == base.socket
+                            && window.value["tidied"] != Value::Bool(true)
+                            && window.value["session"].as_str() == Some(base.id.as_str())
+                    })
+                })
+                .filter_map(|base| base.value["kept"].as_str().map(str::to_string)),
         );
         kept
     }
@@ -2754,8 +2773,12 @@ impl Rex {
     ) -> Result<Option<String>, String> {
         let label = record.label().to_string();
         if let Err(kept) = self.held_window(record, opened) {
+            // The window kept is recorded with what holds it, which
+            // status's `kept` reads, asking Rex nothing
+            // (an-agent-lives-until-its-machine-sends-its-exit).
             let mut value = record.value.clone();
             value["tidied"] = Value::Bool(true);
+            value["kept"] = json!(kept);
             let _ = write_json(&record.path, &value);
             return Err(kept);
         }
@@ -2848,10 +2871,17 @@ impl Rex {
         let label = record.label().to_string();
         match self.held_session(record, opened) {
             Err(reason) => return Err(reason),
-            Ok(Some(kept)) => return Err(kept),
+            Ok(Some(kept)) => {
+                // The Rex session kept is recorded with what holds it,
+                // which status's `kept` reads, asking Rex nothing
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                mark_kept(record, Some(&kept));
+                return Err(kept);
+            }
             Ok(None) => {}
         }
         if self.live_windows(record)? {
+            mark_kept(record, None);
             return Ok(None);
         }
         let args = json!({"session_id": record.id}).to_string();
@@ -2953,6 +2983,34 @@ impl Rex {
                 foreign.join(", ")
             )
         }))
+    }
+}
+
+/// `record` written again with `kept`, the words of what holds its Rex
+/// session, or with none, keeping when it was made, so the order of the
+/// records stays; nothing written where it holds them already.
+fn mark_kept(record: &Record, kept: Option<&str>) {
+    let mut value = record.value.clone();
+    match (kept, value.as_object_mut()) {
+        (Some(words), Some(map)) => {
+            map.insert("kept".into(), json!(words));
+        }
+        (None, Some(map)) => {
+            map.remove("kept");
+        }
+        (_, None) => return,
+    }
+    if value == record.value {
+        return;
+    }
+    let made = fs::metadata(&record.path).and_then(|meta| meta.modified());
+    if write_json(&record.path, &value).is_ok() {
+        if let Ok(made) = made {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&record.path)
+                .and_then(|file| file.set_modified(made));
+        }
     }
 }
 
@@ -4231,6 +4289,82 @@ mod tests {
         }
         assert!(ran.none(), "a rex command was run");
         assert!(!scratch.join("terminal").exists(), "something was recorded");
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "kept asks Rex nothing": a
+    /// window and a Rex session a tidy kept for a person's block, and a
+    /// Rex session a tidy kept in which a live place's window is now
+    /// recorded, over a stand-in that logs each call.
+    #[test]
+    fn rexs_kept_reads_its_records_and_asks_rex_nothing() {
+        let (rex, scratch, ran) = over_records("kept");
+        let socket = scratch.join("rex.sock");
+        let window = "the window fix--one (w1), held by the block b9 flume did not open";
+        let session = "the Rex session acme main (s1), held by the block b9 flume did not open";
+        recorded(
+            &rex.window_record(&place(), &socket),
+            json!({
+                "window": "w1",
+                "session": "s1",
+                "socket": socket,
+                "label": place_short(&place()),
+                "place": place().location,
+                "repository": place().repository,
+                "base": place().base,
+                "tidied": true,
+                "kept": window,
+            }),
+            1,
+        );
+        recorded(
+            &rex.base_record(&place(), &socket),
+            json!({
+                "session": "s1",
+                "socket": socket,
+                "repository": place().repository,
+                "base": place().base,
+                "label": base_label(&place()),
+                "kept": session,
+            }),
+            2,
+        );
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            base: "dev".into(),
+            ..place()
+        };
+        recorded(
+            &rex.base_record(&other, &socket),
+            json!({
+                "session": "s2",
+                "socket": socket,
+                "repository": other.repository,
+                "base": other.base,
+                "label": base_label(&other),
+                "kept": "the Rex session acme dev (s2), held by the block b8 flume did not open",
+            }),
+            3,
+        );
+        recorded(
+            &rex.window_record(&other, &socket),
+            json!({
+                "window": "w2",
+                "session": "s2",
+                "socket": socket,
+                "label": place_short(&other),
+                "place": other.location,
+                "repository": other.repository,
+                "base": other.base,
+            }),
+            4,
+        );
+        assert_eq!(
+            Terminal::kept(&rex),
+            vec![window.to_string(), session.to_string()]
+        );
+        assert!(ran.none(), "kept called Rex");
         let _ = fs::remove_dir_all(scratch);
     }
 
