@@ -56,6 +56,10 @@ At the first unanswered call the open returns. It closes nothing: a close sent t
 
 herdr's record is written before the first making call, under the identity, and names the server, the place, the repository and base, the workspace label, a SHA-256 digest of the secret, the start's folder, when the open was asked and its bound, the pane once known, and `unanswered` with `nothing_since`. Rex's `claim` record gains the server, the repository and base, the digest, the bound and the same two fields. The digest is used because the record is found by the secret and never needs to give it out.
 
+A herdr call that goes unanswered before the open knows its server, `session list` or the `pane list` that finds the pane to open beside, leaves no record: nothing was made, so the watch hears the start gone at once.
+
+Both profiles hear an open's calls and judge its later looks through one module, `terminal/unanswered.rs`, so the two cannot drift apart. It names no tool.
+
 ### 3. herdr finds by pane, by name, then by secret
 
 `found` on such a record asks `pane get` for a known pane, `agent get <herdr_name>`, then `pane list` on the server and `pane process-info` of each pane that no record of flume's names. A pane is the start's where its shell's environment carries a secret whose digest is the record's. The environment reading moves from `hold.rs` to a module both use.
@@ -69,6 +73,8 @@ A pane whose process cannot be read counts as unread only where it stands in a w
 ### 4. Rex finds by the block's label
 
 The label is in the layout of the call that makes the block, so a block that comes up late has it. Rex's `Call` gives a call past its bound and one that never ran as one answer today; it tells them apart as herdr's does. `session.list` and `session.view` give every block of the server. Where the block's child can be read, the secret must match too. The block, its window and its Rex session are recorded as an answered open records them.
+
+A child whose environment macOS hides, as the start script's `/bin/sh` is, says nothing against the label, which only flume writes. Once its block is found, the record drops `unanswered` and reads as an answered open's.
 
 ### 5. Nothing left takes two answered reads a bound apart
 
@@ -94,9 +100,13 @@ A pane with nothing but its shell reads `Stopped` from the terminal while its wa
 
 A caller's retry, stop, drop or done settles the place first, so it acts on the newest answer. If the start is still unread it is refused before it writes, force or not, because force can end an agent only where one is found.
 
+Where a caller keeps watch, a stop, a drop and a done make that settle only on a place with a live unanswered start, since every other start's record is as new as the watch.
+
 ### 9. An end says that the agent outlives its start
 
 `EndOf::Outlives { stage, start, since }`, keyed `outlives/<stage>/<start>`, is recorded as `Unread` and `OwnWork` are, once per start, by the settle that finds `outlives_since` at least the stage's working limit old with the start neither exited nor ended quiet. It holds for each start closed never begun, since an agent that will not go quiet needs its caller whichever way its start closed. Its words in `ends.rs` name the agent, that it holds room and that flume does not end it, or that the terminal has not answered whether it runs, and give the command that ends it by force.
+
+The notice gives the command that ends the agent by force: `flume stop <place> --force`, or, for a statechart's session at work, `flume retry <place> --stage <stage> --force`, which leaves the other sessions running.
 
 `outlives_since` is written at the first settle that reads the agent not quiet, and unread is not quiet. So a terminal that never answers is said by the same end.
 
@@ -108,6 +118,7 @@ Not taken: an end at the first settle. An agent coming up works for a moment, an
 - [A pane in the base's workspace that flume cannot read keeps the start unknown] → the end of decision 9 says so to the caller, and closing the pane settles it.
 - [A terminal that hangs holds room for each open it left] → that is the brief: the room is taken until the terminal says otherwise. Status names each such start.
 - [`pane process-info` of each pane costs calls] → only for an unanswered start, only at a settle, and panes that a record names are skipped.
+- [herdr's client exchanges a greeting with its server before it asks for a workspace, so a server frozen before an open is asked for nothing] → the tools test freezes the server as that request arrives, through a socket of its own.
 
 ## Migration Plan
 
