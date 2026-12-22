@@ -608,7 +608,9 @@ impl Engine {
     /// and flume host's start each take: a session of a stage that no
     /// longer works ended, and a command's run read; else `deliver` for a
     /// starting or started stage, which closes it never begun or lost at
-    /// its agent's exit; `begun_after` for a never-begun one; `read_end`
+    /// its agent's exit; `begun_after` for a never-begun one, and then
+    /// `brought_back`, which ends what stands in its pane once quiet, or
+    /// leaves it for a person in a conversation's; `read_end`
     /// for a begun, stuck or lost one, which closes it delivered or lost,
     /// or ends what stands in a lost stage's pane once quiet; and
     /// `close_session` for one ended short, which lets its agent go. It
@@ -637,7 +639,7 @@ impl Engine {
         let at = Some(index);
         match stage.state {
             StageState::Starting | StageState::Started => self.deliver(id, at),
-            StageState::NeverBegun => self.begun_after(id, at),
+            StageState::NeverBegun => self.begun_after(id, at) || self.brought_back(id, at),
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
             StageState::EndedShort => self.close_session(id, at),
             _ => false,

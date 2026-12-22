@@ -53,7 +53,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 6. A bare agent in a never-begun start's pane
 
-- [ ] 6.1 `close_step`'s never-begun step in `crates/flume-core/src/settle.rs`, which the settle's step, the session step in `crates/flume-core/src/chart.rs` and `close_exited` take, runs `begun_after` and then `brought_back`, as decision 5 gives. Where the start's observation is exited and its terminal reads something standing under its identity, `brought_back` acts on it:
+- [x] 6.1 `close_step`'s never-begun step in `crates/flume-core/src/settle.rs`, which the settle's step, the session step in `crates/flume-core/src/chart.rs` and `close_exited` take, runs `begun_after` and then `brought_back`, as decision 5 gives. Where the start's observation is exited and its terminal reads something standing under its identity, `brought_back` acts on it:
   - for a stage that is not a conversation, it ends that agent once quiet through `end_foreign`;
   - for a conversation's stage, it writes `left_in_pane` on the stage's end once, and sends and ends nothing.
 

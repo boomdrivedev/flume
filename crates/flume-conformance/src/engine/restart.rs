@@ -48,6 +48,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_start_starting_when_its_host_stopped,
         },
         Scenario {
+            name: "restart: after a reboot a starting code start whose pane came back bare closes never begun at the host's start, and its bare agent is ended once quiet",
+            cites: &["31", "77"],
+            run: a_reboot_while_code_starts,
+        },
+        Scenario {
+            name: "restart: a bare agent in a never-begun code stage's pane is ended once quiet and never sent its prompt",
+            cites: &["31", "77"],
+            run: a_bare_agent_in_a_never_begun_code_stages_pane,
+        },
+        Scenario {
             name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the store of the place's drive holding it once and each recipient's position there at its number",
             cites: &["43", "77"],
             run: a_confirmed_end_across_a_restart_with_the_drive_unread,
@@ -478,6 +488,91 @@ fn a_start_starting_when_its_host_stopped(_: &()) -> Outcome {
             .map(|waiting| (waiting.act, waiting.stage.as_deref())),
         Some((Act::Retry, Some("code"))),
         "what the first fix waits on its caller for"
+    );
+    Ok(())
+}
+
+/// The held-state spec's scenario "A reboot while code starts, its pane
+/// brought back bare": the host's start closes code never begun, exited by
+/// the reboot, and ends the agent the terminal brought back in its pane
+/// once quiet, sending it nothing
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_reboot_while_code_starts(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    starting_when_stopped(&world, &id, &code);
+    world.host.reboot();
+    world.restart();
+    world.terminal.forget_all();
+    world.agent.bring_back_bare(&code);
+    world.terminal.log.clear();
+    let sent = world.terminal.sent_to(&code).len();
+    world.engine().on_host_start();
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code after the host's start"
+    );
+    ensure_eq!(
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .and_then(|start| start.observed)
+            .map(|observed| observed.observation),
+        Some(Observation::Exited {
+            exit: Exit::Rebooted
+        }),
+        "code's start"
+    );
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.terminal.sent_to(&code).len(),
+            world.queue_running()
+        ),
+        (vec![format!("close {code}")], sent, 0),
+        "the agents closed, what the bare agent was sent and the agents running"
+    );
+    Ok(())
+}
+
+/// The held-state spec's scenario "A bare agent in a never-begun code
+/// stage's pane": the settle that closes code never begun leaves the bare
+/// agent working in its pane, and the settle that reads it quiet ends it,
+/// neither sending it anything
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn a_bare_agent_in_a_never_begun_code_stages_pane(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    starting_when_stopped(&world, &id, &code);
+    world.restart();
+    world.terminal.forget_all();
+    world.agent.bring_back_bare(&code);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    let sent = world.terminal.sent_to(&code).len();
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.of("close"),
+            world.terminal.sent_to(&code).len()
+        ),
+        (Some(StageState::NeverBegun), vec![], sent),
+        "code, the agents closed and what the bare agent was sent at the first settle"
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.terminal.sent_to(&code).len()
+        ),
+        (vec![format!("close {code}")], sent),
+        "the agents closed and what the bare agent was sent at the second settle"
     );
     Ok(())
 }
