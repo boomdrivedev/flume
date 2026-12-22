@@ -338,6 +338,36 @@ ends nothing for it. A watch whose server does not answer leaves its
 agent unknown: the start holds its room, and status says why and since
 when.
 
+### What herdr brings back after a restart
+
+A restart of herdr ends every agent it ran, and each start's watch
+hears that exit, so the start closes as its state names and holds no
+room. herdr's restore then brings each pane back with a plain
+`claude --resume` in it: no Flume plugin, no prompt and no word under
+the start's identity. That copy holds an account's seat and sits idle,
+and no count of room gives it.
+
+Before the place's next start opens, flume reads each earlier start of
+the place whose exit it heard, and what herdr shows standing under its
+identity. A copy that waits is ended as `flume stop` with no force ends
+an agent, and flume host's log says so:
+
+```text
+flume ended the agent the terminal brought back under flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 in ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs, before the start of code
+```
+
+While a copy works, asks or cannot be read, or stands in a
+conversation's pane, where you may be talking in it, flume ends nothing
+and the start waits for room. `flume status` gives the wait under
+`waits_on_session`, naming the copy:
+
+```text
+the agent the terminal brought back under flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 still stands, not quiet
+```
+
+The start opens at the first settle after the copy goes quiet or you
+close it.
+
 ### Programs herdr reads through its integration
 
 herdr reads the state of OMP, `omp`, and MastraCode, `mastracode`, only
