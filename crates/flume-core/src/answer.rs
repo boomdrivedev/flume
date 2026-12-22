@@ -1283,6 +1283,10 @@ pub fn to_role(needs: Option<StopKind>, role: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostStatus {
     pub running: u32,
+    /// Each start behind `running`, as one reading of the host's starts
+    /// gave it (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub bound: Option<u32>,
     pub room: Option<u32>,
     pub queue: Vec<Queued>,
@@ -1431,6 +1435,7 @@ impl Default for HostStatus {
     fn default() -> HostStatus {
         HostStatus {
             running: 0,
+            holding: vec![],
             bound: None,
             room: None,
             queue: vec![],
@@ -1731,6 +1736,9 @@ pub struct StreamStatus {
     pub title: TitleHeld,
     pub priority: i64,
     pub running: u32,
+    /// Each start behind the stream's `running`.
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub bound: Option<u32>,
     pub room: Option<u32>,
     pub queue: Vec<Queued>,
@@ -1817,6 +1825,35 @@ pub struct TerminalStatus {
     pub watch: HostWatch,
 }
 
+/// A start that holds room, behind a count of agents running: its place,
+/// its stage, its identity, its stage's state, delivered and never begun
+/// among them, its stream, the label and the account it runs under, none
+/// where it runs under none, and its observation, whole where status gave
+/// its place's agent so. A start holds room from when it takes it until
+/// its agent exits, whatever its close
+/// (a-start-holds-room-only-while-its-agent-lives,
+/// how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingStart {
+    pub place: PlaceId,
+    pub stage: String,
+    pub identity: String,
+    pub state: StageState,
+    pub stream: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub account: Option<HoldingAccount>,
+    pub observation: Observation,
+}
+
+/// The account a start runs under: its pool and its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingAccount {
+    pub pool: String,
+    pub name: String,
+}
+
 /// A label of a stream: the stream's agents it is owed, those of them it
 /// holds reserved, its agents running, each counted by the label it
 /// started under, and its stages waiting for room. `reserve` and
@@ -1834,6 +1871,9 @@ pub struct LabelStatus {
     pub reserve: u32,
     pub keep_free: u32,
     pub running: u32,
+    /// Each start behind the label's `running`.
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub waiting: u32,
 }
 
@@ -1894,6 +1934,9 @@ pub struct AccountStatus {
     pub name: String,
     pub program: String,
     pub running: u32,
+    /// Each start behind the account's `running`.
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub bound: Option<u32>,
     pub spent_until: Option<Seconds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

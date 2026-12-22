@@ -2932,6 +2932,7 @@ mod tests {
                 paused: Some(mark("ctl-4", 1_796_641_380)),
                 draining: None,
             }],
+            holding: vec![],
         };
         let personal = StreamStatus {
             name: "personal".into(),
@@ -3539,6 +3540,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            holding: vec![],
         };
         let kitty = "the stream office names the terminal app kitty, and no window profile is named kitty; the window profiles there are: printed";
         let fault = "the label ops of the stream office holds pool, which no label takes";
@@ -3605,6 +3607,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            holding: vec![],
         };
         let two = stream(
             vec![
@@ -4479,6 +4482,7 @@ mod tests {
                         past: None,
                         home: None,
                         home_unread: None,
+                        holding: vec![],
                     },
                     AccountStatus {
                         name: "work-2".into(),
@@ -4493,6 +4497,7 @@ mod tests {
                         past: None,
                         home: None,
                         home_unread: None,
+                        holding: vec![],
                     },
                     AccountStatus {
                         name: "work-3".into(),
@@ -4507,6 +4512,7 @@ mod tests {
                         past: None,
                         home: None,
                         home_unread: None,
+                        holding: vec![],
                     },
                     AccountStatus {
                         name: "work-4".into(),
@@ -4524,6 +4530,7 @@ mod tests {
                         past: None,
                         home: None,
                         home_unread: None,
+                        holding: vec![],
                     },
                 ],
             }],
@@ -5302,6 +5309,7 @@ mod tests {
             past,
             home: None,
             home_unread: None,
+            holding: vec![],
         }
     }
 
@@ -7608,6 +7616,7 @@ mod tests {
                     threshold: None,
                     past: vec![],
                     controls: vec![],
+                    holding: vec![],
                 },
                 StreamStatus {
                     name: "personal".into(),
@@ -7647,6 +7656,7 @@ mod tests {
                     threshold: None,
                     past: vec![],
                     controls: vec![],
+                    holding: vec![],
                 },
                 StreamStatus {
                     name: "default".into(),
@@ -7686,6 +7696,7 @@ mod tests {
                     threshold: None,
                     past: vec![],
                     controls: vec![],
+                    holding: vec![],
                 },
             ],
             ..HostStatus::default()
@@ -7843,6 +7854,7 @@ mod tests {
                 keep_free: 1,
                 running: 1,
                 waiting: 1,
+                holding: vec![],
             }],
             reserves,
             refused: refused.map(str::to_string),
@@ -7852,6 +7864,7 @@ mod tests {
             threshold: None,
             past: vec![],
             controls: vec![],
+            holding: vec![],
         };
         let host = HostStatus {
             streams: vec![
@@ -7937,6 +7950,7 @@ mod tests {
                 keep_free: 0,
                 running: 0,
                 waiting: 0,
+                holding: vec![],
             }],
             reserves: Reserves::None,
             refused: None,
@@ -7946,6 +7960,7 @@ mod tests {
             threshold,
             past,
             controls: vec![],
+            holding: vec![],
         };
         let host = HostStatus {
             streams: vec![

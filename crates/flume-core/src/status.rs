@@ -140,9 +140,16 @@ impl Engine {
             .iter()
             .filter_map(|status| Some((status.place.clone(), status.agent.as_ref()?.state)))
             .collect();
+        let whole: BTreeMap<String, Observation> = places
+            .iter()
+            .filter_map(|status| {
+                let agent = status.agent.as_ref()?;
+                Some((agent.identity.clone(), agent.observation.clone()))
+            })
+            .collect();
         Answer::Status {
             places,
-            host: self.host_status(&agents, &owing),
+            host: self.host_status(&agents, &whole, &owing),
             repositories: vec![],
         }
     }
