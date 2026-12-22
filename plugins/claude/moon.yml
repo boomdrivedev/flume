@@ -4,8 +4,17 @@ language: 'typescript'
 layer: 'application'
 
 tasks:
+  # In a copy, as root:format does, so it writes no file of the checkout
+  # (a-check-leaves-each-tracked-file-as-it-found-it). treefmt finds the root of
+  # the copy by its devenv.nix.
   format:
-    command: 'treefmt --ci plugins/claude'
+    script: |
+      copy=$(mktemp -d) || exit 1
+      trap 'rm -rf "$copy"' EXIT
+      mkdir "$copy/a" "$copy/b" || exit 1
+      git ls-files -z -- devenv.nix plugins/claude | tar --null -T - -cf - | tar -xf - -C "$copy/a" || exit 1
+      cp -RP "$copy/a/." "$copy/b" || exit 1
+      (cd "$copy/b" && treefmt --ci plugins/claude) || { cd "$copy" && git --no-pager diff --no-index --no-prefix a b; exit 1; }
     inputs: ['/plugins/claude/**/*', '/treefmt.nix', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
