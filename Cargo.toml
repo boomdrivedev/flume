@@ -26,6 +26,7 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+proptest = "1"
 # git read in flume's own process, at sluice's version and with sluice's
 # features, as sluice host reads the same clones: the refs, objects,
 # trees, configuration and worktrees that status, each settle, each wake
