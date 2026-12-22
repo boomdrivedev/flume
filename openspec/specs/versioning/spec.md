@@ -121,7 +121,7 @@ version, empty where flume has none
 
 `.config/timber.toml` SHALL declare `flume`, of no output, prefix `v`,
 its paths holding the inputs of `nix:build`, `plugins/**` and
-`.claude-plugin/**`, and `site`, of the one `file` `site.tar.gz` that
+`.claude-plugin/**`, and `site`, of the one `file` `flume-site.tar.gz` that
 `site:release` builds, prefix `site-v`, its paths holding that task's
 inputs. `root:release` SHALL fail naming each break
 (`a-version-belongs-to-a-declared-component@599ce9146994`,
@@ -240,15 +240,16 @@ the three, each of the three missing, and each that installs Nix
 
 `.config/timber.toml` SHALL install flume's GitHub release, `github` of
 `flume`, by `github_release` with no asset, and the site's Worker, `live`
-of `site`, by `cloudflare_workers` from `site/`, each following `beta`
-and applied in `timber.yml`'s job. `site/wrangler.jsonc` SHALL name the
+of `site`, by `cloudflare_workers` from `site/`, its `archive`
+`flume-site.tar.gz`, each following `beta` and applied in
+`timber.yml`'s job. `site/wrangler.jsonc` SHALL name the
 Worker `flume-site` and its custom domain `flume.boomdrive.dev`
 (`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`).
 
 #### Scenario: beta takes a landing
 
 - **WHEN** beta takes a version of `flume` and a version of `site`
-- **THEN** the cloud dispatches `timber.yml` for each installation, which makes the GitHub release of `v<version>` with its notes, and deploys `site.tar.gz` to `flume-site` at https://flume.boomdrive.dev
+- **THEN** the cloud dispatches `timber.yml` for each installation, which makes the GitHub release of `v<version>` with its notes, and deploys `flume-site.tar.gz` to `flume-site` at https://flume.boomdrive.dev
 
 ### Requirement: timber's policy lists timber.yml as its signer main and sluice.yml as its signer forge
 

@@ -21,7 +21,7 @@ tasks:
       - '!/site/dist/**/*'
       - '!/site/.astro/**/*'
       - '!/site/shots/**/*'
-      - '!/site/site.tar.gz'
+      - '!/site/flume-site.tar.gz'
       - '/devenv.nix'
       - '/devenv.lock'
     tags: [check-fast, check-static, devenv]
@@ -61,7 +61,7 @@ tasks:
       - '!/site/dist/**/*'
       - '!/site/.astro/**/*'
       - '!/site/shots/**/*'
-      - '!/site/site.tar.gz'
+      - '!/site/flume-site.tar.gz'
       - '/devenv.nix'
       - '/devenv.lock'
     tags: [check-fast, check-static, devenv]

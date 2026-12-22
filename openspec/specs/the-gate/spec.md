@@ -169,7 +169,7 @@ of the host user's
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 `site:release` SHALL install the packages `site/bun.lock` locks for the
 build, frozen, with the pool's network, build the site, and pack
-`dist/` as `site/site.tar.gz`, the output of timber's component `site`
+`dist/` as `site/flume-site.tar.gz`, the output of timber's component `site`
 (`a-site-is-a-component-that-timber-publishes-and-applies`).
 
 #### Scenario: A candidate of main or of a bolt that changes the site

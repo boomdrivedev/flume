@@ -120,7 +120,7 @@ are `site/README.md`.
 line alone written by hand, runs one job of one step, timber's action: at
 each push of main it publishes the landing, a version of `flume`, a tag
 `v<version>` and no archive, and of `site`, `site-v<version>` with
-`site.tar.gz`, and follows each into `beta`; at the cloud's dispatch it
+`flume-site.tar.gz`, and follows each into `beta`; at the cloud's dispatch it
 applies an installation, flume's GitHub release or the site's Worker
 `flume-site` at https://flume.boomdrive.dev. `sluice.yml` runs main's
 gate's runs that no host takes, on the pool `forge` of

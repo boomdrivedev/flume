@@ -26,8 +26,8 @@ tasks:
     script: |
       bun install --frozen-lockfile --production
       bun ./node_modules/astro/bin/astro.mjs build
-      tar -czf site.tar.gz -C dist .
+      tar -czf flume-site.tar.gz -C dist .
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
-    inputs: ['/site/**/*', '!/site/node_modules/**/*', '!/site/dist/**/*', '!/site/.astro/**/*', '!/site/shots/**/*', '!/site/site.tar.gz', '/.prototools']
-    outputs: ['site.tar.gz']
+    inputs: ['/site/**/*', '!/site/node_modules/**/*', '!/site/dist/**/*', '!/site/.astro/**/*', '!/site/shots/**/*', '!/site/flume-site.tar.gz', '/.prototools']
+    outputs: ['flume-site.tar.gz']
