@@ -46,4 +46,4 @@ Each task here adds the scenarios it names, and its check runs the engine's scen
 
 ## 6. The site
 
-- [ ] 6.1 `guides/places-and-herdr.mdx` says what flume does where the terminal does not answer an open, `reference/state.md` gives a start's `unanswered` and the end `outlives`, and `guides/callers-and-holds.md` gives the end's key and what clears it. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 6.1 `guides/places-and-herdr.mdx` says what flume does where the terminal does not answer an open, `reference/state.md` gives a start's `unanswered` and the end `outlives`, and `guides/callers-and-holds.md` gives the end's key and what clears it. Check: `sluice exec <base> -- moon run site:build`.
