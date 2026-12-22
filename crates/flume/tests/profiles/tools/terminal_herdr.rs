@@ -2481,6 +2481,47 @@ fn s48_a_persons_pane_keeps_the_workspace_named() {
     );
 }
 
+/// The person's pane split into the place's own tab: the tab and its
+/// workspace stand, and both are named.
+#[test]
+fn s48_a_persons_pane_in_the_places_tab_keeps_the_tab_named() {
+    let server = TestServer::start("herdr-person-tab");
+    let profile = server.profile();
+    let place = server.place("fix--one");
+    let who = identity(1);
+    let pane = opened_in(&server, &profile, &place, &who, &server.command(&[]));
+    let mine = server.herdr(&[
+        "pane",
+        "split",
+        &pane.id,
+        "--direction",
+        "right",
+        "--no-focus",
+    ]);
+    let mine = mine["pane"]["pane_id"].as_str().unwrap().to_string();
+    let (tab, _) = profile.tab(&place).expect("the tab");
+    assert_eq!(profile.close(&who), Closed::Closed, "close");
+    let tidy = profile.tidy(&place);
+    let named = |kept: &[String], what: &str| {
+        kept.iter()
+            .any(|kept| kept.starts_with(what) && kept.contains(&mine))
+    };
+    assert!(
+        named(&tidy.kept, "the tab ") && named(&tidy.kept, "the workspace "),
+        "the tidy's kept: {tidy:?}"
+    );
+    assert!(
+        server.try_herdr(&["pane", "get", &mine]).is_ok(),
+        "the person's pane was closed"
+    );
+    let kept = profile.kept();
+    assert!(
+        named(&kept, "the tab ") && kept.iter().any(|kept| kept.contains(&tab)),
+        "kept names not the tab {tab}: {kept:?}"
+    );
+    assert!(named(&kept, "the workspace "), "kept: {kept:?}");
+}
+
 #[test]
 fn s49_titles_follow_the_stage_and_a_clue_that_fails_fails_nothing() {
     let server = TestServer::start("herdr-clues");

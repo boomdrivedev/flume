@@ -1173,7 +1173,7 @@ impl Rex {
         if self.sessions(socket)?.contains(&record.id) {
             return Ok(Some(record.id));
         }
-        let _ = fs::remove_file(&record.path);
+        self.forget_session(&record);
         Ok(None)
     }
 
@@ -2551,9 +2551,7 @@ impl Terminal for Rex {
                 &["api", "call", "-s", &base.id, "session.set_label", &args],
             ) {
                 Ok(Labelled::Set) => shown = true,
-                Ok(Labelled::NotFound) => {
-                    let _ = fs::remove_file(&base.path);
-                }
+                Ok(Labelled::NotFound) => self.forget_session(base),
                 Ok(Labelled::NoServer) => {}
                 Err(reason) => failures.push(format!(
                     "the Rex session {} ({}) at {}: {reason}",
@@ -2897,15 +2895,15 @@ impl Rex {
         let args = json!({"session_id": record.id}).to_string();
         match self.ask(&record.socket, &["api", "call", "session.destroy", &args]) {
             Call::Answered(_) => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_session(record);
                 Ok(Some(format!("the Rex session {label}")))
             }
             call if call.no_server() => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_session(record);
                 Ok(None)
             }
             Call::Refused(words) if words.contains("not found") => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_session(record);
                 Ok(None)
             }
             call => Err(format!(
@@ -2913,6 +2911,28 @@ impl Rex {
                 record.id,
                 call.answer().err().unwrap_or_default()
             )),
+        }
+    }
+
+    /// The record of a Rex session Rex no longer has dropped, and that of
+    /// each window a tidy kept in it, so nothing names or asks about
+    /// either again.
+    fn forget_session(&self, record: &Record) {
+        let _ = fs::remove_file(&record.path);
+        self.forget_kept_windows(record, &BTreeSet::new());
+    }
+
+    /// The record of each window a tidy kept in the Rex session `record`
+    /// names dropped, but of those in `listed`.
+    fn forget_kept_windows(&self, record: &Record, listed: &BTreeSet<&str>) {
+        for window in self.records_of("windows", "window") {
+            if window.value["tidied"] == Value::Bool(true)
+                && window.socket == record.socket
+                && window.value["session"].as_str() == Some(record.id.as_str())
+                && !listed.contains(window.id.as_str())
+            {
+                let _ = fs::remove_file(&window.path);
+            }
         }
     }
 
@@ -2949,7 +2969,9 @@ impl Rex {
 
     /// The base's Rex session `record` names, named with what holds it,
     /// where it holds no window of a live place and a block flume did not
-    /// open stands in it; none otherwise; or why it could not be read.
+    /// open stands in it; none otherwise; or why it could not be read. The
+    /// record of a window a tidy kept in it goes once Rex no longer lists
+    /// that window.
     fn held_session(
         &self,
         record: &Record,
@@ -2973,6 +2995,11 @@ impl Rex {
         };
         let places = self.place_windows(&record.socket);
         let windows: Vec<&Value> = view["windows"].as_array().into_iter().flatten().collect();
+        let listed = windows
+            .iter()
+            .filter_map(|window| window["window_id"].as_str())
+            .collect();
+        self.forget_kept_windows(record, &listed);
         if windows
             .iter()
             .filter_map(|window| window["window_id"].as_str())
@@ -4383,6 +4410,59 @@ mod tests {
             vec![window.to_string(), session.to_string()]
         );
         assert!(ran.none(), "kept called Rex");
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A window a person's block
+    /// held": the window `w1` a tidy kept is one the Rex session lists no
+    /// more, and `w3` one it still lists, when another place on the base is
+    /// tidied.
+    #[test]
+    fn a_window_a_tidy_kept_is_named_until_rex_lists_it_no_more() {
+        let (_, scratch, _) = over_records("window-kept");
+        let ran = RexAnswers::new(|call, _| {
+            if call.args.contains(&"session.view") {
+                return printed(
+                    r#"{"windows":[{"window_id":"w3","layers":[{"blocks":[{"block_id":"b9"}]}]}]}"#,
+                );
+            }
+            printed("{}")
+        });
+        let rex = Rex::new(scratch.join("terminal/rex"))
+            .with_program(scratch.join("no-rex"))
+            .with_runs(ran.clone());
+        let socket = scratch.join("s.sock");
+        window_recorded(&rex, "w1", "s1", &socket, 1, true);
+        base_recorded(&rex, &place(), "s1", &socket, 3);
+        let still = PlaceRef {
+            location: "/r/places/fix--three".into(),
+            ..place()
+        };
+        let words = "the window fix--three (w3), held by the block b9 flume did not open";
+        recorded(
+            &rex.window_record(&still, &socket),
+            json!({
+                "window": "w3",
+                "session": "s1",
+                "socket": socket,
+                "place": still.location,
+                "tidied": true,
+                "kept": words,
+            }),
+            2,
+        );
+        assert_eq!(Terminal::kept(&rex).len(), 2);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place()
+        };
+        let _ = rex.tidy(&other);
+        let kept = Terminal::kept(&rex);
+        assert!(
+            kept.iter().any(|kept| kept == words) && kept.iter().all(|kept| !kept.contains("w1")),
+            "{kept:?}"
+        );
         let _ = fs::remove_dir_all(scratch);
     }
 
