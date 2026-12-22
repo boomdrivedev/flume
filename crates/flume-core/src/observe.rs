@@ -4,7 +4,11 @@
 //! living until the watch its terminal armed on its exit hears the exit;
 //! unknown while that watch's sender is out of reach; or exited, with why.
 //! Whether it lives comes from the watch alone: no agent is asked and no
-//! process read. Read whole, a living agent's doing comes from its
+//! process read. A start begun before the host's last boot is exited by
+//! the reboot, whatever its terminal answers for its identity: no process
+//! flume recorded outlives a reboot, so no watch is armed for it and its
+//! terminal is asked nothing
+//! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages). Read whole, a living agent's doing comes from its
 //! terminal, a reading of it stopped while its watch heard no exit taken as
 //! unknown, so it is never quiet by it, and what it said from its own
 //! record. The record's observation is a cache the observation overrides
@@ -126,9 +130,11 @@ impl Engine {
 
     /// Whether `start`'s agent lives: coming up while flume's opening
     /// command runs; exited, never opened, where no agent was named once it
-    /// ran no more; its recorded exit, which is final; else what its watch
-    /// heard, a watch with no sender yet coming up until its stage's limit
-    /// passes from its start and exited, never renewed, after.
+    /// ran no more; its recorded exit, which is final; exited by the
+    /// reboot where it began before the host's last boot, its terminal
+    /// asked nothing; else what its watch heard, a watch with no sender yet
+    /// coming up until its stage's limit passes from its start and exited,
+    /// never renewed, after.
     fn life(&self, id: &PlaceId, start: &StartHeld) -> Observation {
         if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
             return Observation::ComingUp;
@@ -140,6 +146,18 @@ impl Engine {
         }
         if let Some(observed) = start.observed.as_ref().filter(|_| start.exited()) {
             return observed.observation.clone();
+        }
+        // No process flume recorded outlives a reboot, whatever the
+        // terminal brought back under the start's identity
+        // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+        if self
+            .host
+            .booted_at()
+            .is_some_and(|booted| start.started_at < booted)
+        {
+            return Observation::Exited {
+                exit: Exit::Rebooted,
+            };
         }
         match self.heard(start) {
             Heard::Nothing => Observation::lives(),
@@ -562,6 +580,46 @@ mod tests {
             engine.observe(&id, &start, Look::Life),
             Observation::Exited { exit: Exit::Gone }
         );
+    }
+
+    #[test]
+    fn observe_a_start_begun_before_the_hosts_boot_as_exited_by_the_reboot() {
+        let world = World::new();
+        let (id, start) = begun(&world, &world.engine(), "one");
+        world.host.reboot();
+        world
+            .terminal
+            .set_state(&start.identity, AgentState::Working);
+        world.terminal.log.clear();
+        let engine = world.engine();
+        assert_eq!(
+            engine.observe(&id, &start, Look::Whole),
+            Observation::Exited {
+                exit: Exit::Rebooted
+            },
+            "exited whatever its terminal answers"
+        );
+        assert!(
+            world.terminal.log.calls().is_empty(),
+            "no watch armed and its terminal asked nothing: {:?}",
+            world.terminal.log.calls()
+        );
+        assert!(!engine.watches.holds(&start.identity));
+    }
+
+    /// The agent-observation spec's scenario "A start begun after the
+    /// boot".
+    #[test]
+    fn observe_a_start_begun_after_the_hosts_boot_by_its_watch() {
+        let world = World::new();
+        world.host.reboot();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        assert_eq!(
+            engine.observe(&id, &start, Look::Life),
+            Observation::lives()
+        );
+        assert!(engine.watches.holds(&start.identity), "by its watch");
     }
 
     #[test]
