@@ -151,7 +151,7 @@ A socket that drops, or an open that does not reach the cloud, SHALL be tried ag
 #### Scenario: An unreachable cloud
 
 - **WHEN** an account's `host.toml` names a port where nothing listens, over 10 minutes
-- **THEN** each open follows the one before by at least its step and by less than twice its step, the steps being 1, 2, 4, 8, 16 and then 30 seconds
+- **THEN** each open follows the one before by at least its step, the steps being 1, 2, 4, 8, 16 and then 30 seconds, and the 10 minutes hold more opens than steps with no longest one allow
 
 ### Requirement: A refusal stops the account's socket until its host.toml is written again
 

@@ -1393,17 +1393,21 @@ async fn an_open_stops_at_the_familys_limit() {
     let cloud = StandIn::start().await;
     cloud.answer(Answering::Never);
     let host = ScratchHost::new("limit");
-    host.attach("acct-1", &cloud.origin());
+    let path = host.attach("acct-1", &cloud.origin());
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
-    let taken = until("two opens", Duration::from_secs(40), || {
-        let taken = cloud.taken();
-        (taken.len() >= 2).then_some(taken)
+    until("two opens", Duration::from_secs(40), || {
+        (cloud.taken().len() >= 2).then_some(())
     })
     .await;
-    let between = taken[1] - taken[0];
+    // Each open begins with the host's read of its key, and the limit and
+    // the pause between are the host's own timers, so no frame on its way
+    // stands between the two reads, and a host under load moves neither.
+    let opens = host.keys.reads_of(&path);
+    let between = opens[1] - opens[0];
     assert!(
-        between >= Duration::from_secs(31) && between < Duration::from_secs(32),
+        between >= Duration::from_secs(30) + step(0)
+            && between < Duration::from_secs(30) + step(0) * 2,
         "the next open came {between:?} after the first"
     );
     let said = host.said_of("acct-1");
@@ -1640,7 +1644,9 @@ async fn a_silent_cloud_drops_the_socket() {
     })
     .await;
     // Dropped at most 60 seconds after its last answer, then a pause of
-    // less than 2 seconds before the next open.
+    // less than 2 seconds before the next open. The stand-in reads the
+    // ping no sooner than the host sent it, so a late read only shortens
+    // this.
     assert!(
         reopened - answered < Duration::from_secs(62),
         "opened again {:?} after the last answer",
@@ -1675,9 +1681,9 @@ fn step(at: usize) -> Duration {
 }
 
 /// An open that does not reach the cloud is tried again after a pause of
-/// its step and a random part of less than its step, the steps 1, 2, 4,
-/// 8, 16 and then 30 seconds; and the steps begin again once a socket
-/// stayed open for 30 seconds
+/// at least its step, the steps 1, 2, 4, 8, 16 and then 30 seconds, and
+/// 10 minutes hold more opens than steps with no longest one allow; and
+/// the steps begin again once a socket stayed open for 30 seconds
 /// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
@@ -1688,16 +1694,21 @@ async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
     let path = host.attach("acct-1", &format!("http://127.0.0.1:{port}"));
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
-    pass(Duration::from_secs(600)).await;
-    let opens = host.keys.reads_of(&path);
-    // Each pause is less than twice its step, so 10 minutes hold at least
-    // 14 opens.
-    assert!(opens.len() >= 14, "{} opens in 10 minutes", opens.len());
+    // Steps that kept doubling, with no longest one, allow at most 10 opens
+    // in 10 minutes, so an 11th shows the longest step.
+    let opens = until("11 opens", Duration::from_secs(600), || {
+        let opens = host.keys.reads_of(&path);
+        (opens.len() >= 11).then_some(opens)
+    })
+    .await;
+    // Each pause is read from below alone: a host under load learns late
+    // that a connection was refused, which lengthens a pause and never
+    // shortens it (a-gate-test-asserts-no-real-time-bound).
     for (at, pair) in opens.windows(2).enumerate() {
         let between = pair[1] - pair[0];
         assert!(
-            between >= step(at) && between < step(at) * 2,
-            "the open {} came {between:?} after the one before, its step {:?}",
+            between >= step(at),
+            "the open {} came {between:?} after the one before, sooner than its step {:?}",
             at + 1,
             step(at)
         );
@@ -1711,7 +1722,7 @@ async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
     let cloud = StandIn::start().await;
     cloud.answer(Answering::Refuses(503, "{}"));
     let host = ScratchHost::new("begins-again");
-    host.attach("acct-1", &cloud.origin());
+    let path = host.attach("acct-1", &cloud.origin());
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
     until("three refusals", Duration::from_secs(20), || {
@@ -1719,19 +1730,29 @@ async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
     })
     .await;
     cloud.answer(Answering::Takes);
-    let (opened, _, _) = until("the socket", Duration::from_secs(20), || {
-        cloud.upgrades().get(3).cloned()
+    // The host sends the socket's first frame after it opened, so the
+    // stand-in reads it no sooner than the host began to count how long
+    // the socket stays open.
+    let (_, opened, _) = until("the socket's first frame", Duration::from_secs(20), || {
+        cloud.texts().first().cloned()
     })
     .await;
     pass_until(opened + Duration::from_secs(31)).await;
     cloud.act(Act::Drop);
+    // The host says the drop just before its pause, and the next open
+    // begins with its read of the key just after it, so the pause alone
+    // stands between the two, with no frame on its way.
+    until("the drop said", Duration::from_secs(5), || {
+        (host.said_of("acct-1").len() >= 3).then_some(())
+    })
+    .await;
     let dropped = Instant::now();
-    let (next, _, _) = until("the next socket", Duration::from_secs(5), || {
-        cloud.upgrades().get(4).cloned()
+    let next = until("the next open", Duration::from_secs(5), || {
+        host.keys.reads_of(&path).get(4).copied()
     })
     .await;
     assert!(
-        next - dropped < Duration::from_secs(2),
+        next - dropped < step(0) * 2,
         "opened again {:?} after the drop",
         next - dropped
     );
@@ -1855,10 +1876,14 @@ async fn a_failure_of_the_cloud_is_tried_again() {
         (upgrades.len() >= 2).then_some(upgrades)
     })
     .await;
+    // The stand-in reads the first upgrade before it answers 503, and the
+    // second after the host's pause, so a host under load only lengthens
+    // the time between (a-gate-test-asserts-no-real-time-bound).
     let between = upgrades[1].0 - upgrades[0].0;
     assert!(
-        between >= Duration::from_secs(1) && between < Duration::from_secs(2),
-        "tried again {between:?} after a 503"
+        between >= step(0),
+        "tried again {between:?} after a 503, sooner than the first step {:?}",
+        step(0)
     );
     cloud.answer(Answering::Takes);
     until("the socket", Duration::from_secs(10), || {
