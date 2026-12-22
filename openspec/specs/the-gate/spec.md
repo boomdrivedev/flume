@@ -175,7 +175,7 @@ build, frozen, with the pool's network, build the site, and pack
 #### Scenario: A candidate of main or of a bolt that changes the site
 
 - **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
-- **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the run job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
+- **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the checks job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
 
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
 
@@ -310,14 +310,9 @@ The task `root:fence`, tagged `check-static` beside `check-fast`, SHALL
 prove each rule of `.config/ast-grep/rules/git-remote-calls.yml` by its
 cases, then fail, naming the file and the line, where a file the rules
 do not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`.
-The rules SHALL list `crates/flume/src/git.rs`,
-`crates/flume/tests/common/mod.rs` and `.github/workflows/sluice.yml`
-alone (`a-host-fetches-only-for-an-act-even-under-load`).
-
-#### Scenario: The pool's sign-head job
-
-- **WHEN** `root:fence` reads `.github/workflows/sluice.yml`, whose job `sign-head` fetches the pull request's head it signs, on a runner and never on a host
-- **THEN** the YAML rule's list holds the file, and the scan passes
+The rules SHALL list `crates/flume/src/git.rs` and
+`crates/flume/tests/common/mod.rs` alone
+(`a-host-fetches-only-for-an-act-even-under-load`).
 
 #### Scenario: The tree as it is
 

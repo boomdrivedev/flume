@@ -73,9 +73,6 @@ note: |-
   act (sluice-host-alone-fetches-and-only-when-an-act-asks). A file that must
   make such a call is added to this rule's `ignores` in
   .config/ast-grep/rules/git-remote-calls.yml, saying what it calls the remote for.
-ignores:
-  # The sign-head job fetches the pull request's head it signs, on a runner.
-  - .github/workflows/sluice.yml
 rule:
   any:
     - kind: block_scalar
