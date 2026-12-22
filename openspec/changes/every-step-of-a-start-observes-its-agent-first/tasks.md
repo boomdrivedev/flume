@@ -31,7 +31,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 4. flume host's start
 
-- [ ] 4.1 `crates/flume/src/resident.rs` starts as decision 2 gives:
+- [x] 4.1 `crates/flume/src/resident.rs` starts as decision 2 gives:
   - `begin(settles, say)` makes the `exits` `Notify`, gives every watch its wake, awaits `on_host_start`, says its counts in one line, and answers `exits`;
   - `run` takes `exits` and arms nothing;
   - `serves` runs `begin` after the socket's server starts, and before `claim_at_start`, the socket to the cloud with its follows' keeper, the checkouts' keeper and `run`;
