@@ -3165,7 +3165,7 @@ impl Terminal for Herdr {
         let token = format!("flume={}", clues.base);
         for record in self.base_records(place) {
             let (workspace, socket) = (&record.id, &record.socket);
-            match self.answered(
+            match self.ask(
                 socket,
                 &[
                     "workspace",
@@ -3177,8 +3177,19 @@ impl Terminal for Herdr {
                     &token,
                 ],
             ) {
-                Ok(_) => shown = true,
-                Err(reason) => failures.push(format!("the workspace {workspace}: {reason}")),
+                Call::Answered(_) => shown = true,
+                // A workspace herdr no longer has is no failure: its record
+                // goes, so nothing asks about it again
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                Call::Refused { code, .. } if code == "workspace_not_found" => {
+                    let _ = fs::remove_file(&record.path);
+                }
+                Call::Refused { code, words } => failures.push(format!(
+                    "the workspace {workspace}: herdr refused ({code}): {words}"
+                )),
+                Call::Unanswered(words) => {
+                    failures.push(format!("the workspace {workspace}: {words}"));
+                }
             }
         }
         if !failures.is_empty() {
@@ -4300,6 +4311,59 @@ mod tests {
             answers.log.lock().expect("the log").is_empty(),
             "kept called herdr: {:?}",
             answers.log.lock().expect("the log")
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A workspace herdr no longer
+    /// has": of the base's two recorded workspaces, herdr answers
+    /// `workspace_not_found` for `w9`.
+    #[test]
+    fn a_show_that_herdr_answers_a_workspace_gone_drops_its_record() {
+        let (herdr, answers, scratch) = over_answers("workspace-gone", |call| match call.args {
+            ["workspace", "report-metadata", "w9", ..] => printed(json!({
+                "error": { "code": "workspace_not_found", "message": "no such workspace" }
+            })),
+            _ => printed(json!({ "result": {} })),
+        });
+        let records = scratch.join("records").join("workspaces");
+        for (name, workspace, socket) in
+            [("here", "w1", "/run/h.sock"), ("gone", "w9", "/run/g.sock")]
+        {
+            write_json(
+                &records.join(format!("{name}.json")),
+                &json!({"workspace": workspace, "socket": socket, "repository": "/r", "base": "main"}),
+            )
+            .unwrap();
+        }
+        let clues = |line: &str| Clues {
+            stage: "code".into(),
+            state: "working".into(),
+            agent: None,
+            base: flume_seams::BaseCount {
+                running: 1,
+                ..flume_seams::BaseCount::default()
+            },
+            line: line.into(),
+        };
+        assert_eq!(herdr.show(&place(), &clues("code · working")), Shown::Shown);
+        assert!(
+            !records.join("gone.json").exists() && records.join("here.json").exists(),
+            "the gone workspace's record is kept, or the other's dropped"
+        );
+        let asked = answers.log.lock().expect("the log").len();
+        assert_eq!(herdr.show(&place(), &clues("code · waiting")), Shown::Shown);
+        let _ = Terminal::kept(&herdr);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place()
+        };
+        let _ = herdr.tidy(&other);
+        let later: Vec<String> = answers.log.lock().expect("the log")[asked..].to_vec();
+        assert!(
+            !later.is_empty() && later.iter().all(|call| !call.contains("w9")),
+            "a later call names the gone workspace: {later:?}"
         );
         let _ = fs::remove_dir_all(scratch);
     }
