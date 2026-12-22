@@ -179,6 +179,15 @@ pub(crate) struct Reading {
 /// name known, and each reader's position with the reader's name.
 type StoreOwing = (Vec<EndDelivery>, BTreeSet<String>, Vec<(String, Position)>);
 
+/// A confirm that moved its reader's position: the number of the delivery
+/// it moved to, the confirm's own number and when. A reader's, in the order
+/// added, rise in both.
+struct Moved {
+    to: u64,
+    added: u64,
+    at: Seconds,
+}
+
 /// What the events of the store of `drive` hold of each delivery at `now`,
 /// through weir's `pending`: each delivery's drive, number, readers,
 /// message and expiry, each hand-over in the order added, each reader with
@@ -201,9 +210,7 @@ fn store_owing(
     let mut deliveries: Vec<EndDelivery> = vec![];
     let mut place: BTreeMap<String, usize> = BTreeMap::new();
     let mut known = BTreeSet::new();
-    // Each confirm that names a delivery of its reader's before it: the
-    // reader, the named delivery's number and when.
-    let mut confirms: Vec<(String, u64, Seconds)> = vec![];
+    let mut moves: BTreeMap<String, Vec<Moved>> = BTreeMap::new();
     for Numbered { number, event } in events {
         match event {
             weir_delivery::Event::Delivery(delivery) => {
@@ -251,7 +258,15 @@ fn store_owing(
                 };
                 let reader = confirmation.reader.to_string();
                 if deliveries[index].readers.contains(&reader) {
-                    confirms.push((reader, deliveries[index].number, at(&confirmation.at)));
+                    let to = deliveries[index].number;
+                    let moves = moves.entry(reader).or_default();
+                    if moves.last().is_none_or(|last| last.to < to) {
+                        moves.push(Moved {
+                            to,
+                            added: number.get(),
+                            at: at(&confirmation.at),
+                        });
+                    }
                 }
             }
             weir_delivery::Event::Known(name) => {
@@ -274,13 +289,6 @@ fn store_owing(
             )
         })
         .collect();
-    let position_of = |reader: &str| {
-        pending
-            .positions
-            .iter()
-            .find(|position| position.reader.as_str() == reader)
-            .map(|position| position.number.get())
-    };
     for reader in &pending.readers {
         if mine(reader.reader.as_str()) {
             continue;
@@ -304,24 +312,23 @@ fn store_owing(
                 .unwrap_or(usize::MAX)
         });
         // The confirm that first moved each reader's position to or past
-        // it: the first, in the order added, of that reader's confirms
-        // naming a delivery numbered at or past its own.
-        for (reader, named, at) in &confirms {
-            if *named >= delivery.number
-                && !mine(reader)
-                && readers.contains(reader)
-                && position_of(reader).is_some_and(|position| position >= delivery.number)
-                && !delivery
-                    .confirmed
-                    .iter()
-                    .any(|confirmed| confirmed.recipient == *reader)
-            {
-                delivery.confirmed.push(ConfirmedBy {
+        // it, in the order added.
+        let mut confirmed: Vec<(u64, ConfirmedBy)> = vec![];
+        for reader in readers.iter().filter(|reader| !mine(reader)) {
+            let Some(moves) = moves.get(reader) else {
+                continue;
+            };
+            let first = moves.partition_point(|moved| moved.to < delivery.number);
+            if let Some(moved) = moves.get(first) {
+                let by = ConfirmedBy {
                     recipient: reader.clone(),
-                    at: *at,
-                });
+                    at: moved.at,
+                };
+                confirmed.push((moved.added, by));
             }
         }
+        confirmed.sort_by_key(|(added, _)| *added);
+        delivery.confirmed = confirmed.into_iter().map(|(_, by)| by).collect();
     }
     Ok((deliveries, known, positions))
 }
@@ -929,6 +936,7 @@ mod tests {
         Binding, DriveStore, EndHeld, Host, Over, Phase, PlaceId, Readiness, Settings, StageState,
         SubmissionHeld,
     };
+    use proptest::prelude::*;
     use serde_json::{json, to_value};
 
     /// The fakes an engine of these tests is built over.
@@ -1574,5 +1582,128 @@ mod tests {
         assert_eq!(seconds("2026-11-08T10:02:00-05:00"), Some(1_794_150_120));
         assert_eq!(seconds("2026-11-09T00:32:00+09:30"), Some(1_794_150_120));
         assert_eq!(seconds("2026-11-08 15:02"), None);
+    }
+
+    /// What one generated event says: which kind, which key, which readers
+    /// by the bits of a mask, how far its number lies past the last, and
+    /// its time.
+    type Said = (u8, usize, u8, u64, u64);
+
+    /// `said` as a store's events: deliveries under few keys, some twice,
+    /// and hand-overs, confirms and known names of readers and keys a
+    /// delivery may not name.
+    fn numbered(said: &[Said]) -> Vec<Numbered> {
+        let reader = |mask: u8| format!("reader-{}", mask % 6);
+        let mut last = 0;
+        said.iter()
+            .map(|&(kind, key, mask, past, at)| {
+                last += past;
+                let key = format!("key-{key}");
+                let event = match kind {
+                    0..=2 => {
+                        let readers: Vec<String> = (0..6)
+                            .filter(|bit| (mask | 1 << (key.len() % 6)) & (1 << bit) != 0)
+                            .map(reader)
+                            .collect();
+                        let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
+                        match weir_delivery::record(&[], &key, "an end", &readers, &time(at), 60) {
+                            Ok(Recorded::Add(delivery)) => delivery.into(),
+                            other => panic!("{key} was not recorded: {other:?}"),
+                        }
+                    }
+                    3 => weir_delivery::Event::Handover(weir_delivery::Handover {
+                        key: weir_delivery::Key::parse(&key).unwrap(),
+                        reader: weir_delivery::Reader::parse(&reader(mask)).unwrap(),
+                        by: weir_delivery::Way::parse(
+                            ["notice", "wait", "pigeon"][past as usize % 3],
+                        )
+                        .unwrap(),
+                        at: weir_delivery::Time::parse(&time(at), "at").unwrap(),
+                    }),
+                    4 => weir_delivery::Event::Known(weir_delivery::Known {
+                        reader: weir_delivery::Reader::parse(&reader(mask)).unwrap(),
+                        known_at: weir_delivery::Time::parse(&time(at), "at").unwrap(),
+                    }),
+                    _ => weir_delivery::Event::Confirmation(weir_delivery::Confirmation {
+                        key: weir_delivery::Key::parse(&key).unwrap(),
+                        reader: weir_delivery::Reader::parse(&reader(mask)).unwrap(),
+                        at: weir_delivery::Time::parse(&time(at), "at").unwrap(),
+                    }),
+                };
+                Numbered {
+                    number: weir_delivery::Number::new(last).unwrap(),
+                    event,
+                }
+            })
+            .collect()
+    }
+
+    /// Who confirmed `delivery`, one of `deliveries`, by the rule as it is
+    /// said: of each reader but `own`, its first confirm, in the order
+    /// added, that names a delivery of its own numbered at or past it.
+    fn confirmed_by_the_rule(
+        events: &[Numbered],
+        deliveries: &[EndDelivery],
+        delivery: &EndDelivery,
+        own: &[String],
+    ) -> Vec<ConfirmedBy> {
+        let mut by: Vec<ConfirmedBy> = vec![];
+        for Numbered { number, event } in events {
+            let weir_delivery::Event::Confirmation(confirmation) = event else {
+                continue;
+            };
+            let reader = confirmation.reader.to_string();
+            let moves = deliveries.iter().any(|named| {
+                named.key == confirmation.key.as_str()
+                    && named.number < number.get()
+                    && named.number >= delivery.number
+                    && named.readers.contains(&reader)
+            });
+            if moves
+                && delivery.readers.contains(&reader)
+                && !own.contains(&reader)
+                && !by.iter().any(|confirmed| confirmed.recipient == reader)
+            {
+                by.push(ConfirmedBy {
+                    recipient: reader,
+                    at: seconds(confirmation.at.as_str()).unwrap(),
+                });
+            }
+        }
+        by
+    }
+
+    proptest! {
+        #[test]
+        fn each_reader_owes_or_first_confirmed_each_delivery(
+            said in proptest::collection::vec(
+                (0u8..12, 0usize..24, any::<u8>(), 1u64..4, 0u64..200),
+                0..120,
+            ),
+            now in 0u64..300,
+            own in proptest::collection::vec((0u8..7).prop_map(|n| format!("reader-{n}")), 0..3),
+        ) {
+            let events = numbered(&said);
+            let (deliveries, _, _) = store_owing("local", &events, now, &own).unwrap();
+            for delivery in &deliveries {
+                let confirmed = confirmed_by_the_rule(&events, &deliveries, delivery, &own);
+                prop_assert_eq!(&delivery.confirmed, &confirmed);
+                let owed: Vec<OwedTo> = delivery
+                    .readers
+                    .iter()
+                    .filter(|reader| !own.contains(reader))
+                    .filter(|reader| !confirmed.iter().any(|by| by.recipient == **reader))
+                    .map(|reader| OwedTo {
+                        recipient: reader.clone(),
+                        expired: now >= delivery.expires_at,
+                        known: events.iter().any(|numbered| matches!(
+                            &numbered.event,
+                            weir_delivery::Event::Known(name) if name.reader.as_str() == reader
+                        )),
+                    })
+                    .collect();
+                prop_assert_eq!(&delivery.owed, &owed);
+            }
+        }
     }
 }

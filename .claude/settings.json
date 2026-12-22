@@ -1,5 +1,7 @@
 {
   "enabledMcpjsonServers": [
+    "context7",
+    "deepwiki",
     "mcp.devenv.sh"
   ],
   "hooks": {}

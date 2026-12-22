@@ -23,8 +23,10 @@
 
 use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Usable, THRESHOLD};
 use crate::answer::and_list;
+use crate::joined::EveryPlace;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
+use crate::status::expired;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
     Reserves, RoomWanted, SpentWindow, Step, StreamControls, StreamStatus, TitleFrom, TitleHeld,
@@ -1021,7 +1023,12 @@ impl Engine {
     /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
     /// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
     pub(crate) fn queue(&self) -> Queue {
-        let every = self.store.read_every();
+        self.queue_of(&self.every_held())
+    }
+
+    /// The host's queue as [`Engine::queue`] gives it, over `every`, one
+    /// reading of the places.
+    fn queue_of(&self, every: &[HeldState]) -> Queue {
         let mut streams: BTreeMap<String, StreamRoom> = self
             .host_streams()
             .into_iter()
@@ -1036,7 +1043,7 @@ impl Engine {
         let mut running = 0u32;
         // Each account's agents running.
         let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
-        for held in every.iter().map(|read| &read.state) {
+        for held in every {
             // A command stage's run is no agent: it counts against no bound
             // of agents, and no agent's start waits for it
             // (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
@@ -1147,12 +1154,11 @@ impl Engine {
             stream_pools,
             pools,
             waiting: vec![],
-            controls: self.controls_on_host(every.iter().map(|read| &read.state)),
+            controls: self.controls_on_host(every),
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
             .iter()
-            .map(|read| &read.state)
             .filter(|held| matches!(held.phase, Phase::Live | Phase::Making { .. }))
             .flat_map(|held| {
                 let stream = held.place.stream.name.clone();
@@ -1300,13 +1306,15 @@ impl Engine {
     /// and the queue in the order it would start, each stage waiting with
     /// the room it is short of, and the same for each stream. Each base's
     /// count takes the state of each agent in `agents` as status read it
-    /// for its place.
+    /// for its place. `every` is the one reading of the places the whole
+    /// status takes.
     pub(crate) fn host_status(
         &self,
+        every: &EveryPlace,
         agents: &BTreeMap<PlaceId, AgentState>,
         owing: &Owing,
     ) -> HostStatus {
-        let queue = self.queue();
+        let queue = self.queue_of(&every.held);
         let declared = self.host_streams();
         let configuration = self.host.configuration();
         // The sources' roles are read once for the whole status.
@@ -1433,18 +1441,18 @@ impl Engine {
             streams,
             pools,
             terminal_kept: self.terminal.kept(),
-            addresses: self.addresses(&roles, owing),
+            addresses: self.addresses(&every.held, &roles, owing),
             watch,
             watch_settled,
             watch_ended,
             watch_lapsed,
             terminals: self.terminals_status(),
-            bases: self.bases(agents),
+            bases: self.bases(&every.held, agents),
             terminal_setup: self.terminal.setup(),
             configuration,
             sources: self.host_sources(&roles),
-            expired: self.expired(owing),
-            notes: self.notes_status(),
+            expired: expired(&every.held, owing),
+            notes: self.notes_status(&every.drives),
         }
     }
 
