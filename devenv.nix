@@ -638,9 +638,12 @@ in
   # Code watches a project's settings by the file's real path, so a link had
   # every session watching the store and reading all of it again whenever a
   # build added or removed a path. Those reads froze deneb on 2026-11-11 and
-  # again on 2026-12-21. devenv's hosted server searches packages and
-  # devenv's options and starts no process on the host; it is named because
-  # a list of the repository's own replaces devenv's default. Every server
+  # again on 2026-12-21. Each server is hosted, needs no sign-in and starts
+  # no process on the host. devenv's searches packages and devenv's options;
+  # it is named because a list of the repository's own replaces devenv's
+  # default. DeepWiki answers about a public GitHub repository and Context7
+  # finds a library's docs: they give an agent the docs of the terminals
+  # that CLAUDE.md's Terminals section lists. Every server
   # named is approved by name in the settings, so a session in a trusted
   # folder, a place among them, starts them and asks nothing.
   claude.code = {
@@ -648,6 +651,14 @@ in
     mcpServers."mcp.devenv.sh" = {
       type = "http";
       url = "https://mcp.devenv.sh";
+    };
+    mcpServers.deepwiki = {
+      type = "http";
+      url = "https://mcp.deepwiki.com/mcp";
+    };
+    mcpServers.context7 = {
+      type = "http";
+      url = "https://mcp.context7.com/mcp";
     };
     # devenv's own hook, on wherever git-hooks are, runs prek after every
     # edit. An agent here runs each tool through `devenv shell --`, so prek

@@ -18,7 +18,8 @@
 //! neither gets none, and its `declared` then says its source
 //! (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, on_branch_in, submission_open};
+use crate::ends::tidied_in;
 use crate::held::waiting_now;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
@@ -147,9 +148,38 @@ struct Ask {
     places: Vec<(usize, Option<String>)>,
 }
 
+/// Each end expired for a recipient on the host, of every place and every
+/// tidied document of `every`, as `owing`, one read of each store's
+/// delivery events, gives them, each naming the drive of its store.
+pub(crate) fn expired(every: &[HeldState], owing: &Owing) -> Vec<ExpiredEnd> {
+    let mut expired = vec![];
+    for held in every {
+        let place = &held.place;
+        for end in &held.ends {
+            let Some(delivery) = end.delivery(place, owing) else {
+                continue;
+            };
+            for owed in delivery.owed.iter().filter(|owed| owed.expired) {
+                expired.push(ExpiredEnd {
+                    place: PlaceId::new(place.location.clone()),
+                    key: end.of.end_key(),
+                    delivery: delivery.key.clone(),
+                    drive: delivery.drive.clone(),
+                    recipient: owed.recipient.clone(),
+                    known: owed.known,
+                    expires_at: delivery.expires_at,
+                });
+            }
+        }
+    }
+    expired
+}
+
 impl Engine {
     /// Status of the place, or of every place on the host; a place tidied
-    /// whose document stays for its pending ends among them.
+    /// whose document stays for its pending ends among them. Every place is
+    /// read once for the whole answer, and the reading goes with it
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
         self.status_by(place, merge_queue_by())
     }
@@ -157,30 +187,31 @@ impl Engine {
     /// [`Engine::status`], all that it asks of the merge queue and the
     /// host's fetcher answered by `until`.
     pub(crate) fn status_by(&self, place: Option<&PlaceId>, until: Instant) -> Answer {
-        let held: Vec<HeldState> = match place {
-            Some(id) => {
-                let named = self.documents_of(id);
-                if named.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
-                }
-                named
-            }
-            None => self
-                .store
-                .read_every()
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+        // The named place first, so one tidied between the two reads is
+        // found by one of them.
+        let named = place
+            .and_then(|id| self.store.read(id))
+            .map(|read| read.state);
+        let every = self.store.every_place();
+        let held: Vec<&HeldState> = match (place, &named) {
+            (None, _) => every.held.iter().collect(),
+            (Some(_), Some(named)) => vec![named],
+            (Some(id), None) => tidied_in(&every.held, id).collect(),
         };
+        if let (Some(id), []) = (place, held.as_slice()) {
+            return Answer::refused(format!("no place {id} stands on this host"));
+        }
         let owing = self.owing();
         let mut reads = self.repository_reads(&held, until);
         let read: Vec<(&HeldState, RepositoryReading)> = held
             .iter()
             .enumerate()
-            .map(|(at, held)| (held, reads.remove(&at).unwrap_or_default()))
+            .map(|(at, held)| (*held, reads.remove(&at).unwrap_or_default()))
             .collect();
         let places = side_by_side(&read, |(held, read)| {
-            self.place_status_read(held, read.clone(), &owing, until)
+            let on_branch =
+                base_place(&held.place.kind).then(|| on_branch_in(&every.held, &held.place));
+            self.place_status_read(held, read.clone(), on_branch, &owing, until)
         });
         let agents: BTreeMap<PlaceId, AgentState> = places
             .iter()
@@ -188,36 +219,9 @@ impl Engine {
             .collect();
         Answer::Status {
             places,
-            host: self.host_status(&agents, &owing),
+            host: self.host_status(&every, &agents, &owing),
             repositories: vec![],
         }
-    }
-
-    /// Each end expired for a recipient on the host, of every place and
-    /// every tidied document, as `owing`, one read of each store's
-    /// delivery events, gives them, each naming the drive of its store.
-    pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
-        let mut expired = vec![];
-        for read in self.store.read_every() {
-            let place = &read.state.place;
-            for end in &read.state.ends {
-                let Some(delivery) = end.delivery(place, owing) else {
-                    continue;
-                };
-                for owed in delivery.owed.iter().filter(|owed| owed.expired) {
-                    expired.push(ExpiredEnd {
-                        place: PlaceId::new(place.location.clone()),
-                        key: end.of.end_key(),
-                        delivery: delivery.key.clone(),
-                        drive: delivery.drive.clone(),
-                        recipient: owed.recipient.clone(),
-                        known: owed.known,
-                        expires_at: delivery.expires_at,
-                    });
-                }
-            }
-        }
-        expired
     }
 
     /// What status reads of each of `held`'s repositories, by its index:
@@ -232,7 +236,7 @@ impl Engine {
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn repository_reads(
         &self,
-        held: &[HeldState],
+        held: &[&HeldState],
         until: Instant,
     ) -> BTreeMap<usize, RepositoryReading> {
         let mut asks: Vec<Ask> = vec![];
@@ -336,23 +340,24 @@ impl Engine {
     /// Every fact of one place, as it stands when asked.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
         let until = merge_queue_by();
-        let one = std::slice::from_ref(held);
         let read = self
-            .repository_reads(one, until)
+            .repository_reads(&[held], until)
             .remove(&0)
             .unwrap_or_default();
-        self.place_status_read(held, read, &self.owing(), until)
+        let on_branch = base_place(&held.place.kind).then(|| self.on_branch(&held.place));
+        self.place_status_read(held, read, on_branch, &self.owing(), until)
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// and the copies of its repository as `read` gives them where its
-    /// repository was read for it, its ends' deliveries as `owing` read
-    /// them, and what is asked of the merge queue here answered by
-    /// `until`.
+    /// repository was read for it, the places on a base place's branch as
+    /// `on_branch` gives them, its ends' deliveries as `owing` read them,
+    /// and what is asked of the merge queue here answered by `until`.
     fn place_status_read(
         &self,
         held: &HeldState,
         read: RepositoryReading,
+        on_branch: Option<Vec<PlaceId>>,
         owing: &Owing,
         until: Instant,
     ) -> PlaceStatus {
@@ -396,7 +401,6 @@ impl Engine {
             }
             _ => None,
         };
-        let on_branch = base.then(|| self.on_branch(place));
         let on_branch_count = on_branch.as_ref().map(Vec::len);
         let change = match facts.as_ref().and_then(|facts| facts.change.as_ref()) {
             Some(ChangeRead::Read { facts }) => Some(facts),

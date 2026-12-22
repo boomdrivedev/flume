@@ -385,14 +385,22 @@ impl Engine {
     /// The tidied documents of the place `id` names: the one under that
     /// id, and those kept for the place at that location.
     pub(crate) fn tidied_of(&self, id: &PlaceId) -> Vec<PlaceId> {
-        self.store
-            .read_every()
-            .into_iter()
-            .filter(|read| matches!(read.state.phase, Phase::Tidied { .. }))
-            .filter(|read| read.state.place.id == *id || read.state.place.location == id.0)
-            .map(|read| read.state.place.id)
+        tidied_in(&self.every_held(), id)
+            .map(|held| held.place.id.clone())
             .collect()
     }
+}
+
+/// The tidied documents of `every` of the place `id` names, as
+/// [`Engine::tidied_of`] gives them.
+pub(crate) fn tidied_in<'a>(
+    every: &'a [HeldState],
+    id: &'a PlaceId,
+) -> impl Iterator<Item = &'a HeldState> {
+    every
+        .iter()
+        .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
+        .filter(move |held| held.place.id == *id || held.place.location == id.0)
 }
 
 #[cfg(test)]

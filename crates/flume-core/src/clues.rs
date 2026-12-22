@@ -70,18 +70,17 @@ impl Engine {
         })
     }
 
-    /// The count of the live places of `place`'s repository on its base,
-    /// by what they do.
-    pub(crate) fn base_count(&self, place: &PlaceRecord) -> BaseCount {
+    /// The count of the live places of `every` of `place`'s repository on
+    /// its base, by what they do.
+    pub(crate) fn base_count(&self, every: &[HeldState], place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
-        for other in self.store.read_every() {
-            let other = other.state;
+        for other in every {
             if other.phase == Phase::Live
                 && other.place.repository == place.repository
                 && other.place.base == place.base
             {
-                let state = self.counted_state(&other, &BTreeMap::new());
-                count(&mut base, &other, state);
+                let state = self.counted_state(other, &BTreeMap::new());
+                count(&mut base, other, state);
             }
         }
         base
@@ -105,7 +104,7 @@ impl Engine {
         })
     }
 
-    /// Every repository's base a live place stands on, with its count, the
+    /// Every repository's base a live place of `every` stands on, with its count, the
     /// count's one line as show gives it, and where the terminal shows it.
     /// A base comes once for each of its workspaces that each terminal its
     /// places run in names, each with the one count. It comes once with
@@ -113,12 +112,13 @@ impl Engine {
     /// of each session. Each agent is counted by its state in `agents`, and
     /// an agent that status did not read is read once, the places side by
     /// side (status-reads-each-fact-where-it-lives-and-changes-nothing).
-    pub(crate) fn bases(&self, agents: &BTreeMap<PlaceId, AgentState>) -> Vec<BaseClues> {
-        let live: Vec<HeldState> = self
-            .store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
+    pub(crate) fn bases(
+        &self,
+        every: &[HeldState],
+        agents: &BTreeMap<PlaceId, AgentState>,
+    ) -> Vec<BaseClues> {
+        let live: Vec<&HeldState> = every
+            .iter()
             .filter(|held| held.phase == Phase::Live)
             .collect();
         let states = side_by_side(&live, |held| self.counted_state(held, agents));
