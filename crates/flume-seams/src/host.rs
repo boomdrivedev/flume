@@ -1014,6 +1014,16 @@ pub trait Host: Send + Sync {
     /// A wait inside a command of flume's.
     fn sleep(&self, seconds: Seconds);
 
+    /// When the host last booted, by its clock. No process flume recorded
+    /// before it outlives it, so a start begun before it is exited by the
+    /// reboot, whatever its terminal brings back
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// None by default, a host that gives none, whose starts' watches
+    /// answer alone.
+    fn booted_at(&self) -> Option<Seconds> {
+        None
+    }
+
     /// A secret no other start has
     /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;

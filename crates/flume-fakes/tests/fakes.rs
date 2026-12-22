@@ -40,6 +40,17 @@ fn the_clock_moves_only_when_advanced_or_slept_on() {
 }
 
 #[test]
+fn the_fake_host_reboots() {
+    // seam-fakes: the fake host reboots, giving no boot time before.
+    let host = FakeHost::default();
+    assert_eq!(host.booted_at(), None);
+    let before = host.now();
+    host.reboot();
+    assert_eq!(host.booted_at(), Some(before + 1));
+    assert_eq!(host.now(), before + 1, "the clock reads the boot");
+}
+
+#[test]
 fn what_another_process_does_runs_once_at_the_next_sleep() {
     // seam-fakes: another process acting while a command sleeps.
     let host = Arc::new(FakeHost::default());
