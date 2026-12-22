@@ -368,6 +368,7 @@ fn held() -> HeldState {
             room: Some(RoomWait {
                 live_unread: None,
                 live: vec![],
+                left: None,
                 order: 3,
                 words: Some("the merge queue's words".into()),
                 carry: Some(CarryFrom {
@@ -2127,6 +2128,7 @@ fn talk() -> HeldState {
             started: 100,
         }],
         live_unread: None,
+        left: None,
     });
     let start = stage.start.as_mut().expect("a start");
     start.identity = talk;
@@ -2598,6 +2600,43 @@ fn an_end_flume_ended_short_keeps_since_when_its_agent_was_quiet() {
     assert_eq!(read.idle_since, None);
 }
 
+/// A stage's wait beside an agent left in its never-begun start's pane
+/// reads back as written, naming that start, and a wait that names none
+/// writes no `left`
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+#[test]
+fn a_wait_beside_a_left_agent_round_trips() {
+    let left = Identity {
+        repository: "r1".into(),
+        place: "research--one".into(),
+        stage: "talk".into(),
+        start: 1,
+        resume: 0,
+    };
+    let wait = RoomWait {
+        order: 7,
+        left: Some(left.clone()),
+        ..RoomWait::default()
+    };
+    round_trips(wait.clone());
+    let json = serde_json::to_value(&wait).expect("a wait as JSON");
+    assert_eq!(
+        json["left"],
+        serde_json::to_value(&left).expect("an identity as JSON")
+    );
+    let none = RoomWait {
+        order: 7,
+        ..RoomWait::default()
+    };
+    assert!(serde_json::to_value(&none)
+        .expect("a wait as JSON")
+        .get("left")
+        .is_none());
+    let before: RoomWait = serde_json::from_value(serde_json::json!({"order": 7, "words": null}))
+        .expect("a wait written before");
+    assert_eq!(before.left, None);
+}
+
 /// A stage's wait on a session a process runs reads back as written, and
 /// so do a wait on sessions that could not be read, a place kept while its
 /// session runs, and a wait written before.
@@ -2619,6 +2658,7 @@ fn a_wait_on_a_live_session() {
         carry: None,
         live: vec![],
         live_unread: Some("the sessions under CLAUDE_CONFIG_DIR cannot be read".into()),
+        left: None,
     };
     round_trips(unread.clone());
     assert!(serde_json::to_value(&unread)
@@ -8290,6 +8330,7 @@ fn an_observation_round_trips() {
         Exit::NeverOpened,
         Exit::NeverRenewed,
         Exit::RecordedBefore,
+        Exit::Rebooted,
     ];
     for exit in &exits {
         round_trips(exit.clone());
@@ -8304,6 +8345,20 @@ fn an_observation_round_trips() {
         serde_json::to_value(Exit::NeverRenewed).unwrap(),
         serde_json::json!({"why": "never_renewed"})
     );
+    // An exit by a reboot is written `rebooted` and given in a person's
+    // words, as any other exit
+    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    assert_eq!(
+        serde_json::to_value(Exit::Rebooted).unwrap(),
+        serde_json::json!({"why": "rebooted"})
+    );
+    assert_eq!(Exit::Rebooted.words(), "exited, the host rebooted");
+    round_trips(Observed {
+        observation: Observation::Exited {
+            exit: Exit::Rebooted,
+        },
+        at: 1_000,
+    });
     for heard in [
         Heard::Nothing,
         Heard::NotYet,

@@ -454,8 +454,9 @@ agent's exit. A start records `named`, `true` once the terminal's open
 named its agent, left out before; and `observed`, the last observation
 a settle wrote, with `observation`, `is` one of `coming_up`, `lives`,
 `unknown` with `why`, or `exited` with `exit`, `why` one of `code` with
-its `code`, `ended`, `gone`, `lapsed`, `never_opened`, `never_renewed`
-or `recorded_before`, and `at`, when it was written. The record is a
+its `code`, `ended`, `gone`, `lapsed`, `never_opened`, `never_renewed`,
+`recorded_before` or `rebooted`, a start begun before the host's last
+boot, and `at`, when it was written. The record is a
 cache: status gives the observation now, with the record beside it where
 they differ, and the next settle writes it again. A start an earlier
 release wrote with `live` reads it once, `true` as named with no

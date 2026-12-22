@@ -650,6 +650,17 @@ pub trait Terminal: Send + Sync {
     /// takes its prompt, is a dialog its program shows.
     fn state(&self, agent: &crate::Identity) -> AgentState;
 
+    /// Whether the terminal holds what it opened at all, so something may
+    /// stand under an identity once its agent exited, as a pane a
+    /// terminal's restore fills. One that does not, whose agents run where
+    /// a person ran them, holds nothing under an exited start's identity,
+    /// whatever state it answers, and closes nothing there. True by
+    /// default. It asks the terminal nothing
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    fn holds_agents(&self) -> bool {
+        true
+    }
+
     /// `text` delivered as input to the recipient's session named
     /// `session`, as the terminal names sessions or as an agent's open
     /// named it, any text it holds typed cleared first; not found when
@@ -994,6 +1005,13 @@ mod tests {
         drop(watch);
         assert_eq!(woken.load(Ordering::SeqCst), 0, "its wake is never called");
         assert_eq!(NO_WATCH, "the terminal keeps no watch");
+    }
+
+    /// The seam-contracts scenario "A terminal that keeps the seam's
+    /// default holds its agents".
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_holds_its_agents() {
+        assert!(NoRelay::default().holds_agents());
     }
 
     /// A terminal that keeps the seam's default `run` refuses a command

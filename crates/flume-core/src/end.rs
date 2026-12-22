@@ -107,7 +107,7 @@ impl Engine {
             // or is not the start's, is read from its terminal: an agent the
             // terminal brought back is never the start's, whose exit its
             // watch heard (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            let stands = self.agent_on(&start).state() != AgentState::Stopped;
+            let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
             let left = stands && declared.conversation;
@@ -479,6 +479,64 @@ impl Engine {
         });
     }
 
+    /// The step after `begun_after` for the never-begun stage at `at`, else
+    /// the current one: where its start's observation is exited and its
+    /// terminal reads something other than stopped under the start's
+    /// identity, what stands there is never the stage's agent, a process
+    /// the terminal brought back or restored after its own restart among
+    /// them (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// For a stage that is not a conversation, it is ended once quiet, as
+    /// a lost stage's is; in a conversation's pane it is left for a person,
+    /// the stage's end saying so once, sent nothing and never ended. True
+    /// when it changed something.
+    pub(crate) fn brought_back(&self, id: &PlaceId, at: Option<usize>) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        let Some(index) = at.or(held.current) else {
+            return false;
+        };
+        let stage = &held.stages[index];
+        if stage.state != StageState::NeverBegun {
+            return false;
+        }
+        let Some(start) = stage.start.clone() else {
+            return false;
+        };
+        // The stage's own agent is observed first: a start whose agent
+        // lives is the stage's, and this step leaves it.
+        if !self.observe(id, &start, crate::Look::Life).exited() {
+            return false;
+        }
+        if self.stands(id, &start) == AgentState::Stopped {
+            return false;
+        }
+        if held.declared(index).conversation {
+            let identity = &start.identity;
+            return self
+                .update(id, |held| {
+                    let Some(index) = held.index_of(identity) else {
+                        return Step::Keep(false);
+                    };
+                    let stage = &mut held.stages[index];
+                    if stage.state != StageState::NeverBegun {
+                        return Step::Keep(false);
+                    }
+                    match stage.end.as_mut() {
+                        Some(end) if !end.left_in_pane => {
+                            end.left_in_pane = true;
+                            Step::Write(true)
+                        }
+                        _ => Step::Keep(false),
+                    }
+                })
+                .unwrap_or(false);
+        }
+        let reading = self.read_agent(id, &start);
+        self.end_foreign(id, &start, &reading)
+    }
+
     /// Ends, once quiet, what stands under a lost stage's start's identity
     /// that is no agent of the stage's, a session the terminal brought back
     /// with no word that it started among them, read from its terminal
@@ -486,7 +544,7 @@ impl Engine {
     /// when it was ended; false where nothing stands.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         let identity = &start.identity;
-        let stands = self.agent_on(start).state();
+        let stands = self.stands(id, start);
         if stands == AgentState::Stopped || !reading.quiet_as(stands) {
             return false;
         }

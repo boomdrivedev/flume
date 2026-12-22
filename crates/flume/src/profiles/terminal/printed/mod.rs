@@ -5,7 +5,10 @@
 //! (a-message-reaches-a-waiting-agent-or-nothing-at-all). So is every send
 //! to a recipient's session, which it holds none of, so every end stays
 //! pending, read from status, a wait or the inbox. State is unknown from
-//! the terminal. Its agent's exit is heard from its lease alone: each line
+//! the terminal, and it says it holds no agent, so nothing stands under an
+//! exited start's identity
+//! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+//! Its agent's exit is heard from its lease alone: each line
 //! it prints, a run's among them, leads with flume's own `ack leased --`,
 //! which holds the start's lease in the place's own folder while the
 //! command runs, renewed each twenty seconds for sixty and ended with the
@@ -588,6 +591,12 @@ impl Terminal for Printed {
 
     fn state(&self, _agent: &Identity) -> AgentState {
         AgentState::Unknown
+    }
+
+    /// Its agents run in the commands a person ran, so nothing stands
+    /// under a start's identity once its lease ended or lapsed.
+    fn holds_agents(&self) -> bool {
+        false
     }
 
     fn send_to(&self, session: &str, _text: &str) -> ToSession {

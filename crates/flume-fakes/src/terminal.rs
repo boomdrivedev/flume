@@ -91,6 +91,8 @@ struct TerminalState {
     agents: BTreeMap<String, Running>,
     comes_up: AgentState,
     sends: bool,
+    /// Whether it holds what it opened at all.
+    holds: bool,
     /// The next send to a session refused with these words, once what
     /// runs while it is in flight has run.
     send_refused: Option<(DuringSend, String)>,
@@ -396,6 +398,7 @@ impl FakeTerminal {
                 agents: BTreeMap::new(),
                 comes_up: AgentState::Waiting,
                 sends: true,
+                holds: true,
                 send_refused: None,
                 sends_refused_to: BTreeMap::new(),
                 during_send: None,
@@ -573,6 +576,13 @@ impl FakeTerminal {
     /// carrying its prompt.
     pub fn cannot_send(&self) {
         lock(&self.state).sends = false;
+    }
+
+    /// The terminal holds no agent, as one that prints each command for a
+    /// person to run: it says so, reads every state unknown and refuses
+    /// every close, while each watch still hears its agent's exit.
+    pub fn holds_nothing(&self) {
+        lock(&self.state).holds = false;
     }
 
     /// Every open from now holds its start at a question the program
@@ -1239,7 +1249,17 @@ impl Terminal for FakeTerminal {
 
     fn state(&self, agent: &Identity) -> AgentState {
         self.log.push(format!("state {agent}"));
+        if !self.holds_agents() {
+            return AgentState::Unknown;
+        }
         self.read(&agent.to_string())
+    }
+
+    /// Whether it holds its agents, as scripted: true until
+    /// [`FakeTerminal::holds_nothing`], asking nothing, so nothing is
+    /// logged.
+    fn holds_agents(&self) -> bool {
+        lock(&self.state).holds
     }
 
     fn send_to(&self, session: &str, text: &str) -> ToSession {
@@ -1357,7 +1377,7 @@ impl Terminal for FakeTerminal {
         self.log.push(format!("close {agent}"));
         let key = agent.to_string();
         let mut state = lock(&self.state);
-        if state.close_refused.contains(&key) {
+        if !state.holds || state.close_refused.contains(&key) {
             return Closed::Refused {
                 reason: format!("the agent under {key} did not end"),
             };

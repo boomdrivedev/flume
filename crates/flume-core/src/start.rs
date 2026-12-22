@@ -896,7 +896,9 @@ impl Engine {
                 queue,
                 ask,
             ),
-            None => None,
+            // A conversation's retry beside an agent left in its
+            // never-begun start's pane waits while that agent stands.
+            None => self.left_holds(id, &read.state.stages[index]),
         };
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))
@@ -972,10 +974,12 @@ impl Engine {
                 (Some(session), Admit::Queue(queue)) => {
                     let stage = &mut held.stages[index];
                     stage.state = StageState::WaitingForRoom;
+                    let left = stage.room.as_ref().and_then(|room| room.left.clone());
                     let mut room = RoomWait {
                         order: queue.next_order(),
                         words: words.clone(),
                         carry: after.clone(),
+                        left,
                         ..RoomWait::default()
                     };
                     session.hold(&mut room);

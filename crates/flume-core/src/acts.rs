@@ -243,7 +243,7 @@ impl Engine {
     /// quiet only when forced.
     fn end_left_in_pane(&self, id: &PlaceId, start: &StartHeld, force: bool) -> Result<(), String> {
         let reading = self.read_agent(id, start);
-        let stands = self.agent_on(start).state();
+        let stands = self.stands(id, start);
         if stands == AgentState::Stopped {
             return Ok(());
         }
@@ -261,6 +261,41 @@ impl Engine {
             ));
         }
         Ok(())
+    }
+
+    /// Before a retry opens the next start of the stage at `index`, ends
+    /// what stands in the pane of its last start, where the stage is not a
+    /// conversation and that start's observation is exited, lost or never
+    /// begun among it: a process flume did not start, an agent the terminal
+    /// restored after its own restart among them, is never the stage's,
+    /// and none stands beside its next start, as an open that fails closes
+    /// the pane it made
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+    /// a-retry-runs-the-stage-it-names-afresh-with-its-words). Unforced it
+    /// ends it only once quiet, and answers why not, naming it, where it is
+    /// not; forced, at once
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    fn end_left_behind(&self, id: &PlaceId, index: usize, force: bool) -> Result<(), String> {
+        let Some(read) = self.store.read(id) else {
+            return Ok(());
+        };
+        let held = read.state;
+        if held.declared(index).conversation {
+            return Ok(());
+        }
+        let stage = &held.stages[index];
+        let Some(start) = stage.start.as_ref() else {
+            return Ok(());
+        };
+        if !self.observe(id, start, crate::Look::Life).exited() {
+            return Ok(());
+        }
+        self.end_left_in_pane(id, start, force).map_err(|reason| {
+            format!(
+                "a retry ends what stands in the pane of the stage {}'s last start before its next start, which is not the stage's agent, and {reason}",
+                stage.name
+            )
+        })
     }
 
     /// Why the place's live agent may not be ended: it is not quiet and
@@ -365,7 +400,21 @@ impl Engine {
     /// process runs it;
     /// its answer names each process that does. So does a retry of a
     /// conversation whose agent, kept open for its answer, was let go
-    /// ended, or lost with its terminal or its host. A retry with words
+    /// ended, or lost with its terminal or its host, and each later retry
+    /// while its stage still waits so. A retry of a conversation
+    /// closed never begun, whose pane holds an agent the terminal brought
+    /// back, left there for a person, carries no conversation: its stage
+    /// waits while that agent stands, its answer saying so, and nothing of
+    /// it is ended or sent anything, and each later retry before its start
+    /// is made waits so too
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// A retry of a stage that is not a conversation ends what stands in
+    /// the pane of the stage's last start first, where that start is
+    /// exited, lost or never begun: a process flume did not start, an agent
+    /// the terminal restored after its own restart among them, is never the
+    /// stage's, and none stands beside its next start. Unforced it ends it
+    /// once quiet and is refused naming it otherwise; forced, at once
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). A retry with words
     /// that names a stage whose agent is kept open for its answer is that
     /// answer. It is handed to the agent's session, and ends and starts no
     /// agent (an-agent-that-needs-an-answer-is-kept-open-for-a-time). It
@@ -534,6 +583,15 @@ impl Engine {
             .filter(|&index| held.declared(index).conversation && carries_lost(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
+        // A conversation closed never begun, or not started since, whose
+        // pane holds an agent the terminal brought back, left there for a
+        // person: its retry, each one until its start is made, carries no
+        // conversation, and its start waits while that agent stands
+        // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+        let left = index
+            .filter(|&index| held.declared(index).conversation && left_beside(&held.stages[index]))
+            .and_then(|index| held.stages[index].start.as_ref())
+            .map(|start| start.identity.clone());
         // Each agent that runs in the place is ended first, as a stop ends
         // one: a simple kind's place's one agent, and each of a statechart
         // place's but the other sessions of the entry the retry runs, so
@@ -543,7 +601,7 @@ impl Engine {
         let entry = index.and_then(|at| entry_at(&held, at));
         let keeps = |held: &HeldState, at: usize| {
             if Some(at) == index {
-                return lost.is_some();
+                return lost.is_some() || left.is_some();
             }
             held.chart.is_some() && entry.is_some() && entry_at(held, at) == entry
         };
@@ -554,6 +612,11 @@ impl Engine {
             "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
         ) {
             return Answer::refused(reason);
+        }
+        if let Some(index) = index {
+            if let Err(reason) = self.end_left_behind(place, index, force) {
+                return Answer::refused(reason);
+            }
         }
         let ends = match index {
             Some(index) => HoldOn::Stage {
@@ -642,13 +705,16 @@ impl Engine {
             }
         }
         let words = answered(&held.stages[index], words);
-        let room = lost.as_ref().map(|_| self.host.room());
-        let order = lost.as_ref().map(|_| self.queue().next_order());
+        let room = lost.as_ref().or(left.as_ref()).map(|_| self.host.room());
+        let order = lost
+            .as_ref()
+            .or(left.as_ref())
+            .map(|_| self.queue().next_order());
         self.update(place, |held| {
-            match (&lost, order) {
+            match (&lost, &left, order) {
                 // A lost conversation's start waits to carry its
                 // conversation, as a spent agent's does.
-                (Some(lost), Some(order)) => {
+                (Some(lost), _, Some(order)) => {
                     let stage = &mut held.stages[index];
                     stage.state = StageState::WaitingForRoom;
                     stage.room = Some(RoomWait {
@@ -661,6 +727,19 @@ impl Engine {
                             why: None,
                             resumed_by: None,
                         }),
+                        ..RoomWait::default()
+                    });
+                    held.current = Some(index);
+                }
+                // A never-begun conversation's start waits beside the agent
+                // left in its last start's pane, carrying nothing.
+                (None, Some(left), Some(order)) => {
+                    let stage = &mut held.stages[index];
+                    stage.state = StageState::WaitingForRoom;
+                    stage.room = Some(RoomWait {
+                        order,
+                        words: words.clone(),
+                        left: Some(left.clone()),
                         ..RoomWait::default()
                     });
                     held.current = Some(index);
@@ -1978,9 +2057,19 @@ pub(crate) fn asked(question: &str, answer: &str) -> String {
 /// conversation as a lost one's: the stage reported lost, or its agent
 /// kept open for its answer let go ended, or an agent the terminal brought
 /// back bare left in its pane, either lost with its terminal or its host.
+/// So does one that waits already to carry its last start's conversation
+/// as a lost one's, its earlier retry's.
 fn carries_lost(stage: &StageHeld) -> bool {
     match stage.state {
         StageState::Lost => true,
+        StageState::WaitingForRoom => stage
+            .room
+            .as_ref()
+            .and_then(|room| room.carry.as_ref())
+            .zip(stage.start.as_ref())
+            .is_some_and(|(carry, start)| {
+                carry.cause == CarryCause::Lost && carry.start == start.identity
+            }),
         StageState::EndedShort => stage
             .end
             .as_ref()
@@ -1988,6 +2077,26 @@ fn carries_lost(stage: &StageHeld) -> bool {
             .is_some_and(|closed| closed.by == ClosedBy::AgentEnded || closed.left_in_pane),
         _ => false,
     }
+}
+
+/// Whether an agent the terminal brought back was left for a person in the
+/// pane of the last start of `stage`, a conversation's that carries no lost
+/// conversation: closed never begun, or not started again since, waiting
+/// for room after an earlier retry, on hold, or reached no more. The
+/// stage's end keeps it until its next start is made, so every retry before
+/// that waits while the agent stands, not the first alone.
+fn left_beside(stage: &StageHeld) -> bool {
+    matches!(
+        stage.state,
+        StageState::NeverBegun
+            | StageState::WaitingForRoom
+            | StageState::WaitingOnReadiness
+            | StageState::OnHold
+            | StageState::NotReached
+    ) && !carries_lost(stage)
+        && stage.end.as_ref().is_some_and(|end| {
+            end.left_in_pane || end.closed.is_some_and(|closed| closed.left_in_pane)
+        })
 }
 
 /// What a tidy did for one place.

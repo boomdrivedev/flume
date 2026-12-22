@@ -2739,7 +2739,8 @@ fn a_pane_herdr_could_not_bring_back_reads_stopped() {
     let who = identity(1);
     let place = server.place("fix--one");
     let pane = opened_in(&server, &profile, &place, &who, &server.command(&[]));
-    // A watch armed while the agent runs keeps its process in its record.
+    // The open kept the agent's process in its record, and a watch armed
+    // while the agent runs reads it living.
     let (wake, _) = counted_wake();
     assert_eq!(profile.watch(&who, wake).heard(), Heard::Nothing);
     server.stop();
@@ -2810,6 +2811,80 @@ fn herdrs_watch_hears_its_agents_exit() {
     );
     assert_eq!(watch.heard(), Heard::Exited { exit: Exit::Ended });
     assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1, "wakes");
+}
+
+/// The agent's record as the profile wrote it under the scratch state.
+fn record_of(server: &TestServer, who: &Identity) -> Value {
+    let record = server
+        .scratch
+        .path("records")
+        .join(format!("{}.json", who.to_string().replace('/', "%")));
+    serde_json::from_str(&fs::read_to_string(&record).expect("the agent's record"))
+        .expect("the record's JSON")
+}
+
+/// The terminal-profiles spec's scenario "The open keeps the agent's
+/// process": before any watch is armed, the record holds the process amp
+/// runs in, by its id and the time it started
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[test]
+fn herdrs_open_keeps_its_agents_process() {
+    let server = TestServer::start("herdr-open-keeps");
+    let profile = server.profile();
+    let who = identity(1);
+    opened_through_a_launcher(&server, &profile, &who);
+    let launcher = pid_of(&server, "launcher").expect("the launcher's process");
+    let record = record_of(&server, &who);
+    assert_eq!(
+        record["pid"].as_u64(),
+        Some(u64::from(launcher)),
+        "the process the open checked: {record}"
+    );
+    assert_eq!(
+        record["started"].as_u64(),
+        flume::host::process::started(launcher),
+        "when it started: {record}"
+    );
+}
+
+/// The terminal-profiles spec's scenario "A program run again in the
+/// agent's pane": amp ended and run again by hand in its pane, before any
+/// watch is armed, is never the agent's, whose process its open kept
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[test]
+fn herdrs_watch_never_takes_a_process_its_open_did_not_keep() {
+    let server = TestServer::start("herdr-watch-kept");
+    let profile = server.profile();
+    let who = identity(1);
+    let pane = opened_through_a_launcher(&server, &profile, &who);
+    let launcher = pid_of(&server, "launcher").expect("the launcher's process");
+    let kept = record_of(&server, &who);
+    server.herdr(&["pane", "send-keys", &pane.id, "ctrl+d"]);
+    server.within("amp did not end", || {
+        profile.program_process(&who) == ProgramProcess::Nothing
+    });
+    let amp = server
+        .scratch
+        .path("bin/amp")
+        .to_string_lossy()
+        .into_owned();
+    server.herdr(&["pane", "run", &pane.id, &amp]);
+    server.within(
+        "the process run by hand was not read",
+        || matches!(profile.program_process(&who), ProgramProcess::Runs { pid } if pid != launcher),
+    );
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        profile.watch(&who, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "the watch armed once amp ran again"
+    );
+    let record = record_of(&server, &who);
+    assert_eq!(
+        (&record["pid"], &record["started"]),
+        (&kept["pid"], &kept["started"]),
+        "the record keeps the process its open kept"
+    );
 }
 
 /// The terminal-profiles spec's scenarios "A pane closed" and "A pane

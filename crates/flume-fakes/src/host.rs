@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// The host: a clock that moves only when a test advances it or a command
-/// sleeps on it, numbered secrets, files' write times, the commands of
+/// sleeps on it, its boot once a test reboots it, numbered secrets, files' write times, the commands of
 /// flume's that live, the name its machine gives it, the bound on agents and the agents' settings its
 /// configuration states, its streams with their sessions, their kinds'
 /// and stages' sessions, labels' shares, titles and displays, the host's
@@ -108,6 +108,8 @@ impl Drop for Settling {
 
 struct HostState {
     now: Seconds,
+    /// When the host last booted, none until a test reboots it.
+    booted_at: Option<Seconds>,
     secrets: u64,
     files: BTreeMap<String, Seconds>,
     command: u64,
@@ -228,6 +230,7 @@ impl Default for FakeHost {
         FakeHost {
             state: Mutex::new(HostState {
                 now: 1_000_000,
+                booted_at: None,
                 secrets: 0,
                 files: BTreeMap::new(),
                 command: 1,
@@ -319,6 +322,17 @@ impl FakeHost {
 
     pub fn remove_file(&self, path: &str) {
         lock(&self.state).files.remove(path);
+    }
+
+    /// The host reboots: its clock moves on a second and that time is its
+    /// boot, so every start begun before it began before the boot. The
+    /// fake terminal's agents stand as the test leaves them, so a test
+    /// scripts whatever the terminal brings back
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub fn reboot(&self) {
+        let mut state = lock(&self.state);
+        state.now += 1;
+        state.booted_at = Some(state.now);
     }
 
     /// The host restarts: every command of flume's that ran is gone, and
@@ -759,6 +773,10 @@ impl FakeHost {
 impl Host for FakeHost {
     fn now(&self) -> Seconds {
         lock(&self.state).now
+    }
+
+    fn booted_at(&self) -> Option<Seconds> {
+        lock(&self.state).booted_at
     }
 
     fn sleep(&self, seconds: Seconds) {

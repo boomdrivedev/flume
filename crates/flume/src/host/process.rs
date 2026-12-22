@@ -309,6 +309,32 @@ mod macos {
         (read == size).then_some(info.pbi_start_tvsec)
     }
 
+    /// When the host booted, from `kern.boottime`, its seconds.
+    pub fn booted() -> Option<u64> {
+        let mut mib = [libc::CTL_KERN, libc::KERN_BOOTTIME];
+        // SAFETY: timeval is plain data, for which all zeroes is a value.
+        let mut boot: libc::timeval = unsafe { std::mem::zeroed() };
+        let mut size: libc::size_t = std::mem::size_of::<libc::timeval>();
+        // SAFETY: the buffer is one timeval, `size` bytes, as the call is
+        // told.
+        let read = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                2,
+                (&raw mut boot).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if read != 0 || size != std::mem::size_of::<libc::timeval>() {
+            return None;
+        }
+        u64::try_from(boot.tv_sec)
+            .ok()
+            .filter(|seconds| *seconds > 0)
+    }
+
     /// The process `pid`'s arguments, from `KERN_PROCARGS2`.
     pub fn args(pid: libc::pid_t) -> Option<Vec<String>> {
         procargs(pid).map(|(args, _)| args)
@@ -378,10 +404,7 @@ mod macos {
 /// read left out; none where `/proc` cannot be listed.
 #[cfg(target_os = "linux")]
 pub fn listed() -> Option<Vec<Listed>> {
-    let boot: u64 = std::fs::read_to_string("/proc/stat")
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+    let boot = booted()?;
     // SAFETY: sysconf reads a value of the system's and changes nothing.
     let ticks = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
         .ok()
@@ -429,10 +452,7 @@ pub fn started(pid: u32) -> Option<u64> {
 /// [`listed`] reads it from its `stat`; none for a process that is gone.
 #[cfg(target_os = "linux")]
 pub fn started(pid: u32) -> Option<u64> {
-    let boot: u64 = std::fs::read_to_string("/proc/stat")
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+    let boot = booted()?;
     // SAFETY: sysconf reads a value of the system's and changes nothing.
     let ticks = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
         .ok()
@@ -451,6 +471,33 @@ pub fn started(pid: u32) -> Option<u64> {
 /// does not read: none.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn started(_pid: u32) -> Option<u64> {
+    None
+}
+
+/// When the host last booted, in seconds since the epoch, from
+/// `kern.boottime`; none where it does not read
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+#[cfg(target_os = "macos")]
+pub fn booted() -> Option<u64> {
+    macos::booted()
+}
+
+/// When the host last booted, in seconds since the epoch, from the
+/// `btime` of `/proc/stat`, which [`started`] and [`listed`] count each
+/// process's start from; none where it does not read
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+#[cfg(target_os = "linux")]
+pub fn booted() -> Option<u64> {
+    std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())
+}
+
+/// When the host last booted, on a system whose boot flume does not
+/// read: none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn booted() -> Option<u64> {
     None
 }
 
