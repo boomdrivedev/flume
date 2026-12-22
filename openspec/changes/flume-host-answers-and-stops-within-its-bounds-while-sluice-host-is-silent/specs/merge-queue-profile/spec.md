@@ -9,7 +9,7 @@ The profile's read of a repository for status SHALL end at the moment it is give
 #### Scenario: An overview not answered
 
 - **WHEN** the unit test `a_repositorys_read_ends_at_its_bound` reads a repository, its bound 300 milliseconds away, from a stand-in sluice host that answers the hello and not the overview, then from one that answers the overview and not a base's status, then from a socket whose backlog is full
-- **THEN** each read ends within a second, its words naming sluice host and the bound
+- **THEN** each read ends within a second, its words naming sluice host, and the bound wherever it waited: at the full backlog too on Linux, where macOS refuses the connect at once
 
 ### Requirement: The profile keeps a repository's last whole read
 
