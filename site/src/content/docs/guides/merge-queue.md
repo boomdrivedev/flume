@@ -117,11 +117,12 @@ of it, and starts no sluice host. Each settle only reads the outcome. So
 flume needs sluice
 0.114.0 or later, the first release that takes a submission's drive,
 whose own process moves its queues as every release from 0.97.0 does.
-flume reads sluice's release from sluice host's answer to its hello, on
-the connection it submits on. From an older sluice, or one whose version
-names no release, as a build of sluice's main does, it submits nothing:
-the place waits for you, with words naming what sluice host said and the
-release flume needs. Once sluice is updated, `flume retry <place>
+flume reads sluice's version from sluice host's answer to its hello, on
+the connection it submits on, and compares it by SemVer precedence, so a
+prerelease past 0.114.0 takes the work and one of 0.114.0 does not. From
+an older sluice, or one that names no version, as a build of sluice's
+main does, it submits nothing: the place waits for you, with words naming
+what sluice host said and the version flume needs. Once sluice is updated, `flume retry <place>
 --submission` submits it. A sluice host before 0.121.0 takes no claim,
 which flume host says, and takes the submission all the same.
 

@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@11`, runs the same
+words in its prompt. The newest `change`, `change@12`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)).
@@ -112,8 +112,8 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@11`. A bare name
-takes the newest, `change@11`, `chore@2` or `fix@2`, unless a lock
+`flume/chore@2` and `flume/change@1` to `flume/change@12`. A bare name
+takes the newest, `change@12`, `chore@2` or `fix@2`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -181,6 +181,12 @@ what blocks it. A delivery is all that its place's name says, never a
 part of it: a caller that wants a part launches a place named for that
 part.
 
+`change@12` is `change@11` whose `verify` writes nothing inside the
+place while the checks run, its report among it, and writes the report
+once their run ends. The merge queue records a run of the checks only
+where the place holds exactly the head that the run read, so a file
+written inside the place while they run leaves the run unrecorded.
+
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
 ([the version a launch takes](#the-version-a-launch-takes)).
@@ -189,7 +195,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 that they give their agents `full`
 ([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@11` do both too.
+ask. `change@5` to `change@12` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
@@ -409,7 +415,7 @@ what its earlier place proposed.
 | `change` | the place's OpenSpec change is written, its planning complete, in a commit |
 | `tasks` | every task of the change is ticked, in a commit |
 | `archived` | the change is archived on the place's branch, in a commit |
-| `report:<path>` | the file at the path is written; a path starting `{{state}}` lies in the place's own folder on the host, outside the worktree |
+| `report:{{state}}/<path>` | the file at the path is written, in the place's own folder on the host, outside the worktree, where no gate reads it; a launch whose stage's report lies anywhere else, inside the worktree, at an absolute path or out of the own folder by `..`, is refused, naming the kind, the stage and the path |
 | `committed:<path>` | a commit touches the file at the path |
 
 flume reads a deliverable at one head of the place's branch and counts
