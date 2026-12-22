@@ -2633,6 +2633,14 @@ pub struct RoomWait {
     /// never a path. None when it read, and in a wait written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_unread: Option<String>,
+    /// For a conversation's stage retried while an agent the terminal
+    /// brought back stands in the pane of its never-begun start, that
+    /// start, whose pane the wait reads: it holds while the terminal reads
+    /// that agent standing, and ends once it exits
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// None for any other wait, and in a wait written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<Identity>,
 }
 
 /// A stage's wait to carry the conversation of a start whose agent
