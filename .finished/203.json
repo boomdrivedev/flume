@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 203,
+  "branch": "bolt/flume-follows-each-agent-by-one-observation",
+  "head": "5a3e91d5ca4c0375fbf0f9eb7d358fc63ad75c0b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T12:16:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8c2daf6772aa933987b9b97e044de036e32a841d",
+    "on": "3792214cbc8cc8e28dbe133fc3b8a39e482fd4bf",
+    "submissions": [
+      203
+    ]
+  },
+  "result": "passed",
+  "landed_as": "544805b53710d3f5c2ca2d51306bf0b11fc7b2ed",
+  "under_test_ms": 437000,
+  "span": "00-8ffeb50a45e2003dba5a2b4727dddf81-ab6e8f1d5c81201d-01"
+}

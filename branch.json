@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-follows-each-agent-by-one-observation",
+  "log": "sluice/log@1",
+  "base": "090012068c6869842df71bbe817d1845d75d4b1e",
+  "verified": true,
+  "covered_by": {
+    "at": "090012068c6869842df71bbe817d1845d75d4b1e",
+    "result": "passed",
+    "ran": 10,
+    "replayed": 42
+  },
+  "window": 4,
+  "next_place": 44,
+  "next_candidate": 21,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "090012068c6869842df71bbe817d1845d75d4b1e",
+  "made_from": "main",
+  "kept": "2026-12-22T23:48:56Z",
+  "pool_starts": {
+    "forge": [
+      5,
+      4
+    ]
+  }
+}

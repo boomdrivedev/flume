@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 267,
+  "branch": "bolt/flume-follows-each-agent-by-one-observation",
+  "head": "2aa60be04f46fde057fa251bbef675653fb85c18",
+  "from": {
+    "agent": "change/flume-finds-counts-and-stops-what-a-late-open-left",
+    "worktree": "change/flume-finds-counts-and-stops-what-a-late-open-left",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-finds-counts-and-stops-what-a-late-open-left",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T23:45:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7d3f012eb6910ba7548baf9e5db2a4ad518a5ea9",
+    "on": "a361fd91f4fda24b353a222511d9603af5e5301e",
+    "submissions": [
+      267
+    ]
+  },
+  "result": "passed",
+  "landed_as": "090012068c6869842df71bbe817d1845d75d4b1e",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 187000,
+  "span": "00-2a5cac80d7ed79c3f86f85eef3d1651b-1f7ff755ef1d8f42-01"
+}

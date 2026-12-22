@@ -1,0 +1,33 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 213,
+  "branch": "bolt/flume-follows-each-agent-by-one-observation",
+  "head": "0e0179bee43deea751b3a0a8eafe31535d83608d",
+  "from": {
+    "agent": "change/a-bolts-base-waits-on-the-entries-its-conflict-names",
+    "worktree": "change/a-bolts-base-waits-on-the-entries-its-conflict-names",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-bolts-base-waits-on-the-entries-its-conflict-names",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T13:34:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-core/src/settle.rs"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-21T14:18:42Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-5d2dc8faf600d6d4dabe4d935fed0474-a8ff1c479aceca57-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-21T13:35:02Z"
+  }
+}

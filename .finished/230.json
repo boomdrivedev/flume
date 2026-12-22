@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 230,
+  "branch": "bolt/flume-follows-each-agent-by-one-observation",
+  "head": "c6f57ef26d4901bccdbf655e3ec30d250348f650",
+  "from": {
+    "agent": "change/a-steps-report-is-written-where-no-gate-reads",
+    "worktree": "change/a-steps-report-is-written-where-no-gate-reads",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-steps-report-is-written-where-no-gate-reads",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T00:57:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "05f0072024d0374730ac54d4a1a519528dc5fa60",
+    "on": "b39627800cb112f5bf69dfe7f76b8d74d13acbc5",
+    "submissions": [
+      230
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fe95a813589559cd0fb2799778da4f546ae651ee",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 191000,
+  "runs_with_no_outcome": 1,
+  "span": "00-6d75cc6710d473e38dd2742793ac439f-bac8589cbb95af05-01"
+}
