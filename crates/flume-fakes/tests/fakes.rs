@@ -4767,6 +4767,19 @@ fn the_fake_terminal_sends_each_watched_exit() {
     assert_eq!(watch.heard(), ended, "a killed agent");
     assert_eq!(watch.heard(), ended, "a killed agent, again");
     assert_eq!(woken(&count), 1, "a killed agent's wake, once");
+    let of = |operation: &str| {
+        terminal
+            .log
+            .of(operation)
+            .into_iter()
+            .filter(|line| *line == format!("{operation} {killed}"))
+            .count()
+    };
+    assert_eq!(
+        (of("watch"), of("heard")),
+        (1, 3),
+        "one arm and each read of it logged"
+    );
 
     // Closed.
     let closed = identity("code", 2);
