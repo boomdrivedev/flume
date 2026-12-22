@@ -1,0 +1,9 @@
+--- stderr ---
+these 4 derivations will be built:
+  /nix/store/v2jpn6b2xndxvd967k2fv6h8q53y48hv-cargo-vendor-dir.drv
+  /nix/store/a8iad1941rrk0ilx71c0sx84zchxmslb-flume.drv
+  /nix/store/8vsash7ax57ps96wnh240p4a0y9frzqc-flume-0.45.3-pre.2.drv
+  /nix/store/h3irbphh138blp32694w4r3fglnb3l6r-flume-0.45.3-pre.2-check.drv
+building '/nix/store/v2jpn6b2xndxvd967k2fv6h8q53y48hv-cargo-vendor-dir.drv'...
+building '/nix/store/a8iad1941rrk0ilx71c0sx84zchxmslb-flume.drv'...
+error: interrupted by the user

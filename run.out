@@ -1,0 +1,888 @@
+  Compiling gix-pathspec v0.22.1
+                  flume:test |    Compiling weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling futures v0.3.34
+                  flume:test |    Compiling gix-ignore v0.24.1
+                  flume:test |    Compiling webpki-roots v1.0.12
+                  flume:test |    Compiling rand_core v0.9.5
+                  flume:test |    Compiling ppv-lite86 v0.2.21
+                  flume:test |    Compiling objc2-core-foundation v0.3.2
+                  flume:test |    Compiling simdutf8 v0.1.5
+                  flume:test |    Compiling rand_chacha v0.9.0
+                  flume:test |    Compiling gix-worktree v0.58.0
+                  flume:test |    Compiling encoding_rs v0.8.44
+                  flume:test |    Compiling livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:test |    Compiling ssh-key v0.6.7
+                  flume:test |    Compiling crossbeam-epoch v0.9.21
+                  flume:test |    Compiling flume-events v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-events)
+                  flume:test |    Compiling tokio-util v0.7.20
+                  flume:test |    Compiling sha1 v0.11.0
+                  flume:test |    Compiling opentelemetry v0.33.1
+                  flume:test |    Compiling gix-url v0.40.1
+                  flume:test |    Compiling arrayvec v0.7.9
+                  flume:test |    Compiling zlib-rs v0.6.9
+                  flume:test |    Compiling utf8parse v0.2.2
+                  flume:test |    Compiling anstyle-parse v1.0.0
+                  flume:test |    Compiling uluru v3.1.0
+                  flume:test |    Compiling gix-filter v0.36.1
+                  flume:test |    Compiling livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:test |    Compiling flume-seams v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-seams)
+                  flume:test |    Compiling tungstenite v0.30.0
+                  flume:test |    Compiling crossbeam-deque v0.8.8
+                  flume:test |    Compiling weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling rand v0.9.5
+                  flume:test |    Compiling crc32fast v1.5.6
+                  flume:test |    Compiling gix-zlib v0.3.0
+                  flume:test |    Compiling webpki-roots v0.26.11
+                  flume:test |    Compiling weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling gix-discover v0.57.1
+                  flume:test |    Compiling gix-imara-diff v0.3.4
+                  flume:test |    Compiling clru v0.6.3
+                  flume:test |    Compiling is_terminal_polyfill v1.70.2
+                  flume:test |    Compiling anstyle v1.0.14
+                  flume:test |    Compiling anstyle-query v1.1.5
+                  flume:test |    Compiling colorchoice v1.0.5
+                  flume:test |    Compiling siphasher v1.0.4
+                  flume:test |    Compiling anstream v1.0.0
+                  flume:test |    Compiling phf_shared v0.12.1
+                  flume:test |    Compiling gix-pack v0.76.0
+                  flume:test |    Compiling gix-diff v0.69.0
+                  flume:test |    Compiling gix-dir v0.31.0
+                  flume:test |    Compiling tokio-tungstenite v0.30.0
+                  flume:test |    Compiling opentelemetry_sdk v0.33.1
+                  flume:test |    Compiling weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling nix v0.32.0
+                  flume:test |    Compiling nix v0.31.4
+                  flume:test |    Compiling prost v0.14.6
+                  flume:test |    Compiling gix-transport v0.61.0
+                  flume:test |    Compiling objc2-io-kit v0.3.2
+                  flume:test |    Compiling gix-config v0.62.2
+                  flume:test |    Compiling arc-swap v1.9.5
+                  flume:test |    Compiling gix-shallow v0.15.1
+                  flume:test |    Compiling weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling backon v1.7.0
+                  flume:test |    Compiling gix-refspec v0.47.1
+                  flume:test |    Compiling clap_lex v1.1.1
+                  flume:test |    Compiling clap_builder v4.6.7
+                  flume:test |    Compiling gix-protocol v0.67.0
+                  flume:test |    Compiling gix-submodule v0.36.1
+                  flume:test |    Compiling opentelemetry-http v0.33.1
+                  flume:test |    Compiling weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling opentelemetry-proto v0.33.1
+                  flume:test |    Compiling flume-core v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-core)
+                  flume:test |    Compiling gix-odb v0.86.0
+                  flume:test |    Compiling sysinfo v0.37.2
+                  flume:test |    Compiling process-wrap v11.0.0
+                  flume:test |    Compiling livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:test |    Compiling gix-status v0.36.0
+                  flume:test |    Compiling phf v0.12.1
+                  flume:test |    Compiling livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:test |    Compiling objc2-core-services v0.3.2
+                  flume:test |    Compiling gix-revision v0.51.0
+                  flume:test |    Compiling notify-types v2.3.1
+                  flume:test |    Compiling xxhash-rust v0.8.21
+                  flume:test |    Compiling httpdate v1.0.3
+                  flume:test |    Compiling flume v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume)
+                  flume:test |    Compiling notify v9.0.0
+                  flume:test |    Compiling opentelemetry-otlp v0.33.1
+                  flume:test |    Compiling clap v4.6.7
+                  flume:test |    Compiling gix v0.89.0
+                  flume:test |    Compiling chrono-tz v0.10.4
+                  flume:test |    Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling flume-host-socket v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-host-socket)
+                  flume:test |    Compiling toml_edit v0.25.18+spec-1.1.0
+                  flume:test |    Compiling sha1 v0.10.7
+                  flume:test |    Compiling wait-timeout v0.2.1
+                  flume:test |    Compiling rusty-fork v0.3.1
+                  flume:test |    Compiling weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:test |    Compiling flume-fakes v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-fakes)
+                  flume:test |    Compiling ureq-proto v0.7.1
+                  flume:test |    Compiling utf8-zero v0.8.1
+                  flume:test |    Compiling proptest v1.12.0
+                  flume:test |    Compiling flume-conformance v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-conformance)
+                  flume:test |    Compiling ureq v3.5.2
+                  flume:test |    Compiling command-fds v0.3.3
+                  flume:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 58s
+                  flume:test |      Running unittests src/lib.rs (target/debug/deps/flume-17e0fe68f15325ba)
+                  flume:test |      Running unittests src/main.rs (target/debug/deps/flume-b8bbee76daccab54)
+                  flume:test |      Running tests/attach.rs (target/debug/deps/attach-25885db507ec9973)
+                  flume:test |      Running tests/profiles/calls/main.rs (target/debug/deps/calls-178f7b528a24ba86)
+                  flume:test |      Running tests/cloud.rs (target/debug/deps/cloud-4670cddcdb892628)
+                  flume:test |      Running tests/code_workspaces.rs (target/debug/deps/code_workspaces-bf7b9f500ee83139)
+                  flume:test |      Running tests/command_line.rs (target/debug/deps/command_line-aa9d8e4ebd43cfb9)
+                  flume:test |      Running tests/commands.rs (target/debug/deps/commands-0bcbc31c33a2b753)
+                  flume:test |      Running tests/drive_workspaces.rs (target/debug/deps/drive_workspaces-507017f7682b49aa)
+                  flume:test |      Running tests/dropped.rs (target/debug/deps/dropped-b12221db400a3aae)
+                  flume:test |      Running tests/host.rs (target/debug/deps/host-4c1a10cf0e28d53b)
+                  flume:test |      Running tests/profiles/main.rs (target/debug/deps/profiles-6b4a4dd400a89c4d)
+                  flume:test |      Running tests/profiles/reads/main.rs (target/debug/deps/reads-f0f0924a1ddf0fc6)
+                  flume:test |      Running tests/scratch.rs (target/debug/deps/scratch-87b57c580d591fa6)
+                  flume:test |      Running tests/socket.rs (target/debug/deps/socket-bad453bb74172c5c)
+                  flume:test |      Running tests/telemetry.rs (target/debug/deps/telemetry-06f51c3d3803f161)
+                  flume:test |      Running tests/views.rs (target/debug/deps/views-596471ccadf276f7)
+▮▮▮▮ flume:test (cached, 1ms, d6ff5098)
+▮▮▮▮ flume:calls (b05ed167)
+                 flume:calls |    Compiling libc v0.2.191
+                 flume:calls |    Compiling smallvec v1.16.4
+                 flume:calls |    Compiling syn v3.0.10
+                 flume:calls |    Compiling bitflags v2.13.2
+                 flume:calls |    Compiling rand_core v0.10.1
+                 flume:calls |    Compiling zeroize v1.9.2
+▮▮▮▮ conformance:coverage (running for 30s)
+                 flume:calls |    Compiling getrandom v0.4.3
+                 flume:calls |    Compiling bstr v1.14.0
+                 flume:calls |    Compiling stable_deref_trait v1.2.1
+                 flume:calls |    Compiling subtle v2.6.1
+                 flume:calls |    Compiling gix-error v0.5.3
+                 flume:calls |    Compiling fastrand v2.5.0
+                 flume:calls |    Compiling generic-array v0.14.7
+                 flume:calls |    Compiling parking_lot_core v0.9.12
+                 flume:calls |    Compiling errno v0.3.15
+                 flume:calls |    Compiling parking_lot v0.12.5
+                 flume:calls |    Compiling tinyvec v1.13.3
+                 flume:calls |    Compiling prodash v31.0.1
+                 flume:calls |    Compiling unicode-normalization v0.1.26
+                 flume:calls |    Compiling const-oid v0.9.6
+                 flume:calls |    Compiling gix-trace v0.3.2
+                 flume:calls |    Compiling crossbeam-utils v0.8.23
+                 flume:calls |    Compiling gix-utils v0.5.3
+                 flume:calls |    Compiling crypto-common v0.1.7
+                 flume:calls |    Compiling gix-validate v0.13.2
+                 flume:calls |    Compiling block-buffer v0.10.4
+                 flume:calls |    Compiling serde_derive v1.0.229
+                 flume:calls |    Compiling digest v0.10.7
+                 flume:calls |    Compiling gix-path v0.14.2
+                 flume:calls |    Compiling rustix v1.1.6
+                 flume:calls |    Compiling bytes v1.12.1
+                 flume:calls |    Compiling parking_lot_core v0.10.0
+                 flume:calls |    Compiling getrandom v0.2.17
+                 flume:calls |    Compiling lock_api v0.5.0
+                 flume:calls |    Compiling same-file v1.0.6
+                 flume:calls |    Compiling walkdir v2.5.1
+                 flume:calls |    Compiling parking_lot v0.13.0
+                 flume:calls |    Compiling serde v1.0.229
+                 flume:calls |    Compiling crossbeam-channel v0.5.17
+                 flume:calls |    Compiling byteorder v1.5.1
+                 flume:calls |    Compiling heapless v0.8.0
+                 flume:calls |    Compiling tempfile v3.27.0
+                 flume:calls |    Compiling gix-parallel v0.50.2
+                 flume:calls |    Compiling hash32 v0.3.1
+                 flume:calls |    Compiling gix-fs v0.24.1
+                 flume:calls |    Compiling faster-hex v0.10.1
+                 flume:calls |    Compiling getrandom v0.3.4
+                 flume:calls |    Compiling shlex v2.0.1
+                 flume:calls |    Compiling fnv v1.0.7
+                 flume:calls |    Compiling find-msvc-tools v0.1.16
+                 flume:calls |    Compiling futures-core v0.3.34
+                 flume:calls |    Compiling cc v1.12.0
+                 flume:calls |    Compiling synstructure v0.14.0
+                 flume:calls |    Compiling sha1dc v0.1.5
+                 flume:calls |    Compiling gix-quote v0.10.2
+                 flume:calls |    Compiling tokio-macros v2.7.2
+                 flume:calls |    Compiling gix-hash v0.28.1
+                 flume:calls |    Compiling thiserror-impl v2.0.21
+                 flume:calls |    Compiling signal-hook-registry v1.4.8
+                 flume:calls |    Compiling socket2 v0.6.5
+                 flume:calls |    Compiling cpufeatures v0.2.17
+                 flume:calls |    Compiling mio v1.2.5
+                 flume:calls |    Compiling hashbrown v0.14.5
+                 flume:calls |    Compiling futures-sink v0.3.34
+                 flume:calls |    Compiling thiserror v2.0.21
+▮▮▮▮ plugin-claude:test (running for 90s)
+▮▮▮▮ nix:build (running for 90s)
+                 flume:calls |    Compiling zerofrom-derive v0.1.8
+                 flume:calls |    Compiling futures-channel v0.3.34
+                 flume:calls |    Compiling dashmap v6.2.1
+                 flume:calls |    Compiling tokio v1.54.1
+                 flume:calls |    Compiling sha2 v0.10.9
+                 flume:calls |    Compiling yoke-derive v0.8.4
+                 flume:calls |    Compiling zerofrom v0.1.8
+                 flume:calls |    Compiling gix-tempfile v26.0.1
+                 flume:calls |    Compiling futures-macro v0.3.34
+                 flume:calls |    Compiling futures-task v0.3.34
+                 flume:calls |    Compiling futures-io v0.3.34
+                 flume:calls |    Compiling slab v0.4.12
+                 flume:calls |    Compiling yoke v0.8.4
+                 flume:calls |    Compiling gix-command v0.12.2
+                 flume:calls |    Compiling futures-util v0.3.34
+                 flume:calls |    Compiling gix-date v0.18.1
+                 flume:calls |    Compiling strsim v0.11.1
+                 flume:calls |    Compiling gix-actor v0.44.1
+                 flume:calls |    Compiling gix-hashtable v0.18.1
+          plugin-claude:test | the plugin's hooks pass
+                 flume:calls |    Compiling zerovec-derive v0.11.7
+                 flume:calls |    Compiling gix-object v0.66.1
+                 flume:calls |    Compiling zerovec v0.11.9
+                 flume:calls |    Compiling ref-cast-impl v1.0.27
+                 flume:calls |    Compiling displaydoc v0.2.7
+                 flume:calls |    Compiling cpufeatures v0.3.1
+                 flume:calls |    Compiling memmap2 v0.9.12
+                 flume:calls |    Compiling darling_core v0.20.11
+                 flume:calls |    Compiling ref-cast v1.0.27
+                 flume:calls |    Compiling ahash v0.8.12
+                 flume:calls |    Compiling ring v0.17.14
+                 flume:calls |    Compiling http v1.5.0
+                 flume:calls |    Compiling either v1.19.0
+                 flume:calls |    Compiling fluent-uri v0.4.1
+          plugin-claude:test | 
+          plugin-claude:test | tests/deliver.test.ts:
+          plugin-claude:test | (pass) words at a turn's end are submitted once as the person's own, the prompt box untouched [60.26ms]
+          plugin-claude:test | (pass) nothing printed, or a run that exits 1 or fails, submits nothing [27.20ms]
+          plugin-claude:test | (pass) idle ticks run the hook every ten seconds, and none while a turn runs [31.89ms]
+          plugin-claude:test | (pass) a session naming FLUME_PLACE and FLUME_AGENT but no FLUME_DELIVER asks no clock for deliveries and runs nothing [26.51ms]
+          plugin-claude:test | (pass) a session naming nothing of flume's, a session flume did not start asks no clock for deliveries and runs nothing [20.50ms]
+          plugin-claude:test | 
+          plugin-claude:test | tests/line.test.ts:
+          plugin-claude:test | (pass) a code agent's session pins the place's line at its start [58.68ms]
+          plugin-claude:test | (pass) the line is redrawn every ten seconds while the session is idle [20.70ms]
+          plugin-claude:test | (pass) a place the core no longer reads removes the line [22.05ms]
+          plugin-claude:test | (pass) a run that fails changes nothing pinned [24.34ms]
+          plugin-claude:test | (pass) only the first line printed is pinned [18.31ms]
+          plugin-claude:test | (pass) after each tool call and at each turn's end [25.01ms]
+          plugin-claude:test | (pass) a code agent's session asks one clock [21.61ms]
+          plugin-claude:test | (pass) a session whose environment names no FLUME_PLACE or FLUME_AGENT pins nothing, runs nothing and asks no clock [20.14ms]
+          plugin-claude:test | (pass) a session whose environment names no FLUME_PLACE pins nothing, runs nothing and asks no clock [16.55ms]
+          plugin-claude:test | (pass) a session whose environment names no FLUME_AGENT pins nothing, runs nothing and asks no clock [15.32ms]
+          plugin-claude:test | 
+          plugin-claude:test | tests/usage.test.ts:
+          plugin-claude:test | (pass) a report passed [57.90ms]
+          plugin-claude:test | (pass) a measure of the context alone [21.91ms]
+          plugin-claude:test | (pass) no window to pass [23.84ms]
+          plugin-claude:test | (pass) a run that fails [27.98ms]
+          plugin-claude:test | (pass) outside a session flume started: a session whose environment names no FLUME_PLACE or FLUME_AGENT runs no process [14.74ms]
+          plugin-claude:test | (pass) outside a session flume started: a session whose environment names no FLUME_PLACE runs no process [16.45ms]
+          plugin-claude:test | (pass) outside a session flume started: a session whose environment names no FLUME_AGENT runs no process [18.39ms]
+          plugin-claude:test | 
+          plugin-claude:test |  22 pass
+          plugin-claude:test |  0 fail
+          plugin-claude:test | Ran 22 tests across 3 files. [0.45s]
+                 flume:calls |    Compiling rand_core v0.6.4
+▮▮▮▮ plugin-claude:test (1m 35s 371ms, d871cef2)
+▮▮▮▮ flume:format (cached, 1ms, 980cc13b)
+                  flume:lint | Compiling libc v0.2.191
+                  flume:lint |     Checking smallvec v1.16.4
+                  flume:lint |    Compiling syn v3.0.10
+                  flume:lint |     Checking zeroize v1.9.2
+                  flume:lint |     Checking bstr v1.14.0
+                  flume:lint |     Checking stable_deref_trait v1.2.1
+                  flume:lint |     Checking subtle v2.6.1
+                  flume:lint |    Compiling generic-array v0.14.7
+                  flume:lint |     Checking gix-error v0.5.3
+                  flume:lint |     Checking parking_lot_core v0.9.12
+                  flume:lint |     Checking getrandom v0.4.3
+                  flume:lint |     Checking errno v0.3.15
+                  flume:lint |     Checking parking_lot v0.12.5
+                  flume:lint |     Checking tinyvec v1.13.3
+                  flume:lint |    Compiling crossbeam-utils v0.8.23
+                  flume:lint |     Checking unicode-normalization v0.1.26
+                  flume:lint |     Checking prodash v31.0.1
+                  flume:lint |     Checking const-oid v0.9.6
+                  flume:lint |     Checking gix-trace v0.3.2
+                  flume:lint |     Checking gix-utils v0.5.3
+                  flume:lint |     Checking crypto-common v0.1.7
+                  flume:lint |     Checking gix-validate v0.13.2
+                  flume:lint |     Checking block-buffer v0.10.4
+                  flume:lint |     Checking gix-path v0.14.2
+                  flume:lint |     Checking bytes v1.12.1
+                  flume:lint |     Checking digest v0.10.7
+                  flume:lint |     Checking parking_lot_core v0.10.0
+                  flume:lint |     Checking getrandom v0.2.17
+                  flume:lint |     Checking lock_api v0.5.0
+                  flume:lint |     Checking same-file v1.0.6
+                  flume:lint |     Checking walkdir v2.5.1
+                  flume:lint |     Checking rustix v1.1.6
+                  flume:lint |     Checking crossbeam-channel v0.5.17
+                  flume:lint |     Checking parking_lot v0.13.0
+                  flume:lint |     Checking byteorder v1.5.1
+                  flume:lint |     Checking tempfile v3.27.0
+                  flume:lint |    Compiling heapless v0.8.0
+                  flume:lint |     Checking gix-parallel v0.50.2
+                  flume:lint |     Checking hash32 v0.3.1
+                  flume:lint |    Compiling serde_derive v1.0.229
+                  flume:lint |     Checking gix-fs v0.24.1
+                  flume:lint |    Compiling faster-hex v0.10.1
+                  flume:lint |    Compiling shlex v2.0.1
+                  flume:lint |    Compiling find-msvc-tools v0.1.16
+                  flume:lint |     Checking futures-core v0.3.34
+                  flume:lint |    Compiling getrandom v0.3.4
+                  flume:lint |    Compiling cc v1.12.0
+                  flume:lint |    Compiling synstructure v0.14.0
+                  flume:lint |     Checking sha1dc v0.1.5
+                  flume:lint |    Compiling tokio-macros v2.7.2
+                  flume:lint |    Compiling thiserror-impl v2.0.21
+                  flume:lint |     Checking gix-hash v0.28.1
+                  flume:lint |     Checking serde v1.0.229
+                  flume:lint |     Checking gix-quote v0.10.2
+                  flume:lint |     Checking signal-hook-registry v1.4.8
+                  flume:lint |     Checking mio v1.2.5
+                  flume:lint |     Checking cpufeatures v0.2.17
+                  flume:lint |     Checking socket2 v0.6.5
+                  flume:lint |     Checking futures-sink v0.3.34
+                  flume:lint |     Checking hashbrown v0.14.5
+                  flume:lint |     Checking tokio v1.54.1
+                  flume:lint |     Checking thiserror v2.0.21
+                  flume:lint |     Checking dashmap v6.2.1
+                  flume:lint |    Compiling zerofrom-derive v0.1.8
+                  flume:lint |     Checking futures-channel v0.3.34
+                  flume:lint |     Checking gix-tempfile v26.0.1
+                  flume:lint |     Checking sha2 v0.10.9
+                  flume:lint |    Compiling yoke-derive v0.8.4
+                  flume:lint |     Checking zerofrom v0.1.8
+                  flume:lint |    Compiling futures-macro v0.3.34
+                  flume:lint |     Checking futures-io v0.3.34
+                  flume:lint |     Checking slab v0.4.12
+                  flume:lint |     Checking futures-task v0.3.34
+                  flume:lint |     Checking yoke v0.8.4
+                  flume:lint |     Checking gix-command v0.12.2
+                  flume:lint |     Checking futures-util v0.3.34
+                  flume:lint |     Checking gix-date v0.18.1
+                  flume:lint |     Checking gix-hashtable v0.18.1
+                  flume:lint |    Compiling zerovec-derive v0.11.7
+                  flume:lint |     Checking gix-actor v0.44.1
+                  flume:lint |     Checking gix-object v0.66.1
+                  flume:lint |     Checking zerovec v0.11.9
+                  flume:lint |    Compiling ref-cast-impl v1.0.27
+                  flume:lint |    Compiling displaydoc v0.2.7
+                  flume:lint |     Checking cpufeatures v0.3.1
+                  flume:lint |     Checking memmap2 v0.9.12
+                  flume:lint |     Checking ref-cast v1.0.27
+                  flume:lint |     Checking ahash v0.8.12
+                  flume:lint |    Compiling ring v0.17.14
+                  flume:lint |     Checking http v1.5.0
+                  flume:lint |    Compiling either v1.19.0
+                  flume:lint |     Checking fluent-uri v0.4.1
+                  flume:lint |     Checking rand_core v0.6.4
+                  flume:lint |     Checking rustls-pki-types v1.16.0
+                  flume:lint |    Compiling httparse v1.10.1
+                  flume:lint |     Checking winnow v1.0.4
+                  flume:lint |     Checking jsonschema-value v0.60.2
+                  flume:lint |     Checking referencing v0.60.2
+                  flume:lint |     Checking toml_parser v1.1.5+spec-1.1.0
+                  flume:lint |     Checking tinystr v0.8.5
+                  flume:lint |     Checking email_address v0.2.9
+                  flume:lint |     Checking toml_datetime v1.1.2+spec-1.1.0
+                  flume:lint |     Checking untrusted v0.9.0
+                  flume:lint |     Checking utf_types v1.0.0
+                  flume:lint |     Checking toml_writer v1.2.0+spec-1.1.0
+                  flume:lint |     Checking writeable v0.6.4
+                  flume:lint |    Compiling glob v0.3.4
+                  flume:lint |     Checking litemap v0.8.3
+                  flume:lint |    Compiling clang-sys v1.9.1
+                  flume:lint |     Checking utf8_iter v1.1.0
+                  flume:lint |     Checking icu_locale_core v2.4.0
+                  flume:lint |     Checking jsonschema v0.60.2
+                  flume:lint |     Checking zerotrie v0.2.5
+                  flume:lint |     Checking potential_utf v0.1.6
+                  flume:lint |    Compiling rustls v0.23.46
+                  flume:lint |    Compiling icu_normalizer_data v2.4.0
+                  flume:lint |    Compiling icu_properties_data v2.4.0
+                  flume:lint |     Checking icu_provider v2.4.0
+                  flume:lint |     Checking toml v1.1.8+spec-1.1.0
+                  flume:lint |     Checking icu_collections v2.4.0
+                  flume:lint |     Checking rustls-webpki v0.103.17
+                  flume:lint |     Checking sha2 v0.11.1
+                  flume:lint |     Checking gix-lock v26.0.1
+                  flume:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking gix-chunk v0.10.2
+                  flume:lint |     Checking nonempty v0.12.0
+                  flume:lint |    Compiling minimal-lexical v0.2.1
+                  flume:lint |    Compiling regex-syntax v0.8.11
+                  flume:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |    Compiling nom v7.1.3
+                  flume:lint |    Compiling regex-automata v0.4.18
+                  flume:lint |    Compiling libloading v0.8.9
+                  flume:lint |     Checking http-body v1.1.0
+                  flume:lint |     Checking gix-glob v0.29.1
+                  flume:lint |    Compiling bindgen v0.72.1
+                  flume:lint |     Checking unicode-bom v2.0.3
+                  flume:lint |    Compiling rustversion v1.0.23
+                  flume:lint |     Checking icu_properties v2.4.0
+                  flume:lint |     Checking icu_normalizer v2.4.0
+                  flume:lint |    Compiling regex v1.13.1
+                  flume:lint |    Compiling cexpr v0.6.0
+                  flume:lint |     Checking ff v0.13.1
+                  flume:lint |    Compiling itertools v0.13.0
+                  flume:lint |     Checking hmac v0.12.1
+                  flume:lint |     Checking der v0.7.10
+                  flume:lint |    Compiling rustc-hash v2.1.3
+                  flume:lint |     Checking try-lock v0.2.5
+                  flume:lint |     Checking base64 v0.23.1
+                  flume:lint |     Checking core-foundation-sys v0.8.7
+                  flume:lint |    Compiling bitflags v2.13.2
+                  flume:lint |     Checking base16ct v0.2.0
+                  flume:lint |    Compiling shlex v1.3.0
+                  flume:lint |     Checking tower-service v0.3.3
+                  flume:lint |    Compiling semver v1.0.28
+                  flume:lint |     Checking sec1 v0.7.3
+                  flume:lint |     Checking idna_adapter v1.2.2
+                  flume:lint |    Compiling rustc_version v0.4.1
+                  flume:lint |     Checking want v0.3.2
+                  flume:lint |     Checking group v0.13.0
+                  flume:lint |     Checking gix-commitgraph v0.41.0
+                  flume:lint |     Checking crypto-bigint v0.5.5
+                  flume:lint |     Checking signature v2.2.0
+                  flume:lint |     Checking futures-executor v0.3.34
+                  flume:lint |    Compiling vcpkg v0.2.15
+                  flume:lint |    Compiling cfg_aliases v0.2.2
+                  flume:lint |     Checking atomic-waker v1.1.2
+                  flume:lint |    Compiling pkg-config v0.3.34
+                  flume:lint |     Checking gix-revwalk v0.37.0
+                  flume:lint |     Checking hyper v1.12.0
+                  flume:lint |     Checking elliptic-curve v0.13.8
+                  flume:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking idna v1.1.0
+                  flume:lint |    Compiling curve25519-dalek v4.1.3
+                  flume:lint |     Checking core-foundation v0.10.1
+                  flume:lint |     Checking security-framework-sys v2.17.0
+                  flume:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking gix-attributes v0.37.1
+                  flume:lint |     Checking tokio-rustls v0.26.6
+                  flume:lint |     Checking sync_wrapper v1.0.2
+                  flume:lint |     Checking form_urlencoded v1.2.2
+                  flume:lint |     Checking gix-sec v0.16.1
+                  flume:lint |    Compiling filetime v0.2.30
+                  flume:lint |     Checking base64ct v1.8.3
+                  flume:lint |     Checking ipnet v2.12.2
+                  flume:lint |     Checking foldhash v0.1.5
+                  flume:lint |     Checking tower-layer v0.3.3
+                  flume:lint |     Checking hyper-util v0.1.21
+                  flume:lint |     Checking hashbrown v0.15.5
+                  flume:lint |     Checking tower v0.5.3
+                  flume:lint |     Checking pem-rfc7468 v0.7.0
+                  flume:lint |     Checking url v2.5.8
+                  flume:lint |     Checking security-framework v3.7.0
+                  flume:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking rfc6979 v0.4.0
+                  flume:lint |    Compiling libsqlite3-sys v0.35.0
+                  flume:lint |     Checking gix-ref v0.69.1
+                  flume:lint |     Checking gix-config-value v0.21.2
+                  flume:lint |     Checking inout v0.1.4
+                  flume:lint |     Checking hashbrown v0.16.1
+                  flume:lint |     Checking faster-hex v2.1.0
+                  flume:lint |     Checking cipher v0.4.4
+                  flume:lint |     Checking ecdsa v0.16.9
+                  flume:lint |     Checking tower-http v0.6.11
+                  flume:lint |     Checking gix-packetline v0.24.2
+                  flume:lint |     Checking hyper-rustls v0.27.10
+                  flume:lint |     Checking rustls-platform-verifier v0.7.1
+                  flume:lint |     Checking ssh-encoding v0.2.0
+                  flume:lint |     Checking hashlink v0.10.0
+                  flume:lint |     Checking primeorder v0.13.6
+                  flume:lint |     Checking gix-traverse v0.63.0
+                  flume:lint |     Checking ed25519 v2.2.3
+                  flume:lint |    Compiling encoding_rs v0.8.44
+                  flume:lint |     Checking http-body-util v0.1.5
+                  flume:lint |     Checking weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking gix-bitmap v0.6.2
+                  flume:lint |    Compiling crossbeam-epoch v0.9.21
+                  flume:lint |     Checking fallible-streaming-iterator v0.1.9
+                  flume:lint |     Checking sha1_smol v1.0.1
+                  flume:lint |    Compiling anyhow v1.0.104
+                  flume:lint |     Checking fallible-iterator v0.3.0
+                  flume:lint |     Checking uuid v1.29.3
+                  flume:lint |     Checking gix-index v0.57.0
+                  flume:lint |     Checking rand v0.10.4
+                  flume:lint |     Checking rusqlite v0.37.0
+                  flume:lint |     Checking reqwest v0.13.5
+                  flume:lint |     Checking ed25519-dalek v2.2.0
+                  flume:lint |     Checking p256 v0.13.2
+                  flume:lint |     Checking ssh-cipher v0.2.0
+                  flume:lint |     Checking gix-pathspec v0.22.1
+                  flume:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking futures v0.3.34
+                  flume:lint |     Checking gix-ignore v0.24.1
+                  flume:lint |     Checking webpki-roots v1.0.12
+                  flume:lint |     Checking rand_core v0.9.5
+                  flume:lint |     Checking ppv-lite86 v0.2.21
+                  flume:lint |     Checking objc2-core-foundation v0.3.2
+                  flume:lint |    Compiling crc32fast v1.5.6
+                  flume:lint |     Checking simdutf8 v0.1.5
+                  flume:lint |    Compiling multiversion_no_op v1.0.0
+                  flume:lint |    Compiling crossbeam-deque v0.8.8
+                  flume:lint |     Checking rand_chacha v0.9.0
+                  flume:lint |     Checking gix-worktree v0.58.0
+                  flume:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking ssh-key v0.6.7
+                  flume:lint |     Checking flume-events v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-events)
+                  flume:lint |    Compiling nix v0.31.4
+                  flume:lint |    Compiling nix v0.32.0
+                  flume:lint |    Compiling itertools v0.15.0
+                  flume:lint |     Checking tokio-util v0.7.20
+                  flume:lint |     Checking sha1 v0.11.0
+                  flume:lint |     Checking opentelemetry v0.33.1
+                  flume:lint |     Checking gix-url v0.40.1
+                  flume:lint |     Checking arrayvec v0.7.9
+                  flume:lint |     Checking zlib-rs v0.6.9
+                  flume:lint |     Checking utf8parse v0.2.2
+                  flume:lint |     Checking flume-seams v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-seams)
+                  flume:lint |    Compiling prost-derive v0.14.6
+                  flume:lint |     Checking anstyle-parse v1.0.0
+                  flume:lint |     Checking uluru v3.1.0
+                  flume:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking gix-zlib v0.3.0
+                  flume:lint |     Checking tungstenite v0.30.0
+                  flume:lint |     Checking gix-filter v0.36.1
+                  flume:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking rand v0.9.5
+                  flume:lint |     Checking webpki-roots v0.26.11
+                  flume:lint |     Checking weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking gix-discover v0.57.1
+                  flume:lint |     Checking clru v0.6.3
+                  flume:lint |     Checking gix-imara-diff v0.3.4
+                  flume:lint |     Checking is_terminal_polyfill v1.70.2
+                  flume:lint |     Checking anstyle v1.0.14
+                  flume:lint |     Checking anstyle-query v1.1.5
+                  flume:lint |     Checking colorchoice v1.0.5
+                  flume:lint |     Checking siphasher v1.0.4
+                  flume:lint |     Checking gix-diff v0.69.0
+                  flume:lint |     Checking anstream v1.0.0
+                  flume:lint |     Checking phf_shared v0.12.1
+                  flume:lint |     Checking gix-pack v0.76.0
+                  flume:lint |     Checking gix-dir v0.31.0
+                  flume:lint |     Checking opentelemetry_sdk v0.33.1
+                  flume:lint |     Checking tokio-tungstenite v0.30.0
+                  flume:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking prost v0.14.6
+                  flume:lint |     Checking gix-transport v0.61.0
+                  flume:lint |     Checking objc2-io-kit v0.3.2
+                  flume:lint |     Checking gix-config v0.62.2
+                  flume:lint |     Checking arc-swap v1.9.5
+                  flume:lint |     Checking gix-shallow v0.15.1
+                  flume:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking backon v1.7.0
+                  flume:lint |     Checking gix-refspec v0.47.1
+                  flume:lint |    Compiling async-trait v0.1.92
+                  flume:lint |    Compiling gix-macros v0.2.2
+                  flume:lint |     Checking clap_lex v1.1.1
+                  flume:lint |    Compiling chrono-tz v0.10.4
+                  flume:lint |     Checking strsim v0.11.1
+                  flume:lint |    Compiling notify v9.0.0
+                  flume:lint |     Checking clap_builder v4.6.7
+                  flume:lint |     Checking opentelemetry-http v0.33.1
+                  flume:lint |     Checking gix-protocol v0.67.0
+                  flume:lint |     Checking gix-submodule v0.36.1
+                  flume:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking gix-odb v0.86.0
+                  flume:lint |     Checking sysinfo v0.37.2
+                  flume:lint |     Checking flume-core v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-core)
+                  flume:lint |     Checking opentelemetry-proto v0.33.1
+                  flume:lint |     Checking process-wrap v11.0.0
+                  flume:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking gix-status v0.36.0
+                  flume:lint |     Checking phf v0.12.1
+                  flume:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                  flume:lint |     Checking objc2-core-services v0.3.2
+                  flume:lint |     Checking gix-revision v0.51.0
+                  flume:lint |    Compiling clap_derive v4.6.7
+                  flume:lint |     Checking notify-types v2.3.1
+                  flume:lint |     Checking httpdate v1.0.3
+                  flume:lint |    Compiling flume v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume)
+                  flume:lint |     Checking xxhash-rust v0.8.21
+                  flume:lint |     Checking clap v4.6.7
+                  flume:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking opentelemetry-otlp v0.33.1
+                  flume:lint |     Checking gix v0.89.0
+                  flume:lint |     Checking flume-host-socket v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-host-socket)
+                  flume:lint |     Checking toml_edit v0.25.18+spec-1.1.0
+                  flume:lint |     Checking sha1 v0.10.7
+                  flume:lint |     Checking wait-timeout v0.2.1
+                  flume:lint |     Checking weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                  flume:lint |     Checking rusty-fork v0.3.1
+                  flume:lint |     Checking flume-fakes v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-fakes)
+                  flume:lint |     Checking ureq-proto v0.7.1
+                  flume:lint |     Checking utf8-zero v0.8.1
+                  flume:lint |     Checking proptest v1.12.0
+                  flume:lint |     Checking ureq v3.5.2
+                  flume:lint |     Checking flume-conformance v0.0.0 (/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy/crates/flume-conformance)
+                  flume:lint |     Checking command-fds v0.3.3
+                  flume:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 43.72s
+▮▮▮▮ flume:lint (cached, 9ms, 5af7af03)
+                 flume:calls |    Compiling rustls-pki-types v1.16.0
+                 flume:calls |    Compiling httparse v1.10.1
+                 flume:calls |    Compiling darling_macro v0.20.11
+                 flume:calls |    Compiling winnow v1.0.4
+                 flume:calls |    Compiling referencing v0.60.2
+                 flume:calls |    Compiling darling v0.20.11
+                 flume:calls |    Compiling jsonschema-value v0.60.2
+                 flume:calls |    Compiling tinystr v0.8.5
+                 flume:calls |    Compiling toml_parser v1.1.5+spec-1.1.0
+                 flume:calls |    Compiling email_address v0.2.9
+                 flume:calls |    Compiling toml_datetime v1.1.2+spec-1.1.0
+                 flume:calls |    Compiling utf_types v1.0.0
+                 flume:calls |    Compiling untrusted v0.9.0
+                 flume:calls |    Compiling glob v0.3.4
+                 flume:calls |    Compiling toml_writer v1.2.0+spec-1.1.0
+                 flume:calls |    Compiling writeable v0.6.4
+                 flume:calls |    Compiling litemap v0.8.3
+                 flume:calls |    Compiling utf8_iter v1.1.0
+                 flume:calls |    Compiling icu_locale_core v2.4.0
+                 flume:calls |    Compiling clang-sys v1.9.1
+                 flume:calls |    Compiling jsonschema v0.60.2
+                 flume:calls |    Compiling derive_builder_core v0.20.2
+                 flume:calls |    Compiling zerotrie v0.2.5
+                 flume:calls |    Compiling potential_utf v0.1.6
+                 flume:calls |    Compiling rustls v0.23.46
+                 flume:calls |    Compiling icu_normalizer_data v2.4.0
+                 flume:calls |    Compiling icu_properties_data v2.4.0
+                 flume:calls |    Compiling icu_collections v2.4.0
+                 flume:calls |    Compiling rustls-webpki v0.103.17
+                 flume:calls |    Compiling toml v1.1.8+spec-1.1.0
+                 flume:calls |    Compiling derive_builder_macro v0.20.2
+                 flume:calls |    Compiling icu_provider v2.4.0
+                 flume:calls |    Compiling sha2 v0.11.1
+                 flume:calls |    Compiling gix-lock v26.0.1
+                 flume:calls |    Compiling livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                 flume:calls |    Compiling gix-chunk v0.10.2
+                 flume:calls |    Compiling log v0.4.35
+                 flume:calls |    Compiling minimal-lexical v0.2.1
+                 flume:calls |    Compiling memchr v2.8.3
+                 flume:calls |    Compiling nonempty v0.12.0
+                 flume:calls |    Compiling regex-syntax v0.8.11
+                 flume:calls |    Compiling livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                 flume:calls |    Compiling nom v7.1.3
+                 flume:calls |    Compiling regex-automata v0.4.18
+                 flume:calls |    Compiling derive_builder v0.20.2
+                 flume:calls |    Compiling http-body v1.1.0
+                 flume:calls |    Compiling gix-glob v0.29.1
+                 flume:calls |    Compiling libloading v0.8.9
+                 flume:calls |    Compiling unicode-bom v2.0.3
+                 flume:calls |    Compiling rustversion v1.0.23
+                 flume:calls |    Compiling bindgen v0.72.1
+                 flume:calls |    Compiling icu_normalizer v2.4.0
+                 flume:calls |    Compiling icu_properties v2.4.0
+                 flume:calls |    Compiling regex v1.13.1
+                 flume:calls |    Compiling croner v4.0.3
+                 flume:calls |    Compiling cexpr v0.6.0
+                 flume:calls |    Compiling ff v0.13.1
+                 flume:calls |    Compiling itertools v0.13.0
+                 flume:calls |    Compiling hmac v0.12.1
+                 flume:calls |    Compiling der v0.7.10
+                 flume:calls |    Compiling rustc-hash v2.1.3
+                 flume:calls |    Compiling try-lock v0.2.5
+                 flume:calls |    Compiling base64 v0.23.1
+                 flume:calls |    Compiling base16ct v0.2.0
+                 flume:calls |    Compiling tower-service v0.3.3
+                 flume:calls |    Compiling semver v1.0.28
+                 flume:calls |    Compiling core-foundation-sys v0.8.7
+                 flume:calls |    Compiling shlex v1.3.0
+                 flume:calls |    Compiling sec1 v0.7.3
+                 flume:calls |    Compiling want v0.3.2
+                 flume:calls |    Compiling rustc_version v0.4.1
+                 flume:calls |    Compiling weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling group v0.13.0
+                 flume:calls |    Compiling idna_adapter v1.2.2
+                 flume:calls |    Compiling gix-commitgraph v0.41.0
+                 flume:calls |    Compiling crypto-bigint v0.5.5
+                 flume:calls |    Compiling signature v2.2.0
+                 flume:calls |    Compiling futures-executor v0.3.34
+                 flume:calls |    Compiling cfg_aliases v0.2.2
+                 flume:calls |    Compiling atomic-waker v1.1.2
+                 flume:calls |    Compiling vcpkg v0.2.15
+                 flume:calls |    Compiling pkg-config v0.3.34
+                 flume:calls |    Compiling elliptic-curve v0.13.8
+                 flume:calls |    Compiling hyper v1.12.0
+                 flume:calls |    Compiling gix-revwalk v0.37.0
+                 flume:calls |    Compiling idna v1.1.0
+                 flume:calls |    Compiling weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling curve25519-dalek v4.1.3
+                 flume:calls |    Compiling core-foundation v0.10.1
+                 flume:calls |    Compiling libsqlite3-sys v0.35.0
+                 flume:calls |    Compiling security-framework-sys v2.17.0
+                 flume:calls |    Compiling tokio-rustls v0.26.6
+                 flume:calls |    Compiling gix-attributes v0.37.1
+                 flume:calls |    Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling sync_wrapper v1.0.2
+                 flume:calls |    Compiling form_urlencoded v1.2.2
+                 flume:calls |    Compiling gix-sec v0.16.1
+                 flume:calls |    Compiling filetime v0.2.30
+▮▮▮▮ flume:calls (running for 30s)
+                 flume:calls |    Compiling base64ct v1.8.3
+                 flume:calls |    Compiling ipnet v2.12.2
+                 flume:calls |    Compiling foldhash v0.1.5
+                 flume:calls |    Compiling tower-layer v0.3.3
+                 flume:calls |    Compiling pem-rfc7468 v0.7.0
+                 flume:calls |    Compiling hashbrown v0.15.5
+                 flume:calls |    Compiling tower v0.5.3
+                 flume:calls |    Compiling hyper-util v0.1.21
+                 flume:calls |    Compiling url v2.5.8
+                 flume:calls |    Compiling security-framework v3.7.0
+▮▮▮▮ conformance:coverage (running for 60s)
+                 flume:calls |    Compiling weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling rfc6979 v0.4.0
+                 flume:calls |    Compiling gix-ref v0.69.1
+                 flume:calls |    Compiling gix-config-value v0.21.2
+                 flume:calls |    Compiling inout v0.1.4
+                 flume:calls |    Compiling hashbrown v0.16.1
+                 flume:calls |    Compiling faster-hex v2.1.0
+                 flume:calls |    Compiling cipher v0.4.4
+                 flume:calls |    Compiling rustls-platform-verifier v0.7.1
+                 flume:calls |    Compiling gix-packetline v0.24.2
+                 flume:calls |    Compiling ecdsa v0.16.9
+                 flume:calls |    Compiling tower-http v0.6.11
+                 flume:calls |    Compiling hyper-rustls v0.27.10
+                 flume:calls |    Compiling hashlink v0.10.0
+                 flume:calls |    Compiling ssh-encoding v0.2.0
+                 flume:calls |    Compiling gix-traverse v0.63.0
+                 flume:calls |    Compiling primeorder v0.13.6
+                 flume:calls |    Compiling ed25519 v2.2.3
+                 flume:calls |    Compiling encoding_rs v0.8.44
+                 flume:calls |    Compiling http-body-util v0.1.5
+                 flume:calls |    Compiling weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling gix-bitmap v0.6.2
+                 flume:calls |    Compiling chacha20 v0.10.2
+                 flume:calls |    Compiling sha1_smol v1.0.1
+                 flume:calls |    Compiling fallible-iterator v0.3.0
+                 flume:calls |    Compiling anyhow v1.0.104
+                 flume:calls |    Compiling crossbeam-epoch v0.9.21
+                 flume:calls |    Compiling fallible-streaming-iterator v0.1.9
+                 flume:calls |    Compiling rand v0.10.4
+                 flume:calls |    Compiling uuid v1.29.3
+                 flume:calls |    Compiling rusqlite v0.37.0
+                 flume:calls |    Compiling gix-index v0.57.0
+                 flume:calls |    Compiling reqwest v0.13.5
+                 flume:calls |    Compiling ed25519-dalek v2.2.0
+                 flume:calls |    Compiling p256 v0.13.2
+                 flume:calls |    Compiling ssh-cipher v0.2.0
+                 flume:calls |    Compiling gix-pathspec v0.22.1
+                 flume:calls |    Compiling weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling futures v0.3.34
+                 flume:calls |    Compiling gix-ignore v0.24.1
+                 flume:calls |    Compiling webpki-roots v1.0.12
+                 flume:calls |    Compiling rand_core v0.9.5
+                 flume:calls |    Compiling ppv-lite86 v0.2.21
+                 flume:calls |    Compiling objc2-core-foundation v0.3.2
+                 flume:calls |    Compiling simdutf8 v0.1.5
+                 flume:calls |    Compiling crossbeam-deque v0.8.8
+                 flume:calls |    Compiling crc32fast v1.5.6
+                 flume:calls |    Compiling multiversion_no_op v1.0.0
+                 flume:calls |    Compiling rand_chacha v0.9.0
+                 flume:calls |    Compiling gix-worktree v0.58.0
+                 flume:calls |    Compiling ssh-key v0.6.7
+        conformance:coverage | every clause of Parts A and B, I1 to I8 and S1 to S131 at 3a3b287 is cited by the suite's 1684 scenarios; 148, 149, 152, S57, S58 to record 0021's change, the standing prompt, once its plan is approved; 163, 164, S68, S72 to record 0024's plan stage's change, built after the mode; 165, 166, 167, 168, S69, S70 to record 0025's change, points, built after the mode; 183 to the answer to section 10's question on how a host's MCP servers reach an agent; S131 to record 0065's change, a stage counting what any start made since it last delivered; S121, S122, S123 to records 0060 and 0061's changes, the caller one more recipient and ends as weir's deliveries, landed before the list held S121 to S123 left
+▮▮▮▮ conformance:coverage (1m 6s 857ms, 2e07538e)
+                 flume:calls |    Compiling livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                 flume:calls |    Compiling flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume-events)
+                 flume:calls |    Compiling nix v0.31.4
+                 flume:calls |    Compiling nix v0.32.0
+                 flume:calls |    Compiling itertools v0.15.0
+                 flume:calls |    Compiling sha1 v0.11.0
+                 flume:calls |    Compiling tokio-util v0.7.20
+                 flume:calls |    Compiling opentelemetry v0.33.1
+▮▮▮▮ nix:build (running for 120s)
+                 flume:calls |    Compiling gix-url v0.40.1
+                 flume:calls |    Compiling arrayvec v0.7.9
+                 flume:calls |    Compiling zlib-rs v0.6.9
+                 flume:calls |    Compiling utf8parse v0.2.2
+                 flume:calls |    Compiling anstyle-parse v1.0.0
+                 flume:calls |    Compiling uluru v3.1.0
+                 flume:calls |    Compiling flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume-seams)
+                 flume:calls |    Compiling prost-derive v0.14.6
+                 flume:calls |    Compiling livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                 flume:calls |    Compiling tungstenite v0.30.0
+                 flume:calls |    Compiling gix-filter v0.36.1
+                 flume:calls |    Compiling weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling gix-zlib v0.3.0
+                 flume:calls |    Compiling rand v0.9.5
+                 flume:calls |    Compiling webpki-roots v0.26.11
+                 flume:calls |    Compiling weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling gix-imara-diff v0.3.4
+                 flume:calls |    Compiling clru v0.6.3
+                 flume:calls |    Compiling gix-discover v0.57.1
+                 flume:calls |    Compiling colorchoice v1.0.5
+                 flume:calls |    Compiling siphasher v1.0.4
+                 flume:calls |    Compiling is_terminal_polyfill v1.70.2
+                 flume:calls |    Compiling anstyle v1.0.14
+                 flume:calls |    Compiling anstyle-query v1.1.5
+                 flume:calls |    Compiling gix-dir v0.31.0
+                 flume:calls |    Compiling phf_shared v0.12.1
+                 flume:calls |    Compiling anstream v1.0.0
+                 flume:calls |    Compiling gix-diff v0.69.0
+                 flume:calls |    Compiling gix-pack v0.76.0
+                 flume:calls |    Compiling opentelemetry_sdk v0.33.1
+                 flume:calls |    Compiling tokio-tungstenite v0.30.0
+                 flume:calls |    Compiling weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling prost v0.14.6
+                 flume:calls |    Compiling gix-transport v0.61.0
+                 flume:calls |    Compiling objc2-io-kit v0.3.2
+                 flume:calls |    Compiling gix-config v0.62.2
+                 flume:calls |    Compiling arc-swap v1.9.5
+                 flume:calls |    Compiling gix-shallow v0.15.1
+                 flume:calls |    Compiling weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling backon v1.7.0
+                 flume:calls |    Compiling gix-refspec v0.47.1
+                 flume:calls |    Compiling async-trait v0.1.92
+                 flume:calls |    Compiling gix-macros v0.2.2
+                 flume:calls |    Compiling clap_lex v1.1.1
+                 flume:calls |    Compiling chrono-tz v0.10.4
+                 flume:calls |    Compiling notify v9.0.0
+                 flume:calls |    Compiling opentelemetry-http v0.33.1
+                 flume:calls |    Compiling gix-protocol v0.67.0
+                 flume:calls |    Compiling clap_builder v4.6.7
+                 flume:calls |    Compiling gix-submodule v0.36.1
+                 flume:calls |    Compiling weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling gix-odb v0.86.0
+                 flume:calls |    Compiling flume-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume-core)
+                 flume:calls |    Compiling sysinfo v0.37.2
+                 flume:calls |    Compiling opentelemetry-proto v0.33.1
+                 flume:calls |    Compiling process-wrap v11.0.0
+                 flume:calls |    Compiling livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                 flume:calls |    Compiling gix-status v0.36.0
+                 flume:calls |    Compiling phf v0.12.1
+                 flume:calls |    Compiling livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+                 flume:calls |    Compiling objc2-core-services v0.3.2
+                 flume:calls |    Compiling gix-revision v0.51.0
+                 flume:calls |    Compiling clap_derive v4.6.7
+                 flume:calls |    Compiling notify-types v2.3.1
+                 flume:calls |    Compiling flume v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume)
+                 flume:calls |    Compiling httpdate v1.0.3
+                 flume:calls |    Compiling xxhash-rust v0.8.21
+                 flume:calls |    Compiling opentelemetry-otlp v0.33.1
+                 flume:calls |    Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling clap v4.6.7
+                 flume:calls |    Compiling gix v0.89.0
+                 flume:calls |    Compiling flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume-host-socket)
+                 flume:calls |    Compiling toml_edit v0.25.18+spec-1.1.0
+                 flume:calls |    Compiling sha1 v0.10.7
+                 flume:calls |    Compiling wait-timeout v0.2.1
+                 flume:calls |    Compiling quick-error v1.2.3
+                 flume:calls |    Compiling bit-vec v0.10.2
+                 flume:calls |    Compiling rusty-fork v0.3.1
+                 flume:calls |    Compiling bit-set v0.11.1
+                 flume:calls |    Compiling weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e)
+                 flume:calls |    Compiling flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume-fakes)
+▮▮▮▮ flume:calls (running for 60s)
+                 flume:calls |    Compiling ureq-proto v0.7.1
+                 flume:calls |    Compiling rand_xorshift v0.5.0
+                 flume:calls |    Compiling unarray v0.1.4
+                 flume:calls |    Compiling utf8-zero v0.8.1
+                 flume:calls |    Compiling core_detect v1.0.0
+                 flume:calls |    Compiling ureq v3.5.2
+                 flume:calls |    Compiling proptest v1.12.0
+                 flume:calls |    Compiling flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F167/crates/flume-conformance)
+                 flume:calls |    Compiling command-fds v0.3.3
+▮▮▮▮ nix:build (running for 150s)
+                 flume:calls |     Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 26s
+                 flume:calls |      Running tests/profiles/calls/main.rs (target/calls/debug/deps/calls-178f7b528a24ba86)
+                 flume:calls | 
+                 flume:calls | running 6 tests
+                 flume:calls | test the_clone_and_its_copies_are_read_with_no_call ... ok
+                 flume:calls | test a_bolt_the_copy_lacks_is_unlanded_with_no_call ... ok
+                 flume:calls | test a_launchs_record_of_the_default_branch_calls_once ... ok
+                 flume:calls | test the_git_fetchers_launches_within_a_floor_call_once ... ok
+▮▮▮▮ flume:calls (running for 90s)
+                 flume:calls | test the_sluice_fetcher_calls_no_remote ... ok
+                 flume:calls | test reads_of_status_settles_wakes_and_offers_call_no_remote ... ok
+                 flume:calls | 
+                 flume:calls | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.35s
+                 flume:calls | 
+▮▮▮▮ flume:calls (1m 33s 132ms, b05ed167)
+▮▮▮▮ nix:build (running for 180s)
+▮▮▮▮ nix:build (running for 210s)
+▮▮▮▮ nix:build (running for 240s)
+▮▮▮▮ nix:build (running for 270s)
+▮▮▮▮ nix:build (running for 300s)
+                   nix:build | error: interrupted by the user
+▮▮▮▮ nix:build (5m 10s 552ms, b69a1a89)
+
+Tasks: 50 completed (39 cached), 1 failed
+ Time: 5m 10s 774ms
+
