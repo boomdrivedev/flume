@@ -445,7 +445,7 @@ pub(crate) fn signals_between(
                 signals.push(record(
                     &start_span,
                     "agent unknown",
-                    stage_attributes(&place, &name, start.n),
+                    room_attributes(&place, &name, start),
                 ));
             }
             Some(Observation::Exited { exit })
@@ -459,6 +459,20 @@ pub(crate) fn signals_between(
                 ));
             }
             _ => {}
+        }
+        // The write that first records the agent of a start closed never
+        // begun not quiet sends one record under the start's span, naming
+        // the room it holds: the place's stream, the start's account and
+        // its label (a-start-holds-room-only-while-its-agent-lives).
+        let was_outliving = was_start
+            .filter(|_| same)
+            .is_some_and(|was| was.outlives_since.is_some());
+        if start.outlives_since.is_some() && !was_outliving {
+            signals.push(record(
+                &start_span,
+                "agent holds room",
+                room_attributes(&place, &name, start),
+            ));
         }
     }
 
@@ -695,6 +709,20 @@ fn stage_attributes(place: &Attributes, stage: &str, start: u32) -> Attributes {
         .clone()
         .with(keys::STAGE, stage)
         .with(keys::START, start)
+}
+
+/// What a record of the room a start's agent holds names: the place's
+/// facts, its stream among them, the stage and start, and the account and
+/// label the start runs under, where it runs under one.
+fn room_attributes(place: &Attributes, stage: &str, start: &StartHeld) -> Attributes {
+    let mut attributes = stage_attributes(place, stage, start.n);
+    if let Some(account) = &start.account {
+        attributes = attributes.with(keys::ACCOUNT, format!("{}/{}", account.pool, account.name));
+    }
+    if let Some(label) = &start.label {
+        attributes = attributes.with(keys::LABEL, label.name.clone());
+    }
+    attributes
 }
 
 /// What a start's span names: its stage and number, its repetition where
@@ -1144,6 +1172,61 @@ pub(crate) mod tests {
         assert_eq!(
             (back.waits[0].on, back.waits[0].since),
             (WaitParty::MergeQueue, 3000)
+        );
+    }
+
+    #[test]
+    fn an_agent_that_holds_room_past_its_close_goes_once_under_its_start() {
+        // The write that first records a never-begun start's agent not
+        // quiet sends one record under the start's span, naming its stream,
+        // account and label; a write that keeps it sends none
+        // (a-start-holds-room-only-while-its-agent-lives).
+        let mut ids = counted();
+        let launched = held();
+        let mut first = launched.clone();
+        write(None, &mut first, 100, &mut ids);
+        let mut started = running(first.clone(), StageState::Started, 1, 160);
+        write(Some(&first), &mut started, 160, &mut ids);
+        let span = started.stages[0].start.as_ref().unwrap().span.clone();
+        let mut never = started.clone();
+        never.stages[0].state = StageState::NeverBegun;
+        write(Some(&started), &mut never, 400, &mut ids);
+        let mut outlives = never.clone();
+        let start = outlives.stages[0].start.as_mut().unwrap();
+        start.outlives_since = Some(460);
+        start.label = Some(flume_seams::LabelHeld {
+            name: "operation".into(),
+            from: flume_seams::LabelFrom::Kind,
+        });
+        let signals = write(Some(&never), &mut outlives, 460, &mut ids);
+        let holds: Vec<_> = signals
+            .iter()
+            .filter_map(|signal| match signal {
+                Signal::Record {
+                    event,
+                    span: under,
+                    attributes,
+                    ..
+                } if event == "agent holds room" => Some((under.clone(), attributes.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(holds.len(), 1, "{:?}", named(&signals));
+        let (under, attributes) = &holds[0];
+        assert_eq!(Some(under), span.as_ref(), "under the start's span");
+        assert_eq!(attributes[keys::STREAM], text("default"));
+        assert_eq!(attributes[keys::ACCOUNT], text("work/work-1"));
+        assert_eq!(attributes[keys::LABEL], text("operation"));
+        let mut again = outlives.clone();
+        again.stages[0].start.as_mut().unwrap().outlives_since = Some(460);
+        again.priority = 3;
+        let signals = write(Some(&outlives), &mut again, 520, &mut ids);
+        assert!(
+            !named(&signals)
+                .iter()
+                .any(|event| event == "agent holds room"),
+            "said once: {:?}",
+            named(&signals)
         );
     }
 
@@ -1740,6 +1823,19 @@ pub(crate) mod tests {
         // (one-observation-says-whether-a-starts-agent-lives).
         let world = World::new();
         let (id, identity) = begun(&world, "one");
+        world.engine().update(&id, |held| {
+            let start = held.stages[0].start.as_mut().unwrap();
+            start.account = Some(AccountHeld {
+                pool: "work".into(),
+                name: "work-1".into(),
+                from: AccountFrom::Strategy,
+            });
+            start.label = Some(flume_seams::LabelHeld {
+                name: "operation".into(),
+                from: flume_seams::LabelFrom::Kind,
+            });
+            Step::Write(())
+        });
         world.telemetry.clear();
         world.terminal.lose(&identity);
         for _ in 0..3 {
@@ -1771,7 +1867,16 @@ pub(crate) mod tests {
                 })
                 .collect()
         };
-        assert_eq!(records("agent unknown").len(), 1, "said once");
+        let unknown = records("agent unknown");
+        assert_eq!(unknown.len(), 1, "said once");
+        assert_eq!(
+            (
+                unknown[0].get(keys::ACCOUNT).map(ToString::to_string),
+                unknown[0].get(keys::LABEL).map(ToString::to_string)
+            ),
+            (Some("work/work-1".into()), Some("operation".into())),
+            "the room the unknown names"
+        );
         let warned = world
             .telemetry
             .signals()

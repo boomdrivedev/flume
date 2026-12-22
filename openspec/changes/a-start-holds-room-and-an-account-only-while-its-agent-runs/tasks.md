@@ -22,7 +22,7 @@ Each task names the narrowest check that shows it done, run as written through s
 ## 4. The agent of a start closed never begun
 
 - [x] 4.1 `end_never_begun` in `crates/flume-core/src/deliver.rs` reads a `NeverBegun` stage's start whose record holds no exit, as decision 2's table gives. It does nothing where `ended_quiet_at` is set or the observation is exited. It ends the agent with `close()` where `read_agent` reads it quiet, writing `ended_quiet_at` on `Closed`, and calling `failed_end` on a refusal. Otherwise it writes `outlives_since` with the settle's time where it is unset. `step` in `settle.rs` and the session step in `chart.rs` run `begun_after(id, at) || self.end_never_begun(id, at)` for a `NeverBegun` stage. `observations.rs` holds the scenario `observations: a never-begun start's agent is stopped once it is quiet`. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 4.2 The report names the room, as decision 3 gives:
+- [x] 4.2 The report names the room, as decision 3 gives:
   - `write` in `crates/flume-core/src/telemetry.rs` sends one `agent holds room` record under the start's span at the write that sets `outlives_since`, naming the place's stream, the start's `flume.account` and its `flume.label`;
   - the `agent unknown` record names `flume.account` and `flume.label`;
   - `end_never_begun` logs one line where it writes `outlives_since`, naming the start, its place, its stream, its label and its account;

@@ -411,9 +411,19 @@ impl Engine {
         for (identity, observation) in written {
             match &observation {
                 Observation::Exited { .. } => self.forget_watch(&identity),
-                Observation::Unknown { why } => self.log(&format!(
-                    "the watch on the agent {identity}'s exit is out of reach: {why}"
-                )),
+                // The one line of an unknown names the room the start
+                // holds while it is (a-start-holds-room-only-while-its-agent-lives).
+                Observation::Unknown { why } => {
+                    let room = read
+                        .state
+                        .live_starts()
+                        .find(|(_, start)| start.identity == identity)
+                        .map(|(_, start)| room_words(&read.state.place.stream.name, start))
+                        .unwrap_or_default();
+                    self.log(&format!(
+                        "the watch on the agent {identity}'s exit is out of reach: {why}; it holds room {room} until its exit is heard"
+                    ));
+                }
                 Observation::ComingUp | Observation::Lives { .. } => {}
             }
         }
