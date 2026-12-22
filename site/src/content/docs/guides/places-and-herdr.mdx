@@ -338,6 +338,25 @@ ends nothing for it. A watch whose server does not answer leaves its
 agent unknown: the start holds its room, and status says why and since
 when.
 
+A start holds its room and its account until its agent exits, whatever
+its close. A start closed never begun whose agent still runs is ended
+once a settle reads it quiet, as `flume stop` with no force ends an
+agent, and holds its room until its exit is heard. One that works, asks
+or cannot be read is never ended: the first settle that reads it so says
+it once, with its stream, its label and its account, as the one report
+of an unknown does, and `flume status` gives it under the agent's
+observation:
+
+```text
+    holds room past its close since 10:12
+```
+
+flume host's log names the room in the same words:
+
+```text
+the agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 of ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs, closed never begun, is not quiet: it holds room in the stream default, the label operation, on the account work/work-1, until it exits
+```
+
 ### What herdr brings back after a restart
 
 A restart of herdr ends every agent it ran, and each start's watch
