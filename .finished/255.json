@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 255,
+  "branch": "bolt/flumes-tree-holds-no-dead-tooling",
+  "head": "735f2006d29d566067b353b596e65182e5ab1fd0",
+  "from": {
+    "agent": "chore/flume-drops-hooks-config-scripts-and-copied-skills",
+    "worktree": "chore/flume-drops-hooks-config-scripts-and-copied-skills",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-drops-hooks-config-scripts-and-copied-skills",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T07:38:55Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "08533f73cbe1f36755970eb2ae78c978f3ea740a",
+    "on": "3370bd3ba0f9a9ba711a7c70a4664b2a8cbd2c7c",
+    "submissions": [
+      255
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7c1ba65c03a51632a5e14f44a0e05a1211812fe5",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 160000,
+  "runs_with_no_outcome": 2,
+  "span": "00-1ed42a7e842ebe7ca93b8b412c57159b-f40d3cbaf75c6694-01"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-tree-holds-no-dead-tooling",
+  "log": "sluice/log@1",
+  "base": "367975a3e485982047c8a7a980b3064d6733a08c",
+  "verified": true,
+  "covered_by": {
+    "at": "367975a3e485982047c8a7a980b3064d6733a08c",
+    "result": "passed",
+    "ran": 52,
+    "replayed": 0
+  },
+  "window": 3,
+  "next_place": 33,
+  "next_candidate": 5,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "367975a3e485982047c8a7a980b3064d6733a08c",
+  "made_from": "main",
+  "kept": "2026-12-22T08:46:16Z"
+}

@@ -1,0 +1,51 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 246,
+  "branch": "bolt/flumes-tree-holds-no-dead-tooling",
+  "head": "13784c7e09996622d3a1d39ac4c36e12210e828c",
+  "from": {
+    "agent": "chore/flume-drops-hooks-config-scripts-and-copied-skills",
+    "worktree": "chore/flume-drops-hooks-config-scripts-and-copied-skills",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-drops-hooks-config-scripts-and-copied-skills",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T04:29:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "b51f9a299940ef37d57b79402fbf730c883e3b7d",
+    "on": "3370bd3ba0f9a9ba711a7c70a4664b2a8cbd2c7c",
+    "submissions": [
+      246
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "root:commits",
+      "hash": "1fd61c298c0fed22f5ebb10993ce6bca060d2d6527c1fe7df1b38c458ed01e78",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flumes-tree-holds-no-dead-tooling/c1-macos-arm64/root:commits.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flumes-tree-holds-no-dead-tooling/c1-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-22T06:53:28Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 409000,
+  "runs_with_no_outcome": 15,
+  "span": "00-efb97c228e060ed8d7f521150456aaeb-50a3f837b97a60bb-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-22T04:36:14Z"
+  }
+}

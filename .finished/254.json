@@ -1,0 +1,64 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 254,
+  "branch": "bolt/flumes-tree-holds-no-dead-tooling",
+  "head": "1f47ac709497f43f4ca4a2bad8dd039a9d8ade37",
+  "from": {
+    "agent": "chore/flume-drops-hooks-config-scripts-and-copied-skills",
+    "worktree": "chore/flume-drops-hooks-config-scripts-and-copied-skills",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-drops-hooks-config-scripts-and-copied-skills",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T06:53:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "857697fcde3f2331b8a97558186d1837ee8531a7",
+    "on": "3370bd3ba0f9a9ba711a7c70a4664b2a8cbd2c7c",
+    "submissions": [
+      254
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "root:commits",
+      "hash": "1fd61c298c0fed22f5ebb10993ce6bca060d2d6527c1fe7df1b38c458ed01e78",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flumes-tree-holds-no-dead-tooling/c2-macos-arm64/root:commits.log",
+      "flaky": {
+        "here": "pass",
+        "at": "2026-12-22T06:58:33Z",
+        "host": "deneb",
+        "other": {
+          "outcome": "fail",
+          "at": "2026-12-22T04:36:14Z",
+          "branch": "bolt/flumes-tree-holds-no-dead-tooling",
+          "combination": "b51f9a299940ef37d57b79402fbf730c883e3b7d",
+          "host": "deneb",
+          "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flumes-tree-holds-no-dead-tooling/c1-macos-arm64/root:commits.log"
+        }
+      },
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flumes-tree-holds-no-dead-tooling/c2-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-22T07:38:55Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 304000,
+  "runs_with_no_outcome": 4,
+  "span": "00-811673268cf20b8bf03d6f4247f7d129-12ec0230dd24905d-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-22T06:58:33Z"
+  }
+}
