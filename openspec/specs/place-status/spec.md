@@ -75,26 +75,29 @@ asks but a base's records with their version until it moves, and SHALL
 start, send and write nothing (57, 58;
 flume-reads-sluices-records-on-sluice-hosts-socket). It SHALL read its
 places side by side, ask each repository's merge queue once for all its
-places, and read each live agent once (58, 99, 139, C.6). It SHALL read
-every place's document, and the places of each drive's store, once for
-the whole answer, whatever the count of base places, and keep that
-reading for no other ask
-(status-reads-each-fact-where-it-lives-and-changes-nothing).
+places, and read each live agent once (58, 99, 139, C.6).
 
 #### Scenario: A change ticked between two asks
 
 - **WHEN** status is asked, the fake change then ticks a task at a new head, and status is asked again
 - **THEN** the second answer gives the new count, and neither ask wrote to the fake store or called the fake terminal's open or send
 
-#### Scenario: Several base places in one status
-
-- **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
-- **THEN** each ask reads every place's document once and the fake drive store's places once, and the third gives both fixes on the branch (56, 58, 203)
-
 #### Scenario: Three places of one repository
 
 - **WHEN** status is asked of every place while three fixes of one repository each run a live agent, and a hand has submitted the second's branch
 - **THEN** the fake merge queue is read once, naming the three branches, the second place gives the hand's submission and the others none, and the fake terminal reads each agent's state once (58, 99, 139)
+
+### Requirement: One status takes one reading of the places
+
+One status SHALL read every place's document, and the places of each
+drive's store, once for the whole answer, whatever the count of base
+places, and SHALL keep that reading for no other ask
+(status-reads-each-fact-where-it-lives-and-changes-nothing).
+
+#### Scenario: Several base places in one status
+
+- **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
+- **THEN** each ask reads every place's document once and the fake drive store's places once, and the third gives both fixes on the branch (56, 58, 203)
 
 ### Requirement: One answer from one core
 
