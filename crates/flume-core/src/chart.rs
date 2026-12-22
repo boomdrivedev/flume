@@ -100,7 +100,7 @@ impl Engine {
                 Start::NoPlace | Start::Lapsed(_)
             ),
             StageState::Starting | StageState::Started => self.deliver(id, at),
-            StageState::NeverBegun => self.begun_after(id, at),
+            StageState::NeverBegun => self.begun_after(id, at) || self.end_never_begun(id, at),
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
             StageState::EndedShort => self.found_work(id, at) || self.close_session(id, at),
             _ => false,

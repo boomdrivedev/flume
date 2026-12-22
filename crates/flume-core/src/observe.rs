@@ -98,6 +98,22 @@ fn awaits_close(stage: &StageHeld) -> bool {
     stage.state.running()
 }
 
+/// The room a start's agent holds while it lives, in words: its stream,
+/// its label or none, and its account or none, as `in the stream <stream>,
+/// the label <label>, on the account <pool>/<account>`
+/// (a-start-holds-room-only-while-its-agent-lives).
+pub(crate) fn room_words(stream: &str, start: &StartHeld) -> String {
+    let label = match &start.label {
+        Some(label) => format!("the label {}", label.name),
+        None => "no label".to_string(),
+    };
+    let account = match &start.account {
+        Some(account) => format!("on the account {}/{}", account.pool, account.name),
+        None => "on no account".to_string(),
+    };
+    format!("in the stream {stream}, {label}, {account}")
+}
+
 /// The watch of an agent whose terminal no profile answers for: its sender
 /// out of reach, naming why, and its wake never called.
 pub(crate) struct Unreached(pub String);

@@ -96,6 +96,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["77", "70", "31"],
             run: a_copy_brought_back_that_works_holds_the_retry,
         },
+        Scenario {
+            name: "observations: a never-begun start's agent is stopped once it is quiet",
+            cites: &["70", "31", "98"],
+            run: a_never_begun_agent_is_stopped_once_quiet,
+        },
     ]
 }
 
@@ -811,6 +816,69 @@ fn a_copy_brought_back_that_works_holds_the_retry(_: &()) -> Outcome {
             .is_some_and(StageState::running),
         "the retry once the copy waits: {:?}",
         world.stage_state(&id, "code")
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A never-begun agent that
+/// waits": a host of one agent, the first fix's prompt not received after
+/// two sendings while its agent waits and its exit is held back, and a
+/// second fix waiting for room.
+fn a_never_begun_agent_is_stopped_once_quiet(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    let one = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    world.terminal.hold_exit(&code);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    launched(&world.engine().launch(&launch("fix", "two", Some("y"))))?;
+    let two = World::id("fix", "two");
+    for _ in 0..3 {
+        world.host.advance(60);
+        world.engine().settle(None);
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&one, "code"),
+            world.terminal.sent_to(&code).len()
+        ),
+        (Some(StageState::NeverBegun), 2),
+        "the first fix's code after two sendings not received"
+    );
+    for _ in 0..2 {
+        world.host.advance(60);
+        world.engine().settle(None);
+    }
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.stage_state(&two, "code")
+        ),
+        (
+            vec![format!("close {code}")],
+            Some(StageState::WaitingForRoom)
+        ),
+        "the agents closed and the second fix's code while the first's exit is held back"
+    );
+    let start = start_at(&world, &one, 0)?;
+    ensure!(
+        start.ended_quiet_at.is_some() && start.outlives_since.is_none(),
+        "the first fix's start records no end once quiet, or a report: {start:?}"
+    );
+    world.terminal.send_exit(&code, Exit::Ended);
+    world.engine().settle(None);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "the second fix's code after the settle that heard the exit: {:?}",
+        world.stage_state(&two, "code")
+    );
+    ensure_eq!(
+        world.stage_state(&one, "code"),
+        Some(StageState::NeverBegun),
+        "the first fix's code"
     );
     Ok(())
 }

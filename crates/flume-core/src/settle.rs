@@ -589,7 +589,9 @@ impl Engine {
         let current = held.current;
         match held.stages[index].state {
             StageState::Starting | StageState::Started => self.deliver(id, current),
-            StageState::NeverBegun => self.begun_after(id, current),
+            StageState::NeverBegun => {
+                self.begun_after(id, current) || self.end_never_begun(id, current)
+            }
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, current),
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
                 self.run_over(id) || self.advance(id)
