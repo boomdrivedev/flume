@@ -1026,6 +1026,13 @@ impl Engine {
     /// a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
     /// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
     pub(crate) fn queue(&self) -> Queue {
+        self.queue_seen(&crate::observe::Seen::default())
+    }
+
+    /// [`Engine::queue`], each start's life read through `seen`, so one
+    /// status reads each start once whatever reads it
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub(crate) fn queue_seen(&self, seen: &crate::observe::Seen) -> Queue {
         let every = self.store.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
             .host_streams()
@@ -1057,7 +1064,7 @@ impl Engine {
                 else {
                     continue;
                 };
-                let observation = self.observe(&held.place.id, start, crate::Look::Life);
+                let observation = seen.life(self, &held.place.id, start);
                 if observation.exited() {
                     continue;
                 }
@@ -1340,9 +1347,10 @@ impl Engine {
         &self,
         agents: &BTreeMap<PlaceId, AgentState>,
         whole: &BTreeMap<String, Observation>,
+        seen: &crate::observe::Seen,
         owing: &Owing,
     ) -> HostStatus {
-        let queue = self.queue();
+        let queue = self.queue_seen(seen);
         let holding: Vec<HoldingStart> = queue
             .holding
             .iter()

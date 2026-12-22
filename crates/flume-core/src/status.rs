@@ -108,6 +108,11 @@ impl Engine {
     /// Status of the place, or of every place on the host; a place tidied
     /// whose document stays for its pending ends among them.
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
+        // One status reads each start's life once, whatever reads it: its
+        // places' agents, the counts of room and the bases' counts
+        // (one-observation-says-whether-a-starts-agent-lives).
+        let seen = std::sync::Arc::new(crate::observe::Seen::default());
+        let _seeing = self.seeing(seen.clone());
         let held: Vec<HeldState> = match place {
             Some(id) => {
                 let named = self.documents_of(id);
@@ -149,7 +154,7 @@ impl Engine {
             .collect();
         Answer::Status {
             places,
-            host: self.host_status(&agents, &whole, &owing),
+            host: self.host_status(&agents, &whole, &seen, &owing),
             repositories: vec![],
         }
     }
@@ -349,8 +354,11 @@ impl Engine {
             .chain(left)
             .take(live)
             .map(|(index, start)| {
+                // The life from the status's one reading of the start, and
+                // what a living agent does and said from its one reading.
+                let life = self.life(&place.id, start);
                 let reading = self.read_agent(&place.id, start);
-                let observation = self.whole_of(&place.id, start, &reading);
+                let observation = self.whole_with(&place.id, start, life, &reading);
                 cannot_read.extend(reading.unread());
                 let folder = self.store.folder(&place.id);
                 let mut last_words = None;

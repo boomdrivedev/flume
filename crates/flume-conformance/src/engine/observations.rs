@@ -106,6 +106,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["70", "31", "98", "56"],
             run: a_never_begun_agent_that_works_is_reported_once,
         },
+        Scenario {
+            name: "observations: a status reads each start's observation once",
+            cites: &["56", "70", "98"],
+            run: a_status_reads_each_start_once,
+        },
     ]
 }
 
@@ -1017,6 +1022,86 @@ fn a_never_begun_agent_that_works_is_reported_once(_: &()) -> Outcome {
         logged(&world, "closed never begun, is not quiet").len(),
         1,
         "the log's lines of the room it holds, once it was ended"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "One read of each watch": two
+/// fixes whose agents live, the first working, and a third whose exit the
+/// fake terminal sent and no settle wrote.
+fn a_status_reads_each_start_once(_: &()) -> Outcome {
+    let world = World::new();
+    let names = ["one", "two", "three"];
+    let mut ids = vec![];
+    for name in names {
+        ids.push(fix_begun(&world, name)?);
+    }
+    let codes: Vec<Identity> = names
+        .iter()
+        .map(|name| World::identity("fix", name, "code", 1))
+        .collect();
+    world.terminal.set_state(&codes[0], AgentState::Working);
+    world.terminal.send_exit(&codes[2], Exit::Code { code: 0 });
+    world.terminal.log.clear();
+    let (places, host) = match world.engine().status(None) {
+        Answer::Status { places, host, .. } => (places, host),
+        other => return Err(format!("status answered {other:?}")),
+    };
+    for code in &codes {
+        ensure_eq!(
+            world
+                .terminal
+                .log
+                .of("heard")
+                .iter()
+                .filter(|line| **line == format!("heard {code}"))
+                .count(),
+            1,
+            format!("the reads of {code}'s watch for one status")
+        );
+    }
+    let agent = |id: &PlaceId| {
+        places
+            .iter()
+            .find(|status| status.place == *id)
+            .and_then(|status| status.agent.clone())
+            .ok_or_else(|| format!("status gives no agent of {id}"))
+    };
+    let stream = host
+        .streams
+        .iter()
+        .find(|stream| stream.name == "default")
+        .ok_or("status gives no stream default")?;
+    for (id, code) in ids.iter().zip(&codes).take(2) {
+        let given = agent(id)?.observation;
+        let held = stream
+            .holding
+            .iter()
+            .find(|start| start.identity == code.to_string())
+            .ok_or_else(|| format!("the stream's starts give not {code}"))?;
+        ensure_eq!(
+            &held.observation,
+            &given,
+            format!("{code}'s observation among the stream's starts and as its place's agent")
+        );
+    }
+    ensure!(
+        lives_doing(&agent(&ids[0])?.observation, Doing::Working),
+        "the first fix's agent does not live working"
+    );
+    ensure!(
+        !host
+            .holding
+            .iter()
+            .any(|start| start.identity == codes[2].to_string()),
+        "a count gives the third fix's start, whose exit was sent"
+    );
+    ensure_eq!(
+        agent(&ids[2])?.observation,
+        Observation::Exited {
+            exit: Exit::Code { code: 0 }
+        },
+        "the third fix's agent"
     );
     Ok(())
 }

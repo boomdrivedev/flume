@@ -114,6 +114,42 @@ pub(crate) fn room_words(stream: &str, start: &StartHeld) -> String {
     format!("in the stream {stream}, {label}, {account}")
 }
 
+/// One status's memo of each start's life, by its identity and secret:
+/// the first reader of a start observes its life and every later reader
+/// takes that observation, so one status reads each start's watch once and
+/// its counts of room and its places' agents never disagree on whether an
+/// agent lives (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Default)]
+pub(crate) struct Seen(Mutex<BTreeMap<(Identity, String), Observation>>);
+
+impl Seen {
+    /// `start`'s life, observed once.
+    pub(crate) fn life(&self, engine: &Engine, id: &PlaceId, start: &StartHeld) -> Observation {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        if let Some(seen) = lock(&self.0).get(&key) {
+            return seen.clone();
+        }
+        // Observed out of the lock, as arming a watch is a bounded call on
+        // the terminal; where another reader observed it meanwhile, its
+        // observation is kept.
+        let life = engine.life(id, start);
+        lock(&self.0).entry(key).or_insert(life).clone()
+    }
+}
+
+/// While it stands, the engine's observations read through its status's
+/// memo; the memo the engine read through before comes back at its drop.
+pub(crate) struct Seeing<'a> {
+    engine: &'a Engine,
+    before: Option<Arc<Seen>>,
+}
+
+impl Drop for Seeing<'_> {
+    fn drop(&mut self) {
+        *lock(&self.engine.seen) = self.before.take();
+    }
+}
+
 /// The watch of an agent whose terminal no profile answers for: its sender
 /// out of reach, naming why, and its wake never called.
 pub(crate) struct Unreached(pub String);
@@ -140,12 +176,38 @@ impl Engine {
         }
     }
 
+    /// Reads every observation through `seen` while the guard it gives
+    /// stands: a status's one memo of each start's life.
+    pub(crate) fn seeing(&self, seen: Arc<Seen>) -> Seeing<'_> {
+        let before = lock(&self.seen).replace(seen);
+        Seeing {
+            engine: self,
+            before,
+        }
+    }
+
+    /// Whether `start`'s agent lives, through the memo of the status the
+    /// engine answers where it answers one, so that status observes it
+    /// once.
+    pub(crate) fn life(&self, id: &PlaceId, start: &StartHeld) -> Observation {
+        let Some(seen) = lock(&self.seen).clone() else {
+            return self.life_now(id, start);
+        };
+        let key = (start.identity.clone(), start.secret.0.clone());
+        if let Some(life) = lock(&seen.0).get(&key) {
+            return life.clone();
+        }
+        let life = self.life_now(id, start);
+        let kept = lock(&seen.0).entry(key).or_insert(life).clone();
+        kept
+    }
+
     /// Whether `start`'s agent lives: coming up while flume's opening
     /// command runs; exited, never opened, where no agent was named once it
     /// ran no more; its recorded exit, which is final; else what its watch
     /// heard, a watch with no sender yet coming up until its stage's limit
     /// passes from its start and exited, never renewed, after.
-    fn life(&self, id: &PlaceId, start: &StartHeld) -> Observation {
+    fn life_now(&self, id: &PlaceId, start: &StartHeld) -> Observation {
         if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
             return Observation::ComingUp;
         }
@@ -233,15 +295,18 @@ impl Engine {
         }
     }
 
-    /// The observation read whole from `reading`, the agent as a step or
-    /// status read it, so its terminal is read once for both.
-    pub(crate) fn whole_of(
+    /// The observation whole from `life`, the start's life as one reading
+    /// gave it, and `reading`, what a living agent does and said as a step
+    /// or status read it, so its terminal is read once for both
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub(crate) fn whole_with(
         &self,
         id: &PlaceId,
         start: &StartHeld,
+        life: Observation,
         reading: &crate::reading::AgentReading,
     ) -> Observation {
-        match self.life(id, start) {
+        match life {
             Observation::Lives { .. } => Observation::Lives {
                 doing: Some(match reading.state {
                     AgentState::Working => Doing::Working,

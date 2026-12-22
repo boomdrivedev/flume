@@ -233,6 +233,10 @@ pub struct Engine {
     /// builds, or the engine's own
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     watches: Arc<Watches>,
+    /// The memo of each start's life that the status this engine answers
+    /// now reads through, so it reads each start's watch once; none
+    /// outside a status (one-observation-says-whether-a-starts-agent-lives).
+    seen: Mutex<Option<Arc<observe::Seen>>>,
 }
 
 /// The repositories and bases whose queue a command, or one watch's
@@ -352,6 +356,7 @@ impl Engine {
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
             watches: Arc::default(),
+            seen: Mutex::default(),
         }
     }
 
