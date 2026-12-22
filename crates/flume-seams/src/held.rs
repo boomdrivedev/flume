@@ -3000,6 +3000,17 @@ pub struct StartHeld {
     /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed: Option<Observed>,
+    /// When a settle first read the agent of the start, closed never
+    /// begun, not quiet, so it holds room past its close; none while no
+    /// settle has (a-start-holds-room-only-while-its-agent-lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlives_since: Option<Seconds>,
+    /// When a settle ended the agent of the start, closed never begun,
+    /// read quiet, so no settle ends or reports it again before its exit;
+    /// none while none has
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_quiet_at: Option<Seconds>,
 }
 
 /// How a start's agent exited, as its watch heard it or its record

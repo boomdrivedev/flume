@@ -911,6 +911,8 @@ pub(crate) mod tests {
             own_work_since: None,
             named: false,
             observed: None,
+            outlives_since: None,
+            ended_quiet_at: None,
         }
     }
 

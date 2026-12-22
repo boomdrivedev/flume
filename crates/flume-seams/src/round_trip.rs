@@ -525,6 +525,8 @@ fn held() -> HeldState {
                 own_work_since: None,
                 named: false,
                 observed: None,
+                outlives_since: None,
+                ended_quiet_at: None,
             }),
             since: Some(120),
             session: None,
@@ -8399,4 +8401,27 @@ fn a_start_written_with_a_live_flag_reads_its_observation() {
         unnamed.get("named").is_none() && unnamed.get("observed").is_none(),
         "neither written while unset: {unnamed}"
     );
+}
+
+/// A start whose agent outlives its close never begun: when a settle
+/// first read it not quiet, and when one ended it read quiet, each read
+/// back as written and neither written while unset
+/// (a-start-holds-room-only-while-its-agent-lives).
+#[test]
+fn a_start_that_outlives_its_close_round_trips() {
+    let unset = held().stages[0].start.clone().unwrap();
+    let written = serde_json::to_value(&unset).unwrap();
+    assert!(
+        written.get("outlives_since").is_none() && written.get("ended_quiet_at").is_none(),
+        "neither written while unset: {written}"
+    );
+    let start = StartHeld {
+        outlives_since: Some(300),
+        ended_quiet_at: Some(420),
+        ..unset
+    };
+    let written = serde_json::to_value(&start).unwrap();
+    assert_eq!(written["outlives_since"], serde_json::json!(300));
+    assert_eq!(written["ended_quiet_at"], serde_json::json!(420));
+    assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
 }
