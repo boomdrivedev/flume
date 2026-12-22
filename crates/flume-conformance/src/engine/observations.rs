@@ -11,7 +11,7 @@ use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{AgentStatus, Answer};
-use flume_fakes::FAKE_LOST;
+use flume_fakes::{Plan, FAKE_LOST};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -75,6 +75,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "observations: a process left with the secret keeps no start living",
             cites: &["70", "45", "98"],
             run: a_process_left_with_the_secret,
+        },
+        Scenario {
+            name: "observations: a start that said it started and exits closes never begun",
+            cites: &["98", "70", "56"],
+            run: a_started_start_whose_agent_exits,
+        },
+        Scenario {
+            name: "observations: a begun start whose agent exits with its deliverable closes delivered",
+            cites: &["70", "98", "39"],
+            run: a_begun_start_exits_with_its_deliverable,
         },
     ]
 }
@@ -569,6 +579,85 @@ fn a_process_left_with_the_secret(_: &()) -> Outcome {
         held.failures.iter().any(|failure| failure.contains(left)),
         "the failures name not the process its hold left: {:?}",
         held.failures
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A started start whose agent
+/// exits": the fix's agent says it started and takes its prompt's first
+/// sending without receiving it, and its program exits before a second.
+fn a_started_start_whose_agent_exits(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.sent_to(&code).len()
+        ),
+        (Some(StageState::Started), 1),
+        "code and its prompt's sendings before the exit"
+    );
+    world.terminal.send_exit(&code, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.sent_to(&code).len(),
+            world.queue_running()
+        ),
+        (Some(StageState::NeverBegun), 1, 0),
+        "code, its prompt's sendings and the agents running once its exit is heard"
+    );
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/never-begun")
+            .is_some(),
+        "no delivery of code's never-begun end"
+    );
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/lost")
+            .is_none(),
+        "code's end was delivered lost"
+    );
+    ensure_eq!(
+        world.status(&id)?.waiting_on.map(|waiting| waiting.why),
+        Some(Waits::NeverBegun),
+        "what the place waits on its caller for"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A begun start whose agent exits
+/// with its deliverable": the fix's code, delivered at its exit, is
+/// followed by its place's submission, a fix's step after its one stage.
+fn a_begun_start_exits_with_its_deliverable(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    deliver_fix(&world, &id);
+    world.terminal.send_exit(&code, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        (world.stage_state(&id, "code"), world.queue_running()),
+        (Some(StageState::Delivered), 0),
+        "code and the agents running once its exit is heard"
+    );
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/lost")
+            .is_none(),
+        "code's end was delivered lost"
+    );
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "the fix's submission after its code"
     );
     Ok(())
 }
