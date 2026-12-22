@@ -198,7 +198,7 @@ it, or where the checkout holds no such tag
 `.github/workflows/timber.yml` SHALL be what `timber init actions`
 writes from the policy at main's landed head, with the one `registry`
 line that timber-action's current major requires written by hand: one
-job, `timber`, whose one step is `boomdrivedev/timber-action@v1`, on
+job, `timber`, whose one step is `boomdrivedev/timber-action`, on
 each push to `main` and on the cloud's dispatch. `root:release` SHALL
 fail where it holds another job, another step or a step that runs a
 command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
@@ -207,6 +207,11 @@ command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
 - **WHEN** `root:release` reads `.github/workflows/timber.yml`
 - **THEN** it holds one job of one step, which uses `boomdrivedev/timber-action`, and no line runs a command
+
+#### Scenario: The action's version
+
+- **WHEN** timber-action's v1 installs a timber that publishes, and when v1 is stuck
+- **THEN** the step names `@v1`, and while v1 is stuck it names instead, by its full hash, the commit of timber-action whose release file names timber's fix build, a second line written by hand, until `timber init actions --force` writes `@v1` again (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@d0b19605ecdb`)
 
 #### Scenario: A push of main and a dispatch
 
