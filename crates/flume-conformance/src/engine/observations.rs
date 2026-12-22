@@ -76,6 +76,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["70", "45", "98"],
             run: a_process_left_with_the_secret,
         },
+        Scenario {
+            name: "observations: a start begun before the host's reboot is exited whatever its terminal answers",
+            cites: &["77", "98", "70", "56"],
+            run: a_start_begun_before_the_hosts_reboot,
+        },
     ]
 }
 
@@ -579,4 +584,41 @@ fn taken(answer: &Answer) -> Outcome {
         None => Ok(()),
         Some(reason) => Err(format!("the act was refused: {reason}")),
     }
+}
+
+/// The agent-observation spec's scenario "A terminal that still answers
+/// for the agent after a reboot": no process flume recorded outlives a
+/// reboot, so the start is exited by it, its terminal asked nothing
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_start_begun_before_the_hosts_reboot(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    ensure_eq!(
+        world.queue_running(),
+        1,
+        "the agents running before the reboot"
+    );
+    world.host.reboot();
+    world.restart();
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    ensure_eq!(
+        observed(&world, &id)?,
+        Observation::Exited {
+            exit: Exit::Rebooted
+        },
+        "status after the reboot, before any settle"
+    );
+    ensure_eq!(
+        world.queue_running(),
+        0,
+        "the agents the room count holds after the reboot"
+    );
+    ensure_eq!(
+        arms(&world, &code),
+        0,
+        "the watches armed on code after the reboot"
+    );
+    Ok(())
 }
