@@ -125,9 +125,14 @@ applies an installation, flume's GitHub release or the site's Worker
 `flume-site` at https://flume.boomdrive.dev. `sluice.yml` runs main's
 gate's runs that no host takes, on the pool `forge` of
 `.config/sluice.toml`, by sluice's action: `site:release` on linux-x64,
-whose cache entry timber's push step sends to timber's store, and its
-sign job signs and records each. `sluice-pr.yml` runs a pull request's
-head on the pool's runner. No workflow installs Nix, and no job runs a
+whose cache entry timber's push step sends to timber's store. Its one
+sign job, one step of sluice's action, signs a dispatched run and a pull
+request's head alike and holds no secret; the host that leads the branch
+records the signed result (`the-leading-host-records-a-pools-signed-result`).
+`sluice-pr.yml` runs a pull request's head on the pool's runner. `sluice
+init actions --force` writes the two from `.config/sluice.toml`, whose
+`action` under `[pools.forge]` names the version of sluice's action, and
+keeps timber's push step. No workflow installs Nix, and no job runs a
 check or builds the site by steps of its own: a check is a moon task the
 gate requires.
 
