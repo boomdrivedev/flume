@@ -24,6 +24,7 @@
 //! caller's word
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
+use crate::base::{base_place, on_branch_in};
 use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
@@ -512,8 +513,13 @@ impl Engine {
         let Some(mut clues) = self.clues(&held, None, group.as_ref()) else {
             return;
         };
-        clues.base = self.base_count(&held.place);
-        clues.line = self.line_of(&held, None).short;
+        // Nothing is written between the two counts, so one reading of the
+        // places gives both.
+        let every = self.every_held();
+        clues.base = self.base_count(&every, &held.place);
+        let on_branch =
+            base_place(&held.place.kind).then(|| on_branch_in(&every, &held.place).len());
+        clues.line = self.line_with(&held, on_branch, None).short;
         let place = &held.place;
         let key = format!(
             "{} · {}; {}; {}",

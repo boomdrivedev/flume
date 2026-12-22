@@ -398,11 +398,21 @@ in
   env.FLUME_PUBLISHED_SCHEMAS = "${inputs.schemas}";
 
   # Naming a server replaces devenv's default list, so devenv's own is named.
+  # DeepWiki and Context7 give the docs of the terminals in CLAUDE.md's
+  # Terminals section. Each server is hosted and needs no sign-in.
   claude.code = {
     enable = true;
     mcpServers."mcp.devenv.sh" = {
       type = "http";
       url = "https://mcp.devenv.sh";
+    };
+    mcpServers.deepwiki = {
+      type = "http";
+      url = "https://mcp.deepwiki.com/mcp";
+    };
+    mcpServers.context7 = {
+      type = "http";
+      url = "https://mcp.context7.com/mcp";
     };
   };
   # Copies, never links: Claude Code watches a settings file by its real path,

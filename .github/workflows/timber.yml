@@ -1,5 +1,7 @@
 # Written by `timber init actions`; `--force` writes it again. Two lines are by
 # hand, the action's hash and `registry`.
+# Each credential of a GitHub release is the job's own token, which
+# contents: write lets make the release in this repository.
 name: timber
 on:
   push:
@@ -35,4 +37,6 @@ jobs:
           # sign-in.
           registry: ${{ vars.TIMBER_REGISTRY }}
           drive: ${{ vars.TIMBER_DRIVE }}
-          credentials: ${{ secrets.TIMBER_CREDENTIALS }}
+          credentials: |
+            ${{ secrets.TIMBER_CREDENTIALS }}
+            flume-releases=${{ github.token }}
