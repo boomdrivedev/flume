@@ -74,6 +74,7 @@ happens:
 | `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
+| `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |
 | `<stage> lost` | the agent stopped with nothing delivered; a conversation's goes on in its session at a retry ([a lost conversation](#a-lost-conversation)) |
 | `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; its notice adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered, an end an earlier flume recorded |
@@ -647,6 +648,26 @@ while a process runs its conversation, `kept while its session runs`,
 naming the process. A retry of a lost stage that is not a conversation
 starts afresh from what its place holds.
 
+## An agent that outlives its start
+
+A start can close never begun while its agent runs: one that came up
+late, or one whose terminal gave its open no answer. flume ends that
+agent once it is quiet. While it works, or while the terminal does not
+say whether it runs, it holds its room. Past the stage's working limit
+the place's recipients get one end of it, `outlives/<stage>/<start>`.
+
+The end clears by itself once the agent exits. To end the agent sooner,
+run the command its notice gives:
+
+```sh
+flume stop change--plan --force
+```
+
+Where the start is that of a statechart's session at work, the notice
+gives `flume retry <place> --stage <stage> --force`, which ends that
+agent alone. While the terminal does not answer whether the agent runs,
+either is refused, since there is no agent yet to end.
+
 ## The answer's key
 
 Every end has a key, which every notice, every collected end, every
@@ -659,6 +680,7 @@ waiting place the inbox gives and status give:
 | a base place's take that didn't land | `take/<n>`, as `take/1` |
 | an agent flume could not read past its stage's working limit, reported once for its start | `unread/<stage>/<start>`, as `unread/code/1` |
 | an agent waiting on its own work past its stage's working limit, counted from the wait, reported once for its start | `own-work/<stage>/<start>`, as `own-work/code/1` |
+| an agent that outlives its start, closed never begun, past its stage's working limit, reported once for its start | `outlives/<stage>/<start>`, as `outlives/code/1` |
 | a stall's | `stall/<since>`, as `stall/1793288141` |
 
 A stop-short's key names its start, so a fresh agent that asks again

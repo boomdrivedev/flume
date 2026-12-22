@@ -37,6 +37,7 @@ pub mod exit;
 pub mod follows;
 pub mod history;
 pub mod hold;
+pub mod mark;
 pub mod process;
 pub mod repositories;
 pub mod roles;

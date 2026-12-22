@@ -368,7 +368,10 @@ impl Engine {
     /// and is not asking, or begun. Its never-begun end is read no more,
     /// and what was delivered of it stays delivered. True when the stage
     /// changed. It reads the stage at `at`, else the current stage, a
-    /// session of a statechart kind's stage among them.
+    /// session of a statechart kind's stage among them. A start whose open
+    /// went unanswered is passed over: its open never finished, so an agent
+    /// that comes up late is never its stage's
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub(crate) fn begun_after(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -381,7 +384,11 @@ impl Engine {
         if stage.state != StageState::NeverBegun {
             return false;
         }
-        let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
+        let Some(start) = stage
+            .start
+            .clone()
+            .filter(|start| !start.exited() && start.unanswered.is_none())
+        else {
             return false;
         };
         if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
@@ -435,8 +442,11 @@ impl Engine {
     /// close the terminal refuses is a failed end. One read not quiet, or
     /// that flume cannot read, is never ended: the first settle that reads
     /// it so records since when and says once, in flume host's log, the
-    /// room it holds. Nothing is done once its exit is observed, which the
-    /// record then writes, freeing its room. True when it wrote anything
+    /// room it holds, and the first that finds it so for its stage's
+    /// working limit records the place's one end of it
+    /// ([`Engine::outlives`]). Nothing is done once its exit is observed,
+    /// which the record then writes, freeing its room. True when it wrote
+    /// anything
     /// (a-start-holds-room-only-while-its-agent-lives,
     /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub(crate) fn end_never_begun(&self, id: &PlaceId, at: Option<usize>) -> bool {
@@ -463,7 +473,8 @@ impl Engine {
         }
         let identity = &start.identity;
         let now = self.host.now();
-        if self.read_agent(id, &start).quiet() {
+        let reading = self.read_agent(id, &start);
+        if self.quiet_or_bare(&start, &reading) {
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 self.failed_end(id, identity, &reason);
                 return true;
@@ -473,8 +484,71 @@ impl Engine {
             });
             return true;
         }
-        if start.outlives_since.is_some() {
+        self.outlives(id, &start)
+    }
+
+    /// Whether the agent of `start`, read as `reading`, is quiet, or what
+    /// its unanswered open left is a pane that its terminal reads running
+    /// nothing but its shell: `reading` gives that as unknown, which is
+    /// right for an agent that began, and there is no agent there to be
+    /// unsure of
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub(crate) fn quiet_or_bare(
+        &self,
+        start: &StartHeld,
+        reading: &crate::reading::AgentReading,
+    ) -> bool {
+        reading.quiet()
+            || (start.unanswered.is_some() && self.agent_on(start).state() == AgentState::Stopped)
+    }
+
+    /// The agent of `start`, of a stage closed never begun, read by a
+    /// settle not quiet, or not read: the first such settle records since
+    /// when and says once, in flume host's log, the room it holds; one at
+    /// least the stage's working limit later records the place's one end
+    /// of it, `outlives/<stage>/<start>`, owed to each of its recipients.
+    /// The agent is not ended. True when it wrote anything
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub(crate) fn outlives(&self, id: &PlaceId, start: &StartHeld) -> bool {
+        let identity = &start.identity;
+        let now = self.host.now();
+        let Some(read) = self.store.read(id) else {
             return false;
+        };
+        let held = read.state;
+        if let Some(since) = start.outlives_since {
+            let Some(index) = held.index_of(identity) else {
+                return false;
+            };
+            let limit = held.declared(index).quiet_limit.unwrap_or(QUIET_LIMIT);
+            let of = EndOf::Outlives {
+                stage: held.stages[index].name.clone(),
+                start: start.n,
+                since,
+            };
+            if now.saturating_sub(since) < limit || held.ends.iter().any(|end| end.same(&of)) {
+                return false;
+            }
+            return self
+                .update(id, |held| {
+                    let stands = held
+                        .index_of(identity)
+                        .and_then(|index| held.stages[index].start.as_ref())
+                        .is_some_and(|start| !start.exited() && start.ended_quiet_at.is_none());
+                    if !stands || held.ends.iter().any(|end| end.same(&of)) {
+                        return Step::Keep(false);
+                    }
+                    held.ends.push(EndHeld {
+                        of: of.clone(),
+                        read_at: now,
+                        delivery_recorded: false,
+                        answer: None,
+                        claim: None,
+                    });
+                    Step::Write(true)
+                })
+                .unwrap_or(false);
         }
         let wrote = self
             .update(id, |held| {
@@ -492,7 +566,7 @@ impl Engine {
         if wrote {
             self.log(&format!(
                 "the agent {identity} of {id}, closed never begun, is not quiet: it holds room {}, until it exits",
-                room_words(&held.place.stream.name, &start)
+                room_words(&held.place.stream.name, start)
             ));
         }
         wrote

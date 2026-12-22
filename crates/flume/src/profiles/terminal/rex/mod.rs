@@ -40,7 +40,10 @@
 //! kind checked and no Program Status awaited: the run reads working while
 //! its block's child runs and stopped once its program exited or its block
 //! is gone
-//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent). An open
+//! or a run that Rex gives a call of no answer is unanswered: Rex is asked
+//! nothing more, nothing is closed, and its record stands, by which what it
+//! left is found late ([`late`]).
 //!
 //! send clears held input with one ctrl+c only while the agent waits, then
 //! hands the text over and presses Enter. Where the block's `modes` read
@@ -130,12 +133,14 @@
 //! out of reach, no Rex command run, so no exit crosses machines
 //! (an-agent-lives-until-its-machine-sends-its-exit).
 
+mod late;
 mod watch;
 
 use super::common::{
     asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, FixedWatch,
     Running,
 };
+use super::unanswered::{Left, NoAnswer, Silence};
 use crate::host::process::{listed, program_path};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
@@ -340,8 +345,8 @@ pub enum Call {
     Answered(Value),
     /// Rex refused, in its words.
     Refused(String),
-    /// No answer within the bound, or Rex could not be run.
-    Unanswered(String),
+    /// No answer: past the bound, or Rex could not be run, told apart.
+    Unanswered(NoAnswer),
 }
 
 impl Call {
@@ -361,7 +366,7 @@ impl Call {
         match self {
             Call::Answered(value) => Ok(value),
             Call::Refused(words) => Err(format!("Rex refused: {words}")),
-            Call::Unanswered(words) => Err(words),
+            Call::Unanswered(no) => Err(no.into()),
         }
     }
 }
@@ -401,7 +406,7 @@ pub struct RexRan {
 /// flume's binary ([`Process`]), or as a test's recorded answers; what it
 /// came to, or why it gave no answer.
 pub trait RexRuns: Send + Sync + std::fmt::Debug {
-    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, String>;
+    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, NoAnswer>;
 }
 
 /// Rex run as a process of its program, autostarting no server, led to
@@ -422,6 +427,8 @@ pub struct Rex {
     caller: Option<Block>,
     login: Arc<OnceLock<BTreeMap<String, String>>>,
     runtime_root: Option<PathBuf>,
+    /// What the calls of the open under way have come to, while one is.
+    silence: Option<Arc<Silence>>,
 }
 
 impl Rex {
@@ -438,6 +445,7 @@ impl Rex {
             caller: None,
             login: Arc::default(),
             runtime_root: None,
+            silence: None,
         }
     }
 
@@ -739,16 +747,22 @@ impl Rex {
         located_in(&read_json(&self.agent_record(identity))?)
     }
 
-    /// The agent's state: stopped where no record stands, or where one
-    /// claims the identity for an open whose process is gone; unknown
-    /// while an open of a live process holds it; otherwise its block's.
+    /// The agent's state: stopped where no record stands, where one claims
+    /// the identity for an open whose process is gone, or where nothing of
+    /// an unanswered open runs; unknown while an open of a live process
+    /// holds it, or while what an unanswered one left is not known;
+    /// otherwise its block's.
     fn agent_state(&self, identity: &Identity) -> AgentState {
         let Some(record) = read_json(&self.agent_record(identity)) else {
             return AgentState::Stopped;
         };
-        match located_in(&record) {
-            Some(located) if record["ran"].as_bool() == Some(true) => self.run_state(&located),
-            Some(located) => self.block_state(&located),
+        match self.found(identity) {
+            Some(Left::At(located)) if record["ran"].as_bool() == Some(true) => {
+                self.run_state(&located)
+            }
+            Some(Left::At(located)) => self.block_state(&located),
+            Some(Left::Gone) => AgentState::Stopped,
+            Some(Left::Unknown(_)) => AgentState::Unknown,
             None => {
                 let claimer = record["claimed_by"]
                     .as_u64()
@@ -787,12 +801,16 @@ impl Rex {
     }
 
     /// The watch on the agent's exit, [`watch`]'s: gone where no record
-    /// names its block, out of reach for a server named by no local
-    /// socket, its block's `process` read once, then `rex wait` on it.
+    /// names its block or nothing an unanswered open left runs, out of
+    /// reach for a server named by no local socket or while what that open
+    /// left is not known, its block's `process` read once, then `rex wait`
+    /// on it.
     fn watch_of(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
         let fixed = |heard: Heard| -> Box<dyn Watch> { Box::new(FixedWatch(heard)) };
-        let Some(located) = self.located(identity) else {
-            return fixed(Heard::Exited { exit: Exit::Gone });
+        let located = match self.found(identity) {
+            Some(Left::At(located)) => located,
+            Some(Left::Unknown(why)) => return fixed(Heard::Lost { why }),
+            Some(Left::Gone) | None => return fixed(Heard::Exited { exit: Exit::Gone }),
         };
         let socket = &located.block.socket;
         if !watch::local(socket) {
@@ -825,7 +843,7 @@ impl Rex {
             Call::Refused(words) => fixed(Heard::Lost {
                 why: format!("Rex refused: {words}"),
             }),
-            Call::Unanswered(why) => fixed(Heard::Lost { why }),
+            Call::Unanswered(no) => fixed(Heard::Lost { why: no.into() }),
         }
     }
 
@@ -980,12 +998,7 @@ impl Rex {
         let listed = self
             .ask(socket, &["api", "call", "session.list"])
             .answer()?;
-        Ok(listed["sessions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|session| session["session_id"].as_str().map(str::to_string))
-            .collect())
+        Ok(listed_sessions(&listed))
     }
 
     /// The view of the Rex session `session`; Rex's refusal where it holds
@@ -1073,16 +1086,7 @@ impl Rex {
                 .as_str()
                 .ok_or_else(|| format!("Rex gave no session in {created}"))?
                 .to_string();
-            write_json(
-                &self.base_record(place, &socket),
-                &json!({
-                    "session": session,
-                    "socket": socket,
-                    "repository": place.repository,
-                    "base": place.base,
-                    "label": label,
-                }),
-            )?;
+            self.keep_session(place, &session, &socket)?;
             let window = &created["initial_windows"][0];
             let id = window["window_id"]
                 .as_str()
@@ -1135,6 +1139,19 @@ impl Rex {
             },
             session: Some(session),
         })
+    }
+
+    fn keep_session(&self, place: &PlaceRef, session: &str, socket: &Path) -> Result<(), String> {
+        write_json(
+            &self.base_record(place, socket),
+            &json!({
+                "session": session,
+                "socket": socket,
+                "repository": place.repository,
+                "base": place.base,
+                "label": base_label(place),
+            }),
+        )
     }
 
     fn keep_window(
@@ -1200,8 +1217,13 @@ impl Rex {
         ))
     }
 
-    /// The agent's record and the start's folder it names removed.
+    /// The agent's record and the start's folder it names removed; both
+    /// kept in an open Rex gave a call of no answer, whose block may yet
+    /// come up.
     fn forget(&self, identity: &Identity) {
+        if self.silent() {
+            return;
+        }
         let path = self.agent_record(identity);
         if let Some(start) = read_json(&path)
             .as_ref()
@@ -1213,8 +1235,12 @@ impl Rex {
     }
 
     /// The block closed, the start's folder and the identity's record
-    /// with it, for an open that failed after the block was made.
+    /// with it, for an open that failed after the block was made; nothing
+    /// where Rex gave a call of it no answer.
     fn abandon(&self, identity: &Identity, located: &Located) {
+        if self.silent() {
+            return;
+        }
         let _ = self.ask(
             &located.block.socket,
             &close_args(located)
@@ -1291,6 +1317,13 @@ impl Rex {
                     }
                 }
                 Err(_) => {}
+            }
+            // Nothing is asked after a call given no answer, and the open
+            // answers in that call's words.
+            if self.silent() {
+                return Err(Opened::NotComeUp {
+                    screen: String::new(),
+                });
             }
             if Instant::now() >= deadline {
                 return Err(never_begun(&format!(
@@ -1932,6 +1965,16 @@ pub fn read_state(process: &Value, status: &Value) -> AgentState {
     }
 }
 
+/// The Rex sessions an answer of `session.list` lists, by id.
+fn listed_sessions(listed: &Value) -> Vec<String> {
+    listed["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|session| session["session_id"].as_str().map(str::to_string))
+        .collect()
+}
+
 /// The first block id an answer gives under `block_ids`.
 fn first_block(answer: &Value) -> Result<String, String> {
     answer["block_ids"][0]
@@ -2063,6 +2106,7 @@ impl Terminal for Rex {
             "named": session,
             "claimed_by": std::process::id(),
         });
+        self.asked(&mut record, place, command, at);
         if let Err(reason) = self.claim(identity, &record) {
             return refused(reason);
         }
@@ -2100,35 +2144,37 @@ impl Terminal for Rex {
             return refused(format!("{}: {error}", start.display()));
         }
         let layout = self.block_layout(&name, place, &script);
-        let located = match self.new_block(place, at, &layout) {
-            Ok(located) => located,
-            Err(reason) => {
-                self.forget(identity);
+        self.listened(identity, |rex| {
+            let located = match rex.new_block(place, at, &layout) {
+                Ok(located) => located,
+                Err(reason) => {
+                    rex.forget(identity);
+                    return refused(reason);
+                }
+            };
+            record["block"] = json!(located.block.id);
+            record["socket"] = json!(located.block.socket);
+            record["session"] = json!(located.session);
+            if let Err(reason) = write_json(&rex.agent_record(identity), &record) {
+                rex.abandon(identity, &located);
                 return refused(reason);
             }
-        };
-        record["block"] = json!(located.block.id);
-        record["socket"] = json!(located.block.socket);
-        record["session"] = json!(located.session);
-        if let Err(reason) = write_json(&self.agent_record(identity), &record) {
-            self.abandon(identity, &located);
-            return refused(reason);
-        }
-        let child = match self.ready(&located, trust.as_ref()) {
-            Ok(child) => child,
-            Err(answer) => {
-                self.abandon(identity, &located);
-                return answer;
+            let child = match rex.ready(&located, trust.as_ref()) {
+                Ok(child) => child,
+                Err(answer) => {
+                    rex.abandon(identity, &located);
+                    return answer;
+                }
+            };
+            if let Err(reason) = rex.runs(&located, child, &program) {
+                rex.abandon(identity, &located);
+                return refused(reason);
             }
-        };
-        if let Err(reason) = self.runs(&located, child, &program) {
-            self.abandon(identity, &located);
-            return refused(reason);
-        }
-        Opened::Opened {
-            carried: false,
-            printed: None,
-        }
+            Opened::Opened {
+                carried: false,
+                printed: None,
+            }
+        })
     }
 
     /// A command stage's run in a block of its own, made as an agent's
@@ -2193,6 +2239,7 @@ impl Terminal for Rex {
             "claimed_by": std::process::id(),
             "ran": true,
         });
+        self.asked(&mut record, place, command, at);
         if let Err(reason) = self.claim(identity, &record) {
             return refused(reason);
         }
@@ -2227,24 +2274,26 @@ impl Terminal for Rex {
             return refused(format!("{}: {error}", start.display()));
         }
         let layout = self.block_layout(&name, place, &script);
-        let located = match self.new_block(place, at, &layout) {
-            Ok(located) => located,
-            Err(reason) => {
-                self.forget(identity);
+        self.listened(identity, |rex| {
+            let located = match rex.new_block(place, at, &layout) {
+                Ok(located) => located,
+                Err(reason) => {
+                    rex.forget(identity);
+                    return refused(reason);
+                }
+            };
+            record["block"] = json!(located.block.id);
+            record["socket"] = json!(located.block.socket);
+            record["session"] = json!(located.session);
+            if let Err(reason) = write_json(&rex.agent_record(identity), &record) {
+                rex.abandon(identity, &located);
                 return refused(reason);
             }
-        };
-        record["block"] = json!(located.block.id);
-        record["socket"] = json!(located.block.socket);
-        record["session"] = json!(located.session);
-        if let Err(reason) = write_json(&self.agent_record(identity), &record) {
-            self.abandon(identity, &located);
-            return refused(reason);
-        }
-        Opened::Opened {
-            carried: false,
-            printed: None,
-        }
+            Opened::Opened {
+                carried: false,
+                printed: None,
+            }
+        })
     }
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {
@@ -2384,14 +2433,19 @@ impl Terminal for Rex {
     }
 
     fn close(&self, agent: &Identity) -> Closed {
-        let Some(located) = self.located(agent) else {
-            if self.agent_state(agent) == AgentState::Stopped {
+        let located = match self.found(agent) {
+            Some(Left::At(located)) => located,
+            Some(Left::Gone) => return Closed::Closed,
+            Some(Left::Unknown(reason)) => return Closed::Refused { reason },
+            None if self.agent_state(agent) == AgentState::Stopped => {
                 self.forget(agent);
                 return Closed::Closed;
             }
-            return Closed::Refused {
-                reason: format!("an open of {agent} is under way"),
-            };
+            None => {
+                return Closed::Refused {
+                    reason: format!("an open of {agent} is under way"),
+                }
+            }
         };
         let args = close_args(&located);
         let call = self.ask(
@@ -2762,12 +2816,18 @@ impl Rex {
         let chosen = format!("session_id={}", newest.id);
         match self.ask(&socket, &["-C", &client, "do", "session.select", &chosen]) {
             Call::Answered(_) => Ok(()),
-            Call::Refused(words) | Call::Unanswered(words) => Err(format!(
-                "the Rex app was not shown the Rex session {} ({}) of the session {part}, at {at}: \
-                 {words}",
-                newest.label(),
-                newest.id
-            )),
+            call => {
+                let words = match call {
+                    Call::Refused(words) => words,
+                    call => call.answer().err().unwrap_or_default(),
+                };
+                Err(format!(
+                    "the Rex app was not shown the Rex session {} ({}) of the session {part}, at \
+                     {at}: {words}",
+                    newest.label(),
+                    newest.id
+                ))
+            }
         }
     }
 
@@ -3068,7 +3128,7 @@ fn rex_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ff
 }
 
 impl RexRuns for Process {
-    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, String> {
+    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, NoAnswer> {
         let mut command = Command::new(call.program);
         command
             .arg("--autostart=false")
@@ -3087,7 +3147,7 @@ impl RexRuns for Process {
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = match command.spawn() {
             Ok(child) => child,
-            Err(error) => return Err(format!("rex could not be run: {error}")),
+            Err(error) => return Err(NoAnswer::NotRun(format!("rex could not be run: {error}"))),
         };
         let read = |pipe: Option<Box<dyn Read + Send>>| {
             std::thread::spawn(move || {
@@ -3114,13 +3174,17 @@ impl RexRuns for Process {
                         unsafe { libc::kill(-group, libc::SIGKILL) };
                     }
                     let _ = child.wait();
-                    return Err(format!(
+                    return Err(NoAnswer::Late(format!(
                         "rex {} did not answer within {} seconds",
                         words(call.args),
                         call.bound.as_secs_f32()
-                    ));
+                    )));
                 }
-                Err(error) => return Err(format!("rex could not be waited on: {error}")),
+                Err(error) => {
+                    return Err(NoAnswer::Late(format!(
+                        "rex could not be waited on: {error}"
+                    )))
+                }
             }
         };
         Ok(RexRan {
@@ -3136,9 +3200,11 @@ impl RexRuns for Process {
 mod tests {
     use super::*;
 
+    mod unanswered;
+
     /// What a test's Rex answers a call: what it came to, or why no answer
     /// came.
-    type Answer = Result<RexRan, String>;
+    type Answer = Result<RexRan, NoAnswer>;
 
     /// Marks a test sets for its Rex's answers to read, by name.
     type Marks = std::sync::Mutex<BTreeMap<String, String>>;
@@ -3692,11 +3758,11 @@ mod tests {
         let reads = relay_reads(24);
         let (rex, scratch, answers, socket) = over_relay("bound", move |call, marks| {
             if marks.contains_key("slow") {
-                Err(format!(
+                Err(NoAnswer::Late(format!(
                     "rex {} did not answer within {} seconds",
                     words(call.args),
                     call.bound.as_secs_f32()
-                ))
+                )))
             } else {
                 reads(call, marks)
             }
@@ -4097,7 +4163,7 @@ mod tests {
                 .into(),
         );
         assert!(none.no_server() && !none.block_gone("block:1"));
-        assert!(!Call::Unanswered("rex did not answer".into()).no_server());
+        assert!(!Call::Unanswered(NoAnswer::Late("rex did not answer".into())).no_server());
     }
 
     #[test]

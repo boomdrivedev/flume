@@ -241,6 +241,32 @@ call states none, with the calling session's `HERDR_*` variables
 stripped and the recorded server's socket passed. A call that does not
 answer in time reads as unknown, never as an answer.
 
+### When herdr does not answer a start
+
+herdr may get a call that opens an agent, give no answer in time and
+still do what it was asked, late. So flume does not say that the agent
+failed to open. At the first such call it asks herdr nothing more and
+closes nothing. The stage ends never begun, in words that name the call
+and its bound, and the start keeps its room.
+
+At each settle after, flume looks for what the open left:
+
+- **Something came up.** flume finds the pane by the agent's herdr name,
+  or by the secret that every process of the start carries, never by a
+  label. It counts the agent, and ends it once it is quiet. An agent at
+  work is never ended for you.
+- **Nothing came up.** Two answers of herdr's that list nothing, one
+  call's bound apart, free the room. So does a herdr server that no
+  longer runs.
+- **herdr still does not answer.** The start keeps its room, and `flume
+  status` says why.
+
+No other agent of that stage starts meanwhile, so one stage never runs
+two. A retry or a stop looks first, and is refused while herdr does not
+answer, with `--force` too. An agent that is still there past the stage's
+working limit gives the place's recipients one end,
+[`outlives/<stage>/<start>`](/guides/callers-and-holds/#the-answers-key).
+
 ### Programs herdr starts
 
 flume runs every program herdr starts, each by herdr's kind for it:
@@ -554,7 +580,10 @@ name a command run in that block gives its own session, from Rex's
 Every Rex call flume makes runs under a bound, ten seconds where the
 call states none, with your session's `REX_*` variables stripped. It
 passes `--autostart=false` and the session's socket, so no call starts
-a server of Rex's choosing. flume closes a place's window once the place
+a server of Rex's choosing. A start that Rex does not answer in time is
+kept and looked for as [under
+herdr](#when-herdr-does-not-answer-a-start), its block found by its
+label, the agent's Rex name. flume closes a place's window once the place
 goes, and its base's Rex session once nothing of a live place and
 nothing you opened is in it.
 

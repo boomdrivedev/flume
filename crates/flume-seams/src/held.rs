@@ -1161,6 +1161,7 @@ impl EndHeld {
             | EndOf::Take { .. }
             | EndOf::Unread { .. }
             | EndOf::OwnWork { .. }
+            | EndOf::Outlives { .. }
             | EndOf::Stall { .. } => {}
         }
         let mut every = recipients.to_vec();
@@ -1247,7 +1248,8 @@ impl EndHeld {
 /// What ended: a stage's start, ended, lost, never begun or stuck; a
 /// submission's outcome from the merge queue; a stall; a start whose agent
 /// flume could not read past its stage's working limit, or whose agent
-/// waited on its own work past it, each with what flume read of it; or the
+/// waited on its own work past it, each with what flume read of it; a start
+/// closed never begun whose agent outlived it past that limit; or the
 /// place's work, by a drop or a done.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
@@ -1350,6 +1352,20 @@ pub enum EndOf {
         #[serde(default)]
         tasks: Vec<crate::OwnTask>,
     },
+    /// A start closed never begun whose agent the settles have read not
+    /// quiet, or could not read, for its stage's working limit: its stage,
+    /// its start's number and since when a settle first read it so. The
+    /// agent holds its room and flume does not end it; this is the one
+    /// report of it for its start
+    /// (a-start-holds-room-only-while-its-agent-lives,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    Outlives {
+        stage: String,
+        /// The start's number.
+        start: u32,
+        /// When a settle first read its agent not quiet past its close.
+        since: Seconds,
+    },
     /// A base place's take of its base that did not land: its number, and
     /// the merge queue's verdict on it, failed, in conflict, refused or
     /// withdrawn. A landed take is no end.
@@ -1420,6 +1436,7 @@ impl EndOf {
             }
             EndOf::Unread { stage, start, .. } => format!("unread {stage} {start}"),
             EndOf::OwnWork { stage, start, .. } => format!("own work {stage} {start}"),
+            EndOf::Outlives { stage, start, .. } => format!("outlives {stage} {start}"),
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over, .. } => format!("over {}", over.word()),
@@ -1454,6 +1471,10 @@ impl EndOf {
                 stage: stage.clone(),
                 start: *start,
             },
+            EndOf::Outlives { stage, start, .. } => EndKey::Outlives {
+                stage: stage.clone(),
+                start: *start,
+            },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
@@ -1469,6 +1490,8 @@ impl EndOf {
 /// not land; `unread/<stage>/<start>`, a start whose agent flume could not
 /// read past its stage's working limit; `own-work/<stage>/<start>`, a
 /// start whose agent waited on its own work past that limit;
+/// `outlives/<stage>/<start>`, a start closed never begun whose agent
+/// outlived it past that limit;
 /// `stall/<since>`; or
 /// `over/<dropped|done>`,
 /// a landing keyed by its submission alone. Each notice, collected
@@ -1499,6 +1522,10 @@ pub enum EndKey {
         stage: String,
         start: u32,
     },
+    Outlives {
+        stage: String,
+        start: u32,
+    },
     Stall {
         since: Seconds,
     },
@@ -1508,7 +1535,7 @@ pub enum EndKey {
 }
 
 /// The forms an end's key takes, as a refusal names them.
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, stall/<since>, or over/<dropped|done>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, outlives/<stage>/<start>, stall/<since>, or over/<dropped|done>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1531,6 +1558,7 @@ impl std::fmt::Display for EndKey {
             EndKey::Take { take } => write!(f, "take/{take}"),
             EndKey::Unread { stage, start } => write!(f, "unread/{stage}/{start}"),
             EndKey::OwnWork { stage, start } => write!(f, "own-work/{stage}/{start}"),
+            EndKey::Outlives { stage, start } => write!(f, "outlives/{stage}/{start}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
         }
@@ -1590,6 +1618,14 @@ impl std::str::FromStr for EndKey {
                 if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
             {
                 EndKey::OwnWork {
+                    stage: stage.join("/"),
+                    start: small(start)?,
+                }
+            }
+            ["outlives", stage @ .., start]
+                if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
+            {
+                EndKey::Outlives {
                     stage: stage.join("/"),
                     start: small(start)?,
                 }
@@ -3008,6 +3044,15 @@ pub struct StartHeld {
     /// (one-observation-says-whether-a-starts-agent-lives).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named: bool,
+    /// The terminal's words of its open, or its run, where the terminal
+    /// gave it no answer in time: what the open left may come up late, so
+    /// the start's watch says whether anything of it runs, as a named
+    /// one's does, and its stage is closed. None for an open the terminal
+    /// answered, and in a start written before
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<String>,
     /// The last observation of its agent a settle wrote, with when: a cache
     /// that the observation overrides, none until a settle wrote one
     /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).

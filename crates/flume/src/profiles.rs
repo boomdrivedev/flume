@@ -50,6 +50,7 @@ pub mod terminal {
     pub mod herdr;
     pub mod printed;
     pub mod rex;
+    pub mod unanswered;
 }
 
 // ---- the merge queue seam's profiles: a profile unit appends its module line below ----

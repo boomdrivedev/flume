@@ -1089,6 +1089,52 @@ fn the_terminals_states_follow_the_fake_clock() {
 }
 
 /// What a place submits from its worktree at `head`.
+/// The seam-fakes spec's scenario "Each thing an open leaves".
+#[test]
+fn the_fake_terminal_scripts_an_open_with_no_answer() {
+    let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
+    let wake: flume_seams::Wake = Arc::new(|| {});
+    let heard = |who: &Identity| terminal.watch(who, wake.clone()).heard();
+    let why = "no answer within 10 seconds";
+    let three = [
+        identity("code", 1),
+        identity("code", 2),
+        identity("code", 3),
+    ];
+    for who in &three {
+        terminal.leave_next_unanswered(why);
+        let opened = terminal.open(
+            &place_ref(),
+            "/state/fix--one",
+            &AgentCommand::default(),
+            who,
+            &OpenIn::Own,
+            None,
+        );
+        assert_eq!(opened, Opened::Unanswered { why: why.into() }, "{who}");
+        assert_eq!(terminal.state(who), AgentState::Unknown, "{who}");
+        assert_eq!(heard(who), Heard::Lost { why: why.into() }, "{who}");
+        assert!(
+            matches!(terminal.close(who), Closed::Refused { .. }),
+            "{who}'s close before the terminal answers"
+        );
+    }
+    let [bare, working, nothing] = &three;
+    terminal.left_no_program(bare);
+    assert_eq!(terminal.state(bare), AgentState::Stopped);
+    assert_eq!(heard(bare), Heard::Nothing, "what it made stands");
+    assert_eq!(terminal.close(bare), Closed::Closed);
+    assert_eq!(heard(bare), Heard::Exited { exit: Exit::Gone });
+
+    terminal.came_up(working, AgentState::Working);
+    assert_eq!(terminal.state(working), AgentState::Working);
+    assert_eq!(heard(working), Heard::Nothing);
+
+    terminal.left_nothing(nothing);
+    assert_eq!(terminal.state(nothing), AgentState::Stopped);
+    assert_eq!(heard(nothing), Heard::Exited { exit: Exit::Gone });
+}
+
 fn worktree(head: Revision) -> SubmitHead {
     SubmitHead::Worktree { head }
 }

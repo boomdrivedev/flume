@@ -199,17 +199,27 @@
 //! naming what herdr gave, and any other state started
 //! (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 //!
+//! An open or a run that herdr gives any call no answer is unanswered,
+//! never refused, naming that call and its bound: herdr is asked nothing
+//! after it, nothing is closed, and the record written before herdr was
+//! asked to make anything stands, by which [`late`] finds what comes up.
+//! A call that never ran before herdr was asked to make anything is a
+//! refusal
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//!
 //! Every herdr call runs under a bound, ten seconds where the call states
 //! none, and one that does not answer within it is unknown or a refusal
 //! naming the bound; each runs with the caller's `HERDR_*` stripped and the
 //! recorded server's socket passed
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
+mod late;
 mod watch;
 
 use super::common::{
     asks, base_label, digest, focused, program_process, quoted, read_json, write_json, Running,
 };
+use super::unanswered::{NoAnswer, Silence};
 use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
@@ -461,24 +471,6 @@ pub trait Runs: Send + Sync + std::fmt::Debug {
     fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer>;
 }
 
-/// Why a call of herdr's gave no answer, in words naming it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NoAnswer {
-    /// herdr ran and gave no answer within the call's bound, or could not
-    /// be waited on: what it was asked may have been done.
-    Late(String),
-    /// herdr could not be run: nothing was asked of it.
-    NotRun(String),
-}
-
-impl From<NoAnswer> for String {
-    fn from(answer: NoAnswer) -> String {
-        match answer {
-            NoAnswer::Late(words) | NoAnswer::NotRun(words) => words,
-        }
-    }
-}
-
 /// herdr run as a process of its program, every `HERDR_*` of the
 /// caller's stripped and the socket passed where one is named, ended once
 /// its bound has passed.
@@ -503,6 +495,9 @@ pub struct Herdr {
     /// The subscription to each server's pane events that the watches of
     /// agents whose process it reads none of share.
     subscriptions: Arc<watch::Subscriptions>,
+    /// The hearing of one open's calls, on the profile that open asks
+    /// alone; none on every other.
+    silence: Option<Arc<Silence>>,
 }
 
 /// A workspace or a tab open made, as its record names it: its id and
@@ -632,6 +627,7 @@ impl Herdr {
             plugin: None,
             session_home: None,
             subscriptions: Arc::default(),
+            silence: None,
         }
     }
 
@@ -999,15 +995,17 @@ impl Herdr {
     }
 
     fn keep(&self, identity: &Identity, kept: &Kept) -> Result<(), String> {
-        let mut record = json!({
-            "pane": kept.pane.id,
-            "socket": kept.pane.socket,
-            "name": kept.name,
-            "place": kept.place,
-            "trust": kept.trust,
-            "ran": kept.ran,
-            "program": kept.program,
-        });
+        // What the open recorded before herdr made its pane stays.
+        let mut record = read_json(&self.agent_record(identity))
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        record["pane"] = json!(kept.pane.id);
+        record["socket"] = json!(kept.pane.socket);
+        record["name"] = json!(kept.name);
+        record["place"] = json!(kept.place);
+        record["trust"] = json!(kept.trust);
+        record["ran"] = json!(kept.ran);
+        record["program"] = json!(kept.program);
         if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
             record["pid"] = json!(pid);
             record["started"] = json!(started);
@@ -1021,9 +1019,19 @@ impl Herdr {
     /// watch never takes a process the open did not keep, the program run
     /// again by herdr's restore after its own restart among them; gone
     /// where no record stands (an-agent-lives-until-its-machine-sends-its-exit).
+    /// For a start whose open went unanswered, its pane's exit once what
+    /// the open left is found; until then its sender is out of reach, in
+    /// the look's words, and gone once nothing of it runs.
     fn watch_of(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
         let gone =
             || -> Box<dyn Watch> { Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone })) };
+        if let Some(record) = self.left(identity) {
+            return match self.found_late(identity, record) {
+                Found::At(pane) => self.pane_watch(&pane, wake),
+                Found::Gone => gone(),
+                Found::Unknown(why) => Box::new(watch::Fixed(Heard::Lost { why })),
+            };
+        }
         let Some(kept) = self.kept(identity) else {
             return gone();
         };
@@ -1099,8 +1107,12 @@ impl Herdr {
     /// The agent's pane: by its recorded id while herdr lists it there,
     /// else found again by the agent's herdr name, taken only once herdr
     /// lists the pane under that name, its new id recorded before
-    /// anything is sent.
+    /// anything is sent. What an unanswered open left is looked for as
+    /// [`late`] says.
     fn found(&self, identity: &Identity) -> Found {
+        if let Some(record) = self.left(identity) {
+            return self.found_late(identity, record);
+        }
         let Some(mut kept) = self.kept(identity) else {
             return Found::Gone;
         };
@@ -1519,15 +1531,17 @@ impl Herdr {
     /// environment: a split beside the pane named, or, on the server of
     /// the session `at` names or of flume's own, in the place's tab of the
     /// workspace of its repository and base, each made and recorded with
-    /// its server when first needed
+    /// its server when first needed; the open's record, by `asked`, written
+    /// before herdr is asked to make any of them
     /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
     fn new_pane(
         &self,
         place: &PlaceRef,
-        short: &str,
         at: &OpenIn,
         made: &[String],
+        asked: &late::Asked<'_>,
     ) -> Result<Pane, String> {
+        let short = asked.identity.place.as_str();
         let split = |pane: &Pane| -> Result<Pane, String> {
             let mut args: Vec<&str> = vec!["pane", "split", &pane.id, "--direction", "right"];
             args.extend(made.iter().map(String::as_str));
@@ -1539,10 +1553,15 @@ impl Herdr {
             })
         };
         let socket = match at {
-            OpenIn::Beside { pane } => return split(&self.named_pane(pane)?),
+            OpenIn::Beside { pane } => {
+                let beside = self.named_pane(pane)?;
+                self.record_asked(place, &beside.socket, asked)?;
+                return split(&beside);
+            }
             OpenIn::Own => self.socket_of(&self.server)?,
             OpenIn::Session { name } => self.socket_of(&Server::Session(name.clone()))?,
         };
+        self.record_asked(place, &socket, asked)?;
         let workspace = self.standing_workspace(place, &socket)?;
         let Some(workspace) = workspace else {
             let label = base_label(place);
@@ -1553,16 +1572,7 @@ impl Herdr {
             let workspace = created["workspace"]["workspace_id"]
                 .as_str()
                 .ok_or_else(|| format!("herdr gave no workspace in {created}"))?;
-            write_json(
-                &self.workspace_record(place, &socket),
-                &json!({
-                    "workspace": workspace,
-                    "socket": socket,
-                    "repository": place.repository,
-                    "base": place.base,
-                    "label": label,
-                }),
-            )?;
+            self.keep_workspace(place, workspace, &socket)?;
             let tab = created["tab"]["tab_id"]
                 .as_str()
                 .ok_or_else(|| format!("herdr gave no tab in {created}"))?;
@@ -1600,6 +1610,24 @@ impl Herdr {
             .ok_or_else(|| format!("herdr gave no tab in {created}"))?;
         self.keep_tab(place, tab, &workspace, &socket, short)?;
         pane_id(&created, "root_pane").map(|id| Pane { id, socket })
+    }
+
+    fn keep_workspace(
+        &self,
+        place: &PlaceRef,
+        workspace: &str,
+        socket: &Path,
+    ) -> Result<(), String> {
+        write_json(
+            &self.workspace_record(place, socket),
+            &json!({
+                "workspace": workspace,
+                "socket": socket,
+                "repository": place.repository,
+                "base": place.base,
+                "label": base_label(place),
+            }),
+        )
     }
 
     fn keep_tab(
@@ -1687,7 +1715,7 @@ impl Herdr {
         let first = self.visible(pane);
         let mut last = first.clone();
         let mut still = Instant::now();
-        while !asks(&last, trust) && Instant::now() < deadline {
+        while !asks(&last, trust) && Instant::now() < deadline && !self.silent() {
             std::thread::sleep(TRUST_BEAT);
             let screen = self.visible(pane);
             if screen != last {
@@ -1724,7 +1752,7 @@ impl Herdr {
             let Some(focused) = focused(&screen, trust) else {
                 return Trusted::Answered;
             };
-            if Instant::now() >= deadline {
+            if Instant::now() >= deadline || self.silent() {
                 return Trusted::Unanswered(screen);
             }
             let waiting = sent
@@ -1761,9 +1789,14 @@ impl Herdr {
         }
     }
 
-    /// The pane closed, its agent's record and the start's folder with it.
+    /// The pane closed, its agent's record and the start's folder with it;
+    /// each left as it stands where herdr gave a call of the open's no
+    /// answer, the close's among them.
     fn abandon(&self, identity: &Identity, pane: &Pane, bin: &Path) {
         let _ = self.ask(&pane.socket, &["pane", "close", &pane.id]);
+        if self.silent() {
+            return;
+        }
         let _ = fs::remove_file(self.agent_record(identity));
         if let Some(start) = bin.parent() {
             let _ = fs::remove_dir_all(start);
@@ -2166,7 +2199,9 @@ fn linked(link: &Path, to: &Path) -> std::io::Result<()> {
 /// in the start's folder `start` as `shell`, whose path it gives. The
 /// shell first makes its mark, `shell.ran` in `start`, which this removes
 /// where one is left from before, so flume reads that the shell runs in
-/// the pane before it types there
+/// the pane before it types there; the mark names the shell's process, so
+/// flume tells the pane of an unanswered open where the system hides the
+/// shell's environment
 /// (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path).
 /// Then it sets `PATH` to `path`, flume's for the place, before anything
 /// starts, since herdr may run this shell under another, a login shell
@@ -2214,7 +2249,7 @@ pub fn write_pane_shell(start: &Path, login: &str, path: &str) -> Result<PathBuf
         _ => (String::new(), "/bin/sh -i".to_string()),
     };
     let script = format!(
-        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\n# Its mark, which flume reads before it types into the pane.\n: > {}\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
+        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\n# Its mark, its process, which flume reads before it types into the pane.\necho \"$$\" > {}\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
         quoted(&ran.display().to_string()),
         quoted(path),
         quoted(login)
@@ -2465,19 +2500,26 @@ impl Terminal for Herdr {
         session: Option<&str>,
     ) -> Opened {
         let beside = matches!(at, OpenIn::Beside { .. });
-        if self.state(identity) != AgentState::Stopped {
-            return Opened::Refused {
-                reason: format!("an agent is live under {identity}"),
-            };
-        }
-        if let Some(name) = session {
-            if let Some(holder) = self.named(name) {
-                if holder != *identity && self.state(&holder) != AgentState::Stopped {
-                    return Opened::Refused {
-                        reason: format!("the live agent {holder} carries the session name {name}"),
-                    };
+        if self.silence.is_none() {
+            if self.state(identity) != AgentState::Stopped {
+                return Opened::Refused {
+                    reason: format!("an agent is live under {identity}"),
+                };
+            }
+            if let Some(name) = session {
+                if let Some(holder) = self.named(name) {
+                    if holder != *identity && self.state(&holder) != AgentState::Stopped {
+                        return Opened::Refused {
+                            reason: format!(
+                                "the live agent {holder} carries the session name {name}"
+                            ),
+                        };
+                    }
                 }
             }
+            return self.listened(identity, |herdr| {
+                herdr.open(place, folder, command, identity, at, session)
+            });
         }
         let Some(kind) = command.kind.as_deref() else {
             return Opened::Refused {
@@ -2567,9 +2609,16 @@ impl Terminal for Herdr {
             Ok(made) => made,
             Err(reason) => return Opened::Refused { reason },
         };
-        let pane = match self.new_pane(place, &identity.place, at, &made) {
+        let asked = late::Asked {
+            identity,
+            command,
+            start: &start,
+            ran: false,
+            beside,
+        };
+        let pane = match self.new_pane(place, at, &made, &asked) {
             Ok(pane) => pane,
-            Err(reason) => return Opened::Refused { reason },
+            Err(reason) => return self.unmade(identity, reason),
         };
         let kept = Kept {
             pane: pane.clone(),
@@ -2808,10 +2857,15 @@ impl Terminal for Herdr {
         session: Option<&str>,
     ) -> Opened {
         let beside = matches!(at, OpenIn::Beside { .. });
-        if self.state(identity) != AgentState::Stopped {
-            return Opened::Refused {
-                reason: format!("a run or an agent is live under {identity}"),
-            };
+        if self.silence.is_none() {
+            if self.state(identity) != AgentState::Stopped {
+                return Opened::Refused {
+                    reason: format!("a run or an agent is live under {identity}"),
+                };
+            }
+            return self.listened(identity, |herdr| {
+                Terminal::run(herdr, place, folder, command, identity, at, session)
+            });
         }
         let start = Path::new(folder)
             .join("herdr")
@@ -2826,9 +2880,16 @@ impl Terminal for Herdr {
             Ok(made) => made,
             Err(reason) => return Opened::Refused { reason },
         };
-        let pane = match self.new_pane(place, &identity.place, at, &made) {
+        let asked = late::Asked {
+            identity,
+            command,
+            start: &start,
+            ran: true,
+            beside,
+        };
+        let pane = match self.new_pane(place, at, &made, &asked) {
             Ok(pane) => pane,
-            Err(reason) => return Opened::Refused { reason },
+            Err(reason) => return self.unmade(identity, reason),
         };
         let kept = Kept {
             pane: pane.clone(),
@@ -3654,6 +3715,7 @@ mod tests {
     use super::*;
 
     mod hand_off;
+    mod unanswered;
 
     #[test]
     fn the_callers_pane_is_named_by_herdrs_environment() {
