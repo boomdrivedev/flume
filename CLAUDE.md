@@ -158,6 +158,39 @@ OpenSpec's skills and commands under `.claude/` are tracked as the
 pinned OpenSpec writes them (`openspec init --tools claude --profile
 custom`), and written again when its pin moves.
 
+## Terminals
+
+**Terminals.** flume drives a terminal through a profile, under
+`crates/flume/src/profiles/terminal/`. Read a terminal's docs before you
+change its profile or design for it.
+
+| terminal | state | docs | its agent skill | flume's profile |
+|---|---|---|---|---|
+| herdr, the TUI | bound and checked, pinned at 0.9.5 in `devenv.nix` | `github.com/herdrdev/herdr`, once `ogulcancelik/herdr`; https://herdr.dev/docs, with the socket API, plugins and the agent skill; https://herdr.dev/llms.txt lists each page's source at the stable release it names | `.claude/skills/herdr`, the repository's `skills/herdr` at v0.9.5 | `herdr/` |
+| Rex | bound and experimental, not yet seen working end to end; pinned at 1.0.1 in `devenv.yaml`, from `pkgs.superlogical.com/rex`, which speaks API revision 31, where the profile needs 12 or later | https://www.superlogical.com/rex/docs, its pages listed as markdown at https://www.superlogical.com/rex/docs.md; it has no public repository | `.claude/skills/rex`, as the pinned `rex skill setup --project --agent claude` writes it | `rex/` |
+| herdr-core (`hc`) | not bound; no GitHub release, its versions are tags and its changelog's | `github.com/herdrdev/herdr-core`, in `docs/` and `schema/`; https://herdr.dev/core | `skills/herdr-core` in its repository | none |
+| cmux | not bound, to come later | `github.com/manaflow-ai/cmux`, in `docs/`; https://cmux.com/docs | `skills/cmux` in its repository | none |
+
+- **The pinned version governs.** A profile follows the docs of the
+  version that the tree pins. The newest docs, and what the servers below
+  answer, can describe a later release. For a bound terminal,
+  `devenv shell -- <tool> --help` gives the pinned command line,
+  `devenv shell -- herdr --skill` and `devenv shell -- rex skill show`
+  the pinned guide for an agent.
+- **Two hosted servers answer from the docs**, both in `devenv.nix`'s
+  `claude.code.mcpServers`. `deepwiki` answers a question about a public
+  GitHub repository, by its `<owner>/<repo>` above, so none about Rex.
+  `context7` searches a library's docs by its ID: `/herdrdev/herdr`,
+  `/herdrdev/herdr-core`, `/manaflow-ai/cmux`, and
+  `/websites/superlogical_rex` for Rex. A question goes to an outside
+  service, so put nothing private in it.
+- **The skills are for driving a terminal from inside it**, and change with
+  the pin: the commit that moves a bound terminal's pin writes its skill
+  again. Rex's is a short file that has the agent run `rex` for its guide;
+  run that through `devenv shell --` for the pinned one. Rex's setup also
+  writes a hook into `.claude/settings.local.json`, which the tree does not
+  keep.
+
 ## Commits
 
 Stage by pathspec and commit the paths you wrote: `git add <paths>`, then
