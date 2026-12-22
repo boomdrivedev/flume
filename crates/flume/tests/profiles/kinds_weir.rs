@@ -1346,6 +1346,12 @@ const ALL_OR_STOP_SHORT: &str = "Deliver only when your commits do all that the 
 /// writes it before a place's name fills `{{name}}`.
 const COVER_ALL_OR_STOP_SHORT: &str = "Write a change whose tasks cover all that the change {{name}} names, as the brief spells it out. Where a part of it cannot be covered, stop short, naming each part you cannot cover and what blocks it, and never write a change that covers a part and deliver it as the whole.";
 
+/// The paragraph change@12's verify prompt holds directly after the
+/// paragraph that runs `{{checks}}`, byte for byte: a stage's report is
+/// written where no gate reads it
+/// (a-steps-report-is-written-where-no-gate-reads).
+const WRITE_NOTHING_WHILE_THE_CHECKS_RUN: &str = "While the checks run, write nothing inside this place, your report among it: the merge queue records their run only where the place holds exactly the head that the run read. Wait for the run to end before you write the report.";
+
 /// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
@@ -1371,7 +1377,8 @@ fn each_versions_prompts_are_its_own() {
     // propose and apply add to change@8's, change@10's propose and verify
     // are change@9's and its apply adds to change@9's, change@11's verify
     // is change@10's, its apply change@10's with no `partial:` line and its
-    // propose adds to change@10's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
+    // propose adds to change@10's, change@12's propose and apply are
+    // change@11's and its verify adds to change@11's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
     // taken out of its last line and the one way to ask after it
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
@@ -1385,7 +1392,7 @@ fn each_versions_prompts_are_its_own() {
                 .into_owned()
         })
         .collect();
-    // By name, then by version as a number, so change@10 and change@11
+    // By name, then by version as a number, so change@10 to change@12
     // follow change@9.
     versions.sort_by_key(|version| {
         let (name, number) = version.split_once('@').expect("<name>@<version>");
@@ -1408,6 +1415,7 @@ fn each_versions_prompts_are_its_own() {
             "change@9",
             "change@10",
             "change@11",
+            "change@12",
             "chore@1",
             "chore@2",
             "fix@1",
@@ -1666,6 +1674,54 @@ fn each_versions_prompts_are_its_own() {
             },
             ten.stages[path],
             "change@11's {path} is change@10's, its apply with no partial line and its propose with the one paragraph added"
+        );
+    }
+    // change@12's stages are change@11's, its propose and apply prompts
+    // change@11's, and its verify prompt change@11's with the paragraph that
+    // writes nothing inside the place while the checks run directly after
+    // the paragraph that runs them
+    // (a-steps-report-is-written-where-no-gate-reads,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let twelve = own("change", 12);
+    let twelve = twelve.statechart.expect("change@12's statechart");
+    assert_eq!(
+        twelve.stages.keys().collect::<Vec<_>>(),
+        eleven.stages.keys().collect::<Vec<_>>(),
+        "change@12's stages"
+    );
+    for (path, stage) in &twelve.stages {
+        let prompt = stage.prompt.as_deref().expect("a prompt");
+        let paragraph = format!("{WRITE_NOTHING_WHILE_THE_CHECKS_RUN}\n\n");
+        let cut = if path == "main.verify" {
+            let checks = "with no command after it";
+            let at = prompt
+                .find(&paragraph)
+                .unwrap_or_else(|| panic!("change@12's verify holds no paragraph: {prompt}"));
+            assert_eq!(
+                prompt.matches(&paragraph).count(),
+                1,
+                "change@12's verify holds the paragraph once: {prompt}"
+            );
+            let preceding = prompt[..at].trim_end_matches('\n').rsplit("\n\n").next();
+            assert!(
+                preceding.is_some_and(|preceding| preceding.contains(checks)),
+                "change@12's paragraph lies directly after the one that runs the checks: {prompt}"
+            );
+            prompt.replacen(&paragraph, "", 1)
+        } else {
+            assert!(
+                !prompt.contains(WRITE_NOTHING_WHILE_THE_CHECKS_RUN),
+                "change@12's {path}: {prompt}"
+            );
+            prompt.to_string()
+        };
+        assert_eq!(
+            ChartStage {
+                prompt: Some(cut),
+                ..stage.clone()
+            },
+            eleven.stages[path],
+            "change@12's {path} is change@11's, its verify with the one paragraph added"
         );
     }
     assert_eq!(
