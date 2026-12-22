@@ -75,7 +75,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 8. The site and the specs
 
-- [ ] 8.1 The site's pages say how flume host starts and what a reboot ends:
+- [x] 8.1 The site's pages say how flume host starts and what a reboot ends:
   - `site/src/content/docs/reference/state.md`: an observation's exit `rebooted`;
   - `site/src/content/docs/guides/places-and-herdr.mdx`: flume host observing every live start at its start, waiting on no merge queue; a reboot ending every start begun before it; herdr's open keeping the agent's process; a bare agent in a never-begun start's pane ended once quiet or left in a conversation's; and a retry ending what its stage's last start left in its pane, herdr's restore among it.
 
