@@ -49,7 +49,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
   - the module's doc comment says the open keeps the process, and the watch takes no other.
 
   The profile's unit tests pass. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --lib profiles::terminal::herdr`.
-- [ ] 5.2 The tools tests `herdrs_open_keeps_its_agents_process` and `herdrs_watch_never_takes_a_process_its_open_did_not_keep` in `crates/flume/tests/profiles/tools/terminal_herdr.rs` hold the terminal-profiles scenarios against the pinned herdr, and `herdrs_watch_hears_its_agents_exit` passes as it is. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --features tools --test tools terminal_herdr::herdrs_open_keeps_its_agents_process`, then `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --features tools --test tools terminal_herdr::herdrs_watch`.
+- [x] 5.2 The tools tests `herdrs_open_keeps_its_agents_process` and `herdrs_watch_never_takes_a_process_its_open_did_not_keep` in `crates/flume/tests/profiles/tools/terminal_herdr.rs` hold the terminal-profiles scenarios against the pinned herdr, and `herdrs_watch_hears_its_agents_exit` passes as it is. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --features tools --test tools terminal_herdr::herdrs_open_keeps_its_agents_process`, then `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume --features tools --test tools terminal_herdr::herdrs_watch`.
 
 ## 6. A bare agent in a never-begun start's pane
 
