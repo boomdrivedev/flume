@@ -1,23 +1,12 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The site, served at https://flume.boomdrive.dev by the Worker
-# flume-site: its build, in the fast layer, and its archive, the output of
-# timber's component `site`, which main's gate builds on the pool and
-# timber's apply deploys through cloudflare_workers in timber.yml's job
-# (a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd).
-# No task reads its pages for their words, which their writers keep
-# (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
 language: 'typescript'
 layer: 'application'
 
 tasks:
-  # astro's bin starts `#!/usr/bin/env node`, and the devenv holds no node:
-  # `bun run` would stand in a `node` of bun's own written under /tmp, which
-  # the gate's sandbox does not let it write, so bun runs astro's bin itself.
-  # astro keeps its telemetry setting in the user's home, which a gate's
-  # sandbox may not let it write: with telemetry off it reads nothing there.
-  # Its install takes the packages the devenv shell fetched,
-  # FLUME_SITE_PACKAGES, and runs nowhere without them.
+  # bun runs astro's bin itself: `bun run` writes a `node` under /tmp, which the
+  # gate's sandbox refuses. astro keeps its telemetry setting in the user's
+  # home, which the sandbox may refuse too.
   build:
     command: 'bun ./node_modules/astro/bin/astro.mjs build'
     env:
@@ -26,29 +15,13 @@ tasks:
     outputs: ['dist']
     deps: ['~:install']
     tags: [check-fast, devenv]
-  # No layer: it checks nothing, and build, which the gate runs, runs it
-  # first. It installs bun.lock's packages with no network, from bun's cache
-  # as the devenv shell fetched it outside the gate's sandbox, which lets a
-  # run reach no registry (site/packages.nix, scripts/install.sh;
-  # flumes-site-installs-its-packages-with-no-network).
+  # In no layer: it checks nothing, and build runs it first.
   install:
     command: 'sh scripts/install.sh'
     inputs: ['package.json', 'bun.lock', 'packages.nix', 'scripts/install.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
     options: {cache: false}
-  # In no layer: main's gate requires it by name, on the pool's linux-x64
-  # alone (.config/sluice.toml), and no host's gate runs it. The site's
-  # archive, site.tar.gz, the output of timber's component `site`: the
-  # packages bun.lock locks for the build alone, never Wrangler, which
-  # timber's apply installs from the same lockfile, installed frozen with
-  # the network on the pool's runner, which holds the sandbox as the run's
-  # own machine and is no gate's sandbox
-  # (a-site-installs-its-packages-with-no-network-from-its-lockfile, point
-  # 3); the build, astro under bun as build runs it, every internal link
-  # checked; and dist/ packed with the site's root as the archive's. bun is
-  # the release .prototools pins, which the pool's proto installs. The
-  # pool's run job pushes its cache entry, so timber's publish takes it and
-  # builds nothing (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
-  # Its inputs are the component's paths: the site's files and .prototools.
+  # In no layer: a branch requires it by name, on the pool's linux-x64 alone.
+  # Its inputs are the paths of timber's component `site`.
   release:
     script: |
       bun install --frozen-lockfile --production

@@ -15,8 +15,3 @@ devenv.local.nix
 /site/.astro/
 /site/shots/
 /site/site.tar.gz
-
-# Claude Code's project files, which devenv writes from devenv.nix at each
-# entry to the shell (boomdrives-devenv-declares-its-mcp-servers)
-/.mcp.json
-/.claude/settings.json

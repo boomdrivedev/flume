@@ -1,32 +1,7 @@
-# timber's policy for flume, read by timber at a landed revision of main
-# (`the-policy-is-read-from-a-landed-revision@eb34397cb996`): flume and its
-# site as components, the site's archive, what accepts a version, flume's
-# GitHub release and the site's Worker, each following beta. No file of
-# the tree carries flume's version: timber's publish names each, renders
-# its notes under cliff.toml, and tags the commit main landed
-# (`no-file-of-a-tree-carries-a-version@18dd08b92756`,
-# `a-versions-tag-names-the-commit-that-main-landed@ade12a012b73`).
-# check-release.sh, root:release, holds this file to nix:build's and
-# site:release's inputs, and its signers to the workflows.
-#
-# timber's one workflow, .github/workflows/timber.yml, which `timber init
-# actions` writes from this file, publishes each landing of main and then
-# follows it, and applies each installation that the cloud's dispatch
-# names, by the one step of timber's own action, signing as main below
-# (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
-# flume, the component of the command line, which packs no output: each
-# host takes flume through Boomdrive's flake at the version's tag, built by
-# flume's flake with `withVersion`, so a version is a name and a tag, as
-# crew's is (`the-flakes-set-is-each-tool-at-a-release-tag@5abffe35a7d8`).
-# Its paths are the inputs of nix:build, the build of flume's package,
-# with the plugins and the marketplace that the set takes at the tag
-# (`plugins-come-from-the-tools-flake@78305fd0bae0`). So each landing
-# that changes what a version of flume is made from, or what a host takes
-# at its tag, moves its version, and no other landing makes one
-# (`a-version-belongs-to-a-declared-component@599ce9146994`). The prefix
-# `v` carries on from flume's releases up to v0.55.0, before timber's
-# publish named them.
+# flume packs no output: a host takes it through Boomdrive's flake at the
+# version's tag. Its paths are nix:build's inputs, the plugins and the
+# marketplace; root:release checks them.
 [[component]]
 name = "flume"
 outputs = []
@@ -46,15 +21,7 @@ paths = [
 ]
 prefix = "v"
 
-# The site, https://flume.boomdrive.dev: one archive of the pages that
-# site:release builds, packed in the `file` ecosystem as its own bytes,
-# whose root is the site's root
-# (`a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd`,
-# `each-tools-site-is-served-at-its-own-name-under-boomdrive-dev@a300671a0927`).
-# Its paths are the inputs of site:release: the site's files and the bun
-# that .prototools pins. So a landing that changes the site makes a site
-# version and no version of flume, and one that moves .prototools makes
-# both. Its tags are site-v<version>.
+# The site's paths are site:release's inputs.
 [[component]]
 name = "site"
 outputs = ["site.tar.gz"]
@@ -62,49 +29,24 @@ paths = ["site/**", ".prototools"]
 prefix = "site-v"
 projections = { "site.tar.gz" = "file" }
 
-# flume's bump, which cliff.toml's [bump] gave each version up to v0.55.0:
-# a feature bumps the minor version, and while flume's major version is
-# 0, a breaking change does too, where timber's given rule would make
-# flume 1.0.0, which no one has decided
-# (`a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it@d130dd4a3ec3`).
-# It gives no initial version: the component flume has a release tag, and
-# the site takes timber's given first version.
+# While flume's major version is 0, a breaking change bumps the minor version.
 [version]
 features_always_bump_minor = true
 breaking_always_bump_major = false
 
-# The moon task that makes the site's archive, which main's gate requires
-# on the pool's linux-x64 (.config/sluice.toml), so that each landing's
-# verdicts name its build, and a publish takes the cache entry the pool
-# pushed and builds nothing
-# (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
 [build.outputs."site.tar.gz"]
 task = "site:release"
 
-# flume's Actions pool: the workflow identity of
-# .github/workflows/sluice.yml on main, as .config/sluice.toml's
-# [signers.forge] names it, claiming the verdict of the site's archive
-# alone.
+# The pool's workflow, as .config/sluice.toml's [signers.forge] names it.
 [signers.forge]
 workflow = "https://github.com/boomdrivedev/flume/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
 checks = ["site:release"]
 
-# main, timber's one workflow on main, which signs each claim and each
-# move with its workflow identity: one workflow on one ref
-# (`timber-signs-in-a-ci-job-by-its-workflow-identity@e93c0bf8dc9e`). It
-# signs the provenance of each version it publishes and each move the
-# policy makes. It claims no verdict, so no job of it judges a build.
 [signers.main]
 workflow = "https://github.com/boomdrivedev/flume/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-# A version is accepted only with main's provenance of every artifact and
-# the pool's verdict of the site's archive: the archive was built by the
-# build the landing's verdicts name. main's counted provenance tells each
-# archive's output, so the archive is asked its own task's verdict alone,
-# and tells the notes rendered, so they are asked none
-# (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
 [acceptance]
 require = [
   { kind = "provenance", signers = [
@@ -115,28 +57,11 @@ require = [
   ] },
 ]
 
-# flume's GitHub release follows beta, as timber's own does: each version
-# of flume that beta takes is released by the tag of the landed commit,
-# with its notes and no asset, since flume packs no output, applied by
-# timber.yml's job. stable moves only by a person's promotion
-# (`beta-takes-each-landing-and-stable-waits-where-others-take-it`). The
-# credential is the job's own token, which `timber init actions` gives
-# the step for a GitHub release
-# (`a-github-release-target-runs-gh-with-a-token-read-at-use`).
 [installations.flume.github]
 channel = "beta"
 runs = { ci = "github-actions" }
 target.github_release = { credential = "flume-releases", assets = [] }
 
-# The site's Worker, flume-site, in production's Cloudflare account,
-# which holds the zone of boomdrive.dev: it follows beta, so a change goes
-# live when it lands, and timber.yml's job applies it under proto's
-# setup through timber's own cloudflare_workers, from site/, whose
-# wrangler.jsonc names the Worker and its custom domain
-# (`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`).
-# The credential cloudflare-sites is a token that deploys Workers in that
-# account alone, the operator's, a line of the TIMBER_CREDENTIALS that the
-# job reads for this installation.
 [installations.site.live]
 channel = "beta"
 runs = { ci = "github-actions" }
@@ -144,4 +69,6 @@ setup = "proto"
 
 [installations.site.live.target.cloudflare_workers]
 folder = "site"
+# A token that deploys Workers in the account of boomdrive.dev alone, a line
+# of the secret TIMBER_CREDENTIALS.
 credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }

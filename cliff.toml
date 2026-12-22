@@ -1,12 +1,6 @@
-# git-cliff's template of flume's notes: timber's publish renders the
-# notes of each version of flume under it, from the conventional commits
-# of the landing that version names
-# (a-versions-notes-are-rendered-by-the-version-rules-tool), and
-# `git cliff --unreleased` previews them. It names no output, so flume takes
-# no release commit
-# (a-release-commit-is-an-option-that-writes-only-git-cliffs-outputs), and
-# holds no bump: timber's version rule gives the bump, the initial version
-# and the tag's prefix.
+# git-cliff's template of flume's notes, which timber's publish renders and
+# `git cliff --unreleased` previews, and root:commits' rule for a commit's
+# message.
 
 [changelog]
 header = ""
@@ -33,9 +27,9 @@ postprocessors = [
 
 [git]
 conventional_commits = true
-# A commit `git revert` wrote, `Revert "..."`, is not conventional: it is
-# not in the notes, as root:commits skips it (check-commits.sh), and the
-# commit it reverts stays listed.
+# With require_conventional, a commit that is not conventional and that no
+# parser below skips fails git-cliff.
+require_conventional = true
 filter_unconventional = true
 split_commits = false
 protect_breaking_commits = true
@@ -52,6 +46,7 @@ commit_parsers = [
   { message = "^perf", group = "<!-- 3 -->Performance" },
   { message = "^refactor", group = "<!-- 4 -->Refactors" },
   { message = "^docs", group = "<!-- 5 -->Documentation" },
-  { message = "^chore", skip = true },
-  { message = ".*", skip = true },
+  { message = "^(Merge |Revert \")", skip = true },
+  # Not ".*", which would skip an unconventional commit before its check.
+  { message = "^[a-z]+(\\(.+\\))?: ", skip = true },
 ]

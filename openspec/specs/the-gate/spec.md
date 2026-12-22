@@ -1,27 +1,13 @@
 # the-gate Specification
 
 ## Purpose
-The checks a change to flume is held to and how they run: the commit
-hooks, treefmt, the root project and each crate's and part's moon
+The checks a change to flume is held to and how they run: treefmt, the
+root project and each crate's and part's moon
 project, the tools the tree pins, the layers `check-fast`, `check-tools`
 and `check-live` and the branches that require each, and the checks that
 main's gate adds on the pool and on deneb.
 
 ## Requirements
-
-### Requirement: The commit hooks run in every worktree
-
-The commit hooks SHALL read the hook config of the worktree the commit
-is in, or the main checkout's where the worktree's shell has not written
-one, and SHALL skip only where neither exists, so no commit needs
-`PREK_ALLOW_NO_CONFIG`. They SHALL run convco on the message, treefmt on
-the staged files, and `cargo clippy --workspace --all-targets -- -D
-warnings` when a Rust file or the cargo manifests change (core.21).
-
-#### Scenario: A commit in a fresh worktree
-
-- **WHEN** a worktree whose devenv shell never ran commits a Rust file, and `root:hooks` drives that commit in a scratch clone
-- **THEN** prek runs with the main checkout's config, convco, treefmt and clippy each run, and no `PREK_ALLOW_NO_CONFIG` is set
 
 ### Requirement: Every tracked file has a formatter or a named reason
 
@@ -39,20 +25,14 @@ check-fast layer (core.21).
 
 Every tool a gate task runs SHALL be the version `devenv.nix` or
 `.prototools` pins, Claude Code, OpenSpec, herdr, sluice and git-cliff
-among them, and `root:toolchain` SHALL fail when rustc, cargo, clippy or
-rustfmt is not the build `.prototools` pins, and when git-cliff is not
-the version `devenv.nix` pins (core.22).
+among them. The devenv shell SHALL refuse to evaluate where
+`devenv.lock`'s nixpkgs gives a tool at another version than the one
+`devenv.nix` names for it (`tools-at-their-pinned-versions`).
 
-#### Scenario: A toolchain from outside the pin
+#### Scenario: A lock that moves a tool
 
-- **WHEN** `root:toolchain` runs with a rustc on PATH other than the pinned one first
-- **THEN** it fails naming the tool and both versions
-
-#### Scenario: git-cliff at its pin
-
-- **WHEN** `root:toolchain` runs in the devenv shell
-- **THEN** it names git-cliff at the version that `devenv.nix` pins
-- **AND** where git-cliff has another version, it fails and names git-cliff and the two versions
+- **WHEN** `devenv.lock`'s nixpkgs gives git-cliff at another version than `devenv.nix` names
+- **THEN** the shell fails to evaluate, naming git-cliff and the two versions
 
 #### Scenario: proto is devenv.nix's
 
@@ -70,31 +50,10 @@ every branch, and no other tag
 (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
 core.21, core.22).
 
-#### Scenario: The layers each task is in
+#### Scenario: A candidate's checks
 
-- **WHEN** `root:layers` reads every project's tasks
-- **THEN** every task carries exactly one of the three layer tags, or none with a comment saying why the gate cannot run it
-- **AND** each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls` carries `check-static` beside a layer tag, and another task carries it only where the comment above it names `a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`
-
-#### Scenario: The root's reads of the declarations
-
-- **WHEN** `root:layers` reads the tasks `root:layers`, `root:targets`, `root:versions`, `root:release`, `root:marketplace`, `root:specs`, `root:changes`, `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`
-- **THEN** each carries `check-static` beside `check-fast`, its comment naming the claim, so every gate runs it
-
-#### Scenario: A task in the static layer with no reason
-
-- **WHEN** `root:layers` reads a task that carries `check-static`, is no format, lint, typecheck, schema-generated, calls or fence task, and whose comment does not name the claim
-- **THEN** it fails, naming the file, the task and the claim
-
-#### Scenario: flume's policy
-
-- **WHEN** `root:layers` reads `.config/sluice.toml`
-- **THEN** `[branches."bolt/*"]` and `[branches.main]` each require `#check-static` and `#check-fast`, and neither requires another tag
-
-#### Scenario: A branch that requires a slow layer or leaves out the fast one
-
-- **WHEN** `root:layers` reads a `.config/sluice.toml` whose `main` requires `#check-tools`, and one whose branches require `#check-static` alone
-- **THEN** it fails, naming the branch and `#check-tools`, and each branch that does not require `#check-fast`
+- **WHEN** main's gate or a bolt's tests a candidate
+- **THEN** it runs each task that carries `check-static` or `check-fast` of the projects the candidate affects, and none that carries `check-tools` or `check-live`
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
@@ -116,18 +75,6 @@ its input left as typed (215); the operator runs them by hand, outside
 - **WHEN** the live walkthrough wakes the standing role `w/ops`, whose talk reads its inbox and waits, types words into the talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
 - **THEN** the talk's transcript holds each message in a user turn and the word each asks for in its answers, holds the words typed in no user turn, the pane's input holds them once the talk waits again, and status gives each message handed to `w/ops` by `message` alone (54, 214, 215, C.4)
 
-### Requirement: The commit hooks take a commit git revert wrote as the gate does
-
-The commit-msg hook SHALL take a message `git revert` wrote, its first
-line starting `Revert "`, as `root:commits` skips the commit by
-`convco check --ignore-reverts`, and SHALL hand every other message to
-convco, so a session and the gate hold a commit to one rule (core.22).
-
-#### Scenario: A revert committed after `--no-commit`
-
-- **WHEN** `root:hooks` commits in its fresh worktree a revert `git revert --no-commit` prepared, with the message git wrote, and then a message with no type
-- **THEN** convco passes the revert, which is committed, and refuses the message with no type
-
 ### Requirement: The flake is a project of its own
 
 The flake SHALL be the moon project `nix`, at `nix/`, listed in
@@ -138,8 +85,8 @@ main's gate requires it by name on deneb alone (core.21).
 
 #### Scenario: The build task's layer
 
-- **WHEN** `root:layers` reads the `nix` project's tasks
-- **THEN** `format`, `lint`, `typecheck` and `test` each carry `check-fast`, and `build` carries none with a comment above it saying why it is in no layer
+- **WHEN** `moon run :#check-fast` runs
+- **THEN** it runs the `nix` project's `format`, `lint`, `typecheck` and `test`, and not its `build`
 
 ### Requirement: The flake's checks need neither the network nor the daemon
 
@@ -175,13 +122,14 @@ SHALL install Nix to build it
 ### Requirement: The flake's tools are the versions the tree pins
 
 nix, nixfmt, statix and deadnix SHALL be the versions `devenv.nix`
-pins, and `root:toolchain` SHALL hold each on `PATH` to its pin
-(core.22).
+names, and the devenv shell SHALL refuse to evaluate where
+`devenv.lock`'s nixpkgs gives one at another version
+(`tools-at-their-pinned-versions`).
 
-#### Scenario: The nix tools at their pins
+#### Scenario: A lock that moves a nix tool
 
-- **WHEN** `root:toolchain` runs in the devenv shell
-- **THEN** it names nix, nixfmt, statix and deadnix each at the version `devenv.nix` pins, and fails naming the tool and both versions where one is not
+- **WHEN** `devenv.lock`'s nixpkgs gives nixfmt at another version than `devenv.nix` names
+- **THEN** the shell fails to evaluate, naming nixfmt and the two versions
 
 ### Requirement: The site installs its packages with no network
 
@@ -243,29 +191,29 @@ Linux and heavy tests on GitHub's pool"
 - **WHEN** main's gate or a bolt's tests a candidate
 - **THEN** the hosts run `#check-static`, `#check-fast` and main's `nix:build`, and the pool `forge`, set up by proto, runs `site:release`
 
-### Requirement: The gate checks the commits' messages with the hook's convco
+### Requirement: The gate checks the commits' messages with git-cliff
 
-`root:commits`, in the check-fast layer, SHALL run `convco check
---ignore-reverts` under `.versionrc` over each commit since the newest
-`v*` tag that `HEAD` reaches, by the convco the commit-msg hook runs,
-which `devenv.nix` names as `convcoVersion` and asserts against the
-hook's package, so a session and the gate hold a commit to one convco
-and a commit that skipped the hook does not land (core.22).
+`root:commits`, tagged `check-static` beside `check-fast`, SHALL run
+git-cliff under `cliff.toml`, whose `require_conventional` is set, over
+each commit since the newest `v*` tag that `HEAD` reaches, and SHALL
+fail where one is not conventional. A parser of `cliff.toml` SHALL skip
+a merge commit and a commit `git revert` wrote, its first line starting
+`Revert "`. No git hook SHALL check a commit.
 
 #### Scenario: The commits as they land
 
-- **WHEN** `root:commits` runs over the tree
-- **THEN** convco checks each commit since the newest `v*` tag that `HEAD` reaches, but merges and reverts, and it passes
+- **WHEN** `root:commits` runs over a tree whose commits since that tag are conventional, merges or reverts
+- **THEN** it passes and writes nothing
 
 #### Scenario: A commit that is not conventional
 
 - **WHEN** a commit since that tag says `fixed it` with no type
-- **THEN** `root:commits` fails, and convco names the commit
+- **THEN** `root:commits` fails, and git-cliff names the commit
 
 ### Requirement: The root project checks what spans the tree and reads no Markdown
 
 The root project SHALL hold one check-fast task per check that spans
-the tree: `format`, `toolchain`, `specs` and `changes` (`openspec
+the tree: `format`, `commits`, `specs` and `changes` (`openspec
 validate --strict` of the specs and the open changes) and `marketplace`
 (the marketplace manifest and each plugin it lists); no task SHALL read
 a Markdown file for its words or its form, a record's number among them
@@ -412,11 +360,9 @@ and a shell test's its own scratch folder
 Each check-fast task that runs a tool, or reads a variable, that only
 the devenv shell gives SHALL carry the tag `devenv` beside `check-fast`,
 so it is known to run in a host's devenv shell and on no pool set up by
-proto alone. `root:layers` SHALL
-fail, naming the task, where a task carries `devenv` without
-`check-fast`.
+proto alone.
 
 #### Scenario: The devenv tag
 
-- **WHEN** `root:layers` reads every project's tasks
-- **THEN** each task that carries `devenv` carries `check-fast` too
+- **WHEN** `moon run :#devenv` runs in the devenv shell
+- **THEN** each task it runs carries `check-fast` too
