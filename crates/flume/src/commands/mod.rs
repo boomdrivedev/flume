@@ -927,6 +927,7 @@ where
                 )),
                 bound => Ok(bound),
             })
+            .map_err(crate::resident::Refused::Words)
             .and_then(|bound| {
                 crate::resident::host(
                     hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core)),
@@ -934,13 +935,21 @@ where
                     bound,
                 )
             });
+        // A start that weir-resident refused has said why in flume host's
+        // log, once, so its outcome carries no text
+        // (an-older-client-never-ends-a-newer-resident).
         return match hosted {
             Ok(()) => Outcome {
                 text: String::new(),
                 usage: false,
                 code: 0,
             },
-            Err(reason) => Outcome {
+            Err(crate::resident::Refused::StartsNoResident) => Outcome {
+                text: String::new(),
+                usage: false,
+                code: 1,
+            },
+            Err(crate::resident::Refused::Words(reason)) => Outcome {
                 text: format!("refused: {reason}"),
                 usage: false,
                 code: 1,

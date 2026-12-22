@@ -18,11 +18,14 @@
 //!   `boom.version` beside the `boom` it runs, resolved on the call's
 //!   `PATH` and through every link
 //!   (`a-tool-reads-its-version-from-the-package-that-installed-it`), and
-//!   asks boom no `--version` where that names a release; else it reads a
-//!   `boom --version` line `boom <x.y.z>`, as a boom of a release before
-//!   its own versioning by its package gives. It refuses a boom older than
-//!   [`LEAST_RELEASE`], the first that gives `boom wait`, or one that names
-//!   no version, naming what it found and the release it needs.
+//!   asks boom no `--version` where that names a version; else it reads a
+//!   `boom --version` line `boom <version>`, as a boom of a release before
+//!   its own versioning by its package gives. Each is read as
+//!   weir-resident reads a version, a SemVer version with no build
+//!   metadata, a prerelease among them. It refuses a boom older than
+//!   [`least_version`] by SemVer precedence, the first that gives `boom
+//!   wait`, or one that names no version, naming what it found and the
+//!   version it needs.
 //! - The round is `boom --drive <drive> wait --origin <origin> --timeout
 //!   0s --json`, which reads the store once: exit 0, 3 and 4 with a
 //!   `boom-wait/1` answer end the round accepted, sent back and dropped,
@@ -44,6 +47,7 @@
 //! weir-resident's child call, and the process ends before the call
 //! returns (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
+use crate::version::Version;
 use flume_seams::{
     ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
     SendsRead, SentNote,
@@ -56,8 +60,10 @@ use std::sync::Arc;
 /// The profile's name in a repository's binding, `claims`.
 pub const NAME: &str = "boom";
 
-/// The first boom release that gives `boom wait`.
-pub const LEAST_RELEASE: (u64, u64, u64) = (0, 38, 0);
+/// The first boom version that gives `boom wait`.
+pub fn least_version() -> Version {
+    Version::new(0, 38, 0)
+}
 
 /// The kinds of claims Boom keeps.
 pub const KINDS: [&str; 7] = [
@@ -224,17 +230,17 @@ impl Boom {
         })
     }
 
-    /// None where the boom run in `dir` is [`LEAST_RELEASE`] or later,
-    /// else the words a refusal gives, naming what it found and the
-    /// release flume needs. boom's version is its package's where that
-    /// names a release, and boom is asked no `--version` then; else it is
-    /// the release a `boom --version` line names; else boom names none
+    /// None where the boom run in `dir` is [`least_version`] or later, by
+    /// SemVer precedence, else the words a refusal gives, naming what it
+    /// found and the version flume needs. boom's version is its package's
+    /// where that names a version, and boom is asked no `--version` then;
+    /// else it is the version a `boom --version` line names; else boom
+    /// names none, each read by [`Version::parse`]
     /// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
     fn too_old(&self, dir: &Path) -> Option<String> {
-        let needed = format!(
-            "flume needs boom {}.{}.{} or later, the first release that gives boom wait",
-            LEAST_RELEASE.0, LEAST_RELEASE.1, LEAST_RELEASE.2
-        );
+        let least = least_version();
+        let needed =
+            format!("flume needs boom {least} or later, the first release that gives boom wait");
         let packaged = self.runs.version(&BoomCall {
             program: &self.program,
             dir: Some(dir),
@@ -242,8 +248,8 @@ impl Boom {
             env: &self.env,
         });
         if let Some(version) = packaged {
-            if let Some(release) = crate::release::of(&version) {
-                return (release < LEAST_RELEASE)
+            if let Some(named) = Version::parse(version.trim()) {
+                return (named < least)
                     .then(|| format!("boom {version} gives no boom wait; {needed}"));
             }
         }
@@ -260,35 +266,24 @@ impl Boom {
                 ))
             }
         };
-        match release(&found) {
-            Some((_, release)) if release >= LEAST_RELEASE => None,
-            Some((version, _)) => Some(format!("boom {version} gives no boom wait; {needed}")),
+        match version_of(&found) {
+            Some(named) if named >= least => None,
+            Some(named) => Some(format!("boom {named} gives no boom wait; {needed}")),
             None => Some(format!(
-                "boom names no version: no boom.version is beside it, and boom --version names no release: {found:?}; {needed}"
+                "boom names no version: no boom.version is beside it, and boom --version names no version: {found:?}; {needed}"
             )),
         }
     }
 }
 
-/// The release a `boom --version` line names: exactly `boom` and a version
-/// of three parts of ASCII digits joined by `.`.
-fn release(line: &str) -> Option<(&str, (u64, u64, u64))> {
+/// The version a `boom --version` line names: exactly `boom` and one word
+/// that [`Version::parse`] takes.
+fn version_of(line: &str) -> Option<Version> {
     let mut words = line.split_whitespace();
     let (Some("boom"), Some(version), None) = (words.next(), words.next(), words.next()) else {
         return None;
     };
-    let part = |part: &str| {
-        (!part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| part.parse::<u64>().ok())
-            .flatten()
-    };
-    let mut parts = version.split('.');
-    let (Some(major), Some(minor), Some(patch), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return None;
-    };
-    Some((version, (part(major)?, part(minor)?, part(patch)?)))
+    Version::parse(version)
 }
 
 /// Whether `name` is of the form an elaboration's name takes: lowercase
@@ -637,19 +632,41 @@ mod tests {
     fn booms_package_names_its_version_before_boom_version() {
         // A version boom's package names is taken, and boom is asked no
         // `--version`; one it does not name leaves boom's own line, and a
-        // line that names a revision is a boom of no version
-        // (a-tool-reads-its-version-from-the-package-that-installed-it).
+        // line that names a revision is a boom of no version. Each is read
+        // as weir-resident reads a version, and compared with 0.38.0 by
+        // SemVer precedence, a prerelease below its release
+        // (a-tool-reads-its-version-from-the-package-that-installed-it;
+        // the claims-profile spec's "A boom of a prerelease").
         let revision = "boom revision 0123456789abcdef0123456789abcdef01234567, built by rustc 1.91.0 for aarch64-apple-darwin";
         let cases = [
             (Some("0.40.0"), revision, None, 0),
+            (Some("0.40.0-pre.1"), revision, None, 0),
             (
                 Some("0.37.0"),
                 revision,
                 Some("boom 0.37.0 gives no boom wait"),
                 0,
             ),
-            (Some("0.0.0"), "boom 0.38.0", None, 1),
+            (
+                Some("0.38.0-pre.1"),
+                revision,
+                Some("boom 0.38.0-pre.1 gives no boom wait"),
+                0,
+            ),
+            (
+                Some("0.0.0"),
+                "boom 0.38.0",
+                Some("boom 0.0.0 gives no boom wait"),
+                0,
+            ),
+            (Some("dev"), "boom 0.38.0", None, 1),
             (None, "boom 0.38.0", None, 1),
+            (
+                None,
+                "boom 0.38.0-rc.1",
+                Some("boom 0.38.0-rc.1 gives no boom wait"),
+                1,
+            ),
             (None, revision, Some("boom names no version"), 1),
         ];
         for (packaged, answered, refused, asked) in cases {
@@ -679,12 +696,22 @@ mod tests {
     }
 
     #[test]
-    fn a_release_is_read_part_by_part() {
-        assert_eq!(release("boom 0.38.0"), Some(("0.38.0", (0, 38, 0))));
-        assert_eq!(release("boom 1.2.10"), Some(("1.2.10", (1, 2, 10))));
-        for line in ["boom 0.38.0-rc.1", "boom 0.38", "sluice 0.38.0", "boom", ""] {
-            assert_eq!(release(line), None, "{line}");
+    fn a_version_is_read_from_booms_line() {
+        // `boom` and one word that weir-resident reads as a version, a
+        // prerelease among them; any other line names none.
+        for (line, version) in [
+            ("boom 0.38.0", "0.38.0"),
+            ("boom 1.2.10", "1.2.10"),
+            ("boom 0.38.0-rc.1", "0.38.0-rc.1"),
+        ] {
+            assert_eq!(version_of(line), Version::parse(version), "{line}");
+            assert!(version_of(line).is_some(), "{line}");
         }
-        assert!((0, 38, 0) <= (0, 38, 1) && (0, 37, 9) < LEAST_RELEASE);
+        for line in ["boom 0.38", "sluice 0.38.0", "boom", "boom 0.38.0 x", ""] {
+            assert_eq!(version_of(line), None, "{line}");
+        }
+        assert!(version_of("boom 0.38.0-rc.1") < Some(least_version()));
+        assert!(version_of("boom 0.37.9") < Some(least_version()));
+        assert!(version_of("boom 0.38.1") > Some(least_version()));
     }
 }
