@@ -3,9 +3,9 @@ use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
     HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
     NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
-    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, Settings, Share, StandingAgent,
-    StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld,
-    DEFAULT_STREAM,
+    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SetVersions, Settings, Share,
+    StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View,
+    ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
@@ -125,6 +125,8 @@ struct HostState {
     readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none until set.
     telemetry: Option<TelemetryTable>,
+    /// The managed layer's `[set]`, none until set.
+    set_versions: Option<SetVersions>,
     /// The drives the host's attachments name, by id with their names,
     /// none until set.
     attached_drives: BTreeMap<String, Option<String>>,
@@ -236,6 +238,7 @@ impl Default for FakeHost {
                 max_settles: flume_seams::MAX_SETTLES,
                 readers_with_storage: vec![],
                 telemetry: None,
+                set_versions: None,
                 attached_drives: BTreeMap::new(),
                 clones: BTreeMap::new(),
                 recipient: None,
@@ -379,6 +382,12 @@ impl FakeHost {
     /// The managed layer's `[telemetry]`, or none.
     pub fn set_telemetry(&self, table: Option<TelemetryTable>) {
         lock(&self.state).telemetry = table;
+    }
+
+    /// The managed layer's `[set]`, or none
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    pub fn set_set_versions(&self, set: Option<SetVersions>) {
+        lock(&self.state).set_versions = set;
     }
 
     /// The drives the host's attachments name, each once and with no
@@ -808,6 +817,10 @@ impl Host for FakeHost {
 
     fn telemetry(&self) -> Option<TelemetryTable> {
         lock(&self.state).telemetry.clone()
+    }
+
+    fn set_versions(&self) -> Option<SetVersions> {
+        lock(&self.state).set_versions.clone()
     }
 
     fn attached_drives(&self) -> Vec<AttachedDrive> {

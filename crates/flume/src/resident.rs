@@ -2002,9 +2002,15 @@ pub async fn serves<Q: Subscribes>(
         let carrying = tasks.clone();
         let follows = crate::host::keep_follows(tasks, lines.clone());
         crate::host::keep_checkouts(tasks, checkouts, lines.clone());
+        // flume's own version, the one its package names, goes among the
+        // host's versions
+        // (a-tool-reads-its-version-from-the-package-that-installed-it).
+        let versions =
+            crate::host::socket::HostVersions::of(crate::version::own().map(str::to_string));
         tasks.spawn(move |_| async move {
             crate::host::socket::carry(
                 cores,
+                versions,
                 accounts,
                 repositories,
                 follows,

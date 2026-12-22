@@ -45,8 +45,8 @@ use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
-    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream,
-    StreamDisplay, StreamHeld, TelemetryTable,
+    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, SetVersions, StartHold,
+    Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -398,6 +398,10 @@ impl Host for RealHost {
 
     fn telemetry(&self) -> Option<TelemetryTable> {
         self.config.telemetry.clone()
+    }
+
+    fn set_versions(&self) -> Option<SetVersions> {
+        self.config.set.clone()
     }
 
     fn recipient(&self) -> Option<String> {
