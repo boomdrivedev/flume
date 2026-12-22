@@ -80,4 +80,4 @@ Each task names the narrowest check that shows it done, run as written. Where a 
   - `site/src/content/docs/guides/places-and-herdr.mdx`: flume host observing every live start at its start, waiting on no merge queue; a reboot ending every start begun before it; herdr's open keeping the agent's process; a bare agent in a never-begun start's pane ended once quiet or left in a conversation's; and a retry ending what its stage's last start left in its pane, herdr's restore among it.
 
   Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- moon run site:build`.
-- [ ] 8.2 The deltas of `agent-observation`, `settling`, `held-state`, `terminal-profiles`, `seam-contracts` and `seam-fakes` validate and would archive, each requirement within OpenSpec's bound. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- moon run root:changes`.
+- [x] 8.2 The deltas of `agent-observation`, `settling`, `held-state`, `terminal-profiles`, `seam-contracts` and `seam-fakes` validate and would archive, each requirement within OpenSpec's bound. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- moon run root:changes`.
