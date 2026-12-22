@@ -1926,13 +1926,23 @@ fn asks_nothing_it_may_not(prompt: &str) {
     );
 }
 
+/// Whether `words` ask for a merge: "merge" anywhere but in "merge queue",
+/// which change@12's verify names as the tool whose record its report
+/// keeps clear of (a-steps-report-is-written-where-no-gate-reads).
+fn asks_a_merge(words: &str) -> bool {
+    words
+        .to_lowercase()
+        .replace("merge queue", "")
+        .contains("merge")
+}
+
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
     // Every prompt of fix@1, chore@1, change@1 to change@5, and change@6's
-    // to change@11's propose, apply and verify among them, rendered for a
-    // place.
+    // to change@12's propose, apply and verify among them, rendered for a
+    // place; change@12's verify names the merge queue and asks no merge.
     let mut prompts = vec![];
-    for version in 1..=11 {
+    for version in 1..=12 {
         let world = world_with_own_kinds(version);
         fix_begun(&world, "one").expect("a fix begun");
         prompts.push(opened(&world, "fix", "one", "code", 1));
@@ -1968,7 +1978,7 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
     for prompt in &prompts {
         asks_nothing_it_may_not(prompt);
         assert!(
-            !prompt.to_lowercase().contains("merge"),
+            !asks_a_merge(prompt),
             "a merge asked with no conflict's words: {prompt}"
         );
     }
@@ -1977,21 +1987,24 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@11's propose, apply and
+    // The newest versions a bare name runs, change@12's propose, apply and
     // verify and fix@2's and chore@2's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
     // change@5's three do rendered at their versions; no prompt of
     // change@3, fix@1 or chore@1 holds that sentence
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
-    // change@11's propose and apply hold the pointer to Boom's
+    // change@12's propose and apply hold the pointer to Boom's
     // proposing-claims skill, which names no merge, submit or push
     // (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills),
     // its apply the paragraph that delivers all the change names or stops
     // short, and its propose the paragraph that covers all of them or stops
     // short, which name none of them either; no prompt a bare name runs
     // holds a `partial:` line (the person, 2026-12-18, "It seems
-    // unambiguous to me").
+    // unambiguous to me"). change@12's verify alone holds the paragraph
+    // that writes nothing inside the place while the checks run, which
+    // names the merge queue and asks no merge, submit or push
+    // (a-steps-report-is-written-where-no-gate-reads).
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
@@ -1999,9 +2012,9 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         [
             "fix@2's code",
             "chore@2's code",
-            "change@11's propose",
-            "change@11's apply",
-            "change@11's verify"
+            "change@12's propose",
+            "change@12's apply",
+            "change@12's verify"
         ],
         "the versions a bare name runs"
     );
@@ -2012,16 +2025,21 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
             "the paragraph of covering all or stopping short",
             COVER_ALL_OR_STOP_SHORT,
         ),
+        (
+            "the paragraph that writes nothing while the checks run",
+            WRITE_NOTHING_WHILE_THE_CHECKS_RUN,
+        ),
     ] {
         let lower = words.to_lowercase();
-        for asked in ["merge", "submit", "push"] {
+        assert!(!asks_a_merge(words), "{paragraph} asks a merge");
+        for asked in ["submit", "push"] {
             assert!(!lower.contains(asked), "{paragraph} names {asked}");
         }
     }
     let all_or_stop_short = ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     let cover_all = COVER_ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     for (named, prompt) in &newest {
-        if *named == "change@11's propose" || *named == "change@11's apply" {
+        if *named == "change@12's propose" || *named == "change@12's apply" {
             assert!(
                 prompt.contains(PROPOSING_CLAIMS_SKILL),
                 "{named} points to Boom's skill: {prompt}"
@@ -2029,19 +2047,24 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         }
         assert_eq!(
             prompt.contains(&all_or_stop_short),
-            *named == "change@11's apply",
+            *named == "change@12's apply",
             "{named} and the paragraph of all or stopping short: {prompt}"
         );
         assert_eq!(
             prompt.contains(&cover_all),
-            *named == "change@11's propose",
+            *named == "change@12's propose",
             "{named} and the paragraph of covering all or stopping short: {prompt}"
+        );
+        assert_eq!(
+            prompt.contains(WRITE_NOTHING_WHILE_THE_CHECKS_RUN),
+            *named == "change@12's verify",
+            "{named} and the paragraph that writes nothing while the checks run: {prompt}"
         );
         assert!(!prompt.contains("partial:"), "{named}: {prompt}");
         assert!(!prompt.contains("{{"), "{named}: a part left unfilled");
         asks_nothing_it_may_not(prompt);
         assert!(
-            !prompt.to_lowercase().contains("merge"),
+            !asks_a_merge(prompt),
             "{named}: a merge asked with no conflict's words: {prompt}"
         );
         let needs = prompt
@@ -2101,17 +2124,17 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
     // bare fix runs flume/fix@2, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@11, each
+    // status `full` from `kind`; a bare change runs flume/change@12, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 11);
+    let id = chart_change_at_verify(&world, "plan", "change", 12);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@11"),
+        Some("flume/change@12"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
