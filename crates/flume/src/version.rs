@@ -4,10 +4,16 @@
 //! `timbers-binary-names-its-revision-and-its-build`), which `build.rs`
 //! gives; and its version, which the package that installed it writes
 //! beside its executable and a running flume reads
-//! (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+//! (`a-tool-reads-its-version-from-the-package-that-installed-it`): a
+//! SemVer version with no build metadata, a prerelease among them, read
+//! as weir-resident reads a version, [`Version::parse`], so that flume
+//! reads its own version and every tool's by the family's one rule
+//! (`a-rule-two-tools-apply-has-one-owner`).
 
 use std::path::Path;
 use std::sync::OnceLock;
+
+pub use weir_resident::version::Version;
 
 /// The revision this binary was built from: the build's `FLUME_REVISION`
 /// where it was given one, else the commit its checkout was at, else
@@ -42,22 +48,16 @@ pub fn own() -> Option<&'static str> {
 }
 
 /// The version that `<tool>.version` gives in the folder of `executable`,
-/// the path resolved through every link: one line of three release
-/// numbers, a trailing newline allowed. Anything else, or no file, is no
-/// version (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+/// the path resolved through every link, as [`Version`] writes it: the
+/// file's one line, a trailing newline allowed, where [`Version::parse`]
+/// takes it, a SemVer version with no build metadata, a prerelease among
+/// them. Anything else, or no file, is no version
+/// (`a-tool-reads-its-version-from-the-package-that-installed-it`).
 pub fn beside(executable: &Path, tool: &str) -> Option<String> {
     let resolved = std::fs::canonicalize(executable).ok()?;
     let text = std::fs::read_to_string(resolved.parent()?.join(format!("{tool}.version"))).ok()?;
     let line = text.strip_suffix('\n').unwrap_or(&text);
-    let mut parts = line.split('.');
-    let numbers = (parts.next(), parts.next(), parts.next(), parts.next());
-    let (Some(major), Some(minor), Some(patch), None) = numbers else {
-        return None;
-    };
-    [major, minor, patch]
-        .iter()
-        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| line.to_string())
+    Version::parse(line).map(|version| version.to_string())
 }
 
 /// This flume's version as a word, empty where it has none, for each
@@ -238,9 +238,11 @@ mod tests {
         );
     }
 
-    /// A version is the one line of three release numbers in
-    /// `<tool>.version` beside the executable, read through a link from
-    /// another folder; anything else, or no file, is none.
+    /// A version is the one line of a SemVer version with no build
+    /// metadata, a prerelease among them, in `<tool>.version` beside the
+    /// executable, read through a link from another folder; anything
+    /// else, or no file, is none (the `versioning` spec's "The line of the
+    /// file").
     #[test]
     fn a_version_is_read_beside_an_executable() {
         let dir = scratch("beside");
@@ -268,13 +270,25 @@ mod tests {
             "through a link"
         );
 
+        for version in ["9.8.7", "9.8.7-pre.1", "0.45.3-pre.2"] {
+            for written in [version.to_string(), format!("{version}\n")] {
+                std::fs::write(package.join("flume.version"), &written).unwrap();
+                assert_eq!(
+                    super::beside(&executable, "flume").as_deref(),
+                    Some(version),
+                    "{written:?}"
+                );
+            }
+        }
         for none in [
             "9.8",
             "9.8\n",
             "9.8.7.6",
             "v9.8.7",
-            "9.8.7-pre.1",
             " 9.8.7",
+            "01.2.3",
+            "9.8.7+build.1",
+            "9.8.7\n\n",
             "",
         ] {
             std::fs::write(package.join("flume.version"), none).unwrap();
