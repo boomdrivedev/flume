@@ -6,9 +6,9 @@
 
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, ChartStatus, CopiesStatus,
-    DriveNotesStatus, Found, HoldingStart, HostStatus, LaunchOrEnd, OwnStatus, OwnTaskStatus,
-    PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves,
-    SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
+    DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd, OwnStatus,
+    OwnTaskStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus,
+    Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
     StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace,
     WindowOutcome, Woke,
 };
@@ -520,6 +520,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         lines.push(format!("  {}", facts.join(", ")));
     }
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
+    lines.extend(last_read_line(place.last_read.as_ref(), "  "));
     // The origin its stages that propose name each claim with
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     if let Some(origin) = &place.claims_origin {
@@ -1418,6 +1419,7 @@ fn checkout_lines(checkout: &flume_core::CheckoutStatus) -> Vec<String> {
         base_words(&checkout.base, checkout.base_from)
     )];
     lines.extend(copies_lines(checkout.copies.as_ref(), "    "));
+    lines.extend(last_read_line(checkout.last_read.as_ref(), "    "));
     if let Some(unmoved) = &checkout.unmoved {
         let tip = unmoved
             .tip
@@ -2296,6 +2298,7 @@ fn repository_lines(status: &RepositoryStatus) -> Vec<String> {
         }
     }
     lines.extend(copies_lines(status.copies.as_ref(), "  "));
+    lines.extend(last_read_line(status.last_read.as_ref(), "  "));
     let queue = &status.merge_queue;
     lines.push(match (&queue.profile, queue.ready, &queue.words) {
         (Some(profile), true, _) => format!("  merge queue: {profile}, ready"),
@@ -2591,6 +2594,19 @@ pub(crate) fn copies_lines(copies: Option<&CopiesStatus>, indent: &str) -> Vec<S
             })
             .collect(),
     }
+}
+
+/// The line, at `indent`, that says the merge queue's part of a place, a
+/// checkout or a repository is as last read, how long ago, and why none is
+/// newer; none where it was read for the ask
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+fn last_read_line(last_read: Option<&LastReadStatus>, indent: &str) -> Option<String> {
+    let read = last_read?;
+    Some(format!(
+        "{indent}the merge queue's part is as last read {} ago: {}",
+        age_words(read.age),
+        read.words
+    ))
 }
 
 /// An age in a whole unit a reader takes in at a glance: seconds under
@@ -5079,6 +5095,7 @@ mod tests {
             base_from: Some(BaseFrom::Origin),
             unmoved: None,
             copies: None,
+            last_read: None,
             read: PlaceRead::Live {
                 branch: "(detached)".into(),
                 head: flume_seams::Revision::new("c1"),
@@ -5661,6 +5678,63 @@ mod tests {
         assert!(copies_lines(None, "  ").is_empty());
     }
 
+    /// place-status' "Printed for a person".
+    #[test]
+    fn a_part_last_read_is_printed_with_its_age() {
+        let last_read = Some(LastReadStatus {
+            at: 1_000,
+            age: 60,
+            words: "its host did not answer in 10s".into(),
+        });
+        let line = "the merge queue's part is as last read 60s ago: its host did not answer in 10s";
+        let copies = Some(CopiesStatus::Read(vec![CopyStatus {
+            remote: "origin".into(),
+            began: None,
+            ended: None,
+            refused: None,
+            age: None,
+        }]));
+        let place = PlaceStatus {
+            copies: copies.clone(),
+            last_read: last_read.clone(),
+            checkouts: vec![flume_core::CheckoutStatus {
+                repository: "/code/one".into(),
+                address: None,
+                folder: "one".into(),
+                base: "main".into(),
+                revision: flume_seams::Revision::new("c1"),
+                moved_at: None,
+                base_from: None,
+                unmoved: None,
+                copies,
+                last_read: last_read.clone(),
+                read: PlaceRead::Live {
+                    branch: "(detached)".into(),
+                    head: flume_seams::Revision::new("c1"),
+                    holds: flume_seams::Holds::default(),
+                },
+            }],
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        let after = |line: &str| {
+            let at = lines
+                .iter()
+                .position(|printed| printed == line)
+                .unwrap_or_else(|| panic!("no line {line:?} in {lines:#?}"));
+            lines[at + 1].clone()
+        };
+        assert_eq!(
+            after("  copy of origin: never fetched"),
+            format!("  {line}")
+        );
+        assert_eq!(
+            after("    copy of origin: never fetched"),
+            format!("    {line}")
+        );
+        assert_eq!(last_read_line(None, "  "), None, "read for the ask");
+    }
+
     #[test]
     fn a_repositorys_binding_its_merge_queue_and_its_kinds() {
         let lines = repository_lines(&RepositoryStatus {
@@ -5690,6 +5764,7 @@ mod tests {
                 },
             ],
             copies: None,
+            last_read: None,
         });
         assert_eq!(
             lines,
@@ -6043,6 +6118,7 @@ mod tests {
             checkouts: vec![],
             take: None,
             copies: None,
+            last_read: None,
             contested: None,
         }
     }

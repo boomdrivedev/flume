@@ -190,7 +190,10 @@ pub struct HoldHeld {
 /// not (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask);
 /// and whether the fix of its conflicting or failed take waits for the
 /// places on its branch, decided at the first settle that finds none
-/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time);
+/// and whether flume host ended before the merge queue answered the take
+/// it is still marked asking, so the next settle follows the take's entry
+/// or refuses the take (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 /// It is a fact of the place's document alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TakeHeld {
@@ -216,6 +219,8 @@ pub struct TakeHeld {
     pub follows: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fix_waits: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_off: bool,
 }
 
 impl TakeHeld {
@@ -3565,6 +3570,15 @@ pub struct SubmissionHeld {
     /// before (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub landing_refused: bool,
+    /// flume host ended before the merge queue answered the submit it was
+    /// making, as its next start marked it: the submission is due, whatever
+    /// holds it, and the next settle takes the entry that the merge queue
+    /// made of it, or submits again where it made none. False in a state
+    /// written before
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+    /// an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_off: bool,
 }
 
 impl SubmissionHeld {

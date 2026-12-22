@@ -6,6 +6,7 @@ use flume_fakes::*;
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn identity(stage: &str, start: u32) -> Identity {
     Identity {
@@ -1629,12 +1630,13 @@ fn a_repository_is_read_with_its_copies_and_only_the_branches_asked() {
     let git = FakeGit::new();
     git.init("/r", "main");
     let queue = FakeMergeQueue::new(git.clone());
-    let read = queue.read_repository("/r", &[]);
+    let until = Instant::now() + Duration::from_secs(10);
+    let read = queue.read_repository("/r", &[], until);
     assert_eq!(read.submissions, vec![]);
     assert_eq!(read.copies, CopiesRead::Read { copies: vec![] });
     assert_eq!(queue.log.count("read_submission"), 0, "no submission read");
     assert_eq!(queue.log.count("copies"), 1, "the copies read");
-    let read = queue.read_repository("/r", &["fix/one", "fix/two"]);
+    let read = queue.read_repository("/r", &["fix/one", "fix/two"], until);
     assert_eq!(read.submissions.len(), 2, "one for each branch");
     assert_eq!(
         queue.log.of("read_submission"),
@@ -4912,4 +4914,206 @@ fn the_fake_terminal_sends_each_watched_exit() {
         "never opened"
     );
     assert_eq!(terminal.log.of("watch").len(), 11, "each arm logged");
+}
+
+/// seam-contracts' "The seam's own read".
+#[test]
+fn a_read_that_waits_on_no_other_process_is_never_a_last_read() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let host = Arc::new(FakeHost::default());
+    let queue = FakeMergeQueue::new(git.clone());
+    let fetcher = FakeFetcher::new(git, host);
+    queue.hand_submission("/r", "fix/one", "main", SubmissionState::Waiting);
+    let past = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("a moment past");
+    let read = queue.read_repository("/r", &["fix/one"], past);
+    assert!(
+        matches!(read.submissions[0].read, SubmissionRead::Found { .. }),
+        "{read:?}"
+    );
+    assert_eq!(read.copies, CopiesRead::Read { copies: vec![] });
+    assert_eq!(read.last_read, None, "the queue answered as it read");
+    assert_eq!(
+        fetcher.read_copies("/r", past),
+        CopiesBy {
+            copies: CopiesRead::Read { copies: vec![] },
+            last_read: None,
+        },
+        "the fetcher answered as it read"
+    );
+}
+
+/// seam-fakes' "Silent, then answering".
+#[test]
+fn the_fake_merge_queue_goes_silent() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    git.init("/s", "main");
+    let host = Arc::new(FakeHost::default());
+    let queue = FakeMergeQueue::new(git);
+    queue.time_reads_by(&host);
+    let copies = |refused: &str| CopiesRead::Read {
+        copies: vec![RemoteCopy {
+            remote: "origin".into(),
+            began: None,
+            ended: None,
+            refused: Some(refused.into()),
+        }],
+    };
+    let entry = queue.hand_submission("/r", "fix/one", "main", SubmissionState::Waiting);
+    let found = |submission: &Submission| {
+        vec![ReadAcross::from(SubmissionRead::Found {
+            submission: submission.clone(),
+        })]
+    };
+    queue.set_copies("/r", copies("first"));
+    let until = Instant::now() + Duration::from_secs(10);
+    let read = |repository: &str| queue.read_repository(repository, &["fix/one"], until);
+    let at = host.now();
+    let first = read("/r");
+    assert_eq!(
+        (first.copies.clone(), first.last_read.clone()),
+        (copies("first"), None)
+    );
+
+    queue.go_silent("no answer in 10s");
+    host.advance(60);
+    queue.set_copies("/r", copies("second"));
+    let silent = read("/r");
+    assert_eq!(silent.copies, copies("first"), "the first read's copies");
+    assert_eq!(silent.submissions, found(&entry), "and its submission");
+    assert_eq!(
+        silent.last_read,
+        Some(LastRead {
+            at,
+            words: "no answer in 10s".into(),
+        })
+    );
+    let other = read("/s");
+    assert_eq!(
+        other,
+        RepositoryRead {
+            submissions: vec![SubmissionRead::CouldNotRead {
+                reason: "no answer in 10s".into(),
+            }
+            .into()],
+            copies: CopiesRead::CouldNotRead {
+                reason: "no answer in 10s".into(),
+            },
+            last_read: None,
+        },
+        "a repository it gave no read of"
+    );
+
+    queue.answer_again();
+    let again = read("/r");
+    assert_eq!((again.copies, again.last_read), (copies("second"), None));
+    queue.read_at(7);
+    read("/r");
+    queue.go_silent("down");
+    assert_eq!(
+        read("/r").last_read.map(|read| read.at),
+        Some(7),
+        "the time the test set"
+    );
+    let bounds: Vec<String> = queue
+        .bounds()
+        .into_iter()
+        .map(|(repository, bound)| {
+            assert_eq!(bound, until, "each read's bound");
+            repository
+        })
+        .collect();
+    assert_eq!(bounds, vec!["/r", "/r", "/s", "/r", "/r", "/r"]);
+    assert_eq!(queue.log.count("copies"), 3, "the reads it answered");
+}
+
+/// The words `call` ended halted with.
+fn halted(call: impl FnOnce() + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+            .expect_err("the call ended")
+            .downcast::<Halted>()
+            .expect("the call ended halted")
+            .words
+    })
+}
+
+/// seam-fakes' "Halted, its entry made or not".
+#[test]
+fn a_gate_halts_the_calls_held_at_it() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let head = worktree(git.commit("/r", "fix/one", &["a"]));
+    let queue = Arc::new(FakeMergeQueue::new(git));
+    for (makes, entries) in [(true, 1), (false, 1)] {
+        queue.halted_makes_its_entry(makes);
+        let gate = queue.hold_submits();
+        let (asked, head) = (queue.clone(), head.clone());
+        let held = halted(move || {
+            asked.submit(&place_ref(), &head);
+        });
+        while gate.waiting() == 0 {
+            std::thread::yield_now();
+        }
+        gate.halt("the submit: the process stops");
+        assert_eq!(held.join().unwrap(), "the submit: the process stops");
+        assert_eq!(gate.passed(), 0, "let through");
+        assert_eq!(
+            queue.submissions("/r", "fix/one").len(),
+            entries,
+            "its entry made: {makes}"
+        );
+    }
+
+    let gate = queue.hold_takes();
+    gate.halt("the take: the process stops");
+    let asked = queue.clone();
+    let take = halted(move || {
+        asked.take(&place_ref(), &base);
+    });
+    assert_eq!(
+        take.join().unwrap(),
+        "the take: the process stops",
+        "a call that reaches a halted gate"
+    );
+    assert_eq!(queue.log.count("take"), 0, "a take it never got");
+    let gate = queue.hold_confirms();
+    gate.halt("the confirm: the process stops");
+    let asked = queue.clone();
+    let confirm = halted(move || {
+        asked.confirm(&place_ref(), "1:landed");
+    });
+    assert_eq!(confirm.join().unwrap(), "the confirm: the process stops");
+    let gate = queue.hold_repository_reads();
+    gate.halt("the read: the process stops");
+    let asked = queue.clone();
+    let read = halted(move || {
+        asked.read_repository("/r", &[], std::time::Instant::now());
+    });
+    assert_eq!(read.join().unwrap(), "the read: the process stops");
+    assert!(queue.bounds().is_empty(), "a read it never got");
+}
+
+/// seam-fakes' "Given back".
+#[test]
+fn the_fake_merge_queue_gives_an_open_entry_back() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    queue.give_open_entries_back();
+    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), head) {
+        Submitted::Submitted { submission } => submission.id,
+        other => panic!("the submit answered {other:?}"),
+    };
+    let first = worktree(git.commit("/r", "fix/one", &["a"]));
+    let entry = submit(&first);
+    assert_eq!(submit(&first), entry, "the same head's entry given back");
+    let second = worktree(git.commit("/r", "fix/one", &["b"]));
+    assert_ne!(submit(&second), entry, "a new head's entry");
+    assert_eq!(queue.submissions("/r", "fix/one").len(), 2);
 }

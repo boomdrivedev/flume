@@ -84,6 +84,13 @@ plugin is the early word: sluice refuses a submit from a place's
 worktree that flume host did not send, a script's among them, and
 queues nothing.
 
+A submit can take long, since sluice host may wait on a pass in flight
+before it answers. The command that asked it waits for as long as it
+takes: flume host sends it a line every ten seconds while it still makes
+the submission, and the command gives up only where no line comes for 60
+seconds. flume host makes the submission to its end even where the
+command has gone.
+
 `--hold-submission` at the launch, or `flume hold <place> --submission
 "<words>"` before the last stage delivers, holds the submission until
 `flume retry <place> --submission`.
@@ -152,6 +159,29 @@ attended: every command of flume's that acts settles the places where
 something is pending first, so a submitted place moves at your next
 such command. Status says which of the two holds, under the host's
 part.
+
+## When sluice host does not answer
+
+`flume status` waits at most 10 seconds on sluice host for its whole
+answer. After that it gives the merge queue's part as flume host last
+read it, with its age and why there is none newer, and everything else as
+it stands now. A flume host that has read nothing since it started says
+that the part could not be read ([`flume
+status`](/reference/commands/#flume-status)).
+
+Stopping flume host doesn't wait for sluice host either. The stop ends
+each wait on it, and records no refusal for a submission or a take it cut
+off. flume host marks each of those at its next start, and the next settle
+goes on from sluice's records:
+
+- A submission sluice took in all the same becomes the place's
+  submission, and nothing is submitted twice. Where sluice holds none,
+  flume host submits the place again.
+- A base place's take that sluice made is followed as any take. Where
+  sluice holds none, the take is refused, saying that flume host ended
+  before the answer, and launches no fix: ask it again with `flume take`.
+- Where sluice's records can't be read, nothing changes, and the settle
+  after reads them again.
 
 ## A base that takes pull requests
 

@@ -554,6 +554,7 @@ fn held() -> HeldState {
                 words: "bolt/x's policy cannot be read".into(),
             }],
             landing_refused: false,
+            cut_off: true,
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -6462,7 +6463,30 @@ fn where_the_base_lives() {
     round_trips(RepositoryRead {
         submissions: vec![ReadAcross::from(SubmissionRead::None)],
         copies: CopiesRead::Read { copies: vec![] },
+        last_read: None,
     });
+    let last_read = LastRead {
+        at: 1_000,
+        words: "the merge queue's host did not answer in 10s".into(),
+    };
+    round_trips(RepositoryRead {
+        submissions: vec![],
+        copies: CopiesRead::Read { copies: vec![] },
+        last_read: Some(last_read.clone()),
+    });
+    round_trips(CopiesBy {
+        copies: CopiesRead::Read { copies: vec![] },
+        last_read: Some(last_read),
+    });
+    assert_eq!(
+        serde_json::to_value(CopiesBy {
+            copies: CopiesRead::Read { copies: vec![] },
+            last_read: None,
+        })
+        .expect("copies are written"),
+        serde_json::json!({ "copies": { "read": { "copies": [] } } }),
+        "a read made in time has no last read"
+    );
     for branch in [
         OriginBranch::At {
             revision: Revision::new("c2"),
@@ -7458,6 +7482,7 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         held: None,
         follows: false,
         fix_waits: false,
+        cut_off: false,
     };
     assert!(open.take.open());
     round_trips(open.clone());
@@ -7472,6 +7497,15 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         ..TakeHeld::default()
     };
     assert!(asking.open(), "a take being asked is open");
+    assert_eq!(
+        serde_json::to_value(&asking).expect("a take as JSON"),
+        serde_json::json!({ "asking": true }),
+        "a take that nothing cut off says nothing of it"
+    );
+    round_trips(TakeHeld {
+        cut_off: true,
+        ..asking.clone()
+    });
     round_trips(asking);
 
     let mut landed = open.clone();

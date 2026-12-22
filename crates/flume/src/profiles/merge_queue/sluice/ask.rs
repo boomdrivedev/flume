@@ -32,17 +32,32 @@
 //! the overview gave for that base: sluice moves `version` at each write
 //! of a branch's records, so while it stands a status read answers from
 //! the records kept and asks no `status` (one-read-in-flight).
+//!
+//! Each folder's last overview and its last whole read, an overview with
+//! the records of each base it names, are kept in the process with their
+//! times ([`last`]). Every read that sluice host answered writes them, a
+//! settle's among them, and a read for status that it does not answer in
+//! time gives them
+//! (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+//! Nothing is written to disk.
+//!
+//! Each wait ends at [`WITHIN`] for a line, and where the profile gives
+//! them, at the read's moment and at its process's halt
+//! ([`crate::line`]).
 
+use crate::line::{Bounds, Lines};
+use flume_seams::Seconds;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 /// How long flume waits for each line sluice host answers.
 pub const WITHIN: Duration = Duration::from_secs(60);
+
+/// sluice host as the words of an ask name it.
+const PEER: &str = "sluice host";
 
 /// What sluice host's `output` holds: the command's code, what it printed
 /// and what it said on its errors.
@@ -57,35 +72,27 @@ pub struct Output {
 /// hello is answered: the `version` its hello named, none where it named
 /// none, and the lines it answers after.
 pub struct Host {
-    lines: std::io::Lines<BufReader<UnixStream>>,
-    writer: UnixStream,
+    lines: Lines,
     version: Option<String>,
 }
 
 impl Host {
-    /// A connection to the sluice host answering on `socket`, flume's
-    /// hello said and its answer read; the words saying why there is none.
-    pub fn hello(socket: &Path) -> Result<Host, String> {
-        let stream = UnixStream::connect(socket).map_err(|error| {
+    /// A connection to the sluice host answering on `socket`, each of its
+    /// waits ended by `bounds`, flume's hello said and its answer read; the
+    /// words saying why there is none.
+    pub fn hello(socket: &Path, bounds: Bounds) -> Result<Host, String> {
+        let lines = Lines::connect(socket, PEER, bounds, |error| {
             format!(
                 "sluice host answers on no socket at {} ({error})",
                 socket.display()
             )
         })?;
-        stream
-            .set_read_timeout(Some(WITHIN))
-            .and_then(|()| stream.set_write_timeout(Some(WITHIN)))
-            .map_err(|error| format!("bounding the ask of sluice host: {error}"))?;
-        let writer = stream
-            .try_clone()
-            .map_err(|error| format!("asking sluice host: {error}"))?;
         let mut host = Host {
-            lines: BufReader::new(stream).lines(),
-            writer,
+            lines,
             version: None,
         };
-        host.send(&crate::version::hello())?;
-        let named = host.next("its hello")?;
+        host.lines.send(&crate::version::hello(), "the hello")?;
+        let named = host.lines.line("its hello")?;
         host.version = named
             .get("version")
             .and_then(Value::as_str)
@@ -98,34 +105,23 @@ impl Host {
         self.version.as_deref()
     }
 
-    fn send(&mut self, line: &Value) -> Result<(), String> {
-        let mut bytes = line.to_string().into_bytes();
-        bytes.push(b'\n');
-        self.writer
-            .write_all(&bytes)
-            .map_err(|error| format!("writing to sluice host: {error}"))
+    fn send(&mut self, ask: &Value) -> Result<(), String> {
+        self.lines.send(ask, "the ask")
     }
 
-    fn next(&mut self, what: &str) -> Result<Value, String> {
-        let line = self
-            .lines
-            .next()
-            .ok_or_else(|| format!("sluice host closed the connection before {what}"))?
-            .map_err(|error| format!("reading {what} from sluice host: {error}"))?;
-        serde_json::from_str(&line)
-            .map_err(|error| format!("sluice host's {what}, {line}, is not JSON: {error}"))
+    fn next(&mut self) -> Result<Value, String> {
+        self.lines.line("its answer")
     }
 
     /// `ask`, a read, asked on the connection: its `output`.
-    pub fn read(mut self, ask: &Value) -> Result<Output, String> {
-        self.send(ask)?;
-        let answer = self.next("its answer")?;
-        refused(&answer)?;
-        output_of(
-            answer
-                .get("output")
-                .ok_or_else(|| format!("sluice host gave no output: {answer}"))?,
-        )
+    pub fn read(mut self, ask: &Value) -> Result<Output, Failed> {
+        self.send(ask).map_err(Failed::Unanswered)?;
+        let answer = self.next().map_err(Failed::Unanswered)?;
+        refused(&answer).map_err(Failed::Refused)?;
+        answer
+            .get("output")
+            .map(output_of)
+            .ok_or_else(|| Failed::Unanswered(format!("sluice host gave no output: {answer}")))
     }
 
     /// `ask`, a `submit`, asked on the connection: each line read until
@@ -135,16 +131,16 @@ impl Host {
     pub fn submitted(mut self, ask: &Value) -> Result<Output, String> {
         self.send(ask)?;
         loop {
-            let answer = self.next("its answer")?;
+            let answer = self.next()?;
             refused(&answer)?;
             if answer.get("stdout").is_some() || answer.get("stderr").is_some() {
                 continue;
             }
-            let submitted = answer
+            return answer
                 .get("submitted")
                 .and_then(|submitted| submitted.get("output"))
-                .ok_or_else(|| format!("sluice host gave no submitted output: {answer}"))?;
-            return output_of(submitted);
+                .map(output_of)
+                .ok_or_else(|| format!("sluice host gave no submitted output: {answer}"));
         }
     }
 
@@ -158,10 +154,10 @@ impl Host {
     pub fn changed(mut self, ask: &Value) -> Result<Output, String> {
         self.send(ask)?;
         loop {
-            let answer = self.next("its answer")?;
+            let answer = self.next()?;
             refused(&answer)?;
             if let Some(output) = answer.get("output") {
-                return output_of(output);
+                return Ok(output_of(output));
             }
             if answer.get("stdout").is_some() || answer.get("stderr").is_some() {
                 continue;
@@ -174,7 +170,7 @@ impl Host {
     /// taken on sluice host's `ok`, and its words on an `error`.
     pub fn answered(mut self, ask: &Value) -> Result<(), String> {
         self.send(ask)?;
-        let answer = self.next("its answer")?;
+        let answer = self.next()?;
         if let Some(words) = answer.get("error") {
             return Err(words
                 .as_str()
@@ -185,6 +181,33 @@ impl Host {
             _ => Err(format!(
                 "sluice host answered neither ok nor an error: {answer}"
             )),
+        }
+    }
+}
+
+/// Why a read gave nothing, in its words: sluice host gave no answer, by
+/// its bound, on its socket or before it closed the connection, or it
+/// answered with a refusal. Only a read not answered is given as last read
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failed {
+    Unanswered(String),
+    Refused(String),
+}
+
+impl Failed {
+    /// The words of the failure.
+    pub fn words(self) -> String {
+        match self {
+            Failed::Unanswered(words) | Failed::Refused(words) => words,
+        }
+    }
+
+    /// The failure of the ask `read`, named before its words.
+    pub fn of(self, read: &str) -> Failed {
+        match self {
+            Failed::Unanswered(words) => Failed::Unanswered(format!("sluice {read}: {words}")),
+            Failed::Refused(words) => Failed::Refused(format!("sluice {read}: {words}")),
         }
     }
 }
@@ -204,8 +227,8 @@ fn refused(answer: &Value) -> Result<(), String> {
 
 /// sluice host's `output`: the command's code, what it printed and what
 /// it said on its errors.
-fn output_of(output: &Value) -> Result<Output, String> {
-    Ok(Output {
+fn output_of(output: &Value) -> Output {
+    Output {
         code: output
             .get("code")
             .and_then(Value::as_i64)
@@ -224,15 +247,18 @@ fn output_of(output: &Value) -> Result<Output, String> {
             .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join("\n"),
-    })
+    }
 }
 
 /// One read asked of the sluice host answering on `socket`, `ask` its
-/// request after the hello; the words saying why it gave no output.
-pub fn ask(socket: &Path, ask: &Value) -> Result<Output, String> {
-    let host = Host::hello(socket)?;
+/// request after the hello, each wait ended by `bounds`; why it gave no
+/// output.
+pub fn ask(socket: &Path, ask: &Value, bounds: Bounds) -> Result<Output, Failed> {
+    let host = Host::hello(socket, bounds).map_err(Failed::Unanswered)?;
     if host.version().is_none() {
-        return Err("sluice host's hello names no version".into());
+        return Err(Failed::Unanswered(
+            "sluice host's hello names no version".into(),
+        ));
     }
     host.read(ask)
 }
@@ -370,5 +396,60 @@ pub fn keep(folder: &str, bases: &[String], base: &str, version: &Value, records
             (folder.to_string(), base.to_string()),
             (version.clone(), records.clone()),
         );
+    }
+}
+
+/// The records of each base an overview names, by the base's name, or the
+/// words that sluice refused them with.
+pub type Records = Vec<(String, Result<Value, String>)>;
+
+/// One read of a folder that sluice host answered whole: when, its
+/// overview and the records of every base the overview names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whole {
+    pub at: Seconds,
+    pub overview: Value,
+    pub records: Records,
+}
+
+/// What a folder was last read as: its last overview with its time, and
+/// its last whole read. The two are apart, so a read never gives a part of
+/// one beside a part of the other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Last {
+    pub overview: Option<(Seconds, Value)>,
+    pub whole: Option<Whole>,
+}
+
+/// Each folder's last reads, kept in this process.
+fn lasts() -> std::sync::MutexGuard<'static, BTreeMap<String, Last>> {
+    static LAST: OnceLock<Mutex<BTreeMap<String, Last>>> = OnceLock::new();
+    LAST.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What `folder` was last read as; nothing where this process read none.
+pub fn last(folder: &str) -> Last {
+    lasts().get(folder).cloned().unwrap_or_default()
+}
+
+/// Keeps `overview`, which sluice host answered at `at`, as the last of
+/// `folder`, unless a later one is kept.
+pub fn keep_overview(folder: &str, at: Seconds, overview: &Value) {
+    let mut lasts = lasts();
+    let last = lasts.entry(folder.to_string()).or_default();
+    if last.overview.as_ref().is_none_or(|(kept, _)| *kept <= at) {
+        last.overview = Some((at, overview.clone()));
+    }
+}
+
+/// Keeps `whole` as the last whole read of `folder`, unless a later one is
+/// kept.
+pub fn keep_whole(folder: &str, whole: Whole) {
+    let mut lasts = lasts();
+    let last = lasts.entry(folder.to_string()).or_default();
+    if last.whole.as_ref().is_none_or(|kept| kept.at <= whole.at) {
+        last.whole = Some(whole);
     }
 }

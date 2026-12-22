@@ -225,6 +225,21 @@ the socket it asked. Each place gives:
 - its holds, priority, recipients and ends, and what flume could not
   read.
 
+What the merge queue holds is read at each ask, within 10 seconds for
+the whole answer. Where the merge queue gives no answer by then, a place,
+a checkout or a repository gives that part as it was last read, under a
+line that says so:
+
+```text
+the merge queue's part is as last read 60s ago: sluice overview: sluice host did not give its answer within 10s, the most a client waits on its socket
+```
+
+With `--json` that part carries `last_read`: `at`, when it was read, in
+seconds since 1970, `age`, how many seconds ago that was, and `words`,
+why there is none newer. It is left out where the merge queue answered.
+Where flume host has read nothing since it started, the part could not
+be read, and says why.
+
 The host part gives the agents running, the bound, the room and the
 queue, with the starts behind each count, `holding` with `--json`: each
 start's place, stage, identity, its stage's state, its stream, label and

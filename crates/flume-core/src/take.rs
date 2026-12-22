@@ -33,6 +33,11 @@ use crate::fixes::{decide, Found};
 use crate::{Answer, Engine, Step};
 use flume_seams::*;
 
+/// The words of a take that flume host's end cut off, of which the merge
+/// queue holds no entry.
+const CUT_OFF: &str =
+    "flume host ended before the merge queue answered the take, and the merge queue holds no entry of it: ask the take again";
+
 /// What the claim of a take found.
 enum Claim {
     /// The take is claimed, its merge queue to be called.
@@ -97,6 +102,7 @@ impl Engine {
             }
             let take = &mut held.take;
             take.asking = true;
+            take.cut_off = false;
             if let Some(previous) = take.id.take() {
                 take.before = Some(previous);
             }
@@ -119,11 +125,22 @@ impl Engine {
         let record = &held.place;
         let (repository, branch, base) = (&record.repository, &record.branch, &record.base);
         // The newest take of the base into the branch now is never this
-        // take, whose entry is the one the take makes.
+        // take, whose entry is the one the take makes. It is written before
+        // the take is asked, so a settle after an end of flume host in the
+        // ask tells the take's entry from it.
         let before = match queue.read_taken(repository, branch, base).read {
             SubmissionRead::Found { submission } => Some(submission.id),
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
         };
+        if before.is_some() {
+            self.update(place, |held| {
+                if !held.take.asking {
+                    return Step::Keep(());
+                }
+                held.take.before = before.clone();
+                Step::Write(())
+            });
+        }
         let revision = self.revision_of(repository, base, queue.as_ref(), HeadFor::Take);
         let asked = self.host.now();
         let answer = match &revision {
@@ -155,6 +172,7 @@ impl Engine {
                 return Step::Keep(None);
             }
             take.asking = false;
+            take.cut_off = false;
             take.takes += 1;
             take.revision = revision.clone().ok();
             take.asked = Some(asked);
@@ -190,7 +208,10 @@ impl Engine {
     /// landed, failed, in conflict or withdrawn held as its verdict, a
     /// conflict or a failure launching its fix after; a landing the forge
     /// refused keeping the take open with its words. A read that could not
-    /// be read acts on nothing, and the next settle reads again.
+    /// be read acts on nothing, and the next settle reads again. A take
+    /// that flume host's end cut off is followed so by its own entry; where
+    /// the merge queue holds none, it is held refused, saying so, and its
+    /// caller can ask it again.
     pub(crate) fn collect_take(&self, id: &PlaceId) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -210,10 +231,22 @@ impl Engine {
         if held.take.fix_waits && !busy {
             self.waited_fix(id, limit, now, &place_of);
         }
-        let SubmissionRead::Found { submission } = queue
+        let submission = match queue
             .read_taken(&place.repository, &place.branch, &place.base)
             .read
-        else {
+        {
+            SubmissionRead::Found { submission } => Some(submission),
+            SubmissionRead::None => None,
+            SubmissionRead::CouldNotRead { .. } => return,
+        };
+        let made = submission
+            .as_ref()
+            .is_some_and(|submission| read_of(&held.take, submission) == Read::Ours);
+        if held.take.cut_off && !made {
+            self.refuse_cut_off_take(id, limit, now, &place_of, busy);
+            return;
+        }
+        let Some(submission) = submission else {
             return;
         };
         if read_of(&held.take, &submission) == Read::Nothing {
@@ -251,6 +284,7 @@ impl Engine {
                 // merge queue's answer is counted once its entry is read.
                 Read::Ours if take.asking => {
                     take.asking = false;
+                    take.cut_off = false;
                     take.takes += 1;
                     take.asked = take.asked.or(Some(now));
                 }
@@ -267,6 +301,34 @@ impl Engine {
             self.launch_fix(id, number, Some(&found));
         }
         self.contested(id);
+    }
+
+    /// A take that flume host's end cut off, of which the merge queue holds
+    /// no entry, held refused and counted, as a take the merge queue
+    /// refuses is, launching nothing: its caller may ask it again, and
+    /// flume asks it again itself never, since the base may have moved
+    /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+    fn refuse_cut_off_take(
+        &self,
+        id: &PlaceId,
+        limit: u32,
+        now: Seconds,
+        place_of: &dyn Fn(&str) -> PlaceId,
+        busy: bool,
+    ) {
+        self.update(id, |held| {
+            let take = &mut held.take;
+            if held.phase != Phase::Live || !(take.cut_off && take.asking) {
+                return Step::Keep(());
+            }
+            take.asking = false;
+            take.cut_off = false;
+            take.takes += 1;
+            take.asked = take.asked.or(Some(now));
+            let refused = Taken::Refused(CUT_OFF.into());
+            hold_outcome(held, refused, limit, now, place_of, busy);
+            Step::Write(())
+        });
     }
 
     /// The fix of a base place's conflicting or failed take that waited
@@ -355,7 +417,7 @@ fn refused(held: &HeldState) -> Option<String> {
             "the work of the base place {place} is over, so it takes nothing in (63, 212)"
         ));
     }
-    if submission_open(held) || held.submission.submitting {
+    if submission_open(held) || held.submission.submitting || held.submission.cut_off {
         let id = held
             .submission
             .id

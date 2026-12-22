@@ -13,6 +13,8 @@
 //! read back is read through flume's own binary where the scenario allows.
 
 mod common;
+#[path = "profiles/silent_queue.rs"]
+mod silent_queue;
 
 use common::{git, Repository, Scratch};
 use flume::commands;
@@ -447,7 +449,7 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::BuildOver = std::sync::Arc::new(|calls| {
+    let build: commands::BuildOver = std::sync::Arc::new(|calls, _| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
         core_with(
@@ -1374,6 +1376,58 @@ fn an_older_flume_starts_no_flume_host() {
         "{line}"
     );
     assert!(!answers_on_its_socket(&host, &user), "its socket answers");
+}
+
+#[test]
+fn flume_host_stops_while_its_merge_queue_is_silent() {
+    // settling's flume host stopped while its merge queue is silent: a
+    // status ask of a repository whose merge queue's host is silent, one
+    // that answers its hello alone, and a SIGTERM ends flume host within
+    // launchd's 20 seconds, its log saying why
+    // (no-wait-on-another-tool-holds-a-resident-past-its-bounds,
+    // a-resident-writes-why-it-ends).
+    let user = common::resident::user_scratch();
+    let host = Host::with_no_flume_host("silent", &user);
+    let repository = repository("silent", Some(silent_queue::PROFILE));
+    let state = host.scratch.path("state");
+    let of_the_test = |name: &str| match name {
+        "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+        common::resident::USER_SCRATCH => Some(user.clone().into_os_string()),
+        _ => None,
+    };
+    std::fs::create_dir_all(&user).expect("the folder of the sockets");
+    let held = silent_queue::serve(&state, &user);
+    let mut command = flume_host_of(&host, Path::new(env!("CARGO_BIN_EXE_flume")));
+    command.env(silent_queue::USER_SCRATCH, &user);
+    let served =
+        common::flume_host::FlumeHost::serve(command, user.clone(), weir_resident::kit::LIMIT);
+
+    let socket = flume::served::socket_from(of_the_test).expect("flume host's socket");
+    let asked = flume::served::Asked {
+        repositories: vec![repository.dir.to_string_lossy().into_owned()],
+        ..flume::served::Asked::default()
+    };
+    let asking = std::thread::spawn(move || flume::served::status_at(&socket, &asked));
+    let ask = held
+        .recv_timeout(Duration::from_secs(30))
+        .expect("flume host asks its merge queue's host");
+    assert_eq!(ask["ask"], "overview", "the ask that it holds");
+    let sent = std::time::Instant::now();
+    let log = served.stop();
+    let took = sent.elapsed();
+    assert!(
+        took < Duration::from_secs(10),
+        "it ended after {took:?}: {log}"
+    );
+    let last = log.lines().last().unwrap_or_default();
+    assert_eq!(
+        after_its_time(last),
+        Some("flume host: ends: signal SIGTERM"),
+        "{log}"
+    );
+    let _ = asking
+        .join()
+        .expect("the client's ask ends with flume host");
 }
 
 #[test]

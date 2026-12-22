@@ -50,7 +50,9 @@ pub(crate) enum Pending {
     Runs,
     /// Its submission is in flight: made with no outcome held, refused
     /// while it waits on its caller, so the base's records may still
-    /// decide it, or due with no hold on it and no live start.
+    /// decide it, or due with no hold on it and no live start; or a submit
+    /// of it was cut off by flume host's end, whatever holds it, so the
+    /// base's records say whether the merge queue made it.
     Submission,
     /// It is a base place, forecast at each settle.
     Base,
@@ -102,6 +104,7 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     }
     let submission = &held.submission;
     if submission_in_flight(held)
+        || submission.cut_off
         || (submission.due && held.submission_hold().is_none() && held.live_start().is_none())
     {
         return Some(Pending::Submission);

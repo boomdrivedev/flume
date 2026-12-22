@@ -308,6 +308,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_refused,
         },
         Scenario {
+            name: "take: a take a stop cut off is followed from the merge queue's records, or refused where they hold none",
+            cites: &["212", "120", "77"],
+            run: a_take_cut_off,
+        },
+        Scenario {
             name: "base places: a take held under test is read open by the settle after it, landed by the settle after the merge queue lands it, and the next settle acts on nothing, no inbox asked for the base place",
             cites: &["99", "133", "212"],
             run: a_take_read_under_test_then_landed,
@@ -2874,6 +2879,62 @@ fn a_take_refused(_: &()) -> Outcome {
         before.waiting_on.map(|waiting| waiting.why),
         "what it waits on its caller for"
     );
+    Ok(())
+}
+
+/// base-places' "The merge queue made the take" and "The merge queue never
+/// got the take".
+fn a_take_cut_off(_: &()) -> Outcome {
+    const STOPPED: &str = "take: flume host stops";
+    for makes in [true, false] {
+        let world = World::new();
+        let spring = spring_mended(&world, None)?;
+        world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+        world.queue.halted_makes_its_entry(makes);
+        world.queue.hold_takes().halt(STOPPED);
+        let words = halted(|| take(&world, &spring))?;
+        ensure_eq!(words, STOPPED, "the words the take ended with");
+        world.restart_after_a_halt();
+        let places = world.store.read_every().len();
+        world.settle(&spring);
+        let held = world.held(&spring).ok_or("no base place")?.take;
+        ensure_eq!(
+            (held.takes, held.asking, held.cut_off),
+            (1, false, false),
+            "the take, counted once"
+        );
+        ensure_eq!(world.store.read_every().len(), places, "places launched");
+        if makes {
+            let entry = world
+                .queue
+                .submissions(REPOSITORY, "main")
+                .pop()
+                .ok_or("no entry of the take")?;
+            ensure_eq!(held.id, Some(entry.id), "the take's entry");
+            ensure_eq!(
+                take_state(&world, &spring)?,
+                Some(flume_core::TakeState::Open),
+                "the take"
+            );
+            ensure_eq!(takes(&world).len(), 1, "takes given");
+            continue;
+        }
+        match take_state(&world, &spring)? {
+            Some(flume_core::TakeState::Refused { words }) => ensure!(
+                words.contains("flume host ended before the merge queue answered the take"),
+                "the refusal's words: {words}"
+            ),
+            other => return Err(format!("the take never got: {other:?}")),
+        }
+        ensure_eq!(takes(&world).len(), 0, "takes given before the second ask");
+        let taken = take_answered(&take(&world, &spring))?;
+        ensure_eq!(
+            (taken.number, taken.state),
+            (2, flume_core::TakeState::Open),
+            "the caller's second ask"
+        );
+        ensure_eq!(takes(&world).len(), 1, "takes given");
+    }
     Ok(())
 }
 

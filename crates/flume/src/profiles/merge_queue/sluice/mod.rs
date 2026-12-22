@@ -187,17 +187,20 @@ pub mod ask;
 pub mod subscription;
 
 use crate::git::Reader;
+use crate::line::{Bounds, Until};
 use crate::shell;
 use crate::version::Version;
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, Contester, CopiesRead,
-    Forecast, Inbox, LandsOn, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross, ReadyStep,
-    RemoteCopy, RepositoryRead, Revision, Stepped, Submission, SubmissionOutcome, SubmissionRead,
-    SubmissionState, SubmitHead, Submitted, WorktreeClaimed, WorktreeReleased,
+    Forecast, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross,
+    ReadyStep, RemoteCopy, RepositoryRead, Revision, Seconds, Stepped, Submission,
+    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
+    WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use weir_bounded::Halt;
 
 /// The profile's name in a repository's binding, `merge_queue`.
 pub const NAME: &str = "sluice";
@@ -337,6 +340,9 @@ pub struct Sluice {
     /// (a-worktree-names-its-one-submitter); none where the profile was
     /// built with none, and claims nothing.
     submitter: Option<PathBuf>,
+    /// Its process's halt, which ends each ask of sluice host that waits
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    halt: Halt,
 }
 
 impl std::fmt::Debug for Sluice {
@@ -368,7 +374,36 @@ impl Sluice {
             env: vec![],
             runs: std::sync::Arc::new(Process),
             submitter: None,
+            halt: Halt::default(),
         }
+    }
+
+    /// The profile whose asks of sluice host end once `halt` is set, an ask
+    /// that waits where it waits and a later one before it connects, each
+    /// as a halted call ([`flume_seams::Halted`]). A profile given none asks
+    /// under a halt that nothing sets
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub fn with_halt(mut self, halt: Halt) -> Sluice {
+        self.halt = halt;
+        self
+    }
+
+    /// What ends a wait of the profile's on sluice host: [`ask::WITHIN`]
+    /// for each line, the read's moment `until` where it has one, and the
+    /// profile's halt.
+    fn bounds(&self, until: Option<Until>) -> Bounds {
+        Bounds {
+            line: ask::WITHIN,
+            until,
+            halt: Some(self.halt.clone()),
+        }
+    }
+
+    /// A connection to sluice host for a change, its hello answered, or why
+    /// there is none.
+    pub(crate) fn host(&self) -> Result<ask::Host, String> {
+        self.socket()
+            .and_then(|socket| ask::Host::hello(&socket, self.bounds(None)))
     }
 
     /// The profile claiming each place's worktree for the submitter that
@@ -459,26 +494,38 @@ impl Sluice {
     }
 
     /// sluice host's JSON answer to `ask`, a read naming the folder `dir`,
-    /// asked on its socket, or its words where it refused or could not be
-    /// read (flume-reads-sluices-records-on-sluice-hosts-socket).
-    fn host_json(&self, ask: &Value) -> Result<Value, String> {
+    /// asked on its socket and ended by `until` where it has a moment, or
+    /// why there is none
+    /// (flume-reads-sluices-records-on-sluice-hosts-socket).
+    fn host_read(&self, ask: &Value, until: Option<Until>) -> Result<Value, ask::Failed> {
         let read = ask["ask"].as_str().unwrap_or_default().to_string();
-        let output = self.host_output(ask)?;
+        let output = self.host_output(ask, until)?;
         let answer: Option<Value> = serde_json::from_str(output.stdout.trim()).ok();
         match answer {
             Some(answer) if output.code == 0 && answer.get("error").is_none() => Ok(answer),
-            _ => Err(words(&[&read], &output.stdout, &output.stderr)),
+            _ => Err(ask::Failed::Refused(words(
+                &[&read],
+                &output.stdout,
+                &output.stderr,
+            ))),
         }
     }
 
-    /// sluice host's output for `ask`, a read asked on its socket, or the
-    /// words saying why it gave none
+    /// sluice host's JSON answer to `ask`, a read bounded for each line
+    /// alone, or its words where it refused or could not be read.
+    fn host_json(&self, ask: &Value) -> Result<Value, String> {
+        self.host_read(ask, None).map_err(ask::Failed::words)
+    }
+
+    /// sluice host's output for `ask`, a read asked on its socket and ended
+    /// by `until` where it has a moment, or why it gave none
     /// (flume-reads-sluices-records-on-sluice-hosts-socket).
-    fn host_output(&self, ask: &Value) -> Result<ask::Output, String> {
-        let read = ask["ask"].as_str().unwrap_or_default().to_string();
-        let socket = subscription::socket_from(|name| self.var(name))
-            .map_err(|reason| format!("sluice {read}: {reason}"))?;
-        ask::ask(&socket, ask).map_err(|reason| format!("sluice {read}: {reason}"))
+    fn host_output(&self, ask: &Value, until: Option<Until>) -> Result<ask::Output, ask::Failed> {
+        let read = ask["ask"].as_str().unwrap_or_default();
+        self.socket()
+            .map_err(ask::Failed::Unanswered)
+            .and_then(|socket| ask::ask(&socket, ask, self.bounds(until)))
+            .map_err(|failed| failed.of(read))
     }
 
     /// sluice host's output for `ask`, a change asked on its socket, each
@@ -488,8 +535,7 @@ impl Sluice {
     /// (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
     fn host_changed(&self, ask: &Value) -> Result<ask::Output, String> {
         let change = ask["ask"].as_str().unwrap_or_default().to_string();
-        subscription::socket_from(|name| self.var(name))
-            .and_then(|socket| ask::Host::hello(&socket))
+        self.host()
             .and_then(|host| host.changed(ask))
             .map_err(|reason| format!("sluice {change}: {reason}"))
     }
@@ -510,9 +556,7 @@ impl Sluice {
             "the sluice profile was built with no socket of flume host's to claim a worktree for",
         )?;
         let ask = ask(submitter);
-        subscription::socket_from(|name| self.var(name))
-            .and_then(|socket| ask::Host::hello(&socket))
-            .and_then(|host| host.answered(&ask))
+        self.host().and_then(|host| host.answered(&ask))
     }
 
     /// sluice host's records of `branch`'s queue in `repository`, its
@@ -521,7 +565,8 @@ impl Sluice {
     /// could not be read. read-taken and read-entry share them.
     fn records_of(&self, repository: &str, branch: &str) -> Result<Option<Value>, String> {
         let folder = folder_of(repository);
-        let bases = bases_of(&self.overview(&folder)?);
+        let (_, overview) = self.overview(&folder, None).map_err(ask::Failed::words)?;
+        let bases = bases_of(&overview);
         let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
         let Some((_, version)) = bases.iter().find(|(name, _)| name == branch) else {
             return Ok(None);
@@ -537,63 +582,147 @@ impl Sluice {
     }
 
     /// sluice host's overview of the repository in `folder`, the one ask
-    /// that gives both its bases and its copies.
-    fn overview(&self, folder: &str) -> Result<Value, String> {
-        self.host_json(&ask::overview(folder))
+    /// that gives both its bases and its copies, ended by `until` where it
+    /// has a moment, with when it was read; kept as the folder's last.
+    fn overview(
+        &self,
+        folder: &str,
+        until: Option<Until>,
+    ) -> Result<(Seconds, Value), ask::Failed> {
+        let overview = self.host_read(&ask::overview(folder), until)?;
+        let at = now();
+        ask::keep_overview(folder, at, &overview);
+        Ok((at, overview))
     }
 
-    /// The newest submission of each of `branches`, from the records of
-    /// each base that `overview`, sluice host's overview of the repository
-    /// in `folder`, names: each base's records kept at the version the
-    /// overview gives them, else asked by `status <base> --all`; a base
-    /// whose status sluice refuses passed over with its words.
-    fn submissions_in(&self, folder: &str, overview: &Value, branches: &[&str]) -> Vec<ReadAcross> {
+    /// The records of each base that `overview`, sluice host's overview of
+    /// the repository in `folder` read at `at`, names: each base's kept at
+    /// the version the overview gives them, else asked by `status <base>
+    /// --all`. A base whose status sluice refuses was answered, and is held
+    /// with its words. A read that sluice host answered whole is kept as the
+    /// folder's last. One it did not is given as far as it was read, each
+    /// base not answered with its words, and those of the first beside it; a
+    /// read with a moment asks nothing after that one.
+    fn records_in(
+        &self,
+        folder: &str,
+        at: Seconds,
+        overview: &Value,
+        until: Option<Until>,
+    ) -> (ask::Records, Option<String>) {
         let bases = bases_of(overview);
         let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
-        let mut newest: Vec<Option<(u64, Value)>> = vec![None; branches.len()];
-        let mut passed_over = vec![];
+        let mut records: ask::Records = vec![];
+        let mut unanswered = None;
         for (base, version) in bases {
-            let status = match ask::kept_at(folder, &base, &version) {
-                Some(kept) => kept,
-                None => match self.host_json(&ask::status(folder, &base)) {
+            let read = match ask::kept_at(folder, &base, &version) {
+                Some(kept) => Ok(kept),
+                None => match self.host_read(&ask::status(folder, &base), until) {
                     Ok(status) => {
                         ask::keep(folder, &names, &base, &version, &status);
-                        status
+                        Ok(status)
                     }
-                    Err(words) => {
-                        passed_over.push(PassedOver {
-                            branch: base,
-                            words,
-                        });
-                        continue;
+                    Err(ask::Failed::Refused(words)) => Err(words),
+                    Err(ask::Failed::Unanswered(words)) => {
+                        unanswered.get_or_insert_with(|| words.clone());
+                        Err(words)
                     }
                 },
             };
-            for record in status
-                .get("submissions")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
-                for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
-                    if submitted_from(record, branch)
-                        && newest.as_ref().is_none_or(|(id, _)| number > *id)
-                    {
-                        *newest = Some((number, record.clone()));
-                    }
+            records.push((base, read));
+            if until.is_some() && unanswered.is_some() {
+                break;
+            }
+        }
+        if unanswered.is_none() {
+            ask::keep_whole(
+                folder,
+                ask::Whole {
+                    at,
+                    overview: overview.clone(),
+                    records: records.clone(),
+                },
+            );
+        }
+        (records, unanswered)
+    }
+
+    /// The repository in `folder` as sluice host last answered it whole, or
+    /// with no branch asked its last overview, with when and `words`, why
+    /// the read now gave nothing; none where this process holds none.
+    fn last_read(folder: &str, branches: &[&str], words: &str) -> Option<RepositoryRead> {
+        let last = ask::last(folder);
+        let (at, submissions, overview) = match branches {
+            [] => {
+                let (at, overview) = last.overview?;
+                (at, vec![], overview)
+            }
+            branches => {
+                let whole = last.whole?;
+                let submissions = submissions_of(&whole.records, branches);
+                (whole.at, submissions, whole.overview)
+            }
+        };
+        Some(RepositoryRead {
+            submissions,
+            copies: copies_in(&overview),
+            last_read: Some(LastRead {
+                at,
+                words: words.to_string(),
+            }),
+        })
+    }
+}
+
+/// The host's clock, in seconds since the epoch, as the core reads its own.
+fn now() -> Seconds {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or_default()
+}
+
+/// The newest submission of each of `branches` among `records`, each base's
+/// of one repository; a base whose records were not read passed over with
+/// its words.
+fn submissions_of(records: &ask::Records, branches: &[&str]) -> Vec<ReadAcross> {
+    let mut newest: Vec<Option<(u64, &Value)>> = vec![None; branches.len()];
+    let mut passed_over = vec![];
+    for (base, read) in records {
+        let status = match read {
+            Ok(status) => status,
+            Err(words) => {
+                passed_over.push(PassedOver {
+                    branch: base.clone(),
+                    words: words.clone(),
+                });
+                continue;
+            }
+        };
+        for record in status
+            .get("submissions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
+            for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
+                if submitted_from(record, branch)
+                    && newest.as_ref().is_none_or(|(id, _)| number > *id)
+                {
+                    *newest = Some((number, record));
                 }
             }
         }
-        branches
-            .iter()
-            .zip(newest)
-            .map(|(branch, newest)| ReadAcross {
-                read: newest_read(branch, newest.map(|(_, record)| record)),
-                passed_over: passed_over.clone(),
-            })
-            .collect()
     }
+    branches
+        .iter()
+        .zip(newest)
+        .map(|(branch, newest)| ReadAcross {
+            read: newest_read(branch, newest.map(|(_, record)| record.clone())),
+            passed_over: passed_over.clone(),
+        })
+        .collect()
 }
 
 /// The folder the profile names a repository by in its asks of sluice
@@ -1146,9 +1275,7 @@ impl Sluice {
         taken: bool,
     ) -> Submitted {
         let args = ["submit"];
-        let host = match subscription::socket_from(|name| self.var(name))
-            .and_then(|socket| ask::Host::hello(&socket))
-        {
+        let host = match self.host() {
             Ok(host) => host,
             Err(reason) => {
                 return Submitted::Refused {
@@ -1374,10 +1501,11 @@ impl MergeQueue for Sluice {
         let args = ["inbox", "--json"];
         let agent = self.var("SLUICE_AGENT");
         let ask = ask::inbox(&place.location, agent.as_deref().and_then(|a| a.to_str()));
-        let (success, stdout, stderr) = match self.host_output(&ask) {
-            Ok(output) => (output.code == 0, output.stdout, output.stderr),
-            Err(reason) => return Inbox::CouldNotRead { reason },
-        };
+        let (success, stdout, stderr) =
+            match self.host_output(&ask, None).map_err(ask::Failed::words) {
+                Ok(output) => (output.code == 0, output.stdout, output.stderr),
+                Err(reason) => return Inbox::CouldNotRead { reason },
+            };
         let answer = serde_json::from_str::<Value>(stdout.trim()).ok();
         let records = answer
             .as_ref()
@@ -1461,9 +1589,12 @@ impl MergeQueue for Sluice {
 
     fn read_submissions(&self, repository: &str, branches: &[&str]) -> Vec<ReadAcross> {
         let folder = folder_of(repository);
-        match self.overview(&folder) {
-            Ok(overview) => self.submissions_in(&folder, &overview, branches),
-            Err(reason) => none_read(branches, &reason),
+        match self.overview(&folder, None) {
+            Ok((at, overview)) => {
+                let (records, _) = self.records_in(&folder, at, &overview, None);
+                submissions_of(&records, branches)
+            }
+            Err(failed) => none_read(branches, &failed.words()),
         }
     }
 
@@ -1523,30 +1654,64 @@ impl MergeQueue for Sluice {
     /// [`copies_in`] reads them; could not read where sluice host does not
     /// answer (sluice-host-alone-fetches-and-only-when-an-act-asks).
     fn copies(&self, repository: &str) -> CopiesRead {
-        match self.overview(&folder_of(repository)) {
-            Ok(overview) => copies_in(&overview),
-            Err(reason) => CopiesRead::CouldNotRead { reason },
+        match self.overview(&folder_of(repository), None) {
+            Ok((_, overview)) => copies_in(&overview),
+            Err(failed) => CopiesRead::CouldNotRead {
+                reason: failed.words(),
+            },
         }
     }
 
     /// The submissions and the copies from one ask of sluice host's
     /// overview of the repository, so a status asks it once for each
-    /// repository; with no branch, no base's records are asked. Where
-    /// sluice host does not answer, each could not be read, in its words.
-    fn read_repository(&self, repository: &str, branches: &[&str]) -> RepositoryRead {
+    /// repository; with no branch, no base's records are asked. The read
+    /// ends by `until`, whatever number of asks it takes. Where sluice host
+    /// does not answer it whole by then, on its bound, on no socket or on a
+    /// connection it closed, the last whole read is given, or with no branch
+    /// the last overview, with its time and why. Where this process holds
+    /// none, what was not answered could not be read, in the failure's
+    /// words. A refusal in sluice's own words is its answer, and is given so
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    fn read_repository(
+        &self,
+        repository: &str,
+        branches: &[&str],
+        until: std::time::Instant,
+    ) -> RepositoryRead {
         let folder = folder_of(repository);
-        match self.overview(&folder) {
-            Ok(overview) => RepositoryRead {
-                submissions: match branches {
-                    [] => vec![],
-                    branches => self.submissions_in(&folder, &overview, branches),
-                },
-                copies: copies_in(&overview),
-            },
-            Err(reason) => RepositoryRead {
-                submissions: none_read(branches, &reason),
-                copies: CopiesRead::CouldNotRead { reason },
-            },
+        let until = Some(Until::new(until));
+        let (at, overview) = match self.overview(&folder, until) {
+            Ok(read) => read,
+            Err(failed) => {
+                let last = match &failed {
+                    ask::Failed::Unanswered(words) => Sluice::last_read(&folder, branches, words),
+                    ask::Failed::Refused(_) => None,
+                };
+                let reason = failed.words();
+                return last.unwrap_or_else(|| RepositoryRead {
+                    submissions: none_read(branches, &reason),
+                    copies: CopiesRead::CouldNotRead { reason },
+                    last_read: None,
+                });
+            }
+        };
+        let submissions = match branches {
+            [] => vec![],
+            branches => {
+                let (records, unanswered) = self.records_in(&folder, at, &overview, until);
+                match unanswered {
+                    None => submissions_of(&records, branches),
+                    Some(words) => match Sluice::last_read(&folder, branches, &words) {
+                        Some(last) => return last,
+                        None => none_read(branches, &words),
+                    },
+                }
+            }
+        };
+        RepositoryRead {
+            submissions,
+            copies: copies_in(&overview),
+            last_read: None,
         }
     }
 
@@ -1623,7 +1788,7 @@ impl MergeQueue for Sluice {
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {
         let folder = Reader::at(repository).path().to_string_lossy().into_owned();
         let args = ["submit", base, "--check", "--head", branch, "--json"];
-        match self.host_output(&ask::forecast(&folder, base, branch)) {
+        match self.host_output(&ask::forecast(&folder, base, branch), None) {
             Ok(output) => forecast_of(
                 Some(output.code),
                 &output.stdout,
@@ -1631,7 +1796,9 @@ impl MergeQueue for Sluice {
                 &args,
                 base,
             ),
-            Err(reason) => Forecast::CouldNotRead { reason },
+            Err(failed) => Forecast::CouldNotRead {
+                reason: failed.words(),
+            },
         }
     }
 }
@@ -1812,7 +1979,13 @@ mod tests {
     struct StandInHost {
         dir: PathBuf,
         asks: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+        /// How many connections it took.
+        taken: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
+
+    /// How a stand-in answers an ask: its lines, after which it closes the
+    /// connection, or none, where it keeps the connection and says nothing.
+    type Answering = std::sync::Arc<dyn Fn(&Value) -> Option<Vec<Value>> + Send + Sync>;
 
     /// The socket the stand-in's seam claims each worktree for.
     const FLUME_HOST: &str = "/tmp/flume-test/host-0a1b2c3d4e.sock";
@@ -1843,6 +2016,16 @@ mod tests {
             version: Option<&str>,
             answer: fn(&Value) -> Vec<Value>,
         ) -> (Sluice, StandInHost, std::sync::Arc<Answers>) {
+            StandInHost::answering(
+                version,
+                std::sync::Arc::new(move |ask: &Value| Some(answer(ask))),
+            )
+        }
+
+        fn answering(
+            version: Option<&str>,
+            answer: Answering,
+        ) -> (Sluice, StandInHost, std::sync::Arc<Answers>) {
             use std::io::{BufRead, BufReader, Write};
             use std::sync::atomic::{AtomicUsize, Ordering};
             static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -1870,9 +2053,13 @@ mod tests {
             };
             let asks = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
             let logged = asks.clone();
+            let taken = std::sync::Arc::new(AtomicUsize::new(0));
+            let counted = taken.clone();
             std::thread::spawn(move || {
+                let mut kept = vec![];
                 for stream in listener.incoming() {
                     let Ok(stream) = stream else { return };
+                    counted.fetch_add(1, Ordering::SeqCst);
                     let mut writer = stream.try_clone().expect("the connection");
                     let mut lines = BufReader::new(stream).lines();
                     let _hello = lines.next();
@@ -1881,8 +2068,13 @@ mod tests {
                         continue;
                     };
                     let ask: Value = serde_json::from_str(&line).expect("an ask");
-                    logged.lock().expect("the asks").push(ask.clone());
-                    for line in answer(&ask) {
+                    let answered = answer(&ask);
+                    logged.lock().expect("the asks").push(ask);
+                    let Some(answered) = answered else {
+                        kept.push(writer);
+                        continue;
+                    };
+                    for line in answered {
                         let _ = writeln!(writer, "{line}");
                     }
                 }
@@ -1896,7 +2088,7 @@ mod tests {
             .with_env("XDG_STATE_HOME", Some(&state.to_string_lossy()))
             .with_env(subscription::USER_SCRATCH, Some(&dir.to_string_lossy()))
             .with_submitter_socket(Path::new(FLUME_HOST));
-            (seam, StandInHost { dir, asks }, ran)
+            (seam, StandInHost { dir, asks, taken }, ran)
         }
 
         /// Each ask logged after a hello, in order.
@@ -2833,5 +3025,239 @@ mod tests {
         );
         assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The words `call` ended halted with, once the halt it waits under is
+    /// set by `halt` when the stand-in holds its ask; it ends within a
+    /// second of that.
+    fn halted_words<T: Send + 'static>(
+        call: impl FnOnce() -> T + Send + 'static,
+        halt: impl FnOnce(),
+    ) -> String {
+        let call = std::thread::spawn(call);
+        halt();
+        let set = std::time::Instant::now();
+        let ended = call.join();
+        let took = set.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(1),
+            "it ended {took:?} after the halt"
+        );
+        match ended {
+            Ok(_) => panic!("a halted call answered"),
+            Err(payload) => {
+                payload
+                    .downcast::<flume_seams::Halted>()
+                    .expect("a halted call's payload")
+                    .words
+            }
+        }
+    }
+
+    /// merge-queue-profile's "Each ask halted".
+    #[test]
+    fn a_halt_ends_each_ask_of_sluice_host() {
+        type Call = fn(&Sluice, &PlaceRef);
+        let calls: [(&str, Call); 5] = [
+            ("overview", |seam, place| {
+                seam.read_submissions(&place.repository, &["fix/one"]);
+            }),
+            ("submit", |seam, place| {
+                seam.submit(place, &from_its_worktree());
+            }),
+            ("claim", |seam, place| {
+                seam.claim_worktree(place);
+            }),
+            ("confirm", |seam, place| {
+                seam.confirm(place, "6:landed");
+            }),
+            ("forecast", |seam, place| {
+                seam.forecast(&place.repository, "fix/one", "main");
+            }),
+        ];
+        for (named, call) in calls {
+            let (seam, host, _) =
+                StandInHost::answering(Some("0.129.0"), std::sync::Arc::new(|_| None));
+            let halt = Halt::default();
+            let seam = seam.with_halt(halt.clone());
+            let place = host.place();
+            let (asking, at) = (seam.clone(), place.clone());
+            let words = halted_words(
+                move || call(&asking, &at),
+                || {
+                    while host.asks().is_empty() {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    halt.halt();
+                },
+            );
+            assert!(words.contains("sluice host"), "{named}: {words}");
+            assert_eq!(host.asks()[0]["ask"], named, "the ask that waited");
+            let taken = host.taken.load(std::sync::atomic::Ordering::SeqCst);
+            let after = halted_words(
+                move || seam.read_submissions(&place.repository, &["fix/one"]),
+                || {},
+            );
+            assert!(after.contains("sluice host"), "{named}: {after}");
+            assert_eq!(
+                host.taken.load(std::sync::atomic::Ordering::SeqCst),
+                taken,
+                "{named}: a connection made after the halt"
+            );
+        }
+    }
+
+    /// A read's `output` holding `document`, exiting 0.
+    fn printed(document: Value) -> Vec<Value> {
+        vec![serde_json::json!({ "output": { "stdout": document.to_string(), "code": 0 } })]
+    }
+
+    /// An overview of main, its records at `version` and its one copy
+    /// begun at `began`.
+    fn overview_of_main(version: u64, began: &str) -> Vec<Value> {
+        printed(serde_json::json!({
+            "branches": [{ "branch": "main", "version": version }],
+            "copies": [{ "remote": "origin", "began": began, "ended": began }],
+        }))
+    }
+
+    /// The moment 300 milliseconds from now.
+    fn soon() -> std::time::Instant {
+        std::time::Instant::now() + std::time::Duration::from_millis(300)
+    }
+
+    /// `repository`'s read for status with fix/one asked, its bound 300
+    /// milliseconds away, which ends within a second.
+    fn read_soon(seam: &Sluice, repository: &str) -> RepositoryRead {
+        let began = std::time::Instant::now();
+        let read = seam.read_repository(repository, &["fix/one"], soon());
+        let took = began.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(1),
+            "the read took {took:?}"
+        );
+        read
+    }
+
+    /// merge-queue-profile's "An overview not answered".
+    #[test]
+    fn a_repositorys_read_ends_at_its_bound() {
+        let answers: [Answering; 2] = [
+            std::sync::Arc::new(|_| None),
+            std::sync::Arc::new(|ask| match ask["ask"].as_str() {
+                Some("overview") => Some(overview_of_main(1, "2026-12-12T10:00:00Z")),
+                _ => None,
+            }),
+        ];
+        for answer in answers {
+            let (seam, host, _) = StandInHost::answering(Some("0.129.0"), answer);
+            let read = read_soon(&seam, &host.place().repository);
+            let SubmissionRead::CouldNotRead { reason } = &read.submissions[0].read else {
+                panic!("a submission read of a silent sluice host: {read:?}");
+            };
+            assert!(
+                reason.contains("sluice host did not give its answer within 300ms"),
+                "sluice host and the bound: {reason}"
+            );
+            assert_eq!(read.last_read, None, "this process read none before");
+        }
+
+        // A listener that takes no connection, its backlog filled. Linux
+        // holds a connect there, and macOS refuses it at once.
+        let (seam, place, _, dir) = with_no_host("full");
+        let socket = seam.socket().expect("the socket's path");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("a listener");
+        let bounds = Bounds {
+            until: Some(Until::new(soon())),
+            ..Bounds::each(ask::WITHIN)
+        };
+        let mut waiting = vec![];
+        while let Ok(lines) =
+            crate::line::Lines::connect(&socket, "sluice host", bounds.clone(), |error| {
+                error.to_string()
+            })
+        {
+            waiting.push(lines);
+        }
+        let read = read_soon(&seam, &place.repository);
+        let CopiesRead::CouldNotRead { reason } = &read.copies else {
+            panic!("copies read of a full listener: {read:?}");
+        };
+        let named = match cfg!(target_os = "linux") {
+            true => "sluice host did not take the connection within 300ms",
+            false => "sluice host answers on no socket at ",
+        };
+        assert!(reason.contains(named), "{reason}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// merge-queue-profile's "Last read by a settle, then silence".
+    #[test]
+    fn a_repository_is_given_as_last_read_whole() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // 0: everything answered; 1: a new overview, and no status of it;
+        // 2: everything answered anew.
+        let stage = std::sync::Arc::new(AtomicUsize::new(0));
+        let now_at = stage.clone();
+        let (seam, host, _) = StandInHost::answering(
+            Some("0.129.0"),
+            std::sync::Arc::new(move |ask| {
+                let stage = now_at.load(Ordering::SeqCst);
+                let status = |id: u64| {
+                    printed(serde_json::json!({ "submissions": [
+                        { "id": id, "branch": "main", "state": "waiting", "from": { "head": "fix/one" } },
+                    ] }))
+                };
+                match (ask["ask"].as_str(), stage) {
+                    (Some("overview"), 0) => Some(overview_of_main(1, "2026-12-12T10:00:00Z")),
+                    (Some("overview"), _) => Some(overview_of_main(2, "2026-12-12T11:00:00Z")),
+                    (_, 0) => Some(status(6)),
+                    (_, 1) => None,
+                    _ => Some(status(7)),
+                }
+            }),
+        );
+        let repository = host.place().repository;
+        let began = now();
+        let settled = seam.read_submissions(&repository, &["fix/one"]);
+        let ended = now();
+        let id_of = |read: &ReadAcross| match &read.read {
+            SubmissionRead::Found { submission } => submission.id.clone(),
+            other => panic!("no submission found: {other:?}"),
+        };
+        assert_eq!(id_of(&settled[0]), "6");
+
+        stage.store(1, Ordering::SeqCst);
+        let read = read_soon(&seam, &repository);
+        assert_eq!(read.submissions, settled, "the first read's submission");
+        let begun = |read: &RepositoryRead| match &read.copies {
+            CopiesRead::Read { copies } => copies[0].began.clone(),
+            other => panic!("no copies: {other:?}"),
+        };
+        assert_eq!(
+            begun(&read).as_deref(),
+            Some("2026-12-12T10:00:00Z"),
+            "and its copies, never the newer overview's"
+        );
+        let last = read.last_read.expect("given as last read");
+        assert!(
+            (began..=ended).contains(&last.at),
+            "the first read's time: {last:?}"
+        );
+        assert!(
+            last.words
+                .contains("sluice status: sluice host did not give"),
+            "the ask not answered: {last:?}"
+        );
+        // The copies alone are the last overview's, which was answered.
+        let copies = seam.read_repository(&repository, &[], soon());
+        assert_eq!(begun(&copies).as_deref(), Some("2026-12-12T11:00:00Z"));
+        assert_eq!(copies.last_read, None);
+
+        stage.store(2, Ordering::SeqCst);
+        let read = read_soon(&seam, &repository);
+        assert_eq!(id_of(&read.submissions[0]), "7", "the new read");
+        assert_eq!(begun(&read).as_deref(), Some("2026-12-12T11:00:00Z"));
+        assert_eq!(read.last_read, None);
     }
 }
