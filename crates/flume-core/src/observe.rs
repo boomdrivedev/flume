@@ -319,15 +319,25 @@ impl Engine {
         }
     }
 
-    /// The start of a conversation's lost stage, the place's current, whose
-    /// pane holds an agent the terminal brought back, which flume left
-    /// there for a person: its caller's stop ends it, and status gives it
-    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// The start of a conversation's lost or never-begun stage, the
+    /// place's current, whose pane holds an agent the terminal brought
+    /// back, which flume left there for a person, and of such a stage's
+    /// retry waiting beside it: its caller's stop ends it, and status gives
+    /// it (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub(crate) fn left_agent<'a>(&self, held: &'a HeldState) -> Option<(usize, &'a StartHeld)> {
         let index = held.current?;
         let stage = &held.stages[index];
-        let left = stage.state == StageState::Lost
-            && stage.end.as_ref().is_some_and(|end| end.left_in_pane);
+        let in_pane = stage.end.as_ref().is_some_and(|end| end.left_in_pane);
+        let left = match stage.state {
+            StageState::Lost | StageState::NeverBegun => in_pane,
+            StageState::WaitingForRoom => stage
+                .room
+                .as_ref()
+                .and_then(|room| room.left.as_ref())
+                .zip(stage.start.as_ref())
+                .is_some_and(|(left, start)| *left == start.identity),
+            _ => false,
+        };
         let start = stage.start.as_ref().filter(|_| left)?;
         (self.agent_on(start).state() != AgentState::Stopped).then_some((index, start))
     }

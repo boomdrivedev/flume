@@ -59,7 +59,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
   `crates/flume-conformance/src/engine/restart.rs` holds the engine scenarios `restart: after a reboot a starting code start whose pane came back bare closes never begun at the host's start, and its bare agent is ended once quiet` and `restart: a bare agent in a never-begun code stage's pane is ended once quiet and never sent its prompt`, each citing 31 and 77. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 - [x] 6.2 `RoomWait` in `crates/flume-seams/src/held.rs` gains `left`, the start whose pane holds an agent left there, left out of the JSON while none. The unit test `a_wait_beside_a_left_agent_round_trips` in `crates/flume-seams/src/round_trip.rs` holds it. Check: `sluice exec bolt/flume-follows-each-agent-by-one-observation -- cargo test -p flume-seams a_wait_beside_a_left_agent_round_trips`.
-- [ ] 6.3 The changes of decision 5 for a conversation's never-begun stage whose end says `left_in_pane`:
+- [x] 6.3 The changes of decision 5 for a conversation's never-begun stage whose end says `left_in_pane`:
   - `left_agent` in `crates/flume-core/src/observe.rs` takes that stage as it takes a lost one, so status gives its agent and a stop ends it;
   - a retry of it in `crates/flume-core/src/acts.rs` is taken, carries no conversation, answers that the stage waits for the agent left in its pane, and names that start in its room wait's `left`;
   - `session_again` in `crates/flume-core/src/live.rs` holds the wait with `LEFT_STANDS` while the terminal reads that agent standing.

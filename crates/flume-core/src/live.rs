@@ -16,11 +16,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// What holds a lost conversation's start when the agent that the
 /// terminal brought back in its last start's pane still stands, though
-/// live read no process running its conversation. That agent may be a
-/// person's session, so no start opens beside it
+/// live read no process running its conversation, and a never-begun
+/// conversation's retry while one stands in its never-begun start's pane.
+/// That agent may be a person's session, so no start opens beside it
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 pub(crate) const LEFT_STANDS: &str =
-    "the agent the terminal brought back in its lost start's pane still stands";
+    "the agent the terminal brought back in its last start's pane still stands";
 
 /// What a start waits on while a process runs its conversation, or while
 /// flume cannot read whether one does: each process that live read, or
@@ -126,18 +127,42 @@ impl Engine {
         }
     }
 
+    /// What holds the start of a conversation's stage retried beside the
+    /// agent the terminal brought back in its never-begun start's pane,
+    /// which its wait's `left` names: that agent while its terminal reads
+    /// it standing, read from the terminal and never from the start's
+    /// observation, whose exit its watch heard; none where the wait names
+    /// none (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn left_holds(&self, stage: &StageHeld) -> Option<LiveRead> {
+        let left = stage.room.as_ref()?.left.as_ref()?;
+        let start = stage
+            .start
+            .as_ref()
+            .filter(|start| &start.identity == left)?;
+        (self.agent_on(start).state() != AgentState::Stopped).then(|| LiveRead {
+            processes: vec![],
+            unread: Some(LEFT_STANDS.to_string()),
+        })
+    }
+
     /// Reads again what holds `waiting`, a stage waiting for room while a
-    /// process runs the conversation its start would carry, whatever room
-    /// the host has. It keeps what it read in the stage's wait, so the
-    /// stage's line follows the session at each settle. True while it
-    /// still holds the stage.
+    /// process runs the conversation its start would carry, or while an
+    /// agent left in its never-begun start's pane stands, whatever room the
+    /// host has. It keeps what it read in the stage's wait, so the stage's
+    /// line follows the session at each settle. True while it still holds
+    /// the stage.
     pub(crate) fn session_again(&self, waiting: &Waiting, queue: &Queue) -> bool {
         let Some(read) = self.store.read(&waiting.place) else {
             return false;
         };
         let stage = &read.state.stages[waiting.index];
         let Some(after) = stage.room.as_ref().and_then(|room| room.carry.clone()) else {
-            return false;
+            if stage.room.as_ref().is_none_or(|room| room.left.is_none()) {
+                return false;
+            }
+            let left = self.left_holds(stage);
+            self.hold_again(waiting, left.as_ref());
+            return left.is_some();
         };
         let lost = stage
             .start
@@ -158,6 +183,13 @@ impl Engine {
             })
             .unwrap_or_default();
         let session = self.session_holds(&waiting.place, &after, lost, &program, queue, true);
+        self.hold_again(waiting, session.as_ref());
+        session.is_some()
+    }
+
+    /// Keeps `session`, what holds `waiting` as read again, in its stage's
+    /// wait, none read where it holds no more.
+    fn hold_again(&self, waiting: &Waiting, session: Option<&LiveRead>) {
         self.update(&waiting.place, |held| {
             if held.phase != Phase::Live
                 || held.stages[waiting.index].state != StageState::WaitingForRoom
@@ -165,11 +197,10 @@ impl Engine {
                 return Step::Keep(());
             }
             if let Some(room) = held.stages[waiting.index].room.as_mut() {
-                session.clone().unwrap_or_default().hold(room);
+                session.cloned().unwrap_or_default().hold(room);
             }
             Step::Write(())
         });
-        session.is_some()
     }
 
     /// Whether a process runs the conversation of `start`, a start of

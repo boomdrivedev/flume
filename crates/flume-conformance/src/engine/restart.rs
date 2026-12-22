@@ -2,7 +2,8 @@
 //! place again, and loses nothing flume held
 //! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 
-use super::carried_conversations::{talk, talking};
+use super::carried_conversations::{retry_talk, talk, talking};
+use super::hibernation::taken;
 use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -56,6 +57,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "restart: a bare agent in a never-begun code stage's pane is ended once quiet and never sent its prompt",
             cites: &["31", "77"],
             run: a_bare_agent_in_a_never_begun_code_stages_pane,
+        },
+        Scenario {
+            name: "restart: a bare agent in a never-begun talk's pane is left for a person, a retry waits while it stands, and a stop ends it",
+            cites: &["31", "49", "51", "77"],
+            run: a_bare_agent_in_a_never_begun_talks_pane,
         },
         Scenario {
             name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the store of the place's drive holding it once and each recipient's position there at its number",
@@ -417,13 +423,20 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The fix's code start as flume host left it when it stopped while the
+/// The start under `code` as flume host left it when it stopped while the
 /// start was starting: its agent named, its prompt not yet sent, and no
 /// word from its agent that it started.
 fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
     world.engine().update(id, |held| {
-        held.stages[0].state = StageState::Starting;
-        if let Some(start) = held.stages[0].start.as_mut() {
+        let Some(stage) = held
+            .stages
+            .iter_mut()
+            .find(|stage| stage.name == code.stage)
+        else {
+            return flume_core::Step::Keep(());
+        };
+        stage.state = StageState::Starting;
+        if let Some(start) = stage.start.as_mut() {
             start.observed = None;
             start.prompt = Prompt {
                 text: start.prompt.text.clone(),
@@ -573,6 +586,73 @@ fn a_bare_agent_in_a_never_begun_code_stages_pane(_: &()) -> Outcome {
         ),
         (vec![format!("close {code}")], sent),
         "the agents closed and what the bare agent was sent at the second settle"
+    );
+    Ok(())
+}
+
+/// The held-state spec's scenario "A bare agent in a never-begun talk's
+/// pane": the settles leave it in talk's pane, sent nothing, and status
+/// gives it; a retry waits while it stands, opening nothing; and the
+/// caller's stop ends it
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_bare_agent_in_a_never_begun_talks_pane(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world)?;
+    starting_when_stopped(&world, &id, &talk(1));
+    world.restart();
+    world.terminal.forget_all();
+    world.agent.bring_back_bare(&talk(1));
+    world.terminal.log.clear();
+    let sent = world.terminal.sent_to(&talk(1)).len();
+    for _ in 0..3 {
+        world.settle(&id);
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&id, "talk"),
+            world.terminal.log.of("close"),
+            world.terminal.sent_to(&talk(1)).len()
+        ),
+        (Some(StageState::NeverBegun), vec![], sent),
+        "talk, the agents closed and what the bare agent was sent over three settles"
+    );
+    let agent = world
+        .status(&id)?
+        .agent
+        .ok_or("status gives no agent of talk's")?;
+    ensure!(
+        agent.left_in_pane && agent.identity == talk(1).to_string(),
+        "status gives {agent:?}"
+    );
+    let status = retry_talk(&world, &id, None, false)?;
+    let waiting = status
+        .waits_on_session
+        .ok_or("the retry's answer says talk waits on nothing")?;
+    ensure!(
+        waiting.stage == "talk"
+            && waiting
+                .unread
+                .as_deref()
+                .is_some_and(|words| words.contains("brought back")),
+        "what the retry's answer says talk waits on: {waiting:?}"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.log.count("open"),
+            world.stage_state(&id, "talk")
+        ),
+        (0, Some(StageState::WaitingForRoom)),
+        "the agents opened and talk after the retry's settle"
+    );
+    taken(&world.engine().stop(&id, false))?;
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.terminal.sent_to(&talk(1)).len()
+        ),
+        (vec![format!("close {}", talk(1))], sent),
+        "the agents closed and what the bare agent was sent once stopped"
     );
     Ok(())
 }
