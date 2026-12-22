@@ -2236,6 +2236,12 @@ pub struct AgentStatus {
     /// unknown that the record holds so; none otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<Seconds>,
+    /// Since when a settle read the agent of the start, closed never
+    /// begun, not quiet, so it holds room past its close, while the
+    /// start's record holds no exit; none otherwise
+    /// (a-start-holds-room-only-while-its-agent-lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlives_since: Option<Seconds>,
 }
 
 /// An agent's model at its start: `name`, as its layer wrote it, a table

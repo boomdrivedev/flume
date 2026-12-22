@@ -101,6 +101,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["70", "31", "98"],
             run: a_never_begun_agent_is_stopped_once_quiet,
         },
+        Scenario {
+            name: "observations: a never-begun start's agent that is not quiet is reported once",
+            cites: &["70", "31", "98", "56"],
+            run: a_never_begun_agent_that_works_is_reported_once,
+        },
     ]
 }
 
@@ -129,6 +134,61 @@ fn start_at(world: &World, id: &PlaceId, index: usize) -> Result<StartHeld, Stri
         .and_then(|held| held.stages.get(index).and_then(|stage| stage.start.clone()))
         .ok_or_else(|| format!("{id}'s stage {index} holds no start"))
 }
+
+/// The host's pool `work` of the one account `work-1`, every agent of the
+/// host on it, and each fix under the label `operation`.
+fn on_work_1_as_operation(world: &World) {
+    world.host.set_pool(
+        "work",
+        Some(Pool {
+            strategy: Strategy::FillFirst,
+            threshold: None,
+            accounts: vec![Account {
+                name: "work-1".into(),
+                program: "agent".into(),
+                env: std::collections::BTreeMap::new(),
+                agents: None,
+                usage: None,
+            }],
+        }),
+    );
+    world.host.set_host_pool(Some("work"));
+    world.host.name_label(None, "fix", Some("operation"));
+}
+
+/// The records the fake telemetry holds of `event`, each with its span
+/// and attributes.
+fn records(world: &World, event: &str) -> Vec<(String, Attributes)> {
+    world
+        .telemetry
+        .signals()
+        .into_iter()
+        .filter_map(|signal| match signal {
+            Signal::Record {
+                event: named,
+                span,
+                attributes,
+                ..
+            } if named == event => Some((span, attributes)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lines of flume host's log that hold `words`.
+fn logged(world: &World, words: &str) -> Vec<String> {
+    world
+        .host
+        .logged
+        .calls()
+        .into_iter()
+        .filter(|line| line.contains(words))
+        .collect()
+}
+
+/// The room a start of the default stream holds on `work-1` under
+/// `operation`, as a log line names it.
+const ROOM: &str = "in the stream default, the label operation, on the account work/work-1";
 
 /// How many times the fake terminal armed a watch on `identity`.
 fn arms(world: &World, identity: &Identity) -> usize {
@@ -460,6 +520,7 @@ fn a_kept_open_start_whose_agent_exits(_: &()) -> Outcome {
 fn a_watch_out_of_reach_holds_room(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_bound(Some(1));
+    on_work_1_as_operation(&world);
     let one = fix_begun(&world, "one")?;
     let code = World::identity("fix", "one", "code", 1);
     world.telemetry.clear();
@@ -489,15 +550,20 @@ fn a_watch_out_of_reach_holds_room(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "the second fix's code"
     );
+    let unknown = records(&world, "agent unknown");
+    ensure_eq!(unknown.len(), 1, "the records of the unknown");
     ensure_eq!(
-        world
-            .telemetry
-            .events()
-            .iter()
-            .filter(|event| *event == "agent unknown")
-            .count(),
-        1,
-        "the records of the unknown"
+        unknown[0]
+            .1
+            .get(telemetry::ACCOUNT)
+            .map(ToString::to_string),
+        Some("work/work-1".to_string()),
+        "the account the unknown's record names"
+    );
+    let said = logged(&world, "is out of reach");
+    ensure!(
+        said.len() == 1 && said[0].contains(&code.to_string()) && said[0].contains(ROOM),
+        "the log's lines of the unknown name not the start and its room: {said:?}"
     );
     world.terminal.reach(&code);
     world.terminal.send_exit(&code, Exit::Code { code: 0 });
@@ -879,6 +945,78 @@ fn a_never_begun_agent_is_stopped_once_quiet(_: &()) -> Outcome {
         world.stage_state(&one, "code"),
         Some(StageState::NeverBegun),
         "the first fix's code"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenarios "A never-begun agent that
+/// works" and "Reported once while it works": the fix, on `work-1` under
+/// `operation`, read never begun after two sendings while its agent works.
+fn a_never_begun_agent_that_works_is_reported_once(_: &()) -> Outcome {
+    let world = World::new();
+    on_work_1_as_operation(&world);
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    // It works once its prompt's second sending is typed, a minute after
+    // the first.
+    world
+        .terminal
+        .schedule(&code, world.host.now() + 61, AgentState::Working);
+    world.telemetry.clear();
+    let mut first = None;
+    for settle in 0..3 {
+        world.host.advance(60);
+        world.settle(&id);
+        if settle == 0 {
+            first = Some(world.host.now());
+        }
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.count("close")
+        ),
+        (Some(StageState::NeverBegun), 0),
+        "code and the agents closed while its agent works"
+    );
+    let agent = agent_of(&world, &id)?;
+    ensure!(
+        agent.outlives_since.is_some() && agent.outlives_since <= first,
+        "status gives the agent holding room past its close since {:?}, the first settle at {first:?}",
+        agent.outlives_since
+    );
+    let span = start_at(&world, &id, 0)?.span;
+    let held = records(&world, "agent holds room");
+    ensure_eq!(held.len(), 1, "the records of the room it holds");
+    ensure_eq!(
+        (
+            Some(held[0].0.clone()),
+            held[0].1.get(telemetry::ACCOUNT).map(ToString::to_string)
+        ),
+        (span, Some("work/work-1".to_string())),
+        "the record's span and the account it names"
+    );
+    let said = logged(&world, "closed never begun, is not quiet");
+    ensure!(
+        said.len() == 1 && said[0].contains(&code.to_string()) && said[0].contains(ROOM),
+        "the log's lines of the room it holds name not the start and its room: {said:?}"
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.stage_state(&id, "code")
+        ),
+        (vec![format!("close {code}")], Some(StageState::NeverBegun)),
+        "the agents closed once it waits, and code"
+    );
+    ensure_eq!(
+        logged(&world, "closed never begun, is not quiet").len(),
+        1,
+        "the log's lines of the room it holds, once it was ended"
     );
     Ok(())
 }

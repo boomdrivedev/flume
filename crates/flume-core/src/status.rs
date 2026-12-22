@@ -461,6 +461,7 @@ impl Engine {
                                 && !kept.observation.differs(&observation)
                         })
                         .map(|kept| kept.at),
+                    outlives_since: start.outlives_since.filter(|_| !start.exited()),
                     observation,
                 }
             })

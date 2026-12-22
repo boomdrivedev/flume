@@ -1497,6 +1497,15 @@ fn intent_words(intent: &IntentKey) -> String {
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     let mut lines = vec![agent_line(agent), observation_line(agent)];
+    // An agent of a start closed never begun that a settle read not quiet
+    // holds its room until it exits
+    // (a-start-holds-room-only-while-its-agent-lives).
+    if let Some(since) = agent.outlives_since {
+        lines.push(format!(
+            "    holds room past its close since {}",
+            clock(since)
+        ));
+    }
     lines.extend(where_line(agent, stream, kind));
     lines.push(terminal_line(agent));
     for (setting, given) in &agent.settings.from {
@@ -2995,6 +3004,7 @@ mod tests {
             },
             recorded: None,
             since: None,
+            outlives_since: None,
         };
         let at_0941 = 9 * 3600 + 41 * 60;
         let exited = AgentStatus {
@@ -3034,6 +3044,79 @@ mod tests {
         );
     }
 
+    /// The agent-observation spec's scenario "Reported once while it
+    /// works", as the person's form gives it.
+    #[test]
+    fn an_agent_that_outlives_its_close_is_said_so() {
+        use flume_seams::{Doing, Said};
+        let at_1012 = 10 * 3600 + 12 * 60;
+        let agent = AgentStatus {
+            left_in_pane: false,
+            identity: "flume:r:fix--one:code:1".into(),
+            stage: "code".into(),
+            program: "agent".into(),
+            settings: AgentSettings::default(),
+            account: None,
+            state: AgentState::Working,
+            started: Reading::Yes,
+            asking: Reading::No,
+            own_work: Reading::No,
+            own_tasks: vec![],
+            past_limit: false,
+            screen: None,
+            dialog: None,
+            printed: None,
+            last_words: None,
+            notes: vec![],
+            mode: None,
+            conversation: None,
+            session: None,
+            terminal: None,
+            own: None,
+            effort: None,
+            model: None,
+            degraded: vec![],
+            unscoped: None,
+            observation: Observation::Lives {
+                doing: Some(Doing::Working),
+                said: Some(Said {
+                    started: Reading::Yes,
+                    received: Reading::No,
+                    asking: Reading::No,
+                }),
+            },
+            recorded: None,
+            since: None,
+            outlives_since: Some(at_1012),
+        };
+        let lines = agent_lines(&agent, "default", "fix");
+        let observed = lines
+            .iter()
+            .position(|line| line == "    observed: lives, working")
+            .expect("the agent's observation");
+        assert_eq!(
+            lines.get(observed + 1).map(String::as_str),
+            Some("    holds room past its close since 10:12"),
+            "{lines:#?}"
+        );
+        let json = serde_json::to_value(&agent).unwrap();
+        assert_eq!(json["outlives_since"], json!(at_1012));
+        let closed = AgentStatus {
+            outlives_since: None,
+            ..agent
+        };
+        assert!(
+            !agent_lines(&closed, "default", "fix")
+                .iter()
+                .any(|line| line.contains("past its close")),
+            "said only while it holds room past its close"
+        );
+        assert!(serde_json::to_value(&closed)
+            .unwrap()
+            .get("outlives_since")
+            .is_none());
+    }
+
     #[test]
     fn an_agents_account() {
         let agent = AgentStatus {
@@ -3070,6 +3153,7 @@ mod tests {
             observation: Observation::lives(),
             recorded: None,
             since: None,
+            outlives_since: None,
         };
         assert_eq!(
             agent_line(&agent),
@@ -3145,6 +3229,7 @@ mod tests {
             observation: Observation::lives(),
             recorded: None,
             since: None,
+            outlives_since: None,
         };
         let lines = agent_lines(&agent, "work", "fix");
         assert_eq!(
@@ -3210,6 +3295,7 @@ mod tests {
             observation: Observation::lives(),
             recorded: None,
             since: None,
+            outlives_since: None,
         };
         assert!(
             !agent_lines(&held, "work", "fix")
@@ -3880,6 +3966,7 @@ mod tests {
             observation: Observation::lives(),
             recorded: None,
             since: None,
+            outlives_since: None,
         }
     }
 
